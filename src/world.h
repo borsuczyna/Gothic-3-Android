@@ -78,6 +78,11 @@ class World {
     bool groundHeight(float x, float z, float yMax, float& y) const;
     bool collisionReady() const { return col.valid; }
 
+    // settings: how far grass and small plants are drawn (1 = as the game)
+    void setVegetationScale(float s) { vegScale = s; }
+    // a picture of the game for the menus (by its name without .ximg); nullptr: not in the archives
+    const Tempest::Texture2d* uiTexture(const std::string& name);
+
     // The hero (a stand-in figure until the character models are read): feet position and direction
     void setHero(bool visible, const Float3& feet, float yaw);
 
@@ -163,5 +168,6 @@ class World {
     struct LocationSum { double x = 0, y = 0, z = 0; size_t n = 0; };
     std::unordered_map<std::string, LocationSum> locationSums;
     float                             loadRadius = 20000.f;
+    float                             vegScale   = 1.f;
     Stats                 st;
   };

@@ -8,6 +8,10 @@
 #include <Tempest/Swapchain>
 #include <Tempest/Window>
 #include <Tempest/ZBuffer>
+#include <Tempest/Font>
+#include <Tempest/TextureAtlas>
+#include <Tempest/VectorImage>
+#include <Tempest/Painter>
 
 #include <array>
 #include <memory>
@@ -21,7 +25,11 @@
 class Viewer final : public Tempest::Window {
   public:
     Viewer(Tempest::Device& device, World* world, const Float3& start, float startYaw = 0);
+    static constexpr int MaxFramesInFlight = 2;
     ~Viewer() override;
+
+    // Settings are kept in this file (key=value lines); read now, written on every change.
+    void setSettingsFile(const std::string& file);
 
     // Renders one frame from the given camera into a PNG file (for tests and bug reports).
     void screenshot(const std::string& file, int width, int height, const Float3& pos, float yaw, float pitch);
@@ -41,8 +49,6 @@ class Viewer final : public Tempest::Window {
     void tickWalk(float dt, float mx, float mz, bool run);
     void setWalk(bool on);
     Float3 forward() const;
-
-    static constexpr int MaxFramesInFlight = 2;
 
     Tempest::Device&         device;
     World*                   world;
@@ -76,7 +82,38 @@ class Viewer final : public Tempest::Window {
     void drawControls(Tempest::Encoder<Tempest::CommandBuffer>& enc);
 
     // touch controls (as in OpenGothic): a stick at the bottom left, buttons at the bottom right
-    enum Button { BtnNone=-1, BtnJump=0, BtnRun=1, BtnMode=2, BtnTime=3, BtnCount=4 };
+    enum Button { BtnNone=-1, BtnJump=0, BtnRun=1, BtnMode=2, BtnTime=3, BtnPause=4, BtnCount=5 };
+
+    // menus: the main menu at the start (the world turns slowly behind it), the pause menu, the options
+    enum class Screen { Main, Game, Pause, Options, About };
+    Screen   screen    = Screen::Main;
+    Screen   optionsBack = Screen::Main;
+    bool     started   = false;            // a game was begun: "continue" instead of "new game" only
+    Float3   startPos;
+    float    startYaw0 = 0;
+    struct Settings {
+      int grass   = 1;   // 0 near, 1 as the game, 2 far
+      int shadows = 2;   // 0 off, 1 medium, 2 high
+      int day     = 0;   // 0: an hour per minute, 1: an hour per 2 minutes, 2: the time stands
+      int fps     = 1;   // counter on/off
+      int look    = 1;   // camera sensitivity 0..3
+      } settings;
+    std::string              settingsFile;
+    void                     saveSettings() const;
+    void                     applySettings();
+    struct MenuItem { float x, y, w, h; int action; };
+    std::vector<MenuItem>    menuItems;
+    int                      menuPressed = -1;
+    Tempest::TextureAtlas    atlas;
+    Tempest::VectorImage     surface;
+    std::array<Tempest::VectorImage::Mesh,MaxFramesInFlight> surfaceMesh;
+    Tempest::Font            fontBig, fontItem, fontSmall;
+    bool                     fontOk = false;
+    const Tempest::Texture2d* menuArt[4] = {};   // pictures of the game's own menu, when found in the archives
+    bool                     menuArtLooked = false;
+    void                     paintMenu(Tempest::Painter& p);
+    void                     menuAction(int action);
+    void                     orbitCamera(float dt);
     float  stickRadius() const;
     Float3 stickHome() const;                 // x, y: centre of the stick at rest
     Float3 buttonPos(int b) const;            // x, y: centre, z: radius

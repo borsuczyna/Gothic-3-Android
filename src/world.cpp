@@ -667,6 +667,13 @@ const Texture2d* World::texture(const std::string& name) {
   return ret;
   }
 
+const Texture2d* World::uiTexture(const std::string& name) {
+  if(!vfs.exists(g3::lowerName(name)+".ximg"))
+    return nullptr;
+  auto* t = texture(name);
+  return t==&white ? nullptr : t;
+  }
+
 const World::GpuMesh* World::mesh(const std::string& name) {
   auto key = g3::lowerName(name);
   if(auto it = meshes.find(key); it!=meshes.end())
@@ -990,7 +997,7 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
   auto drawList = [&](const std::vector<Instance>& list, bool isHorizon) {
   for(auto& in:list) {
     const float dist = (in.center-camPos).length();
-    if(dist-in.radius>drawDistance || (in.maxDist>0 && dist>in.maxDist))
+    if(dist-in.radius>drawDistance || (in.maxDist>0 && dist>in.maxDist*vegScale))
       continue;
     // the low detail world only where the detailed cells are not loaded
     if(isHorizon && dist<loadRadius)

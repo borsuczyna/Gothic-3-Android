@@ -1,15 +1,16 @@
 # Changelog
 
 ## NOWE
-1. Pora dnia: wschód, zachód, noc z gwiazdami; licznik klatek
-2. Drzewa z przepisów SpeedTree z gry
-3. Rośliny na wietrze, chmury, start w Ardei
-4. Cienie od słońca i nowa woda z odbiciem nieba
-5. Poprawny odczyt tekstur: rośliny, mniej pasków na skałach i budynkach
+1. Menu gry z opcjami i pauzą
+2. Pora dnia: wschód, zachód, noc z gwiazdami; licznik klatek
+3. Drzewa z przepisów SpeedTree z gry
+4. Rośliny na wietrze, chmury, start w Ardei
+5. Cienie od słońca i nowa woda z odbiciem nieba
 
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 49: Menu gry: menu główne przy starcie (świat powoli obraca się za nim), pauza w grze (przycisk w prawym górnym rogu), opcje zapisywane w settings.ini (zasięg trawy, jakość cieni, długość doby, licznik klatek, czułość kamery), ekran „O projekcie”. Obrazy menu z archiwów gry, gdy zostaną znalezione.
 - Fix 48: Pora dnia: słońce wędruje (1 godzina gry na minutę, przycisk zegara przyspiesza), wschód i zachód w ciepłych barwach, noc z księżycem, gwiazdami i ciemniejszymi chmurami; licznik klatek i godzina w lewym górnym rogu. Drzewa: rzadsze, mniejsze karty liści – widać konary i niebo między nimi.
 - Fix 47: Woda zna głębokość dna (osobne przejście czytające głębię świata): przy brzegu przejrzysta i turkusowa, pas piany na granicy z lądem, miękka krawędź zamiast ostrych trójkątów piasku, głęboka dalej.
 - Fix 46: Drzewa budowane z przepisu SpeedTree (`.spt`): rozmiar, poziomy (pień, konary, gałązki, liście), długość, grubość i kąt gałęzi, ich rozmieszczenie i liczba; liście jako karty z atlasu na gałązkach. Dąb ma niski pień i rozłożyste konary, jodła piętra gałęzi, palma pióropusz liści.

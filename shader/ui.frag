@@ -66,6 +66,9 @@ void main() {
         d = min(d, min(segment(q, vec2(o - 0.12, 0.35), vec2(o + 0.18, 0.0)), segment(q, vec2(o + 0.18, 0.0), vec2(o - 0.12, -0.35))));
         }
       }
+    else if(kind == 6) {     // pause: two bars
+      d = min(segment(q, vec2(-0.17, -0.32), vec2(-0.17, 0.32)), segment(q, vec2(0.17, -0.32), vec2(0.17, 0.32)));
+      }
     else if(kind == 5) {     // time: a clock
       d = min(abs(length(q) - 0.45), min(segment(q, vec2(0.0), vec2(0.0, 0.32)), segment(q, vec2(0.0), vec2(0.22, -0.1))));
       }

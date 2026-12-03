@@ -8,6 +8,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <Tempest/SystemApi>
+#include <Tempest/Utf8Iterator>
 
 #include "shader.h"
 
@@ -30,9 +34,25 @@ constexpr float kShadowDepth  = 30000.f;
 }
 
 Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw)
-  : device(device), world(world), swapchain(device,hwnd()), camPos(start), heroPos(start) {
-  yaw     = startYaw;
-  heroYaw = startYaw;
+  : device(device), world(world), swapchain(device,hwnd()), camPos(start), heroPos(start), atlas(device) {
+  yaw       = startYaw;
+  heroYaw   = startYaw;
+  startPos  = start;
+  startYaw0 = startYaw;
+  // text of the menus: a serif font of the system (Android), else one of the desktop
+  for(const char* f:{"/system/fonts/NotoSerif-Bold.ttf","/system/fonts/NotoSerif-Regular.ttf",
+                     "/system/fonts/Roboto-Regular.ttf","/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+                     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf","C:/Windows/Fonts/georgiab.ttf"}) {
+    std::error_code ec;
+    if(!std::filesystem::exists(f,ec))
+      continue;
+    try {
+      fontBig = Font(f); fontItem = Font(f); fontSmall = Font(f);
+      fontOk  = true;
+      break;
+      }
+    catch(...) {}
+    }
   RenderState st;
   st.setCullFaceMode(RenderState::CullMode::NoCull);
   st.setZTestMode(RenderState::ZTestMode::Greater);   // reversed depth
@@ -329,12 +349,12 @@ void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
   s.horizon[3] = L.day;
   s.camera[0] = camPos.x; s.camera[1] = camPos.y; s.camera[2] = camPos.z;
   s.params[0] = clock;
-  s.params[1] = world!=nullptr ? 1.f : 0.f;
+  s.params[1] = (world!=nullptr && settings.shadows>0) ? 1.f : 0.f;
   s.params[2] = texel;
   s.params[3] = kDrawDistance*1.5f;   // far plane (shader/water.frag)
   s.camera[3] = 20.f;                 // near plane
   enc.setFramebuffer({},{shadowMap,1.f,Tempest::Preserve});
-  if(world!=nullptr)
+  if(world!=nullptr && settings.shadows>0)
     world->drawShadow(enc,psoShadow,lvp,c,kShadowHalf*1.5f,*shadowUbo);
   }
 
@@ -343,12 +363,17 @@ void Viewer::render() {
     const uint64_t now = Application::tickCount();
     const float    dt  = std::clamp(float(now-lastTick)/1000.f,0.f,0.1f);
     lastTick = now;
-    tick(dt);
+    if(screen==Screen::Game)
+      tick(dt);
+    else if(screen==Screen::Main || (!started && screen!=Screen::Pause))
+      orbitCamera(dt);
     clock += dt;
     // one hour of the game per real minute; the clock button runs it 60 times faster while held
     bool fast = false;
     for(auto& t:touches) fast |= (t.active && t.button==BtnTime);
-    hour = std::fmod(hour + dt*(fast ? 1.f : 1.f/60.f), 24.f);
+    const float rate = settings.day==0 ? 1.f/60.f : (settings.day==1 ? 1.f/120.f : 0.f);
+    if(screen==Screen::Game || screen==Screen::Main)
+      hour = std::fmod(hour + dt*(fast ? 1.f : rate), 24.f);
     ++fpsFrames;
     fpsTime += dt;
     if(fpsTime>=0.5f) {
@@ -392,7 +417,18 @@ void Viewer::render() {
                        {zbufferWater,0.f,Tempest::Discard});
     if(world!=nullptr)
       world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[frame],shadowMap,&zbuffer);
-    drawControls(enc);
+    // the controls and the menus over everything
+    enc.setFramebuffer({{swapchain[swapchain.currentImage()],Tempest::Preserve,Tempest::Preserve}});
+    if(screen==Screen::Game)
+      drawControls(enc);
+    {
+      surface.clear();
+      PaintEvent ev(surface,atlas,w(),h());
+      Painter    p(ev);
+      paintMenu(p);
+    }
+    surfaceMesh[frame].update(device,surface);
+    surfaceMesh[frame].draw(enc);
     }
     fence = device.submit(cmd);
     device.present(swapchain);
@@ -463,6 +499,7 @@ Float3 Viewer::buttonPos(int b) const {
     case BtnRun:  return { W-r*1.7f, H-r*4.4f, r };
     case BtnMode: return { W-r*4.4f, H-r*1.7f, r };
     case BtnTime: return { W-r*4.4f, H-r*4.4f, r };
+    case BtnPause: return { W-r*3.2f, r*1.7f, r*0.8f };
     }
   return {};
   }
@@ -522,14 +559,35 @@ void Viewer::drawControls(Encoder<CommandBuffer>& enc) {
         v /= 10;
         }
       };
-    number(std::clamp(int(fps+0.5f),0,999),3,ds*2.f,ds*2.f);
-    number(int(hour)*100+int((hour-std::floor(hour))*60.f),4,ds*2.f,ds*4.6f);
+    if(settings.fps) {
+      number(std::clamp(int(fps+0.5f),0,999),3,ds*2.f,ds*2.f);
+      number(int(hour)*100+int((hour-std::floor(hour))*60.f),4,ds*2.f,ds*4.6f);
+      }
   }
   }
 
 void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
   const size_t id = size_t(std::clamp(e.mouseID,0,int(touches.size())-1));
   auto& t = touches[id];
+  if(screen!=Screen::Game) {
+    // menus: an item acts when the finger is lifted on it
+    auto at = [&](int x, int y) {
+      for(auto& m:menuItems)
+        if(float(x)>=m.x && float(x)<=m.x+m.w && float(y)>=m.y && float(y)<=m.y+m.h)
+          return m.action;
+      return -1;
+      };
+    if(down)
+      menuPressed = at(e.x,e.y);
+    else if(up) {
+      const int a = at(e.x,e.y);
+      if(a>0 && a==menuPressed)
+        menuAction(a);
+      menuPressed = -1;
+      }
+    for(auto& tt:touches) tt = Touch{};
+    return;
+    }
   if(down) {
     t.active = true;
     t.button = buttonAt(e.x,e.y);
@@ -542,6 +600,10 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       setWalk(!walk);
       } else if(t.button==BtnTime) {
       // held: the time runs fast (see render)
+      } else if(t.button==BtnPause) {
+      screen = Screen::Pause;
+      for(auto& tt:touches) tt = Touch{};
+      return;
       } else {
       t.move = e.x < w()/2;
       }
@@ -563,7 +625,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
   if(!t.active)
     return;
   if(!t.move && t.button<0) {
-    const float sens = 3.0f/float(std::max(1,std::min(w(),h())));
+    const float sens = 3.0f*(0.5f+0.5f*float(settings.look))/float(std::max(1,std::min(w(),h())));
     yaw   += float(e.x-t.x)*sens;
     pitch -= float(e.y-t.y)*sens;
     pitch  = walk ? std::clamp(pitch,-1.2f,0.7f) : std::clamp(pitch,-1.5f,1.5f);
@@ -607,3 +669,196 @@ void Viewer::keyDownEvent(KeyEvent& e) {
     }
   }
 void Viewer::keyUpEvent  (KeyEvent& e) { if(int i=keyIndex(e.key); i>=0) keys[i] = false; }
+
+// ---- settings -------------------------------------------------------------------------------------------------
+
+void Viewer::setSettingsFile(const std::string& file) {
+  settingsFile = file;
+  std::ifstream in(file);
+  std::string line;
+  while(std::getline(in,line)) {
+    auto eq = line.find('=');
+    if(eq==std::string::npos)
+      continue;
+    const std::string k = line.substr(0,eq);
+    const int v = std::atoi(line.c_str()+eq+1);
+    if(k=="grass")   settings.grass   = std::clamp(v,0,2);
+    if(k=="shadows") settings.shadows = std::clamp(v,0,2);
+    if(k=="day")     settings.day     = std::clamp(v,0,2);
+    if(k=="fps")     settings.fps     = std::clamp(v,0,1);
+    if(k=="look")    settings.look    = std::clamp(v,0,3);
+    }
+  applySettings();
+  }
+
+void Viewer::saveSettings() const {
+  if(settingsFile.empty())
+    return;
+  std::ofstream out(settingsFile,std::ios::trunc);
+  out << "grass="   << settings.grass   << "\n"
+      << "shadows=" << settings.shadows << "\n"
+      << "day="     << settings.day     << "\n"
+      << "fps="     << settings.fps     << "\n"
+      << "look="    << settings.look    << "\n";
+  }
+
+void Viewer::applySettings() {
+  if(world!=nullptr)
+    world->setVegetationScale(settings.grass==0 ? 0.55f : (settings.grass==1 ? 1.f : 1.6f));
+  device.waitIdle();
+  const uint32_t res = settings.shadows==2 ? 2048 : (settings.shadows==1 ? 1024 : 16);
+  shadowMap = device.zbuffer(TextureFormat::Depth32F,res,res);
+  }
+
+// ---- menus ----------------------------------------------------------------------------------------------------
+
+void Viewer::orbitCamera(float dt) {
+  // behind the menu: a slow circle around the place where the game begins
+  static float a = 0;
+  a += dt*0.05f;
+  const Float3 c = startPos + Float3{0,350,0};
+  camPos = c + Float3{std::sin(a)*1800.f, 500.f, std::cos(a)*1800.f};
+  Float3 d = normalize(c-camPos);
+  yaw   = std::atan2(d.x,d.z);
+  pitch = std::asin(std::clamp(d.y,-1.f,1.f));
+  if(world!=nullptr)
+    world->setHero(false,heroPos,heroYaw);
+  }
+
+namespace {
+enum MenuAction {
+  ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack,
+  ActGrass, ActShadows, ActDay, ActFps, ActLook
+  };
+}
+
+void Viewer::menuAction(int a) {
+  switch(a) {
+    case ActNew:
+      heroPos = startPos; heroYaw = startYaw0; yaw = startYaw0; pitch = -0.25f;
+      placed = false; fallSpeed = 0; walk = true; hour = 9.f;
+      started = true; screen = Screen::Game;
+      break;
+    case ActContinue:
+    case ActResume:
+      screen = Screen::Game;
+      if(!walk) setWalk(false);
+      break;
+    case ActOptions:
+      optionsBack = screen;
+      screen = Screen::Options;
+      break;
+    case ActAbout:    screen = Screen::About; break;
+    case ActMainMenu: screen = Screen::Main;  break;
+    case ActBack:     screen = (screen==Screen::Options) ? optionsBack : Screen::Main; break;
+    case ActExit:     SystemApi::exit(); break;
+    case ActGrass:    settings.grass   = (settings.grass+1)%3;   applySettings(); saveSettings(); break;
+    case ActShadows:  settings.shadows = (settings.shadows+1)%3; applySettings(); saveSettings(); break;
+    case ActDay:      settings.day     = (settings.day+1)%3;     saveSettings(); break;
+    case ActFps:      settings.fps     = (settings.fps+1)%2;     saveSettings(); break;
+    case ActLook:     settings.look    = (settings.look+1)%4;    saveSettings(); break;
+    }
+  }
+
+void Viewer::paintMenu(Painter& p) {
+  menuItems.clear();
+  const float W = float(w()), H = float(h());
+  if(screen==Screen::Game) {
+    // in the game only the frames per second (when on) - drawn by drawControls
+    return;
+    }
+  if(!menuArtLooked && world!=nullptr) {
+    menuArtLooked = true;
+    // the game's own menu pictures (names to be confirmed from the archives): used when present
+    const char* names[4] = {"G3_Menu_Background","G3_Menu_Banner","G3_Menu_Logo","G3_Menu_Frame"};
+    for(int i=0; i<4; ++i)
+      menuArt[i] = world->uiTexture(names[i]);
+    }
+  // darken the world behind, a banner in the middle
+  p.setBrush(Brush(Color(0.f,0.f,0.f,0.35f)));
+  p.drawRect(0,0,int(W),int(H));
+  const float bw = std::min(W*0.34f,H*0.9f), bx = (W-bw)*0.5f;
+  if(menuArt[1]!=nullptr) {
+    p.setBrush(Brush(*menuArt[1]));
+    p.drawRect(int(bx),0,int(bw),int(H*0.92f));
+    } else {
+    p.setBrush(Brush(Color(0.28f,0.05f,0.04f,0.88f)));
+    p.drawRect(int(bx),0,int(bw),int(H*0.86f));
+    // pointed lower end of the banner
+    p.drawTriangle(bx,H*0.86f,0,0, bx+bw,H*0.86f,0,0, bx+bw*0.5f,H*0.95f,0,0);
+    p.setBrush(Brush(Color(0.75f,0.62f,0.38f,0.9f)));
+    p.drawRect(int(bx+bw*0.06f),int(H*0.03f),int(bw*0.88f),2);
+    p.drawRect(int(bx+bw*0.06f),int(H*0.83f),int(bw*0.88f),2);
+    }
+  if(!fontOk)
+    return;
+  fontBig.setPixelSize(H*0.085f);
+  fontItem.setPixelSize(H*0.052f);
+  fontSmall.setPixelSize(H*0.034f);
+
+  auto textW = [&](const Font& f, const std::string& s) {
+    float x = 0;
+    Utf8Iterator i(s);
+    while(i.hasData()) x += float(f.letterGeometry(char16_t(i.next())).advance.x);
+    return x;
+    };
+  auto centred = [&](const Font& f, const std::string& s, float y, Color c) {
+    p.setFont(f);
+    p.setBrush(Brush(c));
+    p.drawText(int(W*0.5f-textW(f,s)*0.5f),int(y),s);
+    };
+  const Color gold(0.92f,0.80f,0.52f,1.f), light(0.95f,0.92f,0.85f,1.f), dim(0.6f,0.55f,0.5f,1.f);
+  auto item = [&](const std::string& s, float y, int action, bool enabled=true) {
+    const float tw = textW(fontItem,s), th = H*0.07f;
+    const bool  pressed = (menuPressed==action);
+    centred(fontItem,s,y,enabled ? (pressed ? gold : light) : dim);
+    if(enabled)
+      menuItems.push_back({W*0.5f-std::max(tw,bw*0.6f)*0.5f, y-th*0.8f, std::max(tw,bw*0.6f), th, action});
+    };
+
+  if(menuArt[2]==nullptr) {
+    centred(fontBig,"Gothic 3",H*0.17f,gold);
+    centred(fontSmall,"Android",H*0.24f,light);
+    }
+  float y = H*0.40f, dy = H*0.085f;
+  switch(screen) {
+    case Screen::Main:
+      if(started) { item("Kontynuuj",y,ActContinue); y += dy; }
+      item("Nowa gra",y,ActNew); y += dy;
+      item("Wczytaj grę",y,0,false); y += dy;
+      item("Opcje",y,ActOptions); y += dy;
+      item("O projekcie",y,ActAbout); y += dy;
+      item("Wyjdź z gry",y,ActExit);
+      break;
+    case Screen::Pause:
+      item("Wróć do gry",y,ActResume); y += dy;
+      item("Opcje",y,ActOptions); y += dy;
+      item("Menu główne",y,ActMainMenu);
+      break;
+    case Screen::Options: {
+      const char* grass[]   = {"bliski","jak w grze","daleki"};
+      const char* shadows[] = {"wyłączone","średnie","wysokie"};
+      const char* day[]     = {"1 godz. / min","1 godz. / 2 min","zatrzymana"};
+      const char* onoff[]   = {"wyłączony","włączony"};
+      const char* look[]    = {"niska","średnia","wysoka","bardzo wysoka"};
+      dy = H*0.075f;
+      y  = H*0.36f;
+      item(std::string("Trawa: ")+grass[settings.grass],y,ActGrass); y += dy;
+      item(std::string("Cienie: ")+shadows[settings.shadows],y,ActShadows); y += dy;
+      item(std::string("Doba: ")+day[settings.day],y,ActDay); y += dy;
+      item(std::string("Licznik klatek: ")+onoff[settings.fps],y,ActFps); y += dy;
+      item(std::string("Czułość kamery: ")+look[settings.look],y,ActLook); y += dy*1.3f;
+      item("Wróć",y,ActBack);
+      break;
+      }
+    case Screen::About:
+      p.setFont(fontSmall);
+      centred(fontSmall,"Nowy silnik dla Gothic 3 na Androida.",H*0.38f,light);
+      centred(fontSmall,"Wymaga oryginalnych plików gry.",H*0.44f,light);
+      centred(fontSmall,"Gra należy do jej twórców i wydawców.",H*0.50f,dim);
+      item("Wróć",H*0.70f,ActBack);
+      break;
+    case Screen::Game:
+      break;
+    }
+  }

@@ -163,6 +163,7 @@ int main(int argc, char** argv) {
 
   step = "creating the window";
   Viewer viewer(device,world.get(),start,startYaw);
+  viewer.setSettingsFile((appDir/"settings.ini").string());
   // G3_SHOT="file.png x y z yaw pitch": one frame into a file, then exit (tests)
   if(const char* shot = std::getenv("G3_SHOT")) {
     char  file[512] = {};
