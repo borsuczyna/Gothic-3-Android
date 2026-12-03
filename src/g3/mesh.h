@@ -10,6 +10,7 @@ struct Vertex {
   float pos[3];
   float nrm[3];
   float uv[2];
+  float ao;      // baked ambient occlusion of the game (alpha of the vertex colour), 0..1
   };
 
 struct SubMesh {

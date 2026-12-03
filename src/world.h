@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "g3/mesh.h"
@@ -68,6 +69,7 @@ class World {
     std::unordered_map<std::string, std::unique_ptr<GpuMesh>>            meshes;
     std::unordered_map<std::string, std::unique_ptr<Tempest::Texture2d>> textures;
     std::unordered_map<std::string, std::pair<std::string,float>>        materials; // name -> texture, cutoff
+    std::unordered_set<std::string> cutoutTextures;
     std::vector<Instance> instances;
     Stats                 st;
   };

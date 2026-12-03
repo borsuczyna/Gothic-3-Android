@@ -19,6 +19,7 @@ struct Image {
   uint32_t height = 0;
   uint32_t mips   = 0;
   char     fourcc[5] = {};
+  bool     cutout = false; // DXT1 with transparent texels (1-bit alpha): foliage, banners, fences
   std::vector<uint8_t> dds;
   };
 bool loadImage(const std::vector<uint8_t>& data, Image& out);

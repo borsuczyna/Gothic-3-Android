@@ -1,15 +1,16 @@
 # Changelog
 
 ## NOWE
-1. Launcher z kafelkiem gry i raportami awarii
-2. Aplikacja na Androida: przeglądarka świata (okolice Geldern) ze sterowaniem dotykowym
-3. Odczyt wszystkich wariantów siatek `.xcmsh` (GENOMFLE, wiele submeshy)
-4. Eksport fragmentu świata do glTF (`.glb`) z teksturami
-5. Odczyt rozmieszczenia obiektów świata z plików `.node`
+1. Cieniowanie z gry (AO), jaśniejsze światło, przezroczyste tekstury roślin i sztandarów
+2. Launcher z kafelkiem gry i raportami awarii
+3. Aplikacja na Androida: przeglądarka świata (okolice Geldern) ze sterowaniem dotykowym
+4. Odczyt wszystkich wariantów siatek `.xcmsh` (GENOMFLE, wiele submeshy)
+5. Eksport fragmentu świata do glTF (`.glb`) z teksturami
 
 ## Historia
 
 ### 0.1.0 – przeglądarka świata
+- Fix 15: Wypalone w grze cieniowanie (ambient occlusion z koloru wierzchołków), jaśniejsze i cieplejsze oświetlenie, automatyczne wycinanie przezroczystych tekstur DXT1 (roślinność, sztandary, płoty).
 - Fix 14: `build-g3.sh` uruchamia CMake przy każdym budowaniu, żeby projekt gradle zawsze był aktualny (wcześniej APK po `git pull` nie zawierało kodu launchera i aplikacja zamykała się od razu po starcie).
 - Fix 13: Launcher w stylu OpenGothic-Android: kafelek gry ze stanem i jednym przyciskiem (dostęp do plików → wybór folderu → Graj), menu ⋮ (zmiana folderu, podgląd logu i raportu awarii, dostęp do plików), własna okładka z `cover.png` w folderze aplikacji. Raporty awarii: `Download/Gothic3-crash.txt` (launcher) i wpis `CRASH` z etapem w `Download/Gothic3-log.txt` (silnik).
 - Fix 12: Ekran startowy: prośba o dostęp do plików, wybór folderu z danymi gry (foldery z danymi oznaczone gwiazdką), uruchomienie przeglądarki świata.

@@ -117,6 +117,22 @@ bool g3::loadImage(const std::vector<uint8_t>& d, Image& out) {
   if(out.mips==0)
     return false;
 
+  // DXT1 blocks with color0 <= color1 and an index 3 are transparent texels
+  if(block==8) {
+    const uint8_t* b = d.data()+data;
+    const size_t   n = std::max(1u,(out.width+3)/4)*std::max(1u,(out.height+3)/4);
+    size_t transparent = 0;
+    for(size_t i=0; i<n; ++i, b+=8) {
+      uint16_t c0 = uint16_t(b[0]|(b[1]<<8)), c1 = uint16_t(b[2]|(b[3]<<8));
+      if(c0>c1)
+        continue;
+      uint32_t bits = uint32_t(b[4])|(uint32_t(b[5])<<8)|(uint32_t(b[6])<<16)|(uint32_t(b[7])<<24);
+      for(int k=0; k<16; ++k)
+        if(((bits>>(2*k))&3)==3) { ++transparent; break; }
+      }
+    out.cutout = transparent*200>n;   // more than 0.5% of the blocks
+    }
+
   // DDS header (124 bytes + magic), same layout as tools/ximg.py
   uint32_t hdr[32] = {};
   const uint32_t top = std::max(1u,(out.width+3)/4)*std::max(1u,(out.height+3)/4)*block;

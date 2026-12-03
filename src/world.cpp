@@ -43,6 +43,8 @@ const Texture2d* World::texture(const std::string& name) {
       MemReader rd(img.dds.data(),img.dds.size());
       Pixmap    pm(rd);
       tex = std::make_unique<Texture2d>(device.texture(pm));
+      if(img.cutout)
+        cutoutTextures.insert(key);
       ++st.textures;
       }
     }
@@ -89,6 +91,8 @@ const World::GpuMesh* World::mesh(const std::string& name) {
           }
         part.tex    = texture(mt->second.first);
         part.cutoff = mt->second.second;
+        if(part.cutoff<=0 && cutoutTextures.count(g3::lowerName(mt->second.first)))
+          part.cutoff = 0.5f;
         gm->parts.push_back(part);
         }
       if(vbo.empty() || ibo.empty()) {
