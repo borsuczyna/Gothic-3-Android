@@ -2,7 +2,9 @@
 """Assemble a part of the Gothic 3 world into one glTF binary (.glb) for preview.
 
 Usage:
-  python g3world.py --meshes DIR [--materials DIR] [--images DIR] -o geldern.glb  sector1.node sector2.node ...
+  python g3world.py --meshes DIR [--materials DIR] [--images DIR] --out geldern.glb  FOLDER_OR_NODE ...
+
+  FOLDER_OR_NODE: .node files, wildcards or folders (all .node files inside are used)
 
   --meshes     folder with extracted .xcmsh files (searched recursively, e.g. your "meshout")
   --materials  folder with extracted .xshmat files (optional, for textures)
@@ -92,8 +94,18 @@ def main():
     print(f'indexed {len(meshes)} meshes, {len(mats)} materials, {len(imgs)} images')
     area = [float(v) for v in a.area.split(',')] if a.area else None
 
+    # accept folders (searched recursively) and wildcards, which Windows shells do not expand
+    import glob
+    files = []
+    for arg in a.nodes:
+        if os.path.isdir(arg):
+            for dp, _, fs in os.walk(arg):
+                files += sorted(os.path.join(dp, f) for f in fs if f.lower().endswith('.node'))
+        else:
+            files += sorted(glob.glob(arg, recursive=True)) or [arg]
+
     placed = []
-    for f in a.nodes:
+    for f in files:
         objs = g3node.objects(f)
         print(f'{os.path.basename(f)}: {len(objs)} objects')
         placed += objs
