@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 38: Czarne kreski w trawie: słabsze podnoszenie przezroczystości na mniejszych poziomach mip. Narzędzie `tools/probki.py` – wyciąganie próbek z archiwów gry prosto do zipa w Pobranych (Termux na telefonie).
 - Fix 37: Tekstury `.ximg` mają poziomy mip zapisane od najmniejszego do największego; dotąd pełny obraz był czytany od początku danych – obraz przesunięty, a mniejsze poziomy były śmieciami. Naprawia kolorowe prostokąty roślin (atlas tekstur) i paski na skałach, budynkach i drzewach z daleka; zioła znów widoczne.
 - Fix 36: Postać nie stawała na ziemi: promień szukający gruntu przy starcie kończył się na wysokości punktu startu, więc nie sięgał terenu pod nim.
 - Fix 35: Ruch postaci: zatrzymują ją tylko strome ściany (nie zbocza i schody), ślizga się wzdłuż nich, nie blokują jej powierzchnie, w których już stoi; wpisy diagnostyczne chodzenia w logu.

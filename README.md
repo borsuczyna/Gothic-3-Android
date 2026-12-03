@@ -66,3 +66,14 @@ python tools/g3world.py --meshes meshout --materials mat --images img --out geld
 ## Licencja
 
 Kod źródłowy: [MIT](LICENSE). Gothic 3 i jego dane należą do THQ Nordic – [NOTICE.md](NOTICE.md).
+
+## Próbki plików gry na telefonie (Termux)
+
+```
+termux-setup-storage            # raz: dostęp do pamięci telefonu
+pkg install python
+cd ~/Gothic-3-Android/tools
+python probki.py NAZWA "WZORZEC" ["WZORZEC" ...]
+```
+
+Wynik trafia do `Download/probki_NAZWA.zip`. Pliki gry służą tylko do analizy – nie publikuj ich.

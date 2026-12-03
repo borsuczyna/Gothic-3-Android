@@ -35,7 +35,8 @@ void main() {
   if(inCutoff > 0.0) {
     // smaller mip levels average the alpha away: leaves and fences would thin out in the distance
     float lod = textureQueryLod(diffuse, inUV).x;
-    if(tex.a * (1.0 + max(lod, 0.0) * 0.3) < inCutoff)
+    // (a mild lift only: too much turns the dark fringes of grass blades into black strokes)
+    if(tex.a * (1.0 + clamp(lod, 0.0, 4.0) * 0.12) < inCutoff)
       discard;
     }
   vec3  n     = normalize(inNormal);
