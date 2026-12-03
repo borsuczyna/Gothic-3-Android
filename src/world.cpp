@@ -196,7 +196,8 @@ bool World::raycast(const Float3& o, const Float3& d, float maxT, float& tOut, F
 
 bool World::groundHeight(float x, float z, float yMax, float& y) const {
   float t = 0;
-  if(!raycast(Float3{x,yMax,z},Float3{0,-1,0},100000.f,t))
+  // down to far below the lowest point of the world (the start point looks from 1 km above itself)
+  if(!raycast(Float3{x,yMax,z},Float3{0,-1,0},yMax+300000.f,t))
     return false;
   y = yMax-t;
   return true;
