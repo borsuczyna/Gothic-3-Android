@@ -29,8 +29,10 @@ constexpr float kShadowHalf   = 4000.f;  // the shadow map covers 80 x 80 m arou
 constexpr float kShadowDepth  = 30000.f;
 }
 
-Viewer::Viewer(Device& device, World* world, const Float3& start)
+Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw)
   : device(device), world(world), swapchain(device,hwnd()), camPos(start), heroPos(start) {
+  yaw     = startYaw;
+  heroYaw = startYaw;
   RenderState st;
   st.setCullFaceMode(RenderState::CullMode::NoCull);
   st.setZTestMode(RenderState::ZTestMode::Greater);   // reversed depth
@@ -170,7 +172,9 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
   if(!placed) {
     // the first contact: the highest surface under the start point
     float y = 0;
-    if(world->collisionReady() && world->groundHeight(heroPos.x,heroPos.z,heroPos.y+100000.f,y)) {
+    // the surface just below the point first (the start, or where the free camera was), else the highest one
+    if(world->collisionReady() && (world->groundHeight(heroPos.x,heroPos.z,heroPos.y+200.f,y) ||
+                                   world->groundHeight(heroPos.x,heroPos.z,heroPos.y+100000.f,y))) {
       heroPos.y = y;
       placed    = true;
       onGround  = true;

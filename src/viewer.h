@@ -20,7 +20,7 @@
 // right half looks around. Desktop: the same with the mouse, plus W/A/S/D, Q/E and Shift.
 class Viewer final : public Tempest::Window {
   public:
-    Viewer(Tempest::Device& device, World* world, const Float3& start);
+    Viewer(Tempest::Device& device, World* world, const Float3& start, float startYaw = 0);
     ~Viewer() override;
 
     // Renders one frame from the given camera into a PNG file (for tests and bug reports).

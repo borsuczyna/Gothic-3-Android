@@ -134,9 +134,9 @@ int main(int argc, char** argv) {
   g3::Vfs  vfs;
   fs::path data = findData(argc,argv,appDir);
   std::unique_ptr<World> world;
-  // the beginning of the game: the square of Ardea where the orc raiders of the first fight stand
-  // (the centre of the Orc_GameStartRaider_* entities of G3_Myrtana_01_Ardea_NPC_01)
-  Float3 start{90780.f, 7200.f, -11020.f};
+  // the beginning of the game: Ardea, at Hamlar's table, looking along the street
+  Float3 start{88219.f, 5160.f, -10478.f};
+  const float startYaw = 2.07f;
   if(data.empty()) {
     log("Gothic 3 Data folder not found. Put its path into ",(appDir/"g3path.txt").string(),
         " or copy the game to /storage/emulated/0/Gothic3 (the folder with Data inside).");
@@ -162,7 +162,7 @@ int main(int argc, char** argv) {
     }
 
   step = "creating the window";
-  Viewer viewer(device,world.get(),start);
+  Viewer viewer(device,world.get(),start,startYaw);
   // G3_SHOT="file.png x y z yaw pitch": one frame into a file, then exit (tests)
   if(const char* shot = std::getenv("G3_SHOT")) {
     char  file[512] = {};
