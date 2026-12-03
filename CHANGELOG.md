@@ -1,15 +1,16 @@
 # Changelog
 
 ## NOWE
-1. Rośliny na wietrze, chmury, start w Ardei
-2. Cienie od słońca i nowa woda z odbiciem nieba
-3. Poprawny odczyt tekstur: rośliny, mniej pasków na skałach i budynkach
-4. Chodzenie postacią z kamerą zza pleców
-5. Trawa i drobna roślinność, żywsze kolory
+1. Drzewa z przepisów SpeedTree z gry
+2. Rośliny na wietrze, chmury, start w Ardei
+3. Cienie od słońca i nowa woda z odbiciem nieba
+4. Poprawny odczyt tekstur: rośliny, mniej pasków na skałach i budynkach
+5. Chodzenie postacią z kamerą zza pleców
 
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 46: Drzewa budowane z przepisu SpeedTree (`.spt`): rozmiar, poziomy (pień, konary, gałązki, liście), długość, grubość i kąt gałęzi, ich rozmieszczenie i liczba; liście jako karty z atlasu na gałązkach. Dąb ma niski pień i rozłożyste konary, jodła piętra gałęzi, palma pióropusz liści.
 - Fix 45: Start przy stole Hamlara w Ardei, z kierunkiem patrzenia jak w grze; postać ląduje na powierzchni tuż pod punktem startu (lub pod wolną kamerą), a nie na najwyższej (dachy).
 - Fix 44: Start gry na placu Ardei, tam gdzie stoją orkowie pierwszej walki (`Orc_GameStartRaider_*`), zamiast w środku wszystkich obiektów wioski.
 - Fix 43: Wiatr: trawa, zioła i paprocie oraz liście drzew kołyszą się (fala przechodzi przez łąkę, cienie też się ruszają). Start gry w Ardei, jak w oryginale.

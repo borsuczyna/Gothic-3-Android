@@ -5,6 +5,7 @@
 #include <Tempest/Pixmap>
 
 #include <algorithm>
+#include <functional>
 #include <cstdio>
 #include <regex>
 
@@ -321,6 +322,211 @@ std::unique_ptr<World::GpuMesh> World::makeTree(const std::string& spt) {
     };
 
   auto gm = std::make_unique<GpuMesh>();
+
+  // The .spt of SpeedTree describes the tree as a recipe: size, then one block per level (trunk, limbs, twigs,
+  // leaf level) with length, radius and angle (each as "BezierSpline min max variance {...}"), the place of the
+  // children along the parent (first/last) and how many there are. The tree is grown from that recipe.
+  {
+    struct Range { float mn = 0, mx = 0; float at(float t) const { return mn+(mx-mn)*t; } };
+    struct Level { Range length, radius, angle; int radial = 6, segs = 4; float first = 0, last = 1, freq = 0; };
+    std::vector<Level> lv;
+    float size = 0, leafSize = 0;
+    auto d = vfs.read(n);
+    auto i32 = [&](size_t p) { int32_t v = 0; if(p+4<=d.size()) std::memcpy(&v,d.data()+p,4); return v; };
+    auto f32 = [&](size_t p) { float v = 0; if(p+4<=d.size()) std::memcpy(&v,d.data()+p,4); return v; };
+    auto tokenAt = [&](size_t p) { int32_t t = i32(p); return p+4<=d.size() && t>=1000 && t<=30000; };
+    auto spline = [&](const std::string& s) {
+      Range r;
+      std::sscanf(s.c_str(),"BezierSpline %f %f",&r.mn,&r.mx);
+      return r;
+      };
+    for(size_t p=0; p+4<=d.size(); ) {
+      if(!tokenAt(p)) { ++p; continue; }
+      const int32_t t = i32(p);
+      p += 4;
+      // a string: length + printable characters
+      const int32_t len = i32(p);
+      bool str = len>1 && len<5000 && p+4+size_t(len)<=d.size();
+      for(int32_t k=0; str && k<len; ++k) {
+        uint8_t c = d[p+4+size_t(k)];
+        str = (c>=32 && c<127) || c==9 || c==10 || c==13;
+        }
+      if(str) {
+        std::string v(reinterpret_cast<const char*>(d.data()+p+4),size_t(len));
+        p += 4+size_t(len);
+        if(t==6000) lv.emplace_back();            // the first parameter of a level
+        if(!lv.empty()) {
+          if(t==6004) lv.back().length = spline(v);
+          if(t==6005) lv.back().radius = spline(v);
+          if(t==6007) lv.back().angle  = spline(v);
+          }
+        continue;
+        }
+      // the value is 4, 1 or 0 bytes: whatever ends right before the next token
+      size_t sz = tokenAt(p+4) ? 4 : (tokenAt(p+1) ? 1 : (tokenAt(p) ? 0 : 4));
+      if(sz==4) {
+        if(t==2001) size = f32(p);
+        if(t==3000) leafSize = f32(p);
+        if(!lv.empty()) {
+          auto& l = lv.back();
+          if(t==6008) l.radial = i32(p);
+          if(t==6009) l.segs   = i32(p);
+          if(t==6010) l.first  = f32(p);
+          if(t==6011) l.last   = f32(p);
+          if(t==6012) l.freq   = f32(p);
+          }
+        }
+      p += sz;
+      }
+
+    if(size>10.f && size<20000.f && lv.size()>=2) {
+      // branches as tubes; the last level of the file holds the leaves, they hang on the level before it
+      const size_t leafHost = lv.size()-2;
+      struct Card { Float3 c; float s; };
+      std::vector<Card> cards;
+      std::vector<g3::Vertex> bv;
+      std::vector<uint32_t>   bi;
+      auto vtx = [&](const Float3& p, const Float3& nn, float u, float v) {
+        g3::Vertex o{};
+        o.pos[0]=p.x; o.pos[1]=p.y; o.pos[2]=p.z; o.nrm[0]=nn.x; o.nrm[1]=nn.y; o.nrm[2]=nn.z; o.uv[0]=u; o.uv[1]=v; o.ao=1;
+        bv.push_back(o);
+        };
+      const float gravity = 0.25f;   // branches bend down a little with their length
+      size_t budget = 30000;         // triangles of the wood
+      std::function<void(size_t,Float3,Float3,float,float)> grow;
+      grow = [&](size_t level, Float3 base, Float3 dir, float length, float radius) {
+        const Level& L = lv[level];
+        const int rad  = std::clamp(level==0 ? L.radial : std::min(L.radial,5), 3, 10);
+        const int segs = std::clamp(L.segs, 1, level==0 ? 6 : 3);
+        // a side vector for the rings
+        Float3 side = std::fabs(dir.y)<0.9f ? normalize(cross(dir,Float3{0,1,0})) : normalize(cross(dir,Float3{1,0,0}));
+        Float3 up2  = cross(side,dir);
+        auto pointAt = [&](float t) {
+          Float3 p = base + dir*(length*t);
+          if(level>0) p.y -= gravity*length*t*t*(1.f-std::fabs(dir.y));
+          return p;
+          };
+        if(bi.size()/3 < budget) {
+          const uint32_t b0 = uint32_t(bv.size());
+          for(int s=0; s<=segs; ++s) {
+            const float t = float(s)/float(segs);
+            const Float3 c = pointAt(t);
+            const float  r = radius*(1.f-0.75f*t);
+            for(int k=0; k<=rad; ++k) {
+              const float a = float(k)*6.2831853f/float(rad);
+              Float3 nn = side*std::cos(a) + up2*std::sin(a);
+              vtx(c+nn*r, nn, float(k)/float(rad)*std::max(1.f,std::round(radius/15.f)), length*t/200.f);
+              }
+            }
+          for(int s=0; s<segs; ++s)
+            for(int k=0; k<rad; ++k) {
+              uint32_t a = b0+uint32_t(s*(rad+1)+k), c = a+uint32_t(rad+1);
+              bi.insert(bi.end(),{a,c,a+1, a+1,c,c+1});
+              }
+          }
+        const Level& C = lv[std::min(level+1,lv.size()-1)];
+        if(level==leafHost) {
+          // leaves along this branch (the leaf level gives no count of its own on palms: a few anyway)
+          int nl = std::clamp(int(L.freq), 3, level==0 ? 14 : 4);
+          // conifers have big cards (whole twigs of needles): at most twice the branch they hang on
+          float ls = std::clamp(leafSize*size, 40.f, std::max(80.f,length*2.f));
+          for(int k=0; k<nl; ++k) {
+            float t = L.first+(L.last-L.first)*(float(k)+rnd())/float(nl);
+            cards.push_back({pointAt(std::clamp(t,0.f,1.f)), ls*(0.8f+0.4f*rnd())});
+            }
+          return;
+          }
+        // children: spread between first and last, turned around the parent by the golden angle
+        int nc = int(L.freq);
+        nc = std::clamp(nc, 0, level==0 ? 90 : 14);
+        float az = rnd()*6.2831853f;
+        for(int k=0; k<nc; ++k) {
+          float t   = L.first+(L.last-L.first)*(nc>1 ? float(k)/float(nc-1) : 0.5f);
+          t = std::clamp(t+(rnd()-0.5f)*0.04f,0.f,1.f);
+          az += 2.39996f;
+          // lower children stand out more (the angle range of the file), the higher ones point upwards
+          float ang = C.angle.at(1.f-t)*(0.85f+0.3f*rnd())*3.14159265f/180.f;
+          ang = std::clamp(ang, 0.f, 2.6f);
+          Float3 around = side*std::cos(az) + up2*std::sin(az);
+          Float3 cdir   = normalize(dir*std::cos(ang) + around*std::sin(ang));
+          float  clen   = C.length.at(rnd())*size*(level==0 ? 1.f-0.45f*t : 1.f-0.3f*t);
+          float  crad   = std::min(C.radius.at(0.25f)*size, radius*(1.f-0.75f*t)*0.8f);
+          if(clen<5.f) continue;
+          grow(level+1, pointAt(t), cdir, clen, std::max(crad,0.8f));
+          }
+        };
+      const float trunkLen = std::max(lv[0].length.mx,0.1f)*size;
+      Float3 lean = normalize(Float3{(rnd()-0.5f)*0.08f,1.f,(rnd()-0.5f)*0.08f});
+      grow(0, Float3{0,0,0}, lean, trunkLen, std::max(lv[0].radius.mx*size,4.f));
+
+      Part wood;
+      wood.first = 0; wood.count = uint32_t(bi.size()); wood.tex = barkTex;
+      gm->parts.push_back(wood);
+
+      // leaf cards: two crossed quads with a cluster of the atlas, at random turns
+      std::vector<std::array<float,4>> pick;
+      if(atlas!=nullptr)
+        for(int k=0; k<4 && !atlas->clusters.empty(); ++k)
+          pick.push_back(atlas->clusters[size_t(rnd()*float(atlas->clusters.size()))%atlas->clusters.size()]);
+      if(pick.empty())
+        pick.push_back({0.f,0.f,1.f,1.f});
+      if(cards.size()>700) {           // keep the crown affordable: drop cards evenly
+        std::vector<Card> kept;
+        const float step = float(cards.size())/700.f;
+        for(float f=0; size_t(f)<cards.size(); f+=step)
+          kept.push_back(cards[size_t(f)]);
+        cards.swap(kept);
+        }
+      const uint32_t leafFirst = uint32_t(bi.size());
+      float top = 0;
+      for(auto& c:cards) {
+        const auto& r = pick[size_t(rnd()*float(pick.size()))%pick.size()];
+        const float a0 = rnd()*3.14159f, tilt = (rnd()-0.5f)*0.8f;
+        for(int q=0; q<2; ++q) {
+          const float a = a0+float(q)*1.5707963f;
+          const Float3 ax{std::cos(a)*c.s*0.5f, 0, std::sin(a)*c.s*0.5f};
+          const Float3 ay{0, c.s*0.5f, 0};
+          const Float3 tl = ay*tilt;
+          // normals mostly up: the crown is lit as a whole instead of each card by its own side
+          const Float3 nn = normalize(Float3{-std::sin(a)*0.3f,1.f,std::cos(a)*0.3f});
+          const uint32_t b = uint32_t(bv.size());
+          vtx(c.c-ax-ay+tl, nn, r[0], r[3]);
+          vtx(c.c+ax-ay-tl, nn, r[2], r[3]);
+          vtx(c.c+ax+ay-tl, nn, r[2], r[1]);
+          vtx(c.c-ax+ay+tl, nn, r[0], r[1]);
+          bi.insert(bi.end(),{b,b+1,b+2, b,b+2,b+3});
+          }
+        top = std::max(top,c.c.y+c.s*0.5f);
+        }
+      if(leafTex!=nullptr && bi.size()>leafFirst) {
+        Part leavesPart;
+        leavesPart.first  = leafFirst;
+        leavesPart.count  = uint32_t(bi.size())-leafFirst;
+        leavesPart.tex    = leafTex;
+        leavesPart.cutoff = 0.5f;
+        leavesPart.sway   = 2;
+        gm->parts.push_back(leavesPart);
+        }
+      // bounds from the vertices
+      Float3 mn{1e9f,1e9f,1e9f}, mx{-1e9f,-1e9f,-1e9f};
+      for(auto& v:bv) {
+        mn = Float3{std::min(mn.x,v.pos[0]),std::min(mn.y,v.pos[1]),std::min(mn.z,v.pos[2])};
+        mx = Float3{std::max(mx.x,v.pos[0]),std::max(mx.y,v.pos[1]),std::max(mx.z,v.pos[2])};
+        }
+      if(!bv.empty() && !bi.empty()) {
+        gm->center = (mn+mx)*0.5f;
+        gm->radius = (mx-mn).length()*0.5f;
+        gm->vbo    = device.vbo(bv);
+        gm->ibo    = device.ibo(bi);
+        if(onLog)
+          onLog("tree " + n + ": " + std::to_string(lv.size()) + " levels, " + std::to_string(bi.size()/3) +
+                " triangles, " + std::to_string(cards.size()) + " leaf cards");
+        return gm;
+        }
+      gm->parts.clear();
+      }
+  }
+
   // trunk: a tapered cylinder, bark repeats around and every ~2 m up
   const int   seg   = 7;
   const float trunk = palm ? h*0.92f : (conifer ? h*0.85f : h*0.55f);

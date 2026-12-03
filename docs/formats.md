@@ -166,3 +166,13 @@ float skala XZ, float skala Y, u32 kolor (ARGB)`.
 Poziomy mip są zapisane od najmniejszego do największego: pełny obraz jest na końcu danych, a nie na początku.
 Odczyt od początku dawał przesunięty obraz (na górze widać było pomniejszone kopie) i śmieci zamiast mniejszych
 poziomów, co psuło atlasy tekstur roślin i dawało paski na teksturach oglądanych z daleka.
+
+## SpeedTree `.spt` (Speedtrees.pak)
+
+Strumień tokenów `i32` (1000–30000) z wartościami: napis (`i32` długość + znaki), 4, 1 albo 0 bajtów (rozmiar wynika
+z tego, gdzie zaczyna się następny token). `1000` „__IdvSpt_02_”, `2000` kora (.tga), `2001` rozmiar drzewa (cm),
+`2003` jego zmienność. Poziomy gałęzi (pień, konary, gałązki, poziom liści) zaczynają się od `6000`:
+`6004` długość, `6005` promień (ułamki rozmiaru), `6007` kąt od rodzica w stopniach, każde jako
+`BezierSpline min max wariancja { punkty }`; `6008` podział obwodu, `6009` podział długości, `6010`/`6011` od–do
+na rodzicu, gdzie wyrastają dzieci, `6012` ile ich jest. `3000` wielkość liści, `4003` tekstura liści,
+`14002` tekstura „frond”.
