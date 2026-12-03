@@ -1,0 +1,99 @@
+# Formaty plików Gothic 3 (Genome)
+
+Opis uzyskany przez analizę plików (wersja z Community Patchem). Wszystkie liczby little-endian.
+
+## `.pak` – archiwum G3V0
+
+Nagłówek (48 B):
+
+| Typ | Pole |
+|---|---|
+| u32 | version (0) |
+| char[4] | `G3V0` |
+| u32 | revision |
+| u32 | encryption |
+| u32 | compression |
+| u32 | reserved |
+| u64 | offset danych |
+| u64 | offset katalogu głównego |
+| u64 | rozmiar archiwum |
+
+Wpis (zaczynając od katalogu głównego):
+
+```
+u64 created, accessed, modified (FILETIME)
+u64 size (0)
+u32 attributes        // 0x10 = katalog
+katalog: str name, u32 folderCount, foldery..., u32 fileCount, pliki...
+plik:    u64 offset, u64 sizeStored, u64 sizeRaw,
+         u32 encryption, u32 compression (0 = brak, 2 = zlib),
+         str name (ścieżka względna), str sourcePath
+str = u32 długość (bez NUL), znaki + NUL (brak znaków gdy długość 0)
+```
+
+## GENOMFLE – kontener serializacji
+
+```
+char[8] "GENOMFLE", u16 version, u32 offset tablicy napisów, dane...
+tablica napisów: u32 0xDEADBEEF, u8 version, u32 count, count × (u16 len, znaki cp1252)
+```
+
+Blok właściwości (w danych):
+
+```
+u16 0x1E, u32 count,
+count × (u16 nameIdx, u16 typeIdx, u16 0x1E, u32 size, size bajtów)
+```
+
+Typy proste: `float`, `int`/`long` (4 B), `bool`/`char` (1 B), `short` (2 B),
+`bCString` i `b*ResourceString` (u16 indeks napisu), `bCVector` (3 × float),
+`bTPropertyContainer<enum …>` (u16 version + u32 wartość).
+
+Część plików `.tple` nie ma opakowania GENOMFLE i zaczyna się od `GENOMETP`
+(napisy zapisane bezpośrednio) – do opracowania.
+
+## `.xcmsh` – siatka statyczna (`eCResourceMeshComplex_PS`)
+
+Napisy zapisane bezpośrednio (u16 długość + znaki). Po nagłówku klasy i właściwościach
+(`BoundingBox`, `ResourcePriority`) lista submeshy. Każdy submesh:
+
+```
+u16, u32, bCBox (6 × float), u32 size, str material (.xshmat)
+u32 streamCount, strumienie:
+  u32 type, u16 1, u8 1, u32 count, dane
+```
+
+| type | zawartość | rozmiar elementu |
+|---|---|---|
+| 0 | indeksy (lista trójkątów) | u32 |
+| 1 | pozycje | 3 × float |
+| 3 | normalne | 3 × float |
+| 4 | nieznane | 4 B |
+| 5 | kolor wierzchołka (D3DCOLOR) | 4 B |
+| 12 | UV0 | 2 × float |
+| 64 | tangenty | 3 × float |
+
+Po strumieniach występują dodatkowe dane (prawdopodobnie LOD), jeszcze nieopisane.
+
+## `.xshmat` – materiał
+
+GENOMFLE z grafem węzłów: shader (`eCShaderDefault`, `eCShaderSkin` z rim lightingiem),
+samplery tekstur (`eCColorSrcSampler` – diffuse, normal, specular), cubemapy
+(`eCColorSrcCubeSampler`), stałe kolory, combinery. Węzły łączone przez GUID.
+
+## `.ximg` – tekstura
+
+```
+GENOMFLE, ..., "G3IMG", u16 2, u16,
+u32 width, u32 height, 4 × u32,
+char[4] fourCC (DXT1/DXT3/DXT5), u32, u32 dataSize, u32,
+dane DXT z mipmapami (od największej), jak w DDS
+```
+
+`dataSize` = floor(rozmiar mipa 0 × 4/3). Normal mapy w DXT5 w układzie „DXT5nm”
+(X w kanale alpha, Y w zielonym, Z do wyliczenia).
+
+## `stringtable.ini`
+
+UTF-16 LE, sekcje `[LocAdmin_Languages]`, `[LocAdmin_Strings]`. Każda wartość zawiera
+10 języków rozdzielonych `;;` (kolejność z klucza `Languages`, polski jest 8.).

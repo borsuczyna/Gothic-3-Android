@@ -1,0 +1,43 @@
+# Game data – never commit (see NOTICE.md)
+*.pak
+*.p0[0-9]
+*.xcmsh
+*.ximg
+*.xshmat
+*.tple
+*.lrtpl*
+*.xact
+*.xmot
+*.lrent
+*.sec
+*.wrl
+*.dds
+*.tga
+stringtable.ini
+out/
+extracted/
+gamedata/
+
+# Build
+build/
+build-*/
+cmake-build-*/
+.gradle/
+local.properties
+*.apk
+*.aab
+*.so
+*.o
+*.obj
+
+# Python
+__pycache__/
+*.pyc
+
+# IDE / OS
+.vs/
+.vscode/
+.idea/
+*.user
+.DS_Store
+Thumbs.db
