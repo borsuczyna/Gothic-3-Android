@@ -134,7 +134,9 @@ int main(int argc, char** argv) {
   g3::Vfs  vfs;
   fs::path data = findData(argc,argv,appDir);
   std::unique_ptr<World> world;
-  Float3 start{-58000.f, 4500.f, 41000.f};  // south of Geldern, looking north
+  // the beginning of the game: the square of Ardea where the orc raiders of the first fight stand
+  // (the centre of the Orc_GameStartRaider_* entities of G3_Myrtana_01_Ardea_NPC_01)
+  Float3 start{90780.f, 7200.f, -11020.f};
   if(data.empty()) {
     log("Gothic 3 Data folder not found. Put its path into ",(appDir/"g3path.txt").string(),
         " or copy the game to /storage/emulated/0/Gothic3 (the folder with Data inside).");
@@ -148,12 +150,6 @@ int main(int argc, char** argv) {
       world->onLog = [](const std::string& s){ log(s); };
       step = "loading the world";
       world->init();
-      // the game begins at Ardea, the fishing village on the coast
-      Float3 ardea;
-      if(world->locationCenter("ardea",ardea)) {
-        start = Float3{ardea.x,ardea.y+2000.f,ardea.z};
-        log("start: Ardea ",int(ardea.x),",",int(ardea.y),",",int(ardea.z));
-        }
       world->loadAll(start);
       auto& s = world->stats();
       log("world: ",s.sectors," sectors, ",s.objects," objects, ",s.meshes," meshes, ",s.textures," textures, ",

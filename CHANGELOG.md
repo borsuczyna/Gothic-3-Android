@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 44: Start gry na placu Ardei, tam gdzie stoją orkowie pierwszej walki (`Orc_GameStartRaider_*`), zamiast w środku wszystkich obiektów wioski.
 - Fix 43: Wiatr: trawa, zioła i paprocie oraz liście drzew kołyszą się (fala przechodzi przez łąkę, cienie też się ruszają). Start gry w Ardei, jak w oryginale.
 - Fix 42: Chmury bez prostych „szwów” (każda warstwa szumu obrócona); czarne obwódki trawy i liści usunięte (kolor krawędzi odzyskany z przezroczystości).
 - Fix 41: Chmury na niebie (przesuwają się) i odbite w wodzie; woda: zmarszczki kilku wielkości, błyski słońca, z góry przejrzysta i zielonkawa przy brzegu, w oddali głęboko niebieska.
