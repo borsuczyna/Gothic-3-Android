@@ -7,6 +7,7 @@
 #include <Tempest/Texture2d>
 #include <Tempest/VertexBuffer>
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -33,6 +34,8 @@ class World {
       size_t drawn = 0;
       };
     const Stats& stats() const { return st; }
+
+    std::function<void(const std::string&)> onLog;  // progress messages (the log file of the application)
 
   private:
     struct Part {

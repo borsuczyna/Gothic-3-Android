@@ -6,7 +6,9 @@
 #include <Tempest/AndroidApi>
 #endif
 
+#include <csignal>
 #include <cstdio>
+#include <exception>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -35,6 +37,36 @@ void log(const A&... a) {
     std::fprintf(logFile,"%s\n",s.c_str());
     std::fflush(logFile);
     }
+  }
+
+// what the program was doing, written to the log when it crashes
+const char* step = "start";
+
+void onCrash(int sig) {
+  if(logFile!=nullptr) {
+    std::fprintf(logFile,"CRASH: signal %d during: %s\n",sig,step);
+    std::fflush(logFile);
+    }
+  Log::e("crash: signal ",sig," during: ",step);
+  std::signal(sig,SIG_DFL);
+  std::raise(sig);
+  }
+
+void installCrashLog() {
+  for(int s:{SIGSEGV,SIGABRT,SIGBUS,SIGFPE,SIGILL})
+    std::signal(s,onCrash);
+  std::set_terminate([]{
+    if(logFile!=nullptr) {
+      std::fprintf(logFile,"CRASH: unhandled exception during: %s\n",step);
+      if(auto e = std::current_exception()) {
+        try { std::rethrow_exception(e); }
+        catch(const std::exception& ex) { std::fprintf(logFile,"  %s\n",ex.what()); }
+        catch(...) {}
+        }
+      std::fflush(logFile);
+      }
+    std::abort();
+    });
   }
 
 bool hasPaks(const fs::path& p) {
@@ -91,8 +123,10 @@ int main(int argc, char** argv) {
     logFile = f;
     }
 #endif
+  installCrashLog();
   log("Gothic-3-Android viewer, app folder: ",appDir.string());
 
+  step = "Vulkan device";
   VulkanApi api;
   Device    device(api);
   log("GPU: ",device.properties().name);
@@ -107,9 +141,12 @@ int main(int argc, char** argv) {
     } else {
     log("data: ",data.string());
     try {
+      step = "reading the archives";
       vfs.addDataFolder(data.string(),{"Projects_compiled","_compiledMesh","_compiledMaterial","_compiledImage"});
       log("archives: ",vfs.archives(),", files: ",vfs.files());
       world = std::make_unique<World>(device,vfs);
+      world->onLog = [](const std::string& s){ log(s); };
+      step = "loading the world";
       world->loadAround(Float3{-58000.f,3300.f,45500.f},16000.f);
       auto& s = world->stats();
       log("world: ",s.sectors," sectors, ",s.objects," objects, ",s.meshes," meshes, ",s.textures," textures, ",
@@ -121,6 +158,7 @@ int main(int argc, char** argv) {
       }
     }
 
+  step = "creating the window";
   Viewer viewer(device,world.get(),start);
   // G3_SHOT="file.png x y z yaw pitch": one frame into a file, then exit (tests)
   if(const char* shot = std::getenv("G3_SHOT")) {
@@ -133,6 +171,8 @@ int main(int argc, char** argv) {
       std::fclose(logFile);
     return 0;
     }
+  step = "rendering";
+  log("rendering");
   int ret = app.exec();
   if(logFile!=nullptr)
     std::fclose(logFile);

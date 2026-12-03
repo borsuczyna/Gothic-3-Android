@@ -118,6 +118,8 @@ void World::loadSector(const std::string& file, const Float3& center, float minD
   if(data.empty())
     return;
   auto objs = g3::loadSectorObjects(data);
+  if(onLog)
+    onLog("sector " + file + ": " + std::to_string(objs.size()) + " objects");
   ++st.sectors;
   for(auto& o:objs) {
     Float3 pos{o.m[12],o.m[13],o.m[14]};
