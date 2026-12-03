@@ -46,7 +46,8 @@ Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw
   sw.setZWriteEnabled(true);
   sw.setBlendSource(RenderState::BlendMode::SrcAlpha);
   sw.setBlendDest(RenderState::BlendMode::OneMinusSrcAlpha);
-  psoWater = device.pipeline(Topology::Triangles,sw,vs,fs);
+  auto wfs = device.shader(AppShader::water_frag_sprv.data,AppShader::water_frag_sprv.len);
+  psoWater = device.pipeline(Topology::Triangles,sw,vs,wfs);
 
   RenderState ss;
   ss.setCullFaceMode(RenderState::CullMode::NoCull);
@@ -73,7 +74,7 @@ Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw
   shadowMap = device.zbuffer(TextureFormat::Depth32F,kShadowRes,kShadowRes);
   for(auto& u:sceneUbo)
     u = device.ubo(SceneUbo{});
-  zbuffer = device.zbuffer(TextureFormat::Depth32F,uint32_t(std::max(1,w())),uint32_t(std::max(1,h())));
+  resizeBuffers();
   lastTick = Application::tickCount();
   }
 
@@ -296,6 +297,8 @@ void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
   s.params[0] = clock;
   s.params[1] = world!=nullptr ? 1.f : 0.f;
   s.params[2] = texel;
+  s.params[3] = kDrawDistance*1.5f;   // far plane (shader/water.frag)
+  s.camera[3] = 20.f;                 // near plane
   enc.setFramebuffer({},{shadowMap,1.f,Tempest::Preserve});
   if(world!=nullptr)
     world->drawShadow(enc,psoShadow,lvp,c,kShadowHalf*1.5f,*shadowUbo);
@@ -329,10 +332,15 @@ void Viewer::render() {
     // red screen: the game data was not found or could not be read (see log.txt)
     const Vec4 clear = world!=nullptr ? Vec4(0.62f,0.72f,0.85f,1) : Vec4(0.6f,0.1f,0.1f,1);
     enc.setFramebuffer({{swapchain[swapchain.currentImage()],clear,Tempest::Preserve}},
-                       {zbuffer,0.f,Tempest::Discard});
+                       {zbuffer,0.f,Tempest::Preserve});
     drawSky(enc,aspect);
     if(world!=nullptr)
-      world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[frame],shadowMap);
+      world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[frame],shadowMap,nullptr);
+    // the water reads the depth of the solid world: how deep it is, where the shore is
+    enc.setFramebuffer({{swapchain[swapchain.currentImage()],Tempest::Preserve,Tempest::Preserve}},
+                       {zbufferWater,0.f,Tempest::Discard});
+    if(world!=nullptr)
+      world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[frame],shadowMap,&zbuffer);
     drawControls(enc);
     }
     fence = device.submit(cmd);
@@ -342,7 +350,7 @@ void Viewer::render() {
   catch(const SwapchainSuboptimal&) {
     device.waitIdle();
     swapchain.reset();
-    zbuffer = device.zbuffer(TextureFormat::Depth32F,uint32_t(std::max(1,w())),uint32_t(std::max(1,h())));
+    resizeBuffers();
     }
   }
 
@@ -352,7 +360,8 @@ void Viewer::screenshot(const std::string& file, int width, int height, const Fl
   if(world!=nullptr)
     world->loadAll(camPos);
   auto color = device.attachment(TextureFormat::RGBA8,uint32_t(width),uint32_t(height));
-  auto depth = device.zbuffer(TextureFormat::Depth32F,uint32_t(width),uint32_t(height));
+  auto depth  = device.zbuffer(TextureFormat::Depth32F,uint32_t(width),uint32_t(height));
+  auto depthW = device.zbuffer(TextureFormat::Depth32F,uint32_t(width),uint32_t(height));
   const float aspect = float(width)/float(height);
   Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(1.0f,aspect,20.f,kDrawDistance*1.5f);
   CommandBuffer cmd;
@@ -362,19 +371,27 @@ void Viewer::screenshot(const std::string& file, int width, int height, const Fl
   shadowUbo = &sceneUbo[0];
   drawShadows(enc,scene);
   sceneUbo[0].update(&scene);
-  enc.setFramebuffer({{color,Vec4(0.62f,0.72f,0.85f,1),Tempest::Preserve}},{depth,0.f,Tempest::Discard});
+  enc.setFramebuffer({{color,Vec4(0.62f,0.72f,0.85f,1),Tempest::Preserve}},{depth,0.f,Tempest::Preserve});
   drawSky(enc,aspect);
   if(world!=nullptr)
-    world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[0],shadowMap);
+    world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[0],shadowMap,nullptr);
+  enc.setFramebuffer({{color,Tempest::Preserve,Tempest::Preserve}},{depthW,0.f,Tempest::Discard});
+  if(world!=nullptr)
+    world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[0],shadowMap,&depth);
   }
   device.submit(cmd).wait();
   device.readPixels(color).save(file.c_str());
   }
 
+void Viewer::resizeBuffers() {
+  zbuffer      = device.zbuffer(TextureFormat::Depth32F,uint32_t(std::max(1,w())),uint32_t(std::max(1,h())));
+  zbufferWater = device.zbuffer(TextureFormat::Depth32F,uint32_t(std::max(1,w())),uint32_t(std::max(1,h())));
+  }
+
 void Viewer::resizeEvent(SizeEvent& e) {
   device.waitIdle();
   swapchain.reset();
-  zbuffer = device.zbuffer(TextureFormat::Depth32F,uint32_t(std::max(1,w())),uint32_t(std::max(1,h())));
+  resizeBuffers();
   Window::resizeEvent(e);
   }
 

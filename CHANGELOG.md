@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 47: Woda zna głębokość dna (osobne przejście czytające głębię świata): przy brzegu przejrzysta i turkusowa, pas piany na granicy z lądem, miękka krawędź zamiast ostrych trójkątów piasku, głęboka dalej.
 - Fix 46: Drzewa budowane z przepisu SpeedTree (`.spt`): rozmiar, poziomy (pień, konary, gałązki, liście), długość, grubość i kąt gałęzi, ich rozmieszczenie i liczba; liście jako karty z atlasu na gałązkach. Dąb ma niski pień i rozłożyste konary, jodła piętra gałęzi, palma pióropusz liści.
 - Fix 45: Start przy stole Hamlara w Ardei, z kierunkiem patrzenia jak w grze; postać ląduje na powierzchni tuż pod punktem startu (lub pod wolną kamerą), a nie na najwyższej (dachy).
 - Fix 44: Start gry na placu Ardei, tam gdzie stoją orkowie pierwszej walki (`Orc_GameStartRaider_*`), zamiast w środku wszystkich obiektów wioski.

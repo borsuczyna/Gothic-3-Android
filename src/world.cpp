@@ -966,7 +966,7 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
 
 void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const RenderPipeline& waterPso,
                  const Mat4& viewProj, const Float3& camPos, float drawDistance,
-                 const UniformBuffer<SceneUbo>& scene, const ZBuffer& shadowMap) {
+                 const UniformBuffer<SceneUbo>& scene, const ZBuffer& shadowMap, const ZBuffer* sceneDepth) {
   static const Sampler shadowSampler = Sampler::nearest(ClampMode::ClampToEdge);
   // frustum planes from the combined matrix (row vectors: columns of the matrix)
   float planes[5][4];
@@ -1021,11 +1021,14 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
     ++st.drawn;
     }
   };
-  for(int pass=0; pass<2; ++pass) {
+  // one pass per call: the solid world, or (with the depth of the solid world) the water
+  for(int pass=(sceneDepth!=nullptr ? 1 : 0); pass<(sceneDepth!=nullptr ? 2 : 1); ++pass) {
     waterPass = pass==1;
     enc.setPipeline(waterPass ? waterPso : pso);
     enc.setBinding(2,scene);
     enc.setBinding(3,shadowMap,shadowSampler);
+    if(waterPass)
+      enc.setBinding(4,*sceneDepth,shadowSampler);
     for(auto& [k,c]:cells)
       if(c.loaded)
         drawList(c.instances,false);

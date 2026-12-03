@@ -8,11 +8,11 @@ if(NOT GLSLANGVALIDATOR)
 endif()
 
 set(SPRV "")
-foreach(SRC mesh.vert mesh.frag sky.vert sky.frag ui.vert ui.frag shadow.frag)
+foreach(SRC mesh.vert mesh.frag sky.vert sky.frag ui.vert ui.frag shadow.frag water.frag)
   set(OUT "${CMAKE_CURRENT_BINARY_DIR}/sprv/${SRC}.sprv")
   add_custom_command(
     OUTPUT  ${OUT}
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${SRC}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${SRC}" "${CMAKE_CURRENT_SOURCE_DIR}/common.glsl"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/sprv/"
     COMMAND ${GLSLANGVALIDATOR} -V "${CMAKE_CURRENT_SOURCE_DIR}/${SRC}" -o ${OUT})
   list(APPEND SPRV ${OUT})

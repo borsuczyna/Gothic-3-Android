@@ -48,6 +48,8 @@ class Viewer final : public Tempest::Window {
     World*                   world;
     Tempest::Swapchain       swapchain;
     Tempest::ZBuffer         zbuffer;
+    Tempest::ZBuffer         zbufferWater;   // depth of the water surfaces only (the solid depth is read)
+    void                     resizeBuffers();
     Tempest::RenderPipeline  pso;
     Tempest::RenderPipeline  psoWater;
     Tempest::RenderPipeline  psoSky;

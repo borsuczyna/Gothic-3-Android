@@ -46,7 +46,8 @@ class World {
 
     void draw(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& pso,
               const Tempest::RenderPipeline& water, const Mat4& viewProj, const Float3& camPos, float drawDistance,
-              const Tempest::UniformBuffer<SceneUbo>& scene, const Tempest::ZBuffer& shadowMap);
+              const Tempest::UniformBuffer<SceneUbo>& scene, const Tempest::ZBuffer& shadowMap,
+              const Tempest::ZBuffer* sceneDepth);   // nullptr: the solid world; else the water, over that depth
     // Depth of everything (but water, grass and the horizon) near 'center' as seen from the sun
     void drawShadow(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& pso,
                     const Mat4& lightViewProj, const Float3& center, float radius,
