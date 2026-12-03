@@ -38,6 +38,68 @@ World::World(Device& device, const g3::Vfs& vfs) : device(device), vfs(vfs) {
   leaves = solid(device,58,82,38);
   }
 
+// The leaf atlas ("composite map") of SpeedTree holds billboards of whole trees, branches and leaf clusters.
+// Its layout is not decoded, so the leaf clusters are found in the picture: connected opaque regions on a coarse
+// grid that are compact (filled, about square) and not too small.
+const World::LeafAtlas& World::leafAtlas(const std::string& name) {
+  auto key = g3::lowerName(name);
+  if(auto it = atlases.find(key); it!=atlases.end())
+    return it->second;
+  LeafAtlas& la = atlases[key];
+  const Texture2d* tex = texture(key);
+  if(tex==&white)
+    return la;
+  la.tex = tex;
+  try {
+    g3::Image img;
+    auto data = vfs.read(key + ".ximg");
+    if(!data.empty() && g3::loadImage(data,img)) {
+      MemReader rd(img.dds.data(),img.dds.size());
+      Pixmap    src(rd);
+      Pixmap    pm(src,TextureFormat::RGBA8);
+      const int W = int(pm.w()), H = int(pm.h()), G = 128, GH = std::max(1,G*H/W);
+      const auto* px = reinterpret_cast<const uint8_t*>(pm.data());
+      std::vector<uint8_t> grid(size_t(G*GH),0);
+      for(int y=0; y<H; ++y)
+        for(int x=0; x<W; ++x)
+          if(px[(size_t(y)*W+x)*4+3]>128)
+            grid[size_t((y*GH/H)*G+(x*G/W))] = 1;
+      std::vector<int> lab(grid.size(),-1);
+      std::deque<int>  q;
+      int id = 0;
+      for(int i=0; i<G*GH; ++i) {
+        if(!grid[size_t(i)] || lab[size_t(i)]>=0)
+          continue;
+        int x0=G, y0=GH, x1=0, y1=0, n=0;
+        q.push_back(i); lab[size_t(i)] = id;
+        while(!q.empty()) {
+          int c = q.front(); q.pop_front();
+          int cx = c%G, cy = c/G; ++n;
+          x0 = std::min(x0,cx); x1 = std::max(x1,cx+1); y0 = std::min(y0,cy); y1 = std::max(y1,cy+1);
+          const int nb[4][2] = {{1,0},{-1,0},{0,1},{0,-1}};
+          for(auto& d:nb) {
+            int nx = cx+d[0], ny = cy+d[1];
+            if(nx<0 || ny<0 || nx>=G || ny>=GH) continue;
+            int j = ny*G+nx;
+            if(grid[size_t(j)] && lab[size_t(j)]<0) { lab[size_t(j)] = id; q.push_back(j); }
+            }
+          }
+        ++id;
+        const int w = x1-x0, h = y1-y0;
+        const float fill = float(n)/float(w*h), aspect = float(w)/float(h);
+        if(w>=5 && h>=5 && fill>0.45f && aspect>0.5f && aspect<2.f)
+          la.clusters.push_back({float(x0)/G,float(y0)/GH,float(x1)/G,float(y1)/GH});
+        }
+      }
+    }
+  catch(const std::exception& e) {
+    Log::e("leaf atlas ",name,": ",e.what());
+    }
+  if(onLog)
+    onLog("leaf atlas " + key + ": " + std::to_string(la.clusters.size()) + " leaf clusters");
+  return la;
+  }
+
 // SpeedTree files (.spt) describe trees procedurally (the SpeedTree SDK builds branches and leaves at run time),
 // which is not reimplemented. A stand-in of the right size and kind is built instead: a trunk with the bark texture
 // of the tree and a crown of crossed leaf cards with the leaf atlas ("composite map") named in the .spt file.
@@ -76,8 +138,8 @@ std::unique_ptr<World::GpuMesh> World::makeTree(const std::string& spt) {
   }
   const Texture2d* barkTex = barkName.empty() ? &bark : texture(barkName);
   if(barkTex==&white) barkTex = &bark;
-  const Texture2d* leafTex = leafName.empty() ? nullptr : texture(leafName);
-  if(leafTex==&white) leafTex = nullptr;
+  const LeafAtlas* atlas   = leafName.empty() ? nullptr : &leafAtlas(leafName);
+  const Texture2d* leafTex = atlas!=nullptr ? atlas->tex : nullptr;
 
   uint32_t seed = 2166136261u;
   for(auto c:n) seed = (seed^uint8_t(c))*16777619u;
@@ -114,17 +176,23 @@ std::unique_ptr<World::GpuMesh> World::makeTree(const std::string& spt) {
   // crown
   const uint32_t crownFirst = uint32_t(ibo.size());
   if(leafTex!=nullptr) {
-    // crossed cards; each one shows a random quarter of the leaf atlas
+    // crossed cards; each one shows one leaf cluster of the atlas (2-3 per tree, so that a tree looks uniform)
+    std::vector<std::array<float,4>> pick;
+    for(int k=0; k<3 && !atlas->clusters.empty(); ++k)
+      pick.push_back(atlas->clusters[size_t(rnd()*float(atlas->clusters.size()))%atlas->clusters.size()]);
+    if(pick.empty())
+      pick.push_back({0.f,0.5f,0.5f,1.f});
     auto card = [&](float cx, float cy, float cz, float size, float yaw, float tilt) {
-      float u0 = rnd()<0.5f ? 0.f : 0.5f, v0 = rnd()<0.5f ? 0.f : 0.5f;
+      const auto& r = pick[size_t(rnd()*float(pick.size()))%pick.size()];
+      const float u0 = r[0], v0 = r[1], du = r[2]-r[0], dv = r[3]-r[1];
       for(int k=0; k<2; ++k) {
         float a  = yaw+float(k)*1.5707963f;
         float dx = std::cos(a)*size*0.5f, dz = std::sin(a)*size*0.5f;
         float dy = size*0.5f, ty = tilt*size*0.5f;
         float nx = -std::sin(a), nz = std::cos(a);
-        uint32_t b = vert(cx-dx,cy-dy+ty,cz-dz, nx*0.3f,1,nz*0.3f, u0,v0+0.5f);
-        vert(cx+dx,cy-dy-ty,cz+dz, nx*0.3f,1,nz*0.3f, u0+0.5f,v0+0.5f);
-        vert(cx+dx,cy+dy-ty,cz+dz, nx*0.3f,1,nz*0.3f, u0+0.5f,v0);
+        uint32_t b = vert(cx-dx,cy-dy+ty,cz-dz, nx*0.3f,1,nz*0.3f, u0,v0+dv);
+        vert(cx+dx,cy-dy-ty,cz+dz, nx*0.3f,1,nz*0.3f, u0+du,v0+dv);
+        vert(cx+dx,cy+dy-ty,cz+dz, nx*0.3f,1,nz*0.3f, u0+du,v0);
         vert(cx-dx,cy+dy+ty,cz-dz, nx*0.3f,1,nz*0.3f, u0,v0);
         ibo.insert(ibo.end(),{b,b+1,b+2, b,b+2,b+3});
         }

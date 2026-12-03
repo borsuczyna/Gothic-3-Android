@@ -7,6 +7,8 @@
 #include <Tempest/Texture2d>
 #include <Tempest/VertexBuffer>
 
+#include <array>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <string>
@@ -69,6 +71,10 @@ class World {
     const GpuMesh*            mesh(const std::string& name);
     const Tempest::Texture2d* texture(const std::string& name);
     std::unique_ptr<GpuMesh>  makeTree(const std::string& sptName);
+    // leaf atlas of SpeedTree: the texture and the rectangles (uv) of its leaf clusters
+    struct LeafAtlas { const Tempest::Texture2d* tex = nullptr; std::vector<std::array<float,4>> clusters; };
+    const LeafAtlas&          leafAtlas(const std::string& name);
+    std::unordered_map<std::string, LeafAtlas> atlases;
     Tempest::Texture2d        bark, leaves;
     struct Cell;
     void                      addObject(Cell& cell, const std::string& mesh, const float* m);
