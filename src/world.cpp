@@ -283,6 +283,8 @@ const Texture2d* World::texture(const std::string& name) {
       tex = std::make_unique<Texture2d>(device.texture(pm));
       if(img.cutout)
         cutoutTextures.insert(key);
+      if(img.alphaHint)
+        alphaTextures.insert(key);
       ++st.textures;
       }
     }
@@ -367,8 +369,9 @@ const World::GpuMesh* World::mesh(const std::string& name) {
         if(plant && !part.water) {
           // grass, herbs, ferns: always alpha tested; lit like the ground below them (normal up, no baked
           // occlusion), otherwise the thin cards come out black from the back side
-          if(part.cutoff<=0)
+          if(part.cutoff<=0 && alphaTextures.count(g3::lowerName(mt->second.texture)))
             part.cutoff = 0.5f;
+          part.uvScale = 1.f;   // the scale nodes of plant shaders feed detail maps, not the leaf atlas
           for(size_t v=base; v<vbo.size(); ++v) {
             vbo[v].nrm[0] = 0; vbo[v].nrm[1] = 1; vbo[v].nrm[2] = 0;
             vbo[v].ao     = 1;

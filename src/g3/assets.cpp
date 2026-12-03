@@ -170,7 +170,8 @@ bool g3::loadImage(const std::vector<uint8_t>& d, Image& out) {
         }
       transparent += cut ? 1 : 0;
       }
-    out.cutout = transparent*200>n;
+    // the alpha of DXT3/DXT5 is often gloss or height (city pavement): only a hint, used for plants
+    out.alphaHint = transparent*200>n;
     }
 
   // DDS header (124 bytes + magic), same layout as tools/ximg.py
