@@ -23,7 +23,7 @@ std::string lower(std::string s) {
 
 bool isAuxTexture(const std::string& n) {
   auto l = lower(n);
-  for(auto k:{"normal","specular","cubemap","_nm","_spec","detailmap"})
+  for(auto k:{"normal","specular","cubemap","_nm","_spec","detailmap","dirtmap"})
     if(l.find(k)!=std::string::npos)
       return true;
   return false;

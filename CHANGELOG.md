@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 28: Miękkie oświetlenie (zbocza odwrócone od słońca nie są czarne), uproszczony świat obniżony, żeby nie przebijał przez teren, mapa brudu miast nie jest już brana za drugą teksturę (białe place w Geldern).
 - Fix 27: Płynne przejścia terenu: materiały przejściowe mieszają dwie tekstury (np. ziemia leśna → trawa, żwir → trawa) według wagi zapisanej w wierzchołkach (`eCColorSrcVertexColor` + `eCColorSrcBlend`, kanał alpha strumienia typu 4); mapa detali pomijana przy wyborze tekstury.
 - Fix 26: Niebo z gradientem (horyzont w kolorze mgły, głęboki błękit w zenicie) i słońcem z poświatą zgodnym z kierunkiem oświetlenia; nakładające się warstwy wody nie prześwitują już trójkątami.
 - Fix 25: Gęstsze korony drzew (piętra gałęzi jodeł, więcej mniejszych kęp liści pod różnymi kątami), liście i płoty nie przerzedzają się w oddali.

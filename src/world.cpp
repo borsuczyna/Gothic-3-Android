@@ -541,7 +541,10 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
       visible = planes[k][0]*in.center.x+planes[k][1]*in.center.y+planes[k][2]*in.center.z+planes[k][3] > -in.radius;
     if(!visible)
       continue;
-    Mat4 mvp = in.model*viewProj;
+    Mat4 model = in.model;
+    if(isHorizon)
+      model.m[13] -= 600.f;   // the low detail world 6 m lower: it must not poke through the detailed terrain
+    Mat4 mvp = model*viewProj;
     std::memcpy(push.mvp,mvp.m,64);
     std::memcpy(push.model,in.model.m,64);
     for(auto& part:in.mesh->parts) {

@@ -38,10 +38,14 @@ void main() {
       discard;
     }
   vec3  n     = normalize(inNormal);
-  float light = max(dot(n, sunDir), 0.0);
+  // wrapped (half-Lambert) light: slopes turned away from the sun stay readable instead of black
+  float light = dot(n, sunDir) * 0.5 + 0.5;
+  light = light * light;
+  // a little more light from the sky above than from below
+  float sky   = 0.75 + 0.25 * n.y;
   // baked ambient occlusion of the game darkens corners; the textures of Gothic 3 are dark, lift them a bit
   float ao    = mix(0.45, 1.0, inAO);
-  vec3  color = tex.rgb * (ambient * ao + sunColor * light * mix(0.7, 1.0, inAO));
+  vec3  color = tex.rgb * (ambient * ao * sky + sunColor * light * mix(0.7, 1.0, inAO));
   color = pow(color * 1.15, vec3(0.9));
   outColor = vec4(mix(color, skyColor, inFog), 1.0);
   }
