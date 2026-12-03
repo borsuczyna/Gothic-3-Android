@@ -17,7 +17,7 @@ Format (G3V0), reverse-engineered from Strings.pak:
             str name (relative path), str sourcePath (original build path)
   str = u32 length (without NUL), then bytes + NUL (nothing if length 0)
 """
-import struct, sys, zlib, os, datetime, re
+import struct, sys, zlib, os, datetime, re, mmap
 
 DIR = 0x10
 
@@ -66,7 +66,8 @@ def read_entry(r, parent, out):
 
 
 def open_pak(path):
-    data = open(path, "rb").read()
+    with open(path, "rb") as f:  # memory-mapped: large archives are not loaded at once
+        data = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
     ver, magic, rev, enc, comp, _res, off_files, off_root, vol = \
         struct.unpack_from("<I4sIIIIQQQ", data, 0)
     if magic != b"G3V0":
@@ -77,7 +78,7 @@ def open_pak(path):
 
 
 def extract(data, e):
-    blob = data[e["offset"]:e["offset"] + e["stored"]]
+    blob = bytes(data[e["offset"]:e["offset"] + e["stored"]])
     if e["enc"]:
         raise NotImplementedError("encrypted entry")
     if e["comp"] == 2:

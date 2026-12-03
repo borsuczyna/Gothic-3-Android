@@ -6,9 +6,10 @@ Usage:
 
   FOLDER_OR_NODE: .node files, wildcards or folders (all .node files inside are used)
 
-  --meshes     folder with extracted .xcmsh files (searched recursively, e.g. your "meshout")
-  --materials  folder with extracted .xshmat files (optional, for textures)
-  --images     folder with extracted .ximg files (optional, needs Pillow for textures)
+  --meshes     _compiledMesh.pak and/or folders with extracted .xcmsh files
+  --materials  _compiledMaterial.pak and/or folders with .xshmat (optional, for textures)
+  --images     _compiledImage.pak and/or folders with .ximg (optional, needs Pillow)
+  Archives are read directly, nothing has to be extracted.
   --area       optional XZ filter in game units: minX,minZ,maxX,maxZ
 
 The .glb opens in Blender (File > Import > glTF 2.0) or any glTF viewer.
@@ -18,26 +19,50 @@ import argparse, io, json, os, struct, sys
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import genomfle, g3node, xcmsh, ximg
+import genomfle, g3node, xcmsh, ximg, g3pak
 
 SCALE = 0.01  # Gothic 3 units are centimetres
 
 
-def index_dir(root, exts):
-    idx = {}
-    if not root:
-        return idx
-    for dp, _, fs in os.walk(root):
-        for f in fs:
-            base, ext = os.path.splitext(f)
-            if ext.lower() in exts:
-                idx[base.lower()] = os.path.join(dp, f)
-    return idx
+class Source:
+    """Resources from extracted folders and/or .pak archives, looked up by file name."""
+
+    def __init__(self, paths, exts):
+        self.idx = {}
+        for root in paths or []:
+            if os.path.isfile(root):  # .pak or patch archive (.p00, .p01, ...); later ones override
+                data, files = g3pak.open_pak(root)
+                for e in files:
+                    base, ext = os.path.splitext(os.path.basename(e['name']))
+                    if ext.lower() in exts:
+                        self.idx[base.lower()] = (data, e)
+            elif os.path.isdir(root):
+                for dp, _, fs in os.walk(root):
+                    for f in fs:
+                        base, ext = os.path.splitext(f)
+                        if ext.lower() in exts:
+                            self.idx[base.lower()] = os.path.join(dp, f)
+            else:
+                print(f'warning: {root} not found')
+
+    def __len__(self):
+        return len(self.idx)
+
+    def __contains__(self, key):
+        return key in self.idx
+
+    def get(self, key):
+        v = self.idx.get(key)
+        if v is None:
+            return None
+        if isinstance(v, tuple):
+            return g3pak.extract(*v)
+        return open(v, 'rb').read()
 
 
 def material_diffuse(path):
     """Return the diffuse texture name (without extension) of a .xshmat."""
-    d = open(path, 'rb').read()
+    d = path
     end, S = genomfle.strings(d)
     images, p = [], 14
     while p < end - 6:
@@ -81,16 +106,16 @@ def transform(m, x, y, z, w):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('nodes', nargs='+')
-    ap.add_argument('--meshes', required=True)
-    ap.add_argument('--materials')
-    ap.add_argument('--images')
+    ap.add_argument('--meshes', nargs='+', required=True, help='folders or .pak files')
+    ap.add_argument('--materials', nargs='+', help='folders or .pak files')
+    ap.add_argument('--images', nargs='+', help='folders or .pak files')
     ap.add_argument('--area')
     ap.add_argument('-o', '--out', default='world.glb')
     a = ap.parse_args()
 
-    meshes = index_dir(a.meshes, {'.xcmsh'})
-    mats = index_dir(a.materials, {'.xshmat'})
-    imgs = index_dir(a.images, {'.ximg'})
+    meshes = Source(a.meshes, {'.xcmsh'})
+    mats = Source(a.materials, {'.xshmat'})
+    imgs = Source(a.images, {'.ximg'})
     print(f'indexed {len(meshes)} meshes, {len(mats)} materials, {len(imgs)} images')
     area = [float(v) for v in a.area.split(',')] if a.area else None
 
@@ -102,7 +127,10 @@ def main():
             for dp, _, fs in os.walk(arg):
                 files += sorted(os.path.join(dp, f) for f in fs if f.lower().endswith('.node'))
         else:
-            files += sorted(glob.glob(arg, recursive=True)) or [arg]
+            found = sorted(glob.glob(arg, recursive=True))
+            if not found:
+                print(f'warning: {arg} not found, skipped')
+            files += found
 
     placed = []
     for f in files:
@@ -125,7 +153,7 @@ def main():
         key = os.path.splitext(name)[0].lower()
         if key not in cache:
             path = meshes.get(key)
-            if not path:
+            if path is None:
                 cache[key] = None; missing[name] += 0
             else:
                 try:
@@ -205,9 +233,9 @@ def main():
         png = None
         if mat in mats and imgs:
             try:
-                tex = material_diffuse(mats[mat])
+                tex = material_diffuse(mats.get(mat))
                 if tex and tex.lower() in imgs:
-                    png = texture_png(imgs[tex.lower()])
+                    png = texture_png(imgs.get(tex.lower()))
             except Exception as e:
                 print(f'  texture for {mat}: {e}')
         if png:

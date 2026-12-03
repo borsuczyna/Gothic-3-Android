@@ -16,7 +16,7 @@ BLOCK = {b'DXT1': 8, b'DXT3': 16, b'DXT5': 16}
 
 
 def read_ximg(path):
-    d = open(path, 'rb').read()
+    d = path if isinstance(path, (bytes, bytearray)) else open(path, 'rb').read()
     assert d[:8] == b'GENOMFLE', 'not GENOMFLE'
     p = d.find(b'G3IMG')
     assert p > 0, 'no G3IMG header'

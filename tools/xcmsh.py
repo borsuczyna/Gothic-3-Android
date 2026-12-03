@@ -34,7 +34,7 @@ class R:
 
 
 def read_mesh(path):
-    r = R(open(path, 'rb').read())
+    r = R(path if isinstance(path, (bytes, bytearray)) else open(path, 'rb').read())
     r.u('HBHB'); cls = r.str()
     assert cls == 'eCResourceMeshComplex_PS', cls
     r.u('HBHHI'); r.u('H')
