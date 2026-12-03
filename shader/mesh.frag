@@ -23,9 +23,10 @@ void main() {
     // water: dark blue-green, the texture of the material (if any) as ripples, a bit of sky towards the distance
     vec4  t     = texture(diffuse, inUV);
     float rip   = dot(t.rgb, vec3(0.333));
-    vec3  deep  = vec3(0.10, 0.22, 0.26);
-    vec3  color = mix(deep, skyColor, 0.25 + 0.5*inFog) + (rip - 0.5) * 0.08;
-    outColor = vec4(color, 0.82);
+    vec3  deep  = vec3(0.05, 0.13, 0.20);   // dark blue of the lakes of Myrtana
+    vec3  color = mix(deep, skyColor, 0.12 + 0.45*inFog) + (rip - 0.5) * 0.10;
+    // only a hint of the ground below the surface, opaque further away
+    outColor = vec4(color, mix(0.90, 1.0, inFog));
     return;
     }
   vec4 tex = texture(diffuse, inUV);

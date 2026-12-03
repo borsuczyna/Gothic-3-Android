@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 32: Woda ciemniejsza i prawie nieprzezroczysta; zioła (atlas tekstur) tymczasowo ukryte.
 - Fix 31: Przezroczystość tekstur DXT3/DXT5 brana pod uwagę tylko dla roślin (bruk w Geldern miał dziury), rośliny bez skali UV.
 - Fix 30: Roślinność rysowana jako ciemne, pełne prostokąty: wykrywanie przezroczystości tekstur DXT3/DXT5, obowiązkowy test alfa dla roślin oraz oświetlenie roślin jak podłoża (normalna w górę, bez zapieczonego cienia).
 - Fix 29: Roślinność komórek świata (`eCVegetation_PS`: trawa, zioła, paprocie, poszycie, gałązki, kamyki – ok. 1 400 na komórkę) rysowana do 60 m od kamery; cieplejsze słońce, żywsze kolory i większy kontrast jak w grze.
