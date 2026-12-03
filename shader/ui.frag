@@ -15,7 +15,7 @@ float segment(vec2 p, vec2 a, vec2 b) {
   return length(pa - ba * h);
   }
 
-// kinds: 0 stick base, 1 stick knob, 2 jump, 3 run, 4 walk/fly
+// kinds: 0 stick base, 1 stick knob, 2 jump, 3 run, 4 walk/fly, 5 time, 20..29 digits
 void main() {
   vec2  p    = inP;
   float r    = length(p);
@@ -30,6 +30,25 @@ void main() {
     }
   else if(kind == 1) {
     a = 1.0 - smoothstep(0.9 - px, 0.9, r);
+    }
+  else if(kind >= 20) {
+    // a digit of seven segments (frames per second, the hour)
+    int   dg = kind - 20;
+    int   m  = dg==0 ? 0x3F : dg==1 ? 0x06 : dg==2 ? 0x5B : dg==3 ? 0x4F : dg==4 ? 0x66 :
+               dg==5 ? 0x6D : dg==6 ? 0x7D : dg==7 ? 0x07 : dg==8 ? 0x7F : 0x6F;
+    vec2  q  = vec2(p.x, -p.y);
+    float d  = 1e3;
+    if((m & 0x01) != 0) d = min(d, segment(q, vec2(-0.4, 0.8), vec2(0.4, 0.8)));
+    if((m & 0x02) != 0) d = min(d, segment(q, vec2(0.45, 0.75), vec2(0.45, 0.05)));
+    if((m & 0x04) != 0) d = min(d, segment(q, vec2(0.45, -0.05), vec2(0.45, -0.75)));
+    if((m & 0x08) != 0) d = min(d, segment(q, vec2(-0.4, -0.8), vec2(0.4, -0.8)));
+    if((m & 0x10) != 0) d = min(d, segment(q, vec2(-0.45, -0.05), vec2(-0.45, -0.75)));
+    if((m & 0x20) != 0) d = min(d, segment(q, vec2(-0.45, 0.75), vec2(-0.45, 0.05)));
+    if((m & 0x40) != 0) d = min(d, segment(q, vec2(-0.4, 0.0), vec2(0.4, 0.0)));
+    float sym = 1.0 - smoothstep(0.10 - px, 0.10, d);
+    float sh  = 1.0 - smoothstep(0.18 - px, 0.24, d);        // dark outline: readable on the sky
+    col = mix(vec3(0.05), vec3(0.95, 0.93, 0.85), sym);
+    a   = max(sym, sh * 0.6);
     }
   else {
     // round button: dark disc, a light ring, the symbol
@@ -46,6 +65,9 @@ void main() {
         float o = float(i) * 0.36 - 0.25;
         d = min(d, min(segment(q, vec2(o - 0.12, 0.35), vec2(o + 0.18, 0.0)), segment(q, vec2(o + 0.18, 0.0), vec2(o - 0.12, -0.35))));
         }
+      }
+    else if(kind == 5) {     // time: a clock
+      d = min(abs(length(q) - 0.45), min(segment(q, vec2(0.0), vec2(0.0, 0.32)), segment(q, vec2(0.0), vec2(0.22, -0.1))));
       }
     else {                   // walk/fly: arrows up and down
       d = min(segment(q, vec2(0.0, -0.45), vec2(0.0, 0.45)),

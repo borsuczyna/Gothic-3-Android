@@ -5,13 +5,18 @@ layout(binding = 2, std140) uniform Scene {
   vec4 camera;     // xyz: camera position, w: near plane
   vec4 sun;        // xyz: direction to the sun
   vec4 params;     // x: time (s), y: 1 = shadows on, z: size of a texel of the shadow map (world units), w: far plane
+  vec4 sunColor;   // colour of the light of the sun (by day) or the moon (at night)
+  vec4 ambient;
+  vec4 horizon;    // rgb: sky at the horizon (also the fog), w: 1 by day, 0 at night
+  vec4 zenith;
   } scene;
 layout(binding = 3) uniform sampler2D shadowMap;
 
-const vec3 sunDir   = normalize(vec3(0.4, 0.8, 0.3));
-const vec3 sunColor = vec3(1.20, 1.06, 0.88);   // warm sun of a summer day, as in the game
-const vec3 ambient  = vec3(0.46, 0.50, 0.56);
-const vec3 skyColor = vec3(0.62, 0.72, 0.85);
+// the time of day comes from the program (src/viewer.cpp, lighting)
+#define sunDir   normalize(scene.sun.xyz)
+#define sunColor scene.sunColor.rgb
+#define ambient  scene.ambient.rgb
+#define skyColor scene.horizon.rgb
 
 // 1 = in the sun, 0 = in the shadow (2x2 samples, faded out at the border of the shadow map)
 float sunShadow(vec3 world, vec3 n) {
@@ -60,18 +65,18 @@ float cloudCover(vec3 d, float time) {
   float n = fbm(p);
   return smoothstep(0.45, 0.80, n) * smoothstep(0.02, 0.25, d.y);
   }
-vec3 withClouds(vec3 sky, vec3 d, vec3 sunD, float time) {
+vec3 withClouds(vec3 sky, vec3 d, vec3 sunD, float time, vec3 tint, float day) {
   if(d.y <= 0.0)
     return sky;
   float c  = cloudCover(d, time);
   float lit = 0.75 + 0.25 * max(dot(d, sunD), 0.0);
-  vec3  col = mix(vec3(0.70, 0.73, 0.78), vec3(1.0, 0.98, 0.95), lit);
-  return mix(sky, col, c * 0.9);
+  vec3  col = mix(vec3(0.70, 0.73, 0.78), vec3(1.0, 0.98, 0.95), lit) * mix(vec3(0.10, 0.12, 0.18), tint, day);
+  return mix(sky, col, c * mix(0.6, 0.9, day));
   }
 
 vec3 skyAt(vec3 d) {
   float h = clamp(d.y, 0.0, 1.0);
-  vec3  c = mix(skyColor, vec3(0.24, 0.42, 0.74), pow(h, 0.55));
-  return withClouds(c, d, sunDir, scene.params.x);
+  vec3  c = mix(skyColor, scene.zenith.rgb, pow(h, 0.55));
+  return withClouds(c, d, sunDir, scene.params.x, normalize(sunColor + 0.001) * 1.6, scene.horizon.w);
   }
 

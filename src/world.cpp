@@ -427,9 +427,9 @@ std::unique_ptr<World::GpuMesh> World::makeTree(const std::string& spt) {
         const Level& C = lv[std::min(level+1,lv.size()-1)];
         if(level==leafHost) {
           // leaves along this branch (the leaf level gives no count of its own on palms: a few anyway)
-          int nl = std::clamp(int(L.freq), 3, level==0 ? 14 : 4);
+          int nl = std::clamp(int(L.freq), 2, level==0 ? 14 : 2);
           // conifers have big cards (whole twigs of needles): at most twice the branch they hang on
-          float ls = std::clamp(leafSize*size, 40.f, std::max(80.f,length*2.f));
+          float ls = std::clamp(leafSize*size, 40.f, std::max(70.f,length*1.6f));
           for(int k=0; k<nl; ++k) {
             float t = L.first+(L.last-L.first)*(float(k)+rnd())/float(nl);
             cards.push_back({pointAt(std::clamp(t,0.f,1.f)), ls*(0.8f+0.4f*rnd())});
@@ -470,9 +470,9 @@ std::unique_ptr<World::GpuMesh> World::makeTree(const std::string& spt) {
           pick.push_back(atlas->clusters[size_t(rnd()*float(atlas->clusters.size()))%atlas->clusters.size()]);
       if(pick.empty())
         pick.push_back({0.f,0.f,1.f,1.f});
-      if(cards.size()>700) {           // keep the crown affordable: drop cards evenly
+      if(cards.size()>420) {           // keep the crown light and affordable: drop cards evenly
         std::vector<Card> kept;
-        const float step = float(cards.size())/700.f;
+        const float step = float(cards.size())/420.f;
         for(float f=0; size_t(f)<cards.size(); f+=step)
           kept.push_back(cards[size_t(f)]);
         cards.swap(kept);

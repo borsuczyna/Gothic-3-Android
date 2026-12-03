@@ -58,6 +58,16 @@ class Viewer final : public Tempest::Window {
     Tempest::ZBuffer         shadowMap;
     std::array<Tempest::UniformBuffer<SceneUbo>,MaxFramesInFlight> sceneUbo;
     float                    clock = 0;   // seconds, for the waves
+    float                    hour  = 9.f; // time of day (0..24): one hour of the game per minute
+    float                    fps = 0, fpsTime = 0;
+    int                      fpsFrames = 0;
+    uint64_t                 lastFpsLog = 0;
+    struct Light {
+      Float3 sun, light;        // direction to the sun; to the light (the sun, or the moon at night)
+      float  sunColor[3], ambient[3], horizon[3], zenith[3];
+      float  day = 1;
+      };
+    Light                    lighting() const;
     // the shadow pass around the hero (walking) or the camera; fills the matrix and the camera of 'scene'
     void drawShadows(Tempest::Encoder<Tempest::CommandBuffer>& enc, SceneUbo& scene);
     const Tempest::UniformBuffer<SceneUbo>* shadowUbo = nullptr;   // the buffer of the frame being recorded
@@ -66,7 +76,7 @@ class Viewer final : public Tempest::Window {
     void drawControls(Tempest::Encoder<Tempest::CommandBuffer>& enc);
 
     // touch controls (as in OpenGothic): a stick at the bottom left, buttons at the bottom right
-    enum Button { BtnNone=-1, BtnJump=0, BtnRun=1, BtnMode=2, BtnCount=3 };
+    enum Button { BtnNone=-1, BtnJump=0, BtnRun=1, BtnMode=2, BtnTime=3, BtnCount=4 };
     float  stickRadius() const;
     Float3 stickHome() const;                 // x, y: centre of the stick at rest
     Float3 buttonPos(int b) const;            // x, y: centre, z: radius

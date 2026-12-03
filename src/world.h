@@ -28,7 +28,11 @@ struct SceneUbo {
   float shadowVP[16];
   float camera[4];
   float sun[4];
-  float params[4];   // time, shadows on, texel size of the shadow map
+  float params[4];   // time, shadows on, texel size of the shadow map, far plane
+  float sunColor[4];
+  float ambient[4];
+  float horizon[4];  // w: 1 by day, 0 at night
+  float zenith[4];
   };
 
 // GPU side of the loaded part of the world: unique meshes, their textures and the placed instances.

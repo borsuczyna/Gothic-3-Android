@@ -4,16 +4,17 @@ layout(push_constant, std140) uniform Push {
   vec4 right;
   vec4 up;
   vec4 fwd;
-  vec4 sun;
+  vec4 sun;       // xyz: direction to the sun (below the horizon at night), w: time (s)
+  vec4 horizon;   // rgb, w: 1 by day, 0 at night
+  vec4 zenith;
+  vec4 sunColor;
   } push;
 
 layout(location = 0) in vec3 inDir;
 layout(location = 0) out vec4 outColor;
 
 // the horizon colour is the colour of the fog of the world (shader/mesh.frag)
-const vec3 horizon = vec3(0.62, 0.72, 0.85);
-const vec3 zenith  = vec3(0.24, 0.42, 0.74);
-const vec3 ground  = vec3(0.50, 0.56, 0.62);
+
 
 
 // clouds: value noise layered (fbm) on a plane high above, drifting with the time
@@ -40,21 +41,35 @@ float cloudCover(vec3 d, float time) {
   float n = fbm(p);
   return smoothstep(0.45, 0.80, n) * smoothstep(0.02, 0.25, d.y);
   }
-vec3 withClouds(vec3 sky, vec3 d, vec3 sunD, float time) {
+vec3 withClouds(vec3 sky, vec3 d, vec3 sunD, float time, vec3 tint, float day) {
   if(d.y <= 0.0)
     return sky;
   float c  = cloudCover(d, time);
   float lit = 0.75 + 0.25 * max(dot(d, sunD), 0.0);
-  vec3  col = mix(vec3(0.70, 0.73, 0.78), vec3(1.0, 0.98, 0.95), lit);
-  return mix(sky, col, c * 0.9);
+  vec3  col = mix(vec3(0.70, 0.73, 0.78), vec3(1.0, 0.98, 0.95), lit) * mix(vec3(0.10, 0.12, 0.18), tint, day);
+  return mix(sky, col, c * mix(0.6, 0.9, day));
   }
 
 void main() {
-  vec3  d = normalize(inDir);
-  float h = d.y;
-  vec3  c = h > 0.0 ? mix(horizon, zenith, pow(clamp(h, 0.0, 1.0), 0.55)) : mix(horizon, ground, clamp(-h * 4.0, 0.0, 1.0));
-  float s = max(dot(d, normalize(push.sun.xyz)), 0.0);
-  c += vec3(1.0, 0.9, 0.7) * (pow(s, 900.0) * 4.0 + pow(s, 24.0) * 0.25);   // sun disc and glow
-  c  = withClouds(c, d, normalize(push.sun.xyz), push.sun.w);
+  vec3  d   = normalize(inDir);
+  float h   = d.y;
+  float day = push.horizon.w;
+  vec3  hor = push.horizon.rgb, zen = push.zenith.rgb;
+  vec3  ground = hor * 0.8;
+  vec3  c = h > 0.0 ? mix(hor, zen, pow(clamp(h, 0.0, 1.0), 0.55)) : mix(hor, ground, clamp(-h * 4.0, 0.0, 1.0));
+  vec3  sd = normalize(push.sun.xyz);
+  // the sun with its glow; the moon opposite to it at night
+  float s = max(dot(d, sd), 0.0);
+  c += push.sunColor.rgb * (pow(s, 900.0) * 4.0 + pow(s, 24.0) * 0.25) * smoothstep(-0.05, 0.05, sd.y);
+  float m = max(dot(d, -sd), 0.0);
+  c += vec3(0.85, 0.88, 0.95) * (smoothstep(0.9993, 0.9996, m) * 1.2 + pow(m, 60.0) * 0.06) * (1.0 - day);
+  // stars at night
+  if(h > 0.0 && day < 0.9) {
+    vec2  g  = d.xz / (h + 0.3) * 140.0;
+    vec2  id = floor(g);
+    float st = step(0.985, hash12(id)) * smoothstep(0.35, 0.0, length(fract(g) - 0.5));
+    c += vec3(0.9, 0.92, 1.0) * st * (1.0 - day) * smoothstep(0.0, 0.2, h);
+    }
+  c  = withClouds(c, d, sd, push.sun.w, normalize(push.sunColor.rgb + 0.001) * 1.6, day);
   outColor = vec4(c, 1.0);
   }

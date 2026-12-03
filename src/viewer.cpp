@@ -78,8 +78,34 @@ Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw
   lastTick = Application::tickCount();
   }
 
+// Colours of the light and the sky through the day: day, sunrise/sunset, night (the moon as light)
+Viewer::Light Viewer::lighting() const {
+  Light L;
+  // the sun goes up in the east (+x) at 6, highest at 12 (from the south), down in the west at 18
+  const float a = (hour-6.f)/12.f*3.14159265f;
+  L.sun = normalize(Float3{std::cos(a), std::sin(a)*0.95f, 0.35f});
+  const float e = L.sun.y;
+  auto mix3 = [](float* o, const float* x, const float* y, float t) { for(int i=0;i<3;++i) o[i] = x[i]+(y[i]-x[i])*t; };
+  auto sstep = [](float a0, float a1, float x) { float t = std::clamp((x-a0)/(a1-a0),0.f,1.f); return t*t*(3.f-2.f*t); };
+  const float daySun[3]  = {1.20f,1.06f,0.88f}, dayAmb[3]  = {0.46f,0.50f,0.56f}, dayHor[3]  = {0.62f,0.72f,0.85f}, dayZen[3]  = {0.24f,0.42f,0.74f};
+  const float setSun[3]  = {1.15f,0.60f,0.30f}, setAmb[3]  = {0.34f,0.30f,0.34f}, setHor[3]  = {0.88f,0.58f,0.40f}, setZen[3]  = {0.20f,0.28f,0.50f};
+  const float nightSun[3]= {0.20f,0.24f,0.36f}, nightAmb[3]= {0.09f,0.11f,0.17f}, nightHor[3]= {0.07f,0.09f,0.15f}, nightZen[3]= {0.01f,0.02f,0.06f};
+  float s1[3],a1[3],h1[3],z1[3];
+  const float tDay = sstep(0.02f,0.35f,e);          // sunset -> day
+  mix3(s1,setSun,daySun,tDay); mix3(a1,setAmb,dayAmb,tDay); mix3(h1,setHor,dayHor,tDay); mix3(z1,setZen,dayZen,tDay);
+  const float tNight = sstep(0.05f,-0.18f,e);       // sunset -> night
+  mix3(L.sunColor,s1,nightSun,tNight); mix3(L.ambient,a1,nightAmb,tNight);
+  mix3(L.horizon,h1,nightHor,tNight);  mix3(L.zenith,z1,nightZen,tNight);
+  L.day   = 1.f-tNight;
+  // the light: the sun while it is up, the moon (opposite) once it is down
+  L.light = e>-0.02f ? Float3{L.sun.x,std::max(e,0.08f),L.sun.z} : Float3{-L.sun.x,std::max(-e,0.15f),-L.sun.z};
+  L.light = normalize(L.light);
+  return L;
+  }
+
 void Viewer::drawSky(Encoder<CommandBuffer>& enc, float aspect) {
-  struct { float right[4], up[4], fwd[4], sun[4]; } push = {};
+  struct { float right[4], up[4], fwd[4], sun[4], horizon[4], zenith[4], sunColor[4]; } push = {};
+  static_assert(sizeof(push)<=128, "push constants");
   const float ty = std::tan(0.5f), tx = ty*aspect;   // vertical field of view: 1 radian (as in render)
   Float3 f = forward();
   Float3 r = normalize(cross(Float3{0,1,0},f));
@@ -87,8 +113,11 @@ void Viewer::drawSky(Encoder<CommandBuffer>& enc, float aspect) {
   push.right[0]=r.x*tx; push.right[1]=r.y*tx; push.right[2]=r.z*tx;
   push.up[0]=u.x*ty;    push.up[1]=u.y*ty;    push.up[2]=u.z*ty;
   push.fwd[0]=f.x;      push.fwd[1]=f.y;      push.fwd[2]=f.z;
-  push.sun[0]=0.4f;     push.sun[1]=0.8f;     push.sun[2]=0.3f;  // the sun of shader/mesh.frag
+  const Light L = lighting();
+  push.sun[0]=L.sun.x;  push.sun[1]=L.sun.y;  push.sun[2]=L.sun.z;
   push.sun[3]=clock;    // time: the clouds drift
+  for(int i=0; i<3; ++i) { push.horizon[i]=L.horizon[i]; push.zenith[i]=L.zenith[i]; push.sunColor[i]=L.sunColor[i]; }
+  push.horizon[3]=L.day;
   enc.setPipeline(psoSky);
   enc.setPushData(push);
   enc.draw(nullptr,0,3);
@@ -270,7 +299,8 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
   }
 
 void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
-  const Float3 sun = normalize(Float3{0.4f,0.8f,0.3f});   // the sun of shader/mesh.frag
+  const Light  L   = lighting();
+  const Float3 sun = L.light;                              // the sun, or the moon at night
   // centre: a bit ahead of the camera, so what is in front of it is covered
   const Float3 f = forward();
   Float3 c = (walk && placed) ? heroPos : camPos;
@@ -293,6 +323,10 @@ void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
   Mat4 lvp = rot*ortho;
   std::memcpy(s.shadowVP,lvp.m,64);
   s.sun[0] = sun.x; s.sun[1] = sun.y; s.sun[2] = sun.z;
+  for(int i=0; i<3; ++i) {
+    s.sunColor[i] = L.sunColor[i]; s.ambient[i] = L.ambient[i]; s.horizon[i] = L.horizon[i]; s.zenith[i] = L.zenith[i];
+    }
+  s.horizon[3] = L.day;
   s.camera[0] = camPos.x; s.camera[1] = camPos.y; s.camera[2] = camPos.z;
   s.params[0] = clock;
   s.params[1] = world!=nullptr ? 1.f : 0.f;
@@ -311,6 +345,22 @@ void Viewer::render() {
     lastTick = now;
     tick(dt);
     clock += dt;
+    // one hour of the game per real minute; the clock button runs it 60 times faster while held
+    bool fast = false;
+    for(auto& t:touches) fast |= (t.active && t.button==BtnTime);
+    hour = std::fmod(hour + dt*(fast ? 1.f : 1.f/60.f), 24.f);
+    ++fpsFrames;
+    fpsTime += dt;
+    if(fpsTime>=0.5f) {
+      fps = float(fpsFrames)/fpsTime;
+      fpsFrames = 0; fpsTime = 0;
+      }
+    if(world!=nullptr && world->onLog && now-lastFpsLog>10000) {
+      lastFpsLog = now;
+      char buf[96];
+      std::snprintf(buf,sizeof(buf),"fps %.0f, hour %.1f, drawn %zu",fps,hour,world->stats().drawn);
+      world->onLog(buf);
+      }
     if(world!=nullptr)
       world->update(camPos);   // streaming: at most one cell per frame
 
@@ -330,7 +380,8 @@ void Viewer::render() {
     drawShadows(enc,scene);
     sceneUbo[frame].update(&scene);
     // red screen: the game data was not found or could not be read (see log.txt)
-    const Vec4 clear = world!=nullptr ? Vec4(0.62f,0.72f,0.85f,1) : Vec4(0.6f,0.1f,0.1f,1);
+    const Light Lc = lighting();
+    const Vec4 clear = world!=nullptr ? Vec4(Lc.horizon[0],Lc.horizon[1],Lc.horizon[2],1) : Vec4(0.6f,0.1f,0.1f,1);
     enc.setFramebuffer({{swapchain[swapchain.currentImage()],clear,Tempest::Preserve}},
                        {zbuffer,0.f,Tempest::Preserve});
     drawSky(enc,aspect);
@@ -411,6 +462,7 @@ Float3 Viewer::buttonPos(int b) const {
     case BtnJump: return { W-r*1.7f, H-r*1.7f, r };
     case BtnRun:  return { W-r*1.7f, H-r*4.4f, r };
     case BtnMode: return { W-r*4.4f, H-r*1.7f, r };
+    case BtnTime: return { W-r*4.4f, H-r*4.4f, r };
     }
   return {};
   }
@@ -461,6 +513,18 @@ void Viewer::drawControls(Encoder<CommandBuffer>& enc) {
     const bool on = pressed || (b==BtnRun && runToggle) || (b==BtnMode && !walk);
     item(p.x,p.y,p.z,2+b,on,0.9f);
     }
+  // frames per second, top left, and the hour
+  {
+    const float ds = float(std::min(w(),h()))*0.022f;
+    auto number = [&](int v, int digits, float x, float y) {
+      for(int k=digits-1; k>=0; --k) {
+        item(x+float(k)*ds*1.3f,y,ds,20+v%10,false,0.9f);
+        v /= 10;
+        }
+      };
+    number(std::clamp(int(fps+0.5f),0,999),3,ds*2.f,ds*2.f);
+    number(int(hour)*100+int((hour-std::floor(hour))*60.f),4,ds*2.f,ds*4.6f);
+  }
   }
 
 void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
@@ -476,6 +540,8 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       runToggle = !runToggle;
       } else if(t.button==BtnMode) {
       setWalk(!walk);
+      } else if(t.button==BtnTime) {
+      // held: the time runs fast (see render)
       } else {
       t.move = e.x < w()/2;
       }
