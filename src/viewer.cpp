@@ -25,6 +25,12 @@ Viewer::Viewer(Device& device, World* world, const Float3& start)
   auto vs = device.shader(AppShader::mesh_vert_sprv.data,AppShader::mesh_vert_sprv.len);
   auto fs = device.shader(AppShader::mesh_frag_sprv.data,AppShader::mesh_frag_sprv.len);
   pso = device.pipeline(Topology::Triangles,st,vs,fs);
+  // water: translucent, tested against the depth but not written
+  RenderState sw = st;
+  sw.setZWriteEnabled(false);
+  sw.setBlendSource(RenderState::BlendMode::SrcAlpha);
+  sw.setBlendDest(RenderState::BlendMode::OneMinusSrcAlpha);
+  psoWater = device.pipeline(Topology::Triangles,sw,vs,fs);
   zbuffer = device.zbuffer(TextureFormat::Depth32F,uint32_t(std::max(1,w())),uint32_t(std::max(1,h())));
   lastTick = Application::tickCount();
   }
@@ -96,7 +102,7 @@ void Viewer::render() {
     enc.setFramebuffer({{swapchain[swapchain.currentImage()],clear,Tempest::Preserve}},
                        {zbuffer,0.f,Tempest::Discard});
     if(world!=nullptr)
-      world->draw(enc,pso,vp,camPos,kDrawDistance);
+      world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance);
     }
     fence = device.submit(cmd);
     device.present(swapchain);
@@ -122,7 +128,7 @@ void Viewer::screenshot(const std::string& file, int width, int height, const Fl
   auto enc = cmd.startEncoding(device);
   enc.setFramebuffer({{color,Vec4(0.62f,0.72f,0.85f,1),Tempest::Preserve}},{depth,0.f,Tempest::Discard});
   if(world!=nullptr)
-    world->draw(enc,pso,vp,camPos,kDrawDistance);
+    world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance);
   }
   device.submit(cmd).wait();
   device.readPixels(color).save(file.c_str());

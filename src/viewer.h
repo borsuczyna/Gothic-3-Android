@@ -47,6 +47,7 @@ class Viewer final : public Tempest::Window {
     Tempest::Swapchain       swapchain;
     Tempest::ZBuffer         zbuffer;
     Tempest::RenderPipeline  pso;
+    Tempest::RenderPipeline  psoWater;
     std::array<Tempest::CommandBuffer,MaxFramesInFlight> commands;
     std::array<Tempest::Fence,MaxFramesInFlight>         fences;
     uint8_t                  frame = 0;

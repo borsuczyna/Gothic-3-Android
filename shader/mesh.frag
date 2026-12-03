@@ -7,6 +7,7 @@ layout(location = 1) in vec2  inUV;
 layout(location = 2) in float inCutoff;
 layout(location = 3) in float inFog;
 layout(location = 4) in float inAO;
+layout(location = 5) in float inWater;
 
 layout(location = 0) out vec4 outColor;
 
@@ -16,6 +17,15 @@ const vec3 ambient  = vec3(0.58, 0.60, 0.66);
 const vec3 skyColor = vec3(0.62, 0.72, 0.85);
 
 void main() {
+  if(inWater > 0.5) {
+    // water: dark blue-green, the texture of the material (if any) as ripples, a bit of sky towards the distance
+    vec4  t     = texture(diffuse, inUV);
+    float rip   = dot(t.rgb, vec3(0.333));
+    vec3  deep  = vec3(0.10, 0.22, 0.26);
+    vec3  color = mix(deep, skyColor, 0.25 + 0.5*inFog) + (rip - 0.5) * 0.08;
+    outColor = vec4(color, 0.82);
+    return;
+    }
   vec4 tex = texture(diffuse, inUV);
   if(inCutoff > 0.0 && tex.a < inCutoff)
     discard;

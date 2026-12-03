@@ -33,7 +33,7 @@ class World {
     void loadAll(const Float3& camPos);
 
     void draw(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& pso,
-              const Mat4& viewProj, const Float3& camPos, float drawDistance);
+              const Tempest::RenderPipeline& water, const Mat4& viewProj, const Float3& camPos, float drawDistance);
 
     struct Stats {
       size_t sectors = 0, objects = 0, meshes = 0, textures = 0, cells = 0;
@@ -50,6 +50,7 @@ class World {
       const Tempest::Texture2d* tex   = nullptr;
       float                    cutoff  = 0;
       float                    uvScale = 1;
+      bool                     water   = false;  // drawn translucent, after everything else
       };
     struct GpuMesh {
       Tempest::VertexBuffer<g3::Vertex> vbo;
@@ -79,7 +80,7 @@ class World {
 
     std::unordered_map<std::string, std::unique_ptr<GpuMesh>>            meshes;
     std::unordered_map<std::string, std::unique_ptr<Tempest::Texture2d>> textures;
-    struct MaterialRef { std::string texture; float cutoff = 0; float uvScale = 1; };
+    struct MaterialRef { std::string texture; float cutoff = 0; float uvScale = 1; bool water = false; };
     std::unordered_map<std::string, MaterialRef> materials;
     std::unordered_set<std::string> cutoutTextures;
     // the world is a grid of 10000 x 10000 cells, named by their centre (G3_World_01_x-55000y0z45000_CStat.node)

@@ -16,7 +16,8 @@ namespace {
 
 struct Push {
   float mvp[16];
-  float model[16];   // unused cells of the game matrix: [3] = alpha cutoff, [7] = fog distance, [11] = uv scale
+  float model[16];   // unused cells of the game matrix: [3] = alpha cutoff, [7] = fog distance, [11] = uv scale,
+                     // [15] = 1 for water (the shader uses only the 3x3 part for normals)
   };
 static_assert(sizeof(Push)==128, "push constants must fit the 128 bytes every Vulkan device has");
 
@@ -25,7 +26,7 @@ static_assert(sizeof(Push)==128, "push constants must fit the 128 bytes every Vu
 World::World(Device& device, const g3::Vfs& vfs) : device(device), vfs(vfs) {
   Pixmap pm(1,1,TextureFormat::RGBA8);
   auto* px = reinterpret_cast<uint8_t*>(pm.data());
-  px[0] = px[1] = px[2] = 200; px[3] = 255;
+  px[0] = px[1] = px[2] = 128; px[3] = 255;
   white = device.texture(pm,false);
   }
 
@@ -97,11 +98,17 @@ const World::GpuMesh* World::mesh(const std::string& name) {
           auto md = vfs.read(mk);
           if(!md.empty())
             info = g3::loadMaterial(md);
-          mt = materials.emplace(mk,MaterialRef{info.diffuse,info.alphaCutoff,info.uvScale}).first;
+          // water: the shaders of water are not decoded, the name tells it (lakes, rivers, waterfalls)
+          const bool water = mk.find("water")!=std::string::npos || mk.find("ocean")!=std::string::npos ||
+                             mk.find("river")!=std::string::npos && mk.find("riverstone")==std::string::npos;
+          mt = materials.emplace(mk,MaterialRef{info.diffuse,info.alphaCutoff,info.uvScale,water}).first;
+          if(onLog && !water && (md.empty() || info.diffuse.empty() || !vfs.exists(g3::lowerName(info.diffuse)+".ximg")))
+            onLog("no texture: material " + mk + (md.empty() ? " (missing)" : " -> '" + info.diffuse + "'"));
           }
         part.tex     = texture(mt->second.texture);
         part.cutoff  = mt->second.cutoff;
         part.uvScale = mt->second.uvScale;
+        part.water   = mt->second.water;
         if(part.cutoff<=0 && cutoutTextures.count(g3::lowerName(mt->second.texture)))
           part.cutoff = 0.5f;
         gm->parts.push_back(part);
@@ -235,7 +242,8 @@ void World::loadAll(const Float3& cam) {
          st.missingMeshes," missing, ",st.badMeshes," unreadable");
   }
 
-void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const Mat4& viewProj, const Float3& camPos, float drawDistance) {
+void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const RenderPipeline& waterPso,
+                 const Mat4& viewProj, const Float3& camPos, float drawDistance) {
   // frustum planes from the combined matrix (row vectors: columns of the matrix)
   float planes[5][4];
   const float* m = viewProj.m;
@@ -252,9 +260,9 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const M
     for(auto& v:p) v /= l;
     }
 
-  enc.setPipeline(pso);
   Push push;
   st.drawn = 0;
+  bool waterPass = false;
   auto drawList = [&](const std::vector<Instance>& list, bool isHorizon) {
   for(auto& in:list) {
     const float dist = (in.center-camPos).length();
@@ -272,7 +280,10 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const M
     std::memcpy(push.mvp,mvp.m,64);
     std::memcpy(push.model,in.model.m,64);
     for(auto& part:in.mesh->parts) {
-      push.model[3] = part.cutoff;
+      if(part.water!=waterPass)
+        continue;
+      push.model[3]  = part.cutoff;
+      push.model[15] = part.water ? 1.f : 0.f;
       push.model[7] = drawDistance;
       push.model[11] = part.uvScale;
       enc.setBinding(0,*part.tex);
@@ -282,8 +293,12 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const M
     ++st.drawn;
     }
   };
-  for(auto& [k,c]:cells)
-    if(c.loaded)
-      drawList(c.instances,false);
-  drawList(horizon,true);
+  for(int pass=0; pass<2; ++pass) {
+    waterPass = pass==1;
+    enc.setPipeline(waterPass ? waterPso : pso);
+    for(auto& [k,c]:cells)
+      if(c.loaded)
+        drawList(c.instances,false);
+    drawList(horizon,true);
+    }
   }

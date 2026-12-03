@@ -1,15 +1,16 @@
 # Changelog
 
 ## NOWE
-1. Wczytywanie całego świata w trakcie lotu – można wylecieć poza Geldern
-2. Skala tekstur terenu z materiałów, teren i domy `.xlmsh` w Geldern
-3. Cieniowanie z gry (AO), jaśniejsze światło, przezroczyste tekstury roślin i sztandarów
-4. Launcher z kafelkiem gry i raportami awarii
-5. Aplikacja na Androida: przeglądarka świata (okolice Geldern) ze sterowaniem dotykowym
+1. Woda w jeziorach i rzekach
+2. Wczytywanie całego świata w trakcie lotu – można wylecieć poza Geldern
+3. Skala tekstur terenu z materiałów, teren i domy `.xlmsh` w Geldern
+4. Cieniowanie z gry (AO), jaśniejsze światło, przezroczyste tekstury roślin i sztandarów
+5. Launcher z kafelkiem gry i raportami awarii
 
 ## Historia
 
 ### 0.2.0 – cały świat
+- Fix 20: Woda (jeziora, rzeki, wodospady) rysowana jako półprzezroczysta powierzchnia po reszcie świata; brakujące tekstury szare zamiast białych; log wypisuje materiały bez tekstury.
 - Fix 19: Wczytywanie świata w trakcie lotu: komórki 10 000 × 10 000 wokół kamery doładowują się po jednej na klatkę, dalekie są zwalniane; obiekty miast i obozów przypisane do komórek; uproszczony świat rysowany tylko poza wczytanym obszarem.
 
 ### 0.1.0 – przeglądarka świata
