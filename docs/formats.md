@@ -97,3 +97,25 @@ dane DXT z mipmapami (od największej), jak w DDS
 
 UTF-16 LE, sekcje `[LocAdmin_Languages]`, `[LocAdmin_Strings]`. Każda wartość zawiera
 10 języków rozdzielonych `;;` (kolejność z klucza `Languages`, polski jest 8.).
+
+## Świat: `.wrl`, `.sec`, `.node`, `.lrent`
+
+Świat `G3_World_01` jest podzielony na sektory (katalogi z plikiem `.sec`):
+
+- **Statyczna geometria** (budynki, skały, teren): siatka komórek 10 000 × 10 000 jednostek w
+  `G3_World_01/SysDyn_{9A103CC2-…}/G3_World_01_x{X}y0z{Z}_CStat.node` (2177 komórek).
+- **Sektory lokacji** (`Myrtana/Geldern_City/...`): obiekty dynamiczne, przedmioty, strefy nawigacji
+  (`*_SHyb.node`) oraz NPC (`.lrent` + `.lrentdat`).
+- Oś Y jest pionowa. Geldern leży w okolicy X −63 000…−43 000, Z 36 000…50 000, Y ≈ 3 200…4 000.
+
+`.node` to drzewo encji w kontenerze GENOMFLE. Rekord encji (wersja 0x53) zawiera m.in.:
+
+```
+u16 0x53, u16 1, GUID (16 B), flagi,
+float4x4 macierz lokalna, float4x4 macierz świata (wiersze, translacja w ostatnim wierszu),
+bbox świata, bbox lokalny, bbox, 2 × sfera (środek + promień), ...,
+u16 1, u32 liczba zestawów właściwości, zestawy właściwości (jak w .tple)
+```
+
+Siatka obiektu jest w zestawie `eCVisualMeshStatic_PS` (`ResourceFileName`, np. `G3_Object_Torch_01.xcmsh`).
+Narzędzie `tools/g3node.py` wypisuje obiekty jako `siatka;16 wartości macierzy świata`.

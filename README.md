@@ -16,7 +16,7 @@ obecnie rozpracowywane są formaty plików gry.
 | Siatki statyczne | `.xcmsh` | ✅ geometria, UV, normalne |
 | Materiały | `.xshmat` | ✅ właściwości, ⏳ połączenia węzłów |
 | Tekstury | `.ximg` (DXT1/DXT5) | ✅ |
-| Świat / sektory | `.wrl`, `.sec`, `.lrent` | ⏳ następny krok |
+| Świat / sektory | `.node`, `.sec`, `.lrent` | ✅ pozycje obiektów, ⏳ NPC i podgląd |
 | Postacie, animacje | `.xact`, `.xmot` | ❌ |
 | Logika gry | (DLL oryginału) | ❌ do napisania od nowa |
 
@@ -32,6 +32,7 @@ python tools/g3pak.py Strings.pak out        # rozpakowanie do katalogu out
 python tools/genomfle.py plik.tple           # właściwości szablonu / materiału
 python tools/xcmsh.py model.xcmsh model.obj  # siatka -> OBJ
 python tools/ximg.py tekstura.ximg           # tekstura -> DDS (+ PNG z Pillow)
+python tools/g3node.py sektor.node           # obiekty sektora: siatka + macierz świata
 ```
 
 ## Plan
