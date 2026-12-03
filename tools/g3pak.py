@@ -17,7 +17,7 @@ Format (G3V0), reverse-engineered from Strings.pak:
             str name (relative path), str sourcePath (original build path)
   str = u32 length (without NUL), then bytes + NUL (nothing if length 0)
 """
-import struct, sys, zlib, os, datetime
+import struct, sys, zlib, os, datetime, re
 
 DIR = 0x10
 
@@ -90,8 +90,11 @@ def extract(data, e):
 
 def main():
     if len(sys.argv) < 2:
-        sys.exit("usage: g3pak.py file.pak [outdir]")
+        sys.exit("usage: g3pak.py file.pak [outdir] [regex filter]")
     data, files = open_pak(sys.argv[1])
+    if len(sys.argv) > 3:
+        rx = re.compile(sys.argv[3], re.I)
+        files = [e for e in files if rx.search(e["name"])]
     for e in files:
         c = {0: "raw", 2: "zlib"}.get(e["comp"], e["comp"])
         print(f"{e['raw']:>10}  {e['stored']:>9}  {c:<4}  {e['modified']:%Y-%m-%d}  {e['name']}")
