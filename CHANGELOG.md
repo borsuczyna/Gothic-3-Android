@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 25: Gęstsze korony drzew (piętra gałęzi jodeł, więcej mniejszych kęp liści pod różnymi kątami), liście i płoty nie przerzedzają się w oddali.
 - Fix 24: Karty liści pokazują pojedyncze kępy liści z atlasu SpeedTree (wykrywane automatycznie w obrazie atlasu), 2–3 rodzaje na drzewo.
 - Fix 23: Drzewa zastępcze z prawdziwą korą z pliku `.spt` i koroną z krzyżujących się kart liści (atlas „composite” z `.spt`, z przezroczystością); archiwum `Speedtrees` wczytywane razem z resztą danych.
 - Fix 22: Drzewa z komórek świata (`eCSpeedTree_PS`, pliki `.spt`): na razie proste zastępcze drzewa o rozmiarze i kształcie z nazwy gatunku (iglaste, liściaste, palmy, krzewy), bo SpeedTree buduje drzewa proceduralnie.

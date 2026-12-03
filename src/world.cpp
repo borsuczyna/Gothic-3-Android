@@ -198,15 +198,17 @@ std::unique_ptr<World::GpuMesh> World::makeTree(const std::string& spt) {
         }
       };
     if(conifer) {
-      const int layers = 7;
+      // whorls of branches: cards point outwards from the trunk and droop a little
+      const int layers = 12;
       for(int l=0; l<layers; ++l) {
         float t  = float(l)/float(layers-1);
-        float y  = h*(0.25f+0.7f*t);
-        float r  = h*0.22f*(1.f-t*0.85f);
-        int   nc = 5-l/2;
+        float y  = h*(0.2f+0.75f*t);
+        float r  = h*0.2f*(1.f-t*0.85f)+h*0.02f;
+        int   nc = 7-(l*5)/layers;
+        float a0 = rnd()*6.2831853f;
         for(int k=0; k<nc; ++k) {
-          float a = rnd()*6.2831853f;
-          card(std::cos(a)*r*0.6f,y,std::sin(a)*r*0.6f, r*1.4f+h*0.05f, a, 0.3f);
+          float a = a0+float(k)*6.2831853f/float(nc)+(rnd()-0.5f)*0.5f;
+          card(std::cos(a)*r*0.55f,y,std::sin(a)*r*0.55f, r*1.25f+h*0.05f, a, 0.25f+rnd()*0.3f);
           }
         }
       } else if(palm) {
@@ -216,10 +218,11 @@ std::unique_ptr<World::GpuMesh> World::makeTree(const std::string& spt) {
         }
       } else {
       const float cy = trunk+(h-trunk)*0.45f, ry = (h-trunk)*0.55f, rx = std::max(ry,h*0.3f);
-      for(int k=0; k<16; ++k) {
+      // many smaller clusters at random angles fill the crown without showing flat sheets
+      for(int k=0; k<28; ++k) {
         float a = rnd()*6.2831853f, r = std::sqrt(rnd());
-        float y = cy+(rnd()*2.f-1.f)*ry*0.8f;
-        card(std::cos(a)*rx*r*0.8f,y,std::sin(a)*rx*r*0.8f, rx*0.9f, rnd()*3.14f, 0.f);
+        float y = cy+(rnd()*2.f-1.f)*ry*0.75f;
+        card(std::cos(a)*rx*r*0.8f,y,std::sin(a)*rx*r*0.8f, rx*0.7f, rnd()*3.14f, (rnd()-0.5f)*1.0f);
         }
       }
     p.tex = leafTex;

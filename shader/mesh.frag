@@ -27,8 +27,12 @@ void main() {
     return;
     }
   vec4 tex = texture(diffuse, inUV);
-  if(inCutoff > 0.0 && tex.a < inCutoff)
-    discard;
+  if(inCutoff > 0.0) {
+    // smaller mip levels average the alpha away: leaves and fences would thin out in the distance
+    float lod = textureQueryLod(diffuse, inUV).x;
+    if(tex.a * (1.0 + max(lod, 0.0) * 0.3) < inCutoff)
+      discard;
+    }
   vec3  n     = normalize(inNormal);
   float light = max(dot(n, sunDir), 0.0);
   // baked ambient occlusion of the game darkens corners; the textures of Gothic 3 are dark, lift them a bit
