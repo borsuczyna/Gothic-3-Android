@@ -27,12 +27,36 @@ Viewer::Viewer(Device& device, World* world, const Float3& start)
   pso = device.pipeline(Topology::Triangles,st,vs,fs);
   // water: translucent, tested against the depth but not written
   RenderState sw = st;
-  sw.setZWriteEnabled(false);
+  // depth is written: where several water surfaces lie on top of each other only the first one is drawn
+  sw.setZWriteEnabled(true);
   sw.setBlendSource(RenderState::BlendMode::SrcAlpha);
   sw.setBlendDest(RenderState::BlendMode::OneMinusSrcAlpha);
   psoWater = device.pipeline(Topology::Triangles,sw,vs,fs);
+
+  RenderState ss;
+  ss.setCullFaceMode(RenderState::CullMode::NoCull);
+  ss.setZTestMode(RenderState::ZTestMode::Always);
+  ss.setZWriteEnabled(false);
+  auto svs = device.shader(AppShader::sky_vert_sprv.data,AppShader::sky_vert_sprv.len);
+  auto sfs = device.shader(AppShader::sky_frag_sprv.data,AppShader::sky_frag_sprv.len);
+  psoSky = device.pipeline(Topology::Triangles,ss,svs,sfs);
   zbuffer = device.zbuffer(TextureFormat::Depth32F,uint32_t(std::max(1,w())),uint32_t(std::max(1,h())));
   lastTick = Application::tickCount();
+  }
+
+void Viewer::drawSky(Encoder<CommandBuffer>& enc, float aspect) {
+  struct { float right[4], up[4], fwd[4], sun[4]; } push = {};
+  const float ty = std::tan(0.5f), tx = ty*aspect;   // vertical field of view: 1 radian (as in render)
+  Float3 f = forward();
+  Float3 r = normalize(cross(Float3{0,1,0},f));
+  Float3 u = cross(f,r);
+  push.right[0]=r.x*tx; push.right[1]=r.y*tx; push.right[2]=r.z*tx;
+  push.up[0]=u.x*ty;    push.up[1]=u.y*ty;    push.up[2]=u.z*ty;
+  push.fwd[0]=f.x;      push.fwd[1]=f.y;      push.fwd[2]=f.z;
+  push.sun[0]=0.4f;     push.sun[1]=0.8f;     push.sun[2]=0.3f;  // the sun of shader/mesh.frag
+  enc.setPipeline(psoSky);
+  enc.setPushData(push);
+  enc.draw(nullptr,0,3);
   }
 
 Viewer::~Viewer() {
@@ -101,6 +125,7 @@ void Viewer::render() {
     const Vec4 clear = world!=nullptr ? Vec4(0.62f,0.72f,0.85f,1) : Vec4(0.6f,0.1f,0.1f,1);
     enc.setFramebuffer({{swapchain[swapchain.currentImage()],clear,Tempest::Preserve}},
                        {zbuffer,0.f,Tempest::Discard});
+    drawSky(enc,aspect);
     if(world!=nullptr)
       world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance);
     }
@@ -127,6 +152,7 @@ void Viewer::screenshot(const std::string& file, int width, int height, const Fl
   {
   auto enc = cmd.startEncoding(device);
   enc.setFramebuffer({{color,Vec4(0.62f,0.72f,0.85f,1),Tempest::Preserve}},{depth,0.f,Tempest::Discard});
+  drawSky(enc,aspect);
   if(world!=nullptr)
     world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance);
   }

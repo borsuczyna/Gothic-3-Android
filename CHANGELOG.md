@@ -1,15 +1,16 @@
 # Changelog
 
 ## NOWE
-1. Przedmioty i bronie leżące w świecie, drzewa (na razie zastępcze)
-2. Woda w jeziorach i rzekach
-3. Wczytywanie całego świata w trakcie lotu – można wylecieć poza Geldern
-4. Skala tekstur terenu z materiałów, teren i domy `.xlmsh` w Geldern
-5. Cieniowanie z gry (AO), jaśniejsze światło, przezroczyste tekstury roślin i sztandarów
+1. Niebo ze słońcem, poprawiona woda
+2. Przedmioty i bronie leżące w świecie, drzewa (na razie zastępcze)
+3. Woda w jeziorach i rzekach
+4. Wczytywanie całego świata w trakcie lotu – można wylecieć poza Geldern
+5. Skala tekstur terenu z materiałów, teren i domy `.xlmsh` w Geldern
 
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 26: Niebo z gradientem (horyzont w kolorze mgły, głęboki błękit w zenicie) i słońcem z poświatą zgodnym z kierunkiem oświetlenia; nakładające się warstwy wody nie prześwitują już trójkątami.
 - Fix 25: Gęstsze korony drzew (piętra gałęzi jodeł, więcej mniejszych kęp liści pod różnymi kątami), liście i płoty nie przerzedzają się w oddali.
 - Fix 24: Karty liści pokazują pojedyncze kępy liści z atlasu SpeedTree (wykrywane automatycznie w obrazie atlasu), 2–3 rodzaje na drzewo.
 - Fix 23: Drzewa zastępcze z prawdziwą korą z pliku `.spt` i koroną z krzyżujących się kart liści (atlas „composite” z `.spt`, z przezroczystością); archiwum `Speedtrees` wczytywane razem z resztą danych.

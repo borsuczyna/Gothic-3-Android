@@ -48,6 +48,9 @@ class Viewer final : public Tempest::Window {
     Tempest::ZBuffer         zbuffer;
     Tempest::RenderPipeline  pso;
     Tempest::RenderPipeline  psoWater;
+    Tempest::RenderPipeline  psoSky;
+
+    void drawSky(Tempest::Encoder<Tempest::CommandBuffer>& enc, float aspect);
     std::array<Tempest::CommandBuffer,MaxFramesInFlight> commands;
     std::array<Tempest::Fence,MaxFramesInFlight>         fences;
     uint8_t                  frame = 0;
