@@ -1,22 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- The game files are read from the shared storage (e.g. /storage/emulated/0/Gothic3/Data):
-         Android 11 and newer: Settings > Apps > Gothic 3 > "All files access", older versions: storage permission -->
+    <!-- The game files are read from the shared storage, in the folder chosen in the launcher:
+         Android 11 and newer ask for "All files access", older versions for the storage permission -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-feature android:name="android.hardware.vulkan.level" android:version="0" android:required="true" />
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x00401000" android:required="true" />
-    <application android:label="Gothic 3" android:hasCode="false" android:allowBackup="false" android:largeHeap="true"
+    <application android:label="Gothic 3" android:hasCode="true" android:allowBackup="false" android:largeHeap="true"
         android:requestLegacyExternalStorage="true"
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
-        <activity android:name="android.app.NativeActivity" android:exported="true"
+        <!-- Access to the files, the choice of the game folder, the start -->
+        <activity android:name="org.gothic3.android.LauncherActivity" android:exported="true"
             android:screenOrientation="userLandscape"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode">
-            <meta-data android:name="android.app.lib_name" android:value="gothic3" />
+            android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+        <!-- The engine; a process of its own, so that it can be started again after it was closed -->
+        <activity android:name="android.app.NativeActivity" android:exported="false" android:process=":game"
+            android:screenOrientation="userLandscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode">
+            <meta-data android:name="android.app.lib_name" android:value="gothic3" />
         </activity>
     </application>
 </manifest>

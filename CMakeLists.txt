@@ -53,5 +53,6 @@ if(ANDROID)
     VERSION_CODE 1
     VERSION_NAME "0.1.0"
     CODE gothic3
-    MANIFEST android/AndroidManifest.xml)
+    MANIFEST android/AndroidManifest.xml
+    JAVA_DIRS android/java)
 endif()

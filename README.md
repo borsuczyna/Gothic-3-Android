@@ -31,9 +31,9 @@ prosto z archiwów `.pak` gry i pozwala swobodnie latać kamerą.
 Na PC to samo myszą oraz W/A/S/D, Q/E (dół/góra), Shift (szybciej).
 
 **Dane gry:** skopiuj na telefon folder `Data` z Gothic 3 (wystarczą `Projects_compiled.*`, `_compiledMesh.*`,
-`_compiledMaterial.*`, `_compiledImage.*`, razem z plikami `.p00`, `.p01`…) do `/storage/emulated/0/Gothic3/Data`.
-Inną ścieżkę można wpisać do pliku `g3path.txt` w folderze aplikacji. Na Androidzie 11+ trzeba włączyć
-*Ustawienia → Aplikacje → Gothic 3 → Uprawnienia → Dostęp do wszystkich plików*. Czerwony ekran = nie znaleziono danych;
+`_compiledMaterial.*`, `_compiledImage.*`, razem z plikami `.p00`, `.p01`…) w dowolne miejsce. Pierwszy ekran aplikacji
+prosi o dostęp do plików i pozwala wskazać folder gry albo jego folder `Data` (foldery z danymi oznaczone ★).
+Wybór zapisuje się w `g3path.txt` w folderze aplikacji. Czerwony ekran = nie znaleziono danych;
 log jest w `Download/Gothic3-log.txt`.
 
 **Budowanie w Termuxie** (z gotowym środowiskiem OpenGothic-Android): `./build-g3.sh` – za pierwszym razem pobiera Tempest
