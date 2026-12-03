@@ -154,6 +154,23 @@ bool g3::loadImage(const std::vector<uint8_t>& d, Image& out) {
         if(((bits>>(2*k))&3)==3) { ++transparent; break; }
       }
     out.cutout = transparent*200>n;   // more than 0.5% of the blocks
+    } else {
+    // DXT3: explicit 4-bit alpha; DXT5: two alpha end points. A block with a texel below half alpha is cut out
+    const bool     dxt5 = std::memcmp(out.fourcc,"DXT5",4)==0;
+    const uint8_t* b    = d.data()+data;
+    const size_t   n    = std::max(1u,(out.width+3)/4)*std::max(1u,(out.height+3)/4);
+    size_t transparent = 0;
+    for(size_t i=0; i<n; ++i, b+=16) {
+      bool cut = false;
+      if(dxt5) {
+        cut = std::min(b[0],b[1])<128;
+        } else {
+        for(int k=0; k<8 && !cut; ++k)
+          cut = (b[k]&0x0f)<8 || (b[k]>>4)<8;
+        }
+      transparent += cut ? 1 : 0;
+      }
+    out.cutout = transparent*200>n;
     }
 
   // DDS header (124 bytes + magic), same layout as tools/ximg.py

@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 30: Roślinność rysowana jako ciemne, pełne prostokąty: wykrywanie przezroczystości tekstur DXT3/DXT5, obowiązkowy test alfa dla roślin oraz oświetlenie roślin jak podłoża (normalna w górę, bez zapieczonego cienia).
 - Fix 29: Roślinność komórek świata (`eCVegetation_PS`: trawa, zioła, paprocie, poszycie, gałązki, kamyki – ok. 1 400 na komórkę) rysowana do 60 m od kamery; cieplejsze słońce, żywsze kolory i większy kontrast jak w grze.
 - Fix 28: Miękkie oświetlenie (zbocza odwrócone od słońca nie są czarne), uproszczony świat obniżony, żeby nie przebijał przez teren, mapa brudu miast nie jest już brana za drugą teksturę (białe place w Geldern).
 - Fix 27: Płynne przejścia terenu: materiały przejściowe mieszają dwie tekstury (np. ziemia leśna → trawa, żwir → trawa) według wagi zapisanej w wierzchołkach (`eCColorSrcVertexColor` + `eCColorSrcBlend`, kanał alpha strumienia typu 4); mapa detali pomijana przy wyborze tekstury.

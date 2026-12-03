@@ -324,6 +324,9 @@ const World::GpuMesh* World::mesh(const std::string& name) {
     } else {
     try {
       g3::Mesh m = g3::loadMesh(data);
+      const bool plant = key.find("_plant_")!=std::string::npos || key.find("_fern")!=std::string::npos ||
+                         key.find("grass")!=std::string::npos  || key.find("_herb")!=std::string::npos ||
+                         key.find("underbrush")!=std::string::npos || key.find("_bush")!=std::string::npos;
       std::vector<g3::Vertex> vbo;
       std::vector<uint32_t>   ibo;
       gm = std::make_unique<GpuMesh>();
@@ -361,6 +364,16 @@ const World::GpuMesh* World::mesh(const std::string& name) {
           }
         if(part.cutoff<=0 && cutoutTextures.count(g3::lowerName(mt->second.texture)))
           part.cutoff = 0.5f;
+        if(plant && !part.water) {
+          // grass, herbs, ferns: always alpha tested; lit like the ground below them (normal up, no baked
+          // occlusion), otherwise the thin cards come out black from the back side
+          if(part.cutoff<=0)
+            part.cutoff = 0.5f;
+          for(size_t v=base; v<vbo.size(); ++v) {
+            vbo[v].nrm[0] = 0; vbo[v].nrm[1] = 1; vbo[v].nrm[2] = 0;
+            vbo[v].ao     = 1;
+            }
+          }
         gm->parts.push_back(part);
         }
       if(vbo.empty() || ibo.empty()) {
