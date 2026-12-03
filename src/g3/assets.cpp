@@ -240,6 +240,11 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d) {
       uint16_t id = 0;
       if(pr.name=="ResourceFileName" && pr.u16(id) && id<S.size())
         mesh = S[id];
+      // trees: eCSpeedTree_PS, ResourceFilePath (bCSpeedTreeResourceString) = *.spt
+      if(pr.name=="ResourceFilePath" && pr.type=="bCSpeedTreeResourceString" && pr.u16(id) && id<S.size()) {
+        mesh   = S[id];
+        visual = true;
+        }
       if(pr.name=="StaticLightingType")
         visual = true;
       }

@@ -50,8 +50,8 @@ if(ANDROID)
   include("${G3_TEMPEST_DIR}/Engine/cmake/TempestAndroid.cmake")
   add_android_apk(Gothic3-apk
     PACKAGE_NAME org.gothic3.android
-    VERSION_CODE 2
-    VERSION_NAME "0.2.0"
+    VERSION_CODE 3
+    VERSION_NAME "0.3.0"
     CODE gothic3
     MANIFEST android/AndroidManifest.xml
     JAVA_DIRS android/java)

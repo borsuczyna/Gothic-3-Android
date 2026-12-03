@@ -68,6 +68,8 @@ class World {
 
     const GpuMesh*            mesh(const std::string& name);
     const Tempest::Texture2d* texture(const std::string& name);
+    std::unique_ptr<GpuMesh>  makeTree(const std::string& sptName);
+    Tempest::Texture2d        bark, leaves;
     struct Cell;
     void                      addObject(Cell& cell, const std::string& mesh, const float* m);
     void                      loadCell(int64_t key, Cell& cell);

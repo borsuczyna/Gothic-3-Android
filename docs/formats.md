@@ -139,3 +139,15 @@ u16 1, u32 liczba zestawów właściwości, zestawy właściwości (jak w .tple)
 
 Siatka obiektu jest w zestawie `eCVisualMeshStatic_PS` (`ResourceFileName`, np. `G3_Object_Torch_01.xcmsh`).
 Narzędzie `tools/g3node.py` wypisuje obiekty jako `siatka;16 wartości macierzy świata`.
+
+## Encje dynamiczne: `.lrentdat`
+
+GENOMFLE z nagłówkiem `GENOMEDLS`. `SysDyn_{9A103CC2-…}.lrentdat` (80 MB) zawiera encje całego świata: przedmioty
+(`gCItem_PS` + `eCVisualMeshDynamic_PS`), drzwi, światła, skydome (`eCSkydome_PS`), słońce (`eCDirectionalLight_PS`),
+pogodę, menedżery zadań i dialogów. Encje poza światem (np. w ekwipunkach) mają pozycje daleko poza mapą.
+Pliki `*_NPC_0x.lrentdat` miast zawierają postacie (`gCNPC_PS`, `gCInventory_PS`, `eCVisualAnimation_PS`, `.xmot`).
+
+## Drzewa: `.spt`
+
+Komórki `_CStat.node` zawierają `eCSpeedTree_PS` z `ResourceFilePath` (`bCSpeedTreeResourceString`) = plik `.spt`
+z `Speedtrees.pak` (SpeedTree RT – opis proceduralny, nie siatka).

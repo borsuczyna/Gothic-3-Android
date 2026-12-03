@@ -1,13 +1,17 @@
 # Changelog
 
 ## NOWE
-1. Woda w jeziorach i rzekach
-2. Wczytywanie całego świata w trakcie lotu – można wylecieć poza Geldern
-3. Skala tekstur terenu z materiałów, teren i domy `.xlmsh` w Geldern
-4. Cieniowanie z gry (AO), jaśniejsze światło, przezroczyste tekstury roślin i sztandarów
-5. Launcher z kafelkiem gry i raportami awarii
+1. Przedmioty i bronie leżące w świecie, drzewa (na razie zastępcze)
+2. Woda w jeziorach i rzekach
+3. Wczytywanie całego świata w trakcie lotu – można wylecieć poza Geldern
+4. Skala tekstur terenu z materiałów, teren i domy `.xlmsh` w Geldern
+5. Cieniowanie z gry (AO), jaśniejsze światło, przezroczyste tekstury roślin i sztandarów
 
 ## Historia
+
+### 0.3.0 – przedmioty i drzewa
+- Fix 22: Drzewa z komórek świata (`eCSpeedTree_PS`, pliki `.spt`): na razie proste zastępcze drzewa o rozmiarze i kształcie z nazwy gatunku (iglaste, liściaste, palmy, krzewy), bo SpeedTree buduje drzewa proceduralnie.
+- Fix 21: Przedmioty, bronie, zbroje i inne obiekty dynamiczne całego świata z `SysDyn_….lrentdat` (ok. 12 000), wczytywane razem z komórkami.
 
 ### 0.2.0 – cały świat
 - Fix 20: Woda (jeziora, rzeki, wodospady) rysowana jako półprzezroczysta powierzchnia po reszcie świata; brakujące tekstury szare zamiast białych; log wypisuje materiały bez tekstury.
