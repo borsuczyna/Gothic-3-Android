@@ -19,9 +19,10 @@ Layout (reverse-engineered from G3_Weapon_1H_Sword_Broad_01.xcmsh):
       type 64 = tangent  (float3)
   str = u16 length + chars (no NUL)
 """
-import struct, sys
+import struct, sys, os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-ELEM = {0: 4, 1: 12, 2: 12, 3: 12, 4: 4, 5: 4, 6: 4, 11: 8, 12: 8, 13: 8, 64: 12, 65: 12}
+ELEM = {0: 4, 1: 12, 2: 12, 3: 12, 4: 4, 5: 4, 6: 4, 11: 8, 12: 8, 13: 8, 14: 8, 15: 8, 64: 12, 65: 12, 73: 8}
 
 
 class R:
@@ -29,7 +30,11 @@ class R:
     def u(s, f):
         v = struct.unpack_from('<' + f, s.d, s.p); s.p += struct.calcsize('<' + f)
         return v if len(v) > 1 else v[0]
+    table = None  # GENOMFLE-wrapped files store strings as u16 indices into a table
+
     def str(s):
+        if s.table is not None:
+            return s.table[s.u('H')]
         n = s.u('H'); v = s.d[s.p:s.p + n].decode('cp1252'); s.p += n; return v
 
 
@@ -50,6 +55,10 @@ def guess_elem(d, p, n):
 
 def read_mesh(path):
     r = R(path if isinstance(path, (bytes, bytearray)) else open(path, 'rb').read())
+    if r.d[:8] == b'GENOMFLE':
+        import genomfle
+        r.table = genomfle.strings(r.d)[1]
+        r.p = 14
     r.u('HBHB'); cls = r.str()
     assert cls == 'eCResourceMeshComplex_PS', cls
     _v, _b, ver_a, ver_b, _size = r.u('HBHHI')
@@ -66,15 +75,12 @@ def read_mesh(path):
     for i in range(count):
         if i > 0:
             # each submesh is followed by extra data (not decoded yet); find the next
-            # submesh header by its material name: u16 ver, u32, bbox, u32 size, str "*.xshmat"
-            k = r.d.find(b'.xshmat', r.p)
-            if k < 0:
+            # submesh header: u16 version (4/5), u32 466, bbox, u32 size, material
+            import re
+            m = re.compile(rb'[\x04\x05]\x00\xd2\x01\x00\x00').search(r.d, r.p)
+            if not m:
                 break
-            q = next((q for q in range(k - 2, max(r.p, k - 300), -1)
-                      if struct.unpack_from('<H', r.d, q)[0] == k + 7 - q - 2), None)
-            if q is None:
-                break
-            r.p = q - 34
+            r.p = m.start()
         r.u('HI'); bbox = r.u('6f'); r.u('I'); mat = r.str()
         streams = {}
         for _ in range(r.u('I')):

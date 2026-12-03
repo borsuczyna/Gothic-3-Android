@@ -56,6 +56,8 @@ Część plików `.tple` nie ma opakowania GENOMFLE i zaczyna się od `GENOMETP`
 
 Napisy zapisane bezpośrednio (u16 długość + znaki). Nagłówek klasy: `u16 1, u8 0, u16 verA, u16 verB, u32 size`.
 Gdy `verA == 1` (większość siatek z `_compiledMesh.pak`), dalej jest nazwa obiektu, GUID (16 B) i u32.
+Trzeci wariant jest opakowany w GENOMFLE: wszystkie napisy (klasa, właściwości, materiały) są wtedy indeksami u16 do tablicy napisów.
+Nagłówek submesha zawsze zaczyna się od `u16 4|5, u32 466`.
 Po nagłówku klasy i właściwościach
 (`BoundingBox`, `ResourcePriority`) lista submeshy. Każdy submesh:
 
@@ -73,6 +75,7 @@ u32 streamCount, strumienie:
 | 4 | nieznane | 4 B |
 | 5 | kolor wierzchołka (D3DCOLOR) | 4 B |
 | 12 | UV0 | 2 × float |
+| 15, 73 | dodatkowe UV | 2 × float |
 | 64 | tangenty | 3 × float |
 
 Po strumieniach każdego submesha występują dodatkowe dane (jeszcze nieopisane); kolejny submesh odnajdywany jest po nazwie materiału. Wersja submesha bywa 4 lub 5.
