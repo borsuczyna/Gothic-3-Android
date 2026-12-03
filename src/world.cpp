@@ -63,6 +63,16 @@ const World::GpuMesh* World::mesh(const std::string& name) {
 
   std::unique_ptr<GpuMesh> gm;
   auto data = vfs.read(key);
+  if(!data.empty() && key.ends_with(".xlmsh")) {
+    // level of detail: the most detailed .xcmsh of the list
+    auto lods = g3::loadLodList(data);
+    data.clear();
+    for(auto& l:lods) {
+      data = vfs.read(l);
+      if(!data.empty())
+        break;
+      }
+    }
   if(data.empty()) {
     ++st.missingMeshes;
     } else {
@@ -126,11 +136,8 @@ void World::loadSector(const std::string& file, const Float3& center, float minD
     onLog("sector " + file + ": " + std::to_string(objs.size()) + " objects");
   ++st.sectors;
   for(auto& o:objs) {
-    // the pivot of big pieces (terrain cells) can be far from their geometry: a rough test on the pivot,
-    // then the exact one on the bounding sphere
-    const float px = o.m[12]-center.x, pz = o.m[14]-center.z;
-    if(std::sqrt(px*px+pz*pz)>maxDist+40000.f)
-      continue;
+    // the pivot of big pieces (terrain cells) can be far from their geometry (often at 0,0,0):
+    // the test is on the bounding sphere
     const GpuMesh* gm = mesh(o.mesh);
     if(gm==nullptr)
       continue;

@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.1.0 – przeglądarka świata
+- Fix 17: Siatki z poziomami szczegółowości `.xlmsh` (m.in. część domów Geldern) – wczytywana jest najdokładniejsza siatka z listy.
 - Fix 16: Obiekty wybierane według ich brył otaczających, a nie punktu zaczepienia, żeby duże kafelki terenu nie wypadały z wczytywanego obszaru.
 - Fix 15: Wypalone w grze cieniowanie (ambient occlusion z koloru wierzchołków), jaśniejsze i cieplejsze oświetlenie, automatyczne wycinanie przezroczystych tekstur DXT1 (roślinność, sztandary, płoty).
 - Fix 14: `build-g3.sh` uruchamia CMake przy każdym budowaniu, żeby projekt gradle zawsze był aktualny (wcześniej APK po `git pull` nie zawierało kodu launchera i aplikacja zamykała się od razu po starcie).

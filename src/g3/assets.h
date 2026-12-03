@@ -24,6 +24,9 @@ struct Image {
   };
 bool loadImage(const std::vector<uint8_t>& data, Image& out);
 
+// Level-of-detail mesh (.xlmsh, eCResourceMeshLoD_PS): the .xcmsh files of its levels, most detailed first.
+std::vector<std::string> loadLodList(const std::vector<uint8_t>& data);
+
 // One placed object of a sector (.node): mesh file name and world matrix
 // (row-major, row vectors, translation in the last row - as stored by the game).
 struct PlacedObject {

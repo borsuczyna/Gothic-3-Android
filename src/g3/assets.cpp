@@ -153,6 +153,30 @@ bool g3::loadImage(const std::vector<uint8_t>& d, Image& out) {
   return true;
   }
 
+std::vector<std::string> g3::loadLodList(const std::vector<uint8_t>& d) {
+  std::vector<std::string> out;
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(readStringTable(d,S,end)) {
+    for(auto& s:S)
+      if(lower(s).ends_with(".xcmsh"))
+        out.push_back(s);
+    return out;
+    }
+  // inline strings: u16 length + characters
+  for(size_t p=0; p+2<d.size(); ++p) {
+    uint16_t len = uint16_t(d[p]|(d[p+1]<<8));
+    if(len<7 || len>200 || p+2+len>d.size())
+      continue;
+    std::string s(reinterpret_cast<const char*>(d.data()+p+2),len);
+    if(lower(s).ends_with(".xcmsh")) {
+      out.push_back(s);
+      p += 1+len;
+      }
+    }
+  return out;
+  }
+
 namespace {
 
 bool isMatrix(const float* v) {

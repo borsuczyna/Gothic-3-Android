@@ -4,6 +4,7 @@
 //   g3check mat  file.xshmat   diffuse texture and alpha cutoff
 //   g3check img  file.ximg     size, format, mip levels
 //   g3check node file.node     placed objects
+//   g3check lod  file.xlmsh    meshes of the levels of detail
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -54,6 +55,13 @@ int main(int argc, char** argv) {
         bool ok = g3::loadImage(readFile(argv[i]),img);
         std::printf("%s: %s %ux%u %s %u mips, dds %zu bytes\n",argv[i],ok ? "ok" : "FAIL",img.width,img.height,img.fourcc,img.mips,img.dds.size());
         errors += ok ? 0 : 1;
+        }
+      else if(mode=="lod") {
+        auto l = g3::loadLodList(readFile(argv[i]));
+        std::printf("%s:",argv[i]);
+        for(auto& s:l)
+          std::printf(" %s",s.c_str());
+        std::printf("\n");
         }
       else if(mode=="node") {
         auto objs = g3::loadSectorObjects(readFile(argv[i]));

@@ -80,6 +80,18 @@ u32 streamCount, strumienie:
 
 Po strumieniach każdego submesha występują dodatkowe dane (jeszcze nieopisane); kolejny submesh odnajdywany jest po nazwie materiału. Wersja submesha bywa 4 lub 5.
 
+## `.xlmsh` – siatka z poziomami szczegółowości
+
+`eCResourceMeshLoD_PS`: nagłówek jak w `.xcmsh` (nazwa, GUID), właściwości `LoDScale`, `BoundingBox`,
+`ResourcePriority`, potem u32 liczba poziomów i nazwy plików `.xcmsh` (od najdokładniejszego, np. `…_LOD1.xcmsh`).
+
+## Teren
+
+Teren to zwykłe siatki `G3_Myrtana_Landscape_Cell_NNN.xcmsh` rozstawione w komórkach `_CStat.node` razem z budynkami,
+z osobnym submeshem dla każdego rodzaju podłoża (trawa, ścieżka, żwir, skała...). Punkt zaczepienia kafelka bywa
+daleko od jego geometrii, więc o wczytaniu decyduje bryła otaczająca. Pliki `G3_Myrtana_Landscape_0x_SpG.node`
+odwołują się do siatek, których nie ma w danych gry (pozostałość po edytorze).
+
 ## `.xshmat` – materiał
 
 GENOMFLE z grafem węzłów: shader (`eCShaderDefault`, `eCShaderSkin` z rim lightingiem),
