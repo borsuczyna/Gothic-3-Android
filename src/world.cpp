@@ -700,8 +700,50 @@ void World::loadAll(const Float3& cam) {
          st.missingMeshes," missing, ",st.badMeshes," unreadable");
   }
 
+void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const Mat4& lvp,
+                       const Float3& center, float radius) {
+  Push push;
+  enc.setPipeline(pso);
+  auto one = [&](const Instance& in) {
+    const float dx = in.center.x-center.x, dz = in.center.z-center.z;
+    if(std::sqrt(dx*dx+dz*dz)-in.radius>radius)
+      return;
+    Mat4 mvp = in.model*lvp;
+    std::memcpy(push.mvp,mvp.m,64);
+    std::memcpy(push.model,in.model.m,64);
+    for(auto& part:in.mesh->parts) {
+      if(part.water)
+        continue;
+      push.model[3]  = part.cutoff;
+      push.model[7]  = 1.f;
+      push.model[11] = part.uvScale;
+      push.model[15] = 0.f;
+      enc.setBinding(0,*part.tex);
+      enc.setPushData(push);
+      enc.draw(in.mesh->vbo,in.mesh->ibo,part.first,part.count);
+      }
+    };
+  for(auto& [k,c]:cells) {
+    if(!c.loaded)
+      continue;
+    for(auto& in:c.instances)
+      if(in.maxDist<=0)    // grass and small plants: no shadow (too many, too small)
+        one(in);
+    }
+  if(heroVisible && heroMesh) {
+    Instance h;
+    h.mesh   = heroMesh.get();
+    h.model  = heroModel;
+    h.center = heroModel.transformPoint(heroMesh->center);
+    h.radius = heroMesh->radius;
+    one(h);
+    }
+  }
+
 void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const RenderPipeline& waterPso,
-                 const Mat4& viewProj, const Float3& camPos, float drawDistance) {
+                 const Mat4& viewProj, const Float3& camPos, float drawDistance,
+                 const UniformBuffer<SceneUbo>& scene, const ZBuffer& shadowMap) {
+  static const Sampler shadowSampler = Sampler::nearest(ClampMode::ClampToEdge);
   // frustum planes from the combined matrix (row vectors: columns of the matrix)
   float planes[5][4];
   const float* m = viewProj.m;
@@ -758,6 +800,8 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
   for(int pass=0; pass<2; ++pass) {
     waterPass = pass==1;
     enc.setPipeline(waterPass ? waterPso : pso);
+    enc.setBinding(2,scene);
+    enc.setBinding(3,shadowMap,shadowSampler);
     for(auto& [k,c]:cells)
       if(c.loaded)
         drawList(c.instances,false);

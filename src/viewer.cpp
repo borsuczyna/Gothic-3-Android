@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 #include "shader.h"
 
@@ -23,6 +24,9 @@ constexpr float kJumpSpeed    = 620.f;
 constexpr float kRadius       = 35.f;
 constexpr float kEyeHeight    = 165.f;
 constexpr float kCamDistance  = 330.f;
+constexpr uint32_t kShadowRes  = 2048;
+constexpr float kShadowHalf   = 4000.f;  // the shadow map covers 80 x 80 m around the hero
+constexpr float kShadowDepth  = 30000.f;
 }
 
 Viewer::Viewer(Device& device, World* world, const Float3& start)
@@ -56,6 +60,17 @@ Viewer::Viewer(Device& device, World* world, const Float3& start)
   auto uvs = device.shader(AppShader::ui_vert_sprv.data,AppShader::ui_vert_sprv.len);
   auto ufs = device.shader(AppShader::ui_frag_sprv.data,AppShader::ui_frag_sprv.len);
   psoUi = device.pipeline(Topology::Triangles,su,uvs,ufs);
+
+  // shadow map: ordinary depth (less is closer), no colour
+  RenderState sd;
+  sd.setCullFaceMode(RenderState::CullMode::NoCull);
+  sd.setZTestMode(RenderState::ZTestMode::Less);
+  sd.setZWriteEnabled(true);
+  auto shfs = device.shader(AppShader::shadow_frag_sprv.data,AppShader::shadow_frag_sprv.len);
+  psoShadow = device.pipeline(Topology::Triangles,sd,vs,shfs);
+  shadowMap = device.zbuffer(TextureFormat::Depth32F,kShadowRes,kShadowRes);
+  for(auto& u:sceneUbo)
+    u = device.ubo(SceneUbo{});
   zbuffer = device.zbuffer(TextureFormat::Depth32F,uint32_t(std::max(1,w())),uint32_t(std::max(1,h())));
   lastTick = Application::tickCount();
   }
@@ -248,12 +263,46 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
   world->setHero(true,heroPos,heroYaw);
   }
 
+void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
+  const Float3 sun = normalize(Float3{0.4f,0.8f,0.3f});   // the sun of shader/mesh.frag
+  // centre: a bit ahead of the camera, so what is in front of it is covered
+  const Float3 f = forward();
+  Float3 c = (walk && placed) ? heroPos : camPos;
+  c = c + normalize(Float3{f.x,0,f.z})*(kShadowHalf*0.5f);
+  // rotation of the light; the centre snapped to whole texels, so the shadows do not shimmer when moving
+  Mat4 rot = Mat4::lookTo(Float3{0,0,0},sun*-1.f,Float3{0,0,1});
+  Float3 lc = rot.transformPoint(c);
+  const float texel = 2.f*kShadowHalf/float(kShadowRes);
+  lc.x = std::floor(lc.x/texel)*texel;
+  lc.y = std::floor(lc.y/texel)*texel;
+  Mat4 ortho;
+  std::memset(ortho.m,0,sizeof(ortho.m));
+  ortho.m[0]  = 1.f/kShadowHalf;
+  ortho.m[5]  = 1.f/kShadowHalf;
+  ortho.m[10] = 1.f/(2.f*kShadowDepth);
+  ortho.m[12] = -lc.x/kShadowHalf;
+  ortho.m[13] = -lc.y/kShadowHalf;
+  ortho.m[14] = -(lc.z-kShadowDepth)/(2.f*kShadowDepth);
+  ortho.m[15] = 1.f;
+  Mat4 lvp = rot*ortho;
+  std::memcpy(s.shadowVP,lvp.m,64);
+  s.sun[0] = sun.x; s.sun[1] = sun.y; s.sun[2] = sun.z;
+  s.camera[0] = camPos.x; s.camera[1] = camPos.y; s.camera[2] = camPos.z;
+  s.params[0] = clock;
+  s.params[1] = world!=nullptr ? 1.f : 0.f;
+  s.params[2] = texel;
+  enc.setFramebuffer({},{shadowMap,1.f,Tempest::Preserve});
+  if(world!=nullptr)
+    world->drawShadow(enc,psoShadow,lvp,c,kShadowHalf*1.5f);
+  }
+
 void Viewer::render() {
   try {
     const uint64_t now = Application::tickCount();
     const float    dt  = std::clamp(float(now-lastTick)/1000.f,0.f,0.1f);
     lastTick = now;
     tick(dt);
+    clock += dt;
     if(world!=nullptr)
       world->update(camPos);   // streaming: at most one cell per frame
 
@@ -268,13 +317,16 @@ void Viewer::render() {
 
     {
     auto enc = cmd.startEncoding(device);
+    SceneUbo scene = {};
+    drawShadows(enc,scene);
+    sceneUbo[frame].update(&scene);
     // red screen: the game data was not found or could not be read (see log.txt)
     const Vec4 clear = world!=nullptr ? Vec4(0.62f,0.72f,0.85f,1) : Vec4(0.6f,0.1f,0.1f,1);
     enc.setFramebuffer({{swapchain[swapchain.currentImage()],clear,Tempest::Preserve}},
                        {zbuffer,0.f,Tempest::Discard});
     drawSky(enc,aspect);
     if(world!=nullptr)
-      world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance);
+      world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[frame],shadowMap);
     drawControls(enc);
     }
     fence = device.submit(cmd);
@@ -300,10 +352,13 @@ void Viewer::screenshot(const std::string& file, int width, int height, const Fl
   CommandBuffer cmd;
   {
   auto enc = cmd.startEncoding(device);
+  SceneUbo scene = {};
+  drawShadows(enc,scene);
+  sceneUbo[0].update(&scene);
   enc.setFramebuffer({{color,Vec4(0.62f,0.72f,0.85f,1),Tempest::Preserve}},{depth,0.f,Tempest::Discard});
   drawSky(enc,aspect);
   if(world!=nullptr)
-    world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance);
+    world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[0],shadowMap);
   }
   device.submit(cmd).wait();
   device.readPixels(color).save(file.c_str());

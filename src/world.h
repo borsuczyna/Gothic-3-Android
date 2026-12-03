@@ -5,6 +5,8 @@
 #include <Tempest/IndexBuffer>
 #include <Tempest/RenderPipeline>
 #include <Tempest/Texture2d>
+#include <Tempest/UniformBuffer>
+#include <Tempest/ZBuffer>
 #include <Tempest/VertexBuffer>
 
 #include <array>
@@ -21,6 +23,14 @@
 #include "g3/pak.h"
 #include "mat.h"
 
+// Per frame data of shader/mesh.frag (binding 2)
+struct SceneUbo {
+  float shadowVP[16];
+  float camera[4];
+  float sun[4];
+  float params[4];   // time, shadows on, texel size of the shadow map
+  };
+
 // GPU side of the loaded part of the world: unique meshes, their textures and the placed instances.
 class World {
   public:
@@ -35,7 +45,11 @@ class World {
     void loadAll(const Float3& camPos);
 
     void draw(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& pso,
-              const Tempest::RenderPipeline& water, const Mat4& viewProj, const Float3& camPos, float drawDistance);
+              const Tempest::RenderPipeline& water, const Mat4& viewProj, const Float3& camPos, float drawDistance,
+              const Tempest::UniformBuffer<SceneUbo>& scene, const Tempest::ZBuffer& shadowMap);
+    // Depth of everything (but water, grass and the horizon) near 'center' as seen from the sun
+    void drawShadow(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& pso,
+                    const Mat4& lightViewProj, const Float3& center, float radius);
 
     struct Stats {
       size_t sectors = 0, objects = 0, meshes = 0, textures = 0, cells = 0;

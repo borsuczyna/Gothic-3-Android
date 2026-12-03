@@ -19,6 +19,7 @@ layout(location = 3) out float outFog;
 layout(location = 4) out float outAO;
 layout(location = 5) out float outWater;
 layout(location = 6) out float outBlend;
+layout(location = 7) out vec3  outWorld;
 
 void main() {
   gl_Position = push.mvp * vec4(inPos, 1.0);
@@ -27,6 +28,8 @@ void main() {
   outAO       = inAO;
   outWater    = push.model[3][3];
   outBlend    = inBlend;
+  // the game matrix read as a GLSL matrix gives the world position in xyz (w holds flags, see src/world.cpp)
+  outWorld    = (push.model * vec4(inPos, 1.0)).xyz;
   outCutoff   = push.model[0][3];
   float fogDist = max(push.model[1][3], 1.0);
   outFog      = clamp((gl_Position.w - fogDist*0.6) / (fogDist*0.4), 0.0, 1.0);

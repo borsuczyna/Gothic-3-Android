@@ -52,6 +52,12 @@ class Viewer final : public Tempest::Window {
     Tempest::RenderPipeline  psoWater;
     Tempest::RenderPipeline  psoSky;
     Tempest::RenderPipeline  psoUi;
+    Tempest::RenderPipeline  psoShadow;
+    Tempest::ZBuffer         shadowMap;
+    std::array<Tempest::UniformBuffer<SceneUbo>,MaxFramesInFlight> sceneUbo;
+    float                    clock = 0;   // seconds, for the waves
+    // the shadow pass around the hero (walking) or the camera; fills the matrix and the camera of 'scene'
+    void drawShadows(Tempest::Encoder<Tempest::CommandBuffer>& enc, SceneUbo& scene);
 
     void drawSky(Tempest::Encoder<Tempest::CommandBuffer>& enc, float aspect);
     void drawControls(Tempest::Encoder<Tempest::CommandBuffer>& enc);
