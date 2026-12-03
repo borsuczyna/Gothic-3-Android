@@ -38,6 +38,8 @@ class Viewer final : public Tempest::Window {
 
     void pointer(const Tempest::MouseEvent& e, bool down, bool up);
     void tick(float dt);
+    void tickWalk(float dt, float mx, float mz, bool run);
+    void setWalk(bool on);
     Float3 forward() const;
 
     static constexpr int MaxFramesInFlight = 2;
@@ -57,6 +59,14 @@ class Viewer final : public Tempest::Window {
 
     Float3     camPos;
     float    yaw = 0, pitch = -0.15f;
+
+    // walking: the hero on the ground, the camera behind him; flying: the free camera
+    bool     walk      = true;
+    bool     placed    = false;   // the hero stands on the ground found by the collision
+    Float3   heroPos;             // feet
+    float    heroYaw   = 0;
+    float    fallSpeed = 0;
+    uint64_t lastTap   = 0;       // double tap on the right half: walk <-> fly
     uint64_t lastTick = 0;
 
     struct Touch {
@@ -65,5 +75,5 @@ class Viewer final : public Tempest::Window {
       int   x0 = 0, y0 = 0, x = 0, y = 0;
       };
     std::array<Touch,10> touches;
-    bool keys[8] = {};       // W S A D Q E Shift
+    bool keys[8] = {};       // W S A D Q E Shift F
   };

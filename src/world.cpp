@@ -38,6 +38,164 @@ World::World(Device& device, const g3::Vfs& vfs) : device(device), vfs(vfs) {
   white  = solid(device,128,128,128);
   bark   = solid(device,92,70,52);
   leaves = solid(device,58,82,38);
+  cloth  = solid(device,96,74,52);
+  skin   = solid(device,196,156,124);
+  heroMesh = makeHero();
+  }
+
+// A plain wooden-doll figure 180 cm tall made of boxes: the stand-in of the hero (feet at 0, looking along +z)
+std::unique_ptr<World::GpuMesh> World::makeHero() {
+  std::vector<g3::Vertex> vbo;
+  std::vector<uint32_t>   ibo;
+  auto gm = std::make_unique<GpuMesh>();
+  auto box = [&](float cx, float y0, float cz, float sx, float sy, float sz) {
+    const float x0 = cx-sx*0.5f, x1 = cx+sx*0.5f, y1 = y0+sy, z0 = cz-sz*0.5f, z1 = cz+sz*0.5f;
+    const float n[6][3] = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+    const float c[6][4][3] = {
+      {{x1,y0,z0},{x1,y1,z0},{x1,y1,z1},{x1,y0,z1}}, {{x0,y0,z1},{x0,y1,z1},{x0,y1,z0},{x0,y0,z0}},
+      {{x0,y1,z0},{x0,y1,z1},{x1,y1,z1},{x1,y1,z0}}, {{x0,y0,z1},{x0,y0,z0},{x1,y0,z0},{x1,y0,z1}},
+      {{x1,y0,z1},{x1,y1,z1},{x0,y1,z1},{x0,y0,z1}}, {{x0,y0,z0},{x0,y1,z0},{x1,y1,z0},{x1,y0,z0}} };
+    for(int f=0; f<6; ++f) {
+      const uint32_t b = uint32_t(vbo.size());
+      for(int k=0; k<4; ++k) {
+        g3::Vertex v = {};
+        for(int i=0; i<3; ++i) { v.pos[i] = c[f][k][i]; v.nrm[i] = n[f][i]; }
+        v.uv[0] = (k==2||k==3) ? 1.f : 0.f; v.uv[1] = (k==1||k==2) ? 0.f : 1.f;
+        v.ao = 1; v.blend = 0;
+        vbo.push_back(v);
+        }
+      for(uint32_t i:{0u,1u,2u,0u,2u,3u})
+        ibo.push_back(b+i);
+      }
+    };
+  Part body;
+  body.first = 0;
+  box(-11, 0,0, 15,88,16);  box(11, 0,0, 15,88,16);   // legs
+  box(  0,86,0, 42,58,24);                             // torso
+  box(-28,90,0, 11,56,12);  box(28,90,0, 11,56,12);   // arms
+  body.count = uint32_t(ibo.size());
+  body.tex   = &cloth;
+  Part head;
+  head.first = uint32_t(ibo.size());
+  box(-28,80,0, 10,10,10);  box(28,80,0, 10,10,10);   // hands
+  box(  0,148,1, 21,25,22);                            // head
+  box(  0,152,12, 5,6,4);                              // nose: shows where the figure looks
+  head.count = uint32_t(ibo.size())-head.first;
+  head.tex   = &skin;
+  gm->parts  = {body,head};
+  gm->center = {0,90,0};
+  gm->radius = 100;
+  gm->vbo    = device.vbo(vbo);
+  gm->ibo    = device.ibo(ibo);
+  return gm;
+  }
+
+void World::setHero(bool visible, const Float3& feet, float yaw) {
+  heroVisible = visible;
+  const float c = std::cos(yaw), s = std::sin(yaw);
+  Mat4 m;   // rotation about y (row vectors): +z turns to (sin, 0, cos)
+  m.m[0] = c;  m.m[2]  = -s;
+  m.m[8] = s;  m.m[10] = c;
+  m.m[12] = feet.x; m.m[13] = feet.y; m.m[14] = feet.z;
+  heroModel = m;
+  }
+
+void World::prepareCollision(const Float3& p) {
+  const float dx = p.x-col.center.x, dz = p.z-col.center.z;
+  if(!col.valid || collisionDirty || std::fabs(dx)>kColHalf*0.4f || std::fabs(dz)>kColHalf*0.4f)
+    buildCollision(p);
+  }
+
+void World::buildCollision(const Float3& p) {
+  collisionDirty = false;
+  col.center  = p;
+  col.n       = int(2*kColHalf/kColBucket);
+  col.x0      = p.x-kColHalf;
+  col.z0      = p.z-kColHalf;
+  col.tris.clear();
+  col.buckets.assign(size_t(col.n*col.n),{});
+  std::vector<Float3> world;
+  for(auto& [k,c]:cells) {
+    if(!c.loaded)
+      continue;
+    for(auto& in:c.instances) {
+      if(in.maxDist>0 || in.mesh->solidIdx.empty())
+        continue;
+      if(in.center.x+in.radius<col.x0 || in.center.x-in.radius>col.x0+2*kColHalf ||
+         in.center.z+in.radius<col.z0 || in.center.z-in.radius>col.z0+2*kColHalf)
+        continue;
+      auto& pos = in.mesh->cpuPos;
+      world.resize(pos.size());
+      for(size_t i=0; i<pos.size(); ++i)
+        world[i] = in.model.transformPoint(pos[i]);
+      auto& idx = in.mesh->solidIdx;
+      for(size_t i=0; i+2<idx.size(); i+=3) {
+        const Float3& a = world[idx[i]]; const Float3& b = world[idx[i+1]]; const Float3& cc = world[idx[i+2]];
+        const float mnx = std::min({a.x,b.x,cc.x}), mxx = std::max({a.x,b.x,cc.x});
+        const float mnz = std::min({a.z,b.z,cc.z}), mxz = std::max({a.z,b.z,cc.z});
+        int bx0 = int(std::floor((mnx-col.x0)/kColBucket)), bx1 = int(std::floor((mxx-col.x0)/kColBucket));
+        int bz0 = int(std::floor((mnz-col.z0)/kColBucket)), bz1 = int(std::floor((mxz-col.z0)/kColBucket));
+        if(bx1<0 || bz1<0 || bx0>=col.n || bz0>=col.n)
+          continue;
+        bx0 = std::max(bx0,0); bz0 = std::max(bz0,0); bx1 = std::min(bx1,col.n-1); bz1 = std::min(bz1,col.n-1);
+        const uint32_t t = uint32_t(col.tris.size()/3);
+        col.tris.push_back(a); col.tris.push_back(b); col.tris.push_back(cc);
+        for(int z=bz0; z<=bz1; ++z)
+          for(int x=bx0; x<=bx1; ++x)
+            col.buckets[size_t(z*col.n+x)].push_back(t);
+        }
+      }
+    }
+  col.valid = true;
+  if(onLog)
+    onLog("collision: " + std::to_string(col.tris.size()/3) + " triangles around " +
+          std::to_string(int(p.x)) + "," + std::to_string(int(p.z)));
+  }
+
+bool World::raycast(const Float3& o, const Float3& d, float maxT, float& tOut) const {
+  if(!col.valid)
+    return false;
+  const Float3 e = o + d*maxT;
+  int bx0 = int(std::floor((std::min(o.x,e.x)-col.x0)/kColBucket)), bx1 = int(std::floor((std::max(o.x,e.x)-col.x0)/kColBucket));
+  int bz0 = int(std::floor((std::min(o.z,e.z)-col.z0)/kColBucket)), bz1 = int(std::floor((std::max(o.z,e.z)-col.z0)/kColBucket));
+  if(bx1<0 || bz1<0 || bx0>=col.n || bz0>=col.n)
+    return false;
+  bx0 = std::max(bx0,0); bz0 = std::max(bz0,0); bx1 = std::min(bx1,col.n-1); bz1 = std::min(bz1,col.n-1);
+  float best = maxT;
+  bool  hit  = false;
+  for(int z=bz0; z<=bz1; ++z)
+    for(int x=bx0; x<=bx1; ++x)
+      for(uint32_t t:col.buckets[size_t(z*col.n+x)]) {
+        // Moller-Trumbore, both sides
+        const Float3& a = col.tris[t*3]; const Float3& b = col.tris[t*3+1]; const Float3& c = col.tris[t*3+2];
+        const Float3 e1 = b-a, e2 = c-a;
+        const Float3 pv = cross(d,e2);
+        const float  det = dot(e1,pv);
+        if(std::fabs(det)<1e-8f)
+          continue;
+        const float  inv = 1.f/det;
+        const Float3 tv = o-a;
+        const float  u = dot(tv,pv)*inv;
+        if(u<0 || u>1)
+          continue;
+        const Float3 qv = cross(tv,e1);
+        const float  v = dot(d,qv)*inv;
+        if(v<0 || u+v>1)
+          continue;
+        const float  dist = dot(e2,qv)*inv;
+        if(dist>=0 && dist<best) { best = dist; hit = true; }
+        }
+  if(hit)
+    tOut = best;
+  return hit;
+  }
+
+bool World::groundHeight(float x, float z, float yMax, float& y) const {
+  float t = 0;
+  if(!raycast(Float3{x,yMax,z},Float3{0,-1,0},100000.f,t))
+    return false;
+  y = yMax-t;
+  return true;
   }
 
 // The leaf atlas ("composite map") of SpeedTree holds billboards of whole trees, branches and leaf clusters.
@@ -378,6 +536,14 @@ const World::GpuMesh* World::mesh(const std::string& name) {
             }
           }
         gm->parts.push_back(part);
+        // collision: everything solid (not water, not alpha-tested foliage, fences, banners)
+        if(!plant && !part.water && part.cutoff<=0)
+          gm->solidIdx.insert(gm->solidIdx.end(),ibo.begin()+part.first,ibo.end());
+        }
+      if(!gm->solidIdx.empty()) {
+        gm->cpuPos.resize(vbo.size());
+        for(size_t i=0; i<vbo.size(); ++i)
+          gm->cpuPos[i] = Float3{vbo[i].pos[0],vbo[i].pos[1],vbo[i].pos[2]};
         }
       if(vbo.empty() || ibo.empty()) {
         gm.reset();
@@ -488,6 +654,8 @@ void World::loadCell(int64_t key, Cell& c) {
   for(auto& o:c.locations)
     addObject(c,o.mesh,o.m);
   ++st.cells;
+  if(col.valid && std::fabs(float(c.x)-col.center.x)<kColHalf+5000.f && std::fabs(float(c.z)-col.center.z)<kColHalf+5000.f)
+    collisionDirty = true;
   if(onLog)
     onLog("cell " + std::to_string(c.x) + "," + std::to_string(c.z) + ": " + std::to_string(c.instances.size()) + " objects");
   }
@@ -592,5 +760,13 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
       if(c.loaded)
         drawList(c.instances,false);
     drawList(horizon,true);
+    if(!waterPass && heroVisible && heroMesh) {
+      Instance h;
+      h.mesh   = heroMesh.get();
+      h.model  = heroModel;
+      h.center = heroModel.transformPoint(heroMesh->center);
+      h.radius = heroMesh->radius;
+      drawList({h},false);
+      }
     }
   }

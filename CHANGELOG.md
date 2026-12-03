@@ -1,15 +1,16 @@
 # Changelog
 
 ## NOWE
-1. Trawa i drobna roślinność, żywsze kolory
-2. Płynne przejścia między rodzajami podłoża
-3. Niebo ze słońcem, poprawiona woda
-4. Przedmioty i bronie leżące w świecie, drzewa (na razie zastępcze)
-5. Woda w jeziorach i rzekach
+1. Chodzenie postacią z kamerą zza pleców
+2. Trawa i drobna roślinność, żywsze kolory
+3. Płynne przejścia między rodzajami podłoża
+4. Niebo ze słońcem, poprawiona woda
+5. Przedmioty i bronie leżące w świecie, drzewa (na razie zastępcze)
 
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 33: Tryb chodzenia: postać (tymczasowa figura) chodzi po terenie i budynkach z kolizją ścian, kamera za plecami; podwójne stuknięcie prawej połowy ekranu (klawisz F) przełącza chodzenie i latanie.
 - Fix 32: Woda ciemniejsza i prawie nieprzezroczysta; zioła (atlas tekstur) tymczasowo ukryte.
 - Fix 31: Przezroczystość tekstur DXT3/DXT5 brana pod uwagę tylko dla roślin (bruk w Geldern miał dziury), rośliny bez skali UV.
 - Fix 30: Roślinność rysowana jako ciemne, pełne prostokąty: wykrywanie przezroczystości tekstur DXT3/DXT5, obowiązkowy test alfa dla roślin oraz oświetlenie roślin jak podłoża (normalna w górę, bez zapieczonego cienia).

@@ -46,6 +46,18 @@ class World {
 
     std::function<void(const std::string&)> onLog;  // progress messages (the log file of the application)
 
+    // Collision with the static world (terrain, buildings, rocks; not plants, water and trees) around a point.
+    // Rebuilt when the point moves away or cells nearby are loaded; call once per frame before the queries.
+    void prepareCollision(const Float3& p);
+    // First hit of the segment o + d*t, t in [0,maxT] (d normalized); false: nothing hit
+    bool raycast(const Float3& o, const Float3& d, float maxT, float& t) const;
+    // Height of the highest surface at (x,z) not above yMax; false: none (or collision not built there yet)
+    bool groundHeight(float x, float z, float yMax, float& y) const;
+    bool collisionReady() const { return col.valid; }
+
+    // The hero (a stand-in figure until the character models are read): feet position and direction
+    void setHero(bool visible, const Float3& feet, float yaw);
+
   private:
     struct Part {
       uint32_t                 first = 0, count = 0;
@@ -61,6 +73,8 @@ class World {
       std::vector<Part>                 parts;
       Float3                              center;
       float                             radius = 0;
+      std::vector<Float3>               cpuPos;    // collision: positions and the indices of the solid parts
+      std::vector<uint32_t>             solidIdx;
       };
     struct Instance {
       const GpuMesh* mesh = nullptr;
@@ -77,7 +91,25 @@ class World {
     struct LeafAtlas { const Tempest::Texture2d* tex = nullptr; std::vector<std::array<float,4>> clusters; };
     const LeafAtlas&          leafAtlas(const std::string& name);
     std::unordered_map<std::string, LeafAtlas> atlases;
-    Tempest::Texture2d        bark, leaves;
+    Tempest::Texture2d        bark, leaves, cloth, skin;
+    std::unique_ptr<GpuMesh>  heroMesh;
+    Mat4                      heroModel;
+    bool                      heroVisible = false;
+    std::unique_ptr<GpuMesh>  makeHero();
+
+    struct Collision {
+      bool                               valid  = false;
+      Float3                             center;
+      int                                n = 0;          // buckets per side
+      float                              x0 = 0, z0 = 0;
+      std::vector<Float3>                tris;           // 3 points per triangle, world space
+      std::vector<std::vector<uint32_t>> buckets;        // triangles touching each square
+      };
+    Collision                 col;
+    bool                      collisionDirty = false;
+    static constexpr float    kColHalf   = 12000.f;   // half size of the square around the hero
+    static constexpr float    kColBucket = 250.f;
+    void                      buildCollision(const Float3& p);
     struct Cell;
     void                      addObject(Cell& cell, const std::string& mesh, const float* m, float maxDist = 0);
     void                      loadCell(int64_t key, Cell& cell);

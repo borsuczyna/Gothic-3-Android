@@ -14,10 +14,17 @@ using namespace Tempest;
 namespace {
 constexpr float kDrawDistance = 60000.f; // game units (cm)
 constexpr float kSpeed        = 1500.f;  // units per second at full stick
+constexpr float kWalkSpeed    = 330.f;   // the hero, cm per second
+constexpr float kRunSpeed     = 700.f;
+constexpr float kStepHeight   = 55.f;    // stairs and small stones are walked over
+constexpr float kGravity      = 2200.f;
+constexpr float kRadius       = 35.f;
+constexpr float kEyeHeight    = 165.f;
+constexpr float kCamDistance  = 330.f;
 }
 
 Viewer::Viewer(Device& device, World* world, const Float3& start)
-  : device(device), world(world), swapchain(device,hwnd()), camPos(start) {
+  : device(device), world(world), swapchain(device,hwnd()), camPos(start), heroPos(start) {
   RenderState st;
   st.setCullFaceMode(RenderState::CullMode::NoCull);
   st.setZTestMode(RenderState::ZTestMode::Greater);   // reversed depth
@@ -97,8 +104,87 @@ void Viewer::tick(float dt) {
     mz -= sy;
     }
 
+  if(walk) {
+    tickWalk(dt,mx,mz,speed>kSpeed*1.2f);
+    return;
+    }
   Float3 move = f*mz + right*mx + Float3{0,1,0}*my;
   camPos = camPos + move*(speed*dt);
+  }
+
+void Viewer::setWalk(bool on) {
+  walk = on;
+  if(on) {
+    // land where the free camera is
+    heroPos   = camPos;
+    placed    = false;
+    fallSpeed = 0;
+    pitch     = -0.25f;
+    }
+  else {
+    pitch = std::clamp(pitch,-1.5f,1.5f);
+    }
+  }
+
+void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
+  if(world==nullptr)
+    return;
+  world->prepareCollision(heroPos);
+
+  if(!placed) {
+    // the first contact: the highest surface under the start point
+    float y = 0;
+    if(world->collisionReady() && world->groundHeight(heroPos.x,heroPos.z,heroPos.y+100000.f,y)) {
+      heroPos.y = y;
+      placed    = true;
+      }
+    }
+
+  const Float3 f     = forward();
+  const Float3 flat  = normalize(Float3{f.x,0,f.z});
+  const Float3 right{flat.z,0,-flat.x};
+  Float3 dir = flat*mz + right*mx;
+  float  len = dir.length();
+  if(len>1.f) { dir = dir*(1.f/len); len = 1.f; }
+  if(placed && len>0.05f) {
+    heroYaw = std::atan2(dir.x,dir.z);
+    const Float3 n    = dir*(1.f/len);
+    const float  step = (run ? kRunSpeed : kWalkSpeed)*len*dt;
+    // walls: a ray at the height of the knees and one at the chest
+    float  t   = 0;
+    bool   blocked = false;
+    for(float h:{kStepHeight+10.f, 120.f})
+      if(world->raycast(heroPos+Float3{0,h,0},n,step+kRadius,t)) { blocked = true; break; }
+    if(!blocked) {
+      // no ground at all (edge of the loaded world, a hole): stay
+      Float3 next = heroPos + n*step;
+      float  g = 0;
+      if(world->groundHeight(next.x,next.z,next.y+kStepHeight,g))
+        heroPos = next;
+      }
+    }
+  if(placed) {
+    float g = 0;
+    if(world->groundHeight(heroPos.x,heroPos.z,heroPos.y+kStepHeight,g)) {
+      if(g>=heroPos.y-2.f) {
+        heroPos.y = g;          // on the ground or a step up
+        fallSpeed = 0;
+        } else {
+        fallSpeed += kGravity*dt;
+        heroPos.y  = std::max(g,heroPos.y-fallSpeed*dt);
+        if(heroPos.y<=g) fallSpeed = 0;
+        }
+      }
+    }
+
+  // camera behind the hero, pulled in front of walls and rocks
+  const Float3 target = heroPos + Float3{0,kEyeHeight,0};
+  float dist = kCamDistance;
+  float t = 0;
+  if(world->raycast(target,f*-1.f,kCamDistance+20.f,t))
+    dist = std::max(40.f,t-20.f);
+  camPos = target - f*dist;
+  world->setHero(true,heroPos,heroYaw);
   }
 
 void Viewer::render() {
@@ -142,6 +228,7 @@ void Viewer::render() {
 
 void Viewer::screenshot(const std::string& file, int width, int height, const Float3& pos, float y, float p) {
   camPos = pos; yaw = y; pitch = p;
+  walk = false;
   if(world!=nullptr)
     world->loadAll(camPos);
   auto color = device.attachment(TextureFormat::RGBA8,uint32_t(width),uint32_t(height));
@@ -171,6 +258,16 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
   const size_t id = size_t(std::clamp(e.mouseID,0,int(touches.size())-1));
   auto& t = touches[id];
   if(down) {
+    // double tap on the right half: walk <-> fly
+    if(e.x>=w()/2) {
+      const uint64_t now = Application::tickCount();
+      if(now-lastTap<300) {
+        setWalk(!walk);
+        lastTap = 0;
+        } else {
+        lastTap = now;
+        }
+      }
     t.active = true;
     t.move   = e.x < w()/2;
     t.x0 = t.x = e.x;
@@ -183,7 +280,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
     const float sens = 3.0f/float(std::max(1,std::min(w(),h())));
     yaw   += float(e.x-t.x)*sens;
     pitch -= float(e.y-t.y)*sens;
-    pitch  = std::clamp(pitch,-1.5f,1.5f);
+    pitch  = walk ? std::clamp(pitch,-1.2f,0.7f) : std::clamp(pitch,-1.5f,1.5f);
     }
   t.x = e.x;
   t.y = e.y;
@@ -205,9 +302,16 @@ static int keyIndex(Event::KeyType k) {
     case Event::K_Q: return 4;
     case Event::K_E: return 5;
     case Event::K_LShift: return 6;
+    case Event::K_F: return 7;
     default: return -1;
     }
   }
 
-void Viewer::keyDownEvent(KeyEvent& e) { if(int i=keyIndex(e.key); i>=0) keys[i] = true;  }
+void Viewer::keyDownEvent(KeyEvent& e) {
+  if(int i=keyIndex(e.key); i>=0) {
+    if(i==7 && !keys[7])
+      setWalk(!walk);
+    keys[i] = true;
+    }
+  }
 void Viewer::keyUpEvent  (KeyEvent& e) { if(int i=keyIndex(e.key); i>=0) keys[i] = false; }
