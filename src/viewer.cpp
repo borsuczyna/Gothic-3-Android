@@ -223,8 +223,8 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     if(world->onLog && Application::tickCount()-lastWalkLog>2000) {
       lastWalkLog = Application::tickCount();
       char buf[256];
-      std::snprintf(buf,sizeof(buf),"walk: pos %.0f %.0f %.0f, input %.2f, ground %d, %zu triangles %s",
-                    heroPos.x,heroPos.y,heroPos.z,len,int(onGround),world->collisionTriangles(),why.c_str());
+      std::snprintf(buf,sizeof(buf),"walk: pos %.0f %.0f %.0f, yaw %.2f, input %.2f, ground %d, %zu triangles %s",
+                    heroPos.x,heroPos.y,heroPos.z,heroYaw,len,int(onGround),world->collisionTriangles(),why.c_str());
       world->onLog(buf);
       }
     }
