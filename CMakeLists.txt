@@ -1,0 +1,57 @@
+cmake_minimum_required(VERSION 3.22)
+
+project(Gothic3Android LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(BUILD_SHARED_LIBS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/gothic3)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/gothic3)
+
+# Tempest (lib/Tempest, the same commit as OpenGothic-Android) with the patches of OpenGothic-Android
+set(G3_TEMPEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/lib/Tempest" CACHE PATH "Tempest sources")
+if(NOT EXISTS "${G3_TEMPEST_DIR}/Engine/CMakeLists.txt")
+  message(FATAL_ERROR "Tempest is missing: run  git submodule update --init  (or set G3_TEMPEST_DIR)")
+endif()
+include(cmake/tempestpatch.cmake)
+set(TEMPEST_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+set(TEMPEST_BUILD_AUDIO  OFF CACHE BOOL "" FORCE)
+set(TEMPEST_BUILD_VULKAN ON  CACHE BOOL "" FORCE)
+add_subdirectory("${G3_TEMPEST_DIR}/Engine" Tempest)
+
+# shaders
+add_subdirectory(shader)
+
+# readers of the game formats
+add_library(g3formats STATIC
+  src/g3/pak.cpp
+  src/g3/genome.cpp
+  src/g3/mesh.cpp
+  src/g3/assets.cpp
+  lib/miniz/miniz.c)
+target_include_directories(g3formats PUBLIC src lib/miniz)
+
+set(APP_SOURCES src/main.cpp src/viewer.cpp src/world.cpp)
+if(ANDROID)
+  add_library(gothic3 SHARED ${APP_SOURCES})
+else()
+  add_executable(gothic3 ${APP_SOURCES})
+endif()
+target_include_directories(gothic3 PRIVATE src "${G3_TEMPEST_DIR}/Engine/include")
+target_link_libraries(gothic3 PRIVATE g3formats G3Shaders Tempest)
+
+# command line test of the readers (desktop): g3check <Data folder>
+if(NOT ANDROID)
+  add_executable(g3check tests/g3check.cpp)
+  target_link_libraries(g3check PRIVATE g3formats)
+endif()
+
+if(ANDROID)
+  include("${G3_TEMPEST_DIR}/Engine/cmake/TempestAndroid.cmake")
+  add_android_apk(Gothic3-apk
+    PACKAGE_NAME org.gothic3.android
+    VERSION_CODE 1
+    VERSION_NAME "0.1.0"
+    CODE gothic3
+    MANIFEST android/AndroidManifest.xml)
+endif()

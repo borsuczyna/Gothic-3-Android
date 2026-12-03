@@ -1,13 +1,17 @@
 # Changelog
 
 ## NOWE
-1. Odczyt wszystkich wariantów siatek `.xcmsh` (GENOMFLE, wiele submeshy)
-2. Eksport fragmentu świata do glTF (`.glb`) z teksturami
-3. Odczyt rozmieszczenia obiektów świata z plików `.node`
-4. Odczyt tekstur `.ximg` (DXT1/DXT5) i eksport do DDS/PNG
-5. Odczyt materiałów `.xshmat`
+1. Aplikacja na Androida: przeglądarka świata (okolice Geldern) ze sterowaniem dotykowym
+2. Odczyt wszystkich wariantów siatek `.xcmsh` (GENOMFLE, wiele submeshy)
+3. Eksport fragmentu świata do glTF (`.glb`) z teksturami
+4. Odczyt rozmieszczenia obiektów świata z plików `.node`
+5. Odczyt tekstur `.ximg` (DXT1/DXT5) i eksport do DDS/PNG
 
 ## Historia
+
+### 0.1.0 – przeglądarka świata
+- Fix 11: Aplikacja (C++, Tempest, Vulkan): odczyt archiwów `.pak`, sektorów, siatek, materiałów i tekstur bezpośrednio z danych gry; wczytywanie okolic Geldern i uproszczonego terenu na horyzoncie; kamera swobodna (dotyk: lewa połowa ruch, prawa rozglądanie; PC: mysz i W/A/S/D); log w `Download/Gothic3-log.txt`; tryb zrzutu ekranu `G3_SHOT` do testów.
+- Fix 10: Budowanie APK w Termuxie skryptem `build-g3.sh` (toolchain z OpenGothic-Android, Tempest w tej samej wersji z poprawkami OpenGothic-Android).
 
 ### 0.0.2 – świat
 - Fix 9: Obsługa siatek `.xcmsh` w kontenerze GENOMFLE (m.in. lochy, teren, część obiektów), kolejne typy strumieni UV, odnajdywanie kolejnych submeshy po nagłówku.

@@ -26,3 +26,13 @@ Projekt nie jest powiązany z THQ Nordic ani Piranha Bytes ani przez nie wspiera
 - Repozytorium i wydania **nie zawierają żadnych danych gry** ani kodu oryginalnej gry.
 - Do uruchomienia potrzebna jest **własna, legalnie kupiona kopia** Gothic 3 (Steam, GOG).
 - Prosimy nie umieszczać plików z oryginalnej gry w zgłoszeniach, PR-ach ani wydaniach.
+
+---
+
+## Third-party code
+
+- [Tempest](https://github.com/Try/Tempest) (MIT) – renderer and Android backend, fetched into `lib/Tempest`.
+- `patches/tempest-opengothic.patch` and `cmake/tempestpatch.cmake` come from
+  [OpenGothic-Android](https://github.com/matixds99/OpenGothic-Android) (MIT).
+- [miniz](https://github.com/richgel999/miniz) (MIT) – zlib decompression, `lib/miniz`.
+- `shader/link_shaders.cmake` comes from the examples of Tempest (MIT).

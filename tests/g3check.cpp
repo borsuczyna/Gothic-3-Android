@@ -1,0 +1,71 @@
+// Command line check of the readers of the game formats (desktop only).
+//   g3check pak  file.pak      list the archive
+//   g3check mesh file.xcmsh    submeshes, vertices, triangles
+//   g3check mat  file.xshmat   diffuse texture and alpha cutoff
+//   g3check img  file.ximg     size, format, mip levels
+//   g3check node file.node     placed objects
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <string>
+
+#include "g3/assets.h"
+#include "g3/mesh.h"
+#include "g3/pak.h"
+
+static std::vector<uint8_t> readFile(const char* f) {
+  std::ifstream in(f,std::ios::binary);
+  return std::vector<uint8_t>(std::istreambuf_iterator<char>(in),{});
+  }
+
+int main(int argc, char** argv) {
+  if(argc<3) {
+    std::printf("usage: g3check pak|mesh|mat|img|node file...\n");
+    return 1;
+    }
+  std::string mode = argv[1];
+  int errors = 0;
+  for(int i=2; i<argc; ++i) {
+    try {
+      if(mode=="pak") {
+        g3::Pak pak(argv[i]);
+        std::printf("%s: %zu files\n",argv[i],pak.entries().size());
+        size_t n = 0;
+        for(auto& e:pak.entries()) {
+          if(n++<5) {
+            auto d = pak.read(e);
+            std::printf("  %10zu %s\n",d.size(),e.path.c_str());
+            }
+          }
+        }
+      else if(mode=="mesh") {
+        auto m = g3::loadMesh(readFile(argv[i]));
+        std::printf("%s:",argv[i]);
+        for(auto& s:m.subMeshes)
+          std::printf(" [%s %zu v %zu t]",s.material.c_str(),s.vertices.size(),s.indices.size()/3);
+        std::printf("\n");
+        }
+      else if(mode=="mat") {
+        auto m = g3::loadMaterial(readFile(argv[i]));
+        std::printf("%s: diffuse=%s cutoff=%.2f\n",argv[i],m.diffuse.c_str(),m.alphaCutoff);
+        }
+      else if(mode=="img") {
+        g3::Image img;
+        bool ok = g3::loadImage(readFile(argv[i]),img);
+        std::printf("%s: %s %ux%u %s %u mips, dds %zu bytes\n",argv[i],ok ? "ok" : "FAIL",img.width,img.height,img.fourcc,img.mips,img.dds.size());
+        errors += ok ? 0 : 1;
+        }
+      else if(mode=="node") {
+        auto objs = g3::loadSectorObjects(readFile(argv[i]));
+        std::printf("%s: %zu objects\n",argv[i],objs.size());
+        for(size_t k=0; k<objs.size() && k<3; ++k)
+          std::printf("  %s at %.1f %.1f %.1f\n",objs[k].mesh.c_str(),objs[k].m[12],objs[k].m[13],objs[k].m[14]);
+        }
+      }
+    catch(const std::exception& e) {
+      std::printf("%s: ERROR %s\n",argv[i],e.what());
+      ++errors;
+      }
+    }
+  return errors==0 ? 0 : 2;
+  }

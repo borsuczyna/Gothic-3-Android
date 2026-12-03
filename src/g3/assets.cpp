@@ -1,0 +1,213 @@
+#include "assets.h"
+#include "genome.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <regex>
+
+using namespace g3;
+
+namespace {
+
+std::string stem(const std::string& f) {
+  auto dot = f.rfind('.');
+  return dot==std::string::npos ? f : f.substr(0,dot);
+  }
+
+std::string lower(std::string s) {
+  for(auto& c:s)
+    c = char(std::tolower(uint8_t(c)));
+  return s;
+  }
+
+bool isAuxTexture(const std::string& n) {
+  auto l = lower(n);
+  for(auto k:{"normal","specular","cubemap","_nm","_spec"})
+    if(l.find(k)!=std::string::npos)
+      return true;
+  return false;
+  }
+
+std::string pickDiffuse(const std::vector<std::string>& images) {
+  for(auto& i:images)
+    if(lower(i).find("diffuse")!=std::string::npos)
+      return stem(i);
+  for(auto& i:images)
+    if(!isAuxTexture(i))
+      return stem(i);
+  return {};
+  }
+
+}
+
+MaterialInfo g3::loadMaterial(const std::vector<uint8_t>& d) {
+  MaterialInfo ret;
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end)) {
+    // another serialization: take the texture names from the raw bytes
+    std::vector<std::string> images;
+    std::string cur;
+    for(auto c:d) {
+      if(std::isalnum(c) || c=='_' || c=='-' || c=='.') { cur.push_back(char(c)); continue; }
+      auto l = lower(cur);
+      if(l.size()>4 && (l.ends_with(".tga") || l.ends_with(".dds")))
+        images.push_back(cur);
+      cur.clear();
+      }
+    ret.diffuse = pickDiffuse(images);
+    return ret;
+    }
+
+  std::vector<std::string> images;
+  uint32_t blend = 0, mask = 0;
+  scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
+    for(auto& p:props) {
+      uint16_t id = 0;
+      if(p.name=="ImageFilePath" && p.u16(id) && id<S.size())
+        images.push_back(S[id]);
+      else if(p.name=="BlendMode" && p.size==6)
+        blend = p.enumValue();
+      else if(p.name=="MaskReference" && p.size==1)
+        mask = p.data[0];
+      }
+    });
+  ret.diffuse     = pickDiffuse(images);
+  ret.alphaCutoff = mask>0 ? float(mask)/255.f : (blend!=0 ? 0.5f : 0.f);
+  return ret;
+  }
+
+bool g3::loadImage(const std::vector<uint8_t>& d, Image& out) {
+  if(d.size()<64 || std::memcmp(d.data(),"GENOMFLE",8)!=0)
+    return false;
+  const char* tag = "G3IMG";
+  auto it = std::search(d.begin(),d.end(),tag,tag+5);
+  if(it==d.end())
+    return false;
+  size_t p = size_t(it-d.begin());
+  Stream s(d,p+9);
+  out.width  = s.get<uint32_t>();
+  out.height = s.get<uint32_t>();
+  s.seek(p+33);
+  std::memcpy(out.fourcc,d.data()+p+33,4);
+  s.seek(p+41);
+  uint32_t size = s.get<uint32_t>();
+  const size_t data = p+49;
+  if(!s.ok() || data+size>d.size() || out.width==0 || out.height==0)
+    return false;
+  const uint32_t block = std::memcmp(out.fourcc,"DXT1",4)==0 ? 8 : 16;
+  if(std::memcmp(out.fourcc,"DXT1",4)!=0 && std::memcmp(out.fourcc,"DXT3",4)!=0 && std::memcmp(out.fourcc,"DXT5",4)!=0)
+    return false;
+
+  // the stored size is floor(top level * 4/3): keep the mip levels that fully fit
+  uint32_t w = out.width, h = out.height, total = 0;
+  out.mips = 0;
+  for(;;) {
+    uint32_t lvl = std::max(1u,(w+3)/4)*std::max(1u,(h+3)/4)*block;
+    if(total+lvl>size)
+      break;
+    total += lvl;
+    ++out.mips;
+    if(w==1 && h==1)
+      break;
+    w = std::max(1u,w/2);
+    h = std::max(1u,h/2);
+    }
+  if(out.mips==0)
+    return false;
+
+  // DDS header (124 bytes + magic), same layout as tools/ximg.py
+  uint32_t hdr[32] = {};
+  const uint32_t top = std::max(1u,(out.width+3)/4)*std::max(1u,(out.height+3)/4)*block;
+  hdr[0]  = 0x20534444;                              // "DDS "
+  hdr[1]  = 124;
+  hdr[2]  = 0x1|0x2|0x4|0x1000|0x80000|(out.mips>1 ? 0x20000 : 0);
+  hdr[3]  = out.height;
+  hdr[4]  = out.width;
+  hdr[5]  = top;
+  hdr[7]  = out.mips;
+  hdr[19] = 32;                                      // pixel format
+  hdr[20] = 0x4;                                     // FOURCC
+  std::memcpy(&hdr[21],out.fourcc,4);
+  hdr[27] = 0x1000|(out.mips>1 ? (0x8|0x400000) : 0);
+  out.dds.resize(sizeof(hdr)+total);
+  std::memcpy(out.dds.data(),hdr,sizeof(hdr));
+  std::memcpy(out.dds.data()+sizeof(hdr),d.data()+data,total);
+  return true;
+  }
+
+namespace {
+
+bool isMatrix(const float* v) {
+  if(std::fabs(v[3])>1e-5f || std::fabs(v[7])>1e-5f || std::fabs(v[11])>1e-5f || std::fabs(v[15]-1.f)>1e-3f)
+    return false;
+  for(int i=0; i<16; ++i)
+    if(!std::isfinite(v[i]))
+      return false;
+  for(int r=0; r<3; ++r) {
+    float l = std::sqrt(v[r*4]*v[r*4]+v[r*4+1]*v[r*4+1]+v[r*4+2]*v[r*4+2]);
+    if(l<1e-3f || l>1000.f)
+      return false;
+    }
+  return std::fabs(v[12])<1e6f && std::fabs(v[13])<1e6f && std::fabs(v[14])<1e6f;
+  }
+
+}
+
+std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d) {
+  std::vector<PlacedObject> out;
+  std::vector<std::string>  S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return out;
+
+  // entities: a local and a world matrix next to each other (see tools/g3node.py)
+  std::vector<std::pair<size_t,std::array<float,16>>> ents;
+  size_t p = 14;
+  float a[16], b[16];
+  while(p+128<=end) {
+    std::memcpy(a,d.data()+p,64);
+    if(isMatrix(a)) {
+      std::memcpy(b,d.data()+p+64,64);
+      if(isMatrix(b)) {
+        std::array<float,16> m;
+        std::memcpy(m.data(),b,64);
+        ents.emplace_back(p,m);
+        p += 128;
+        continue;
+        }
+      }
+    ++p;
+    }
+
+  // meshes: eCVisualMeshStatic_PS / Dynamic_PS blocks (ResourceFileName + StaticLightingType)
+  std::vector<std::pair<size_t,std::string>> meshes;
+  scanPropertyBlocks(d,S,14,end,[&](size_t at, const std::vector<Property>& props){
+    std::string mesh;
+    bool        visual = false;
+    for(auto& pr:props) {
+      uint16_t id = 0;
+      if(pr.name=="ResourceFileName" && pr.u16(id) && id<S.size())
+        mesh = S[id];
+      if(pr.name=="StaticLightingType")
+        visual = true;
+      }
+    if(visual && !mesh.empty())
+      meshes.emplace_back(at,mesh);
+    });
+
+  size_t mi = 0;
+  for(size_t i=0; i<ents.size(); ++i) {
+    const size_t next = i+1<ents.size() ? ents[i+1].first : end;
+    while(mi<meshes.size() && meshes[mi].first<ents[i].first)
+      ++mi;
+    if(mi<meshes.size() && meshes[mi].first<next) {
+      PlacedObject o;
+      o.mesh = meshes[mi].second;
+      std::memcpy(o.m,ents[i].second.data(),64);
+      out.push_back(std::move(o));
+      }
+    }
+  return out;
+  }

@@ -1,0 +1,34 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace g3 {
+
+// Material (.xshmat): the diffuse texture and alpha testing.
+struct MaterialInfo {
+  std::string diffuse;          // texture name without extension, "" when none was found
+  float       alphaCutoff = 0;  // 0 = opaque
+  };
+MaterialInfo loadMaterial(const std::vector<uint8_t>& data);
+
+// Texture (.ximg): DXT data with mip levels, returned as an in-memory DDS file.
+struct Image {
+  uint32_t width  = 0;
+  uint32_t height = 0;
+  uint32_t mips   = 0;
+  char     fourcc[5] = {};
+  std::vector<uint8_t> dds;
+  };
+bool loadImage(const std::vector<uint8_t>& data, Image& out);
+
+// One placed object of a sector (.node): mesh file name and world matrix
+// (row-major, row vectors, translation in the last row - as stored by the game).
+struct PlacedObject {
+  std::string mesh;
+  float       m[16];
+  };
+std::vector<PlacedObject> loadSectorObjects(const std::vector<uint8_t>& data);
+
+}

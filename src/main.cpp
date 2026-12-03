@@ -1,0 +1,140 @@
+#include <Tempest/Application>
+#include <Tempest/Device>
+#include <Tempest/Log>
+#include <Tempest/VulkanApi>
+#if defined(__ANDROID__)
+#include <Tempest/AndroidApi>
+#endif
+
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "g3/pak.h"
+#include "viewer.h"
+#include "world.h"
+
+using namespace Tempest;
+namespace fs = std::filesystem;
+
+namespace {
+
+// a copy of the log next to the data, readable with any file manager
+FILE* logFile = nullptr;
+
+template<class... A>
+void log(const A&... a) {
+  Log::i(a...);
+  if(logFile!=nullptr) {
+    std::string s;
+    ((s += [&]{ if constexpr(std::is_arithmetic_v<A>) return std::to_string(a); else return std::string(a); }()), ...);
+    std::fprintf(logFile,"%s\n",s.c_str());
+    std::fflush(logFile);
+    }
+  }
+
+bool hasPaks(const fs::path& p) {
+  std::error_code ec;
+  return fs::exists(p/"_compiledMesh.pak",ec) || fs::exists(p/"_compiledmesh.pak",ec);
+  }
+
+// The Data folder of Gothic 3: the path in g3path.txt, then a few usual places.
+fs::path findData(int argc, char** argv, const fs::path& appDir) {
+  std::vector<fs::path> candidates;
+  if(argc>1)
+    candidates.emplace_back(argv[1]);
+  for(auto cfg:{appDir/"g3path.txt", fs::path("g3path.txt")}) {
+    std::ifstream in(cfg);
+    std::string   line;
+    if(in && std::getline(in,line)) {
+      while(!line.empty() && (line.back()=='\r' || line.back()==' '))
+        line.pop_back();
+      candidates.emplace_back(line);
+      }
+    }
+#if defined(__ANDROID__)
+  const fs::path sd = "/storage/emulated/0";
+  for(auto p:{sd/"Gothic3", sd/"Gothic 3", sd/"Download/Gothic3", sd/"Download/Gothic 3",
+              sd/"Download/Gry/steamapps/common/Gothic 3", sd/"Download/Gry/Gothic 3", appDir})
+    candidates.push_back(p);
+#else
+  candidates.emplace_back(".");
+#endif
+  for(auto& c:candidates) {
+    if(hasPaks(c))
+      return c;
+    if(hasPaks(c/"Data"))
+      return c/"Data";
+    }
+  return {};
+  }
+
+}
+
+int main(int argc, char** argv) {
+  Application app;
+#if defined(__ANDROID__)
+  fs::path appDir = AndroidApi::externalDataPath();
+#else
+  fs::path appDir = fs::current_path();
+#endif
+  logFile = std::fopen((appDir/"log.txt").string().c_str(),"w");
+#if defined(__ANDROID__)
+  // the folder of the application is hidden from file managers on new Android versions: Download is not
+  if(FILE* f = std::fopen("/storage/emulated/0/Download/Gothic3-log.txt","w")) {
+    if(logFile!=nullptr)
+      std::fclose(logFile);
+    logFile = f;
+    }
+#endif
+  log("Gothic-3-Android viewer, app folder: ",appDir.string());
+
+  VulkanApi api;
+  Device    device(api);
+  log("GPU: ",device.properties().name);
+
+  g3::Vfs  vfs;
+  fs::path data = findData(argc,argv,appDir);
+  std::unique_ptr<World> world;
+  Float3 start{-58000.f, 4500.f, 41000.f};  // south of Geldern, looking north
+  if(data.empty()) {
+    log("Gothic 3 Data folder not found. Put its path into ",(appDir/"g3path.txt").string(),
+        " or copy the game to /storage/emulated/0/Gothic3 (the folder with Data inside).");
+    } else {
+    log("data: ",data.string());
+    try {
+      vfs.addDataFolder(data.string(),{"Projects_compiled","_compiledMesh","_compiledMaterial","_compiledImage"});
+      log("archives: ",vfs.archives(),", files: ",vfs.files());
+      world = std::make_unique<World>(device,vfs);
+      world->loadAround(Float3{-58000.f,3300.f,45500.f},16000.f);
+      auto& s = world->stats();
+      log("world: ",s.sectors," sectors, ",s.objects," objects, ",s.meshes," meshes, ",s.textures," textures, ",
+          s.missingMeshes," missing meshes, ",s.badMeshes," unreadable");
+      }
+    catch(const std::exception& e) {
+      log("error: ",e.what());
+      world.reset();
+      }
+    }
+
+  Viewer viewer(device,world.get(),start);
+  // G3_SHOT="file.png x y z yaw pitch": one frame into a file, then exit (tests)
+  if(const char* shot = std::getenv("G3_SHOT")) {
+    char  file[512] = {};
+    float x=start.x, y=start.y, z=start.z, yaw=0, pitch=-0.15f;
+    std::sscanf(shot,"%511s %f %f %f %f %f",file,&x,&y,&z,&yaw,&pitch);
+    viewer.screenshot(file,1280,720,Float3{x,y,z},yaw,pitch);
+    log("screenshot: ",std::string(file));
+    if(logFile!=nullptr)
+      std::fclose(logFile);
+    return 0;
+    }
+  int ret = app.exec();
+  if(logFile!=nullptr)
+    std::fclose(logFile);
+  return ret;
+  }

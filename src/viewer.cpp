@@ -1,0 +1,177 @@
+#include "viewer.h"
+
+#include <Tempest/Application>
+#include <Tempest/Log>
+#include <Tempest/RenderState>
+
+#include <algorithm>
+#include <cmath>
+
+#include "shader.h"
+
+using namespace Tempest;
+
+namespace {
+constexpr float kDrawDistance = 60000.f; // game units (cm)
+constexpr float kSpeed        = 1500.f;  // units per second at full stick
+}
+
+Viewer::Viewer(Device& device, World* world, const Float3& start)
+  : device(device), world(world), swapchain(device,hwnd()), camPos(start) {
+  RenderState st;
+  st.setCullFaceMode(RenderState::CullMode::NoCull);
+  st.setZTestMode(RenderState::ZTestMode::Greater);   // reversed depth
+  st.setZWriteEnabled(true);
+  auto vs = device.shader(AppShader::mesh_vert_sprv.data,AppShader::mesh_vert_sprv.len);
+  auto fs = device.shader(AppShader::mesh_frag_sprv.data,AppShader::mesh_frag_sprv.len);
+  pso = device.pipeline(Topology::Triangles,st,vs,fs);
+  zbuffer = device.zbuffer(TextureFormat::Depth32F,uint32_t(std::max(1,w())),uint32_t(std::max(1,h())));
+  lastTick = Application::tickCount();
+  }
+
+Viewer::~Viewer() {
+  device.waitIdle();
+  }
+
+Float3 Viewer::forward() const {
+  return { std::sin(yaw)*std::cos(pitch), std::sin(pitch), std::cos(yaw)*std::cos(pitch) };
+  }
+
+void Viewer::tick(float dt) {
+  Float3 f = forward();
+  Float3 flat = normalize(Float3{f.x,0,f.z});
+  Float3 right{flat.z,0,-flat.x};
+  float mx = 0, mz = 0, my = 0;
+
+  // keyboard (desktop)
+  if(keys[0]) mz += 1;
+  if(keys[1]) mz -= 1;
+  if(keys[2]) mx -= 1;
+  if(keys[3]) mx += 1;
+  if(keys[4]) my -= 1;
+  if(keys[5]) my += 1;
+  float speed = kSpeed*(keys[6] ? 4.f : 1.f);
+
+  // touch / mouse
+  const float stickRadius = float(std::min(w(),h()))*0.15f;
+  for(auto& t:touches) {
+    if(!t.active || !t.move)
+      continue;
+    float sx = float(t.x-t.x0)/stickRadius, sy = float(t.y-t.y0)/stickRadius;
+    float len = std::sqrt(sx*sx+sy*sy);
+    if(len>1.f) {               // past the edge of the stick: run
+      speed *= std::min(len,3.f);
+      sx /= len; sy /= len;
+      }
+    mx += sx;
+    mz -= sy;
+    }
+
+  Float3 move = f*mz + right*mx + Float3{0,1,0}*my;
+  camPos = camPos + move*(speed*dt);
+  }
+
+void Viewer::render() {
+  try {
+    const uint64_t now = Application::tickCount();
+    const float    dt  = std::clamp(float(now-lastTick)/1000.f,0.f,0.1f);
+    lastTick = now;
+    tick(dt);
+
+    auto& fence = fences[frame];
+    auto& cmd   = commands[frame];
+    fence.wait();
+
+    const float aspect = float(std::max(1,w()))/float(std::max(1,h()));
+    Mat4 view = Mat4::lookTo(camPos,forward(),Float3{0,1,0});
+    Mat4 proj = Mat4::perspective(1.0f,aspect,20.f,kDrawDistance*1.5f);
+    Mat4 vp   = view*proj;
+
+    {
+    auto enc = cmd.startEncoding(device);
+    // red screen: the game data was not found or could not be read (see log.txt)
+    const Vec4 clear = world!=nullptr ? Vec4(0.62f,0.72f,0.85f,1) : Vec4(0.6f,0.1f,0.1f,1);
+    enc.setFramebuffer({{swapchain[swapchain.currentImage()],clear,Tempest::Preserve}},
+                       {zbuffer,0.f,Tempest::Discard});
+    if(world!=nullptr)
+      world->draw(enc,pso,vp,camPos,kDrawDistance);
+    }
+    fence = device.submit(cmd);
+    device.present(swapchain);
+    frame = uint8_t((frame+1)%MaxFramesInFlight);
+    }
+  catch(const SwapchainSuboptimal&) {
+    device.waitIdle();
+    swapchain.reset();
+    zbuffer = device.zbuffer(TextureFormat::Depth32F,uint32_t(std::max(1,w())),uint32_t(std::max(1,h())));
+    }
+  }
+
+void Viewer::screenshot(const std::string& file, int width, int height, const Float3& pos, float y, float p) {
+  camPos = pos; yaw = y; pitch = p;
+  auto color = device.attachment(TextureFormat::RGBA8,uint32_t(width),uint32_t(height));
+  auto depth = device.zbuffer(TextureFormat::Depth32F,uint32_t(width),uint32_t(height));
+  const float aspect = float(width)/float(height);
+  Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(1.0f,aspect,20.f,kDrawDistance*1.5f);
+  CommandBuffer cmd;
+  {
+  auto enc = cmd.startEncoding(device);
+  enc.setFramebuffer({{color,Vec4(0.62f,0.72f,0.85f,1),Tempest::Preserve}},{depth,0.f,Tempest::Discard});
+  if(world!=nullptr)
+    world->draw(enc,pso,vp,camPos,kDrawDistance);
+  }
+  device.submit(cmd).wait();
+  device.readPixels(color).save(file.c_str());
+  }
+
+void Viewer::resizeEvent(SizeEvent& e) {
+  device.waitIdle();
+  swapchain.reset();
+  zbuffer = device.zbuffer(TextureFormat::Depth32F,uint32_t(std::max(1,w())),uint32_t(std::max(1,h())));
+  Window::resizeEvent(e);
+  }
+
+void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
+  const size_t id = size_t(std::clamp(e.mouseID,0,int(touches.size())-1));
+  auto& t = touches[id];
+  if(down) {
+    t.active = true;
+    t.move   = e.x < w()/2;
+    t.x0 = t.x = e.x;
+    t.y0 = t.y = e.y;
+    return;
+    }
+  if(!t.active)
+    return;
+  if(!t.move) {
+    const float sens = 3.0f/float(std::max(1,std::min(w(),h())));
+    yaw   += float(e.x-t.x)*sens;
+    pitch -= float(e.y-t.y)*sens;
+    pitch  = std::clamp(pitch,-1.5f,1.5f);
+    }
+  t.x = e.x;
+  t.y = e.y;
+  if(up)
+    t.active = false;
+  }
+
+void Viewer::mouseDownEvent(MouseEvent& e) { pointer(e,true,false); }
+void Viewer::mouseDragEvent(MouseEvent& e) { pointer(e,false,false); }
+void Viewer::mouseMoveEvent(MouseEvent& e) { pointer(e,false,false); }
+void Viewer::mouseUpEvent  (MouseEvent& e) { pointer(e,false,true); }
+
+static int keyIndex(Event::KeyType k) {
+  switch(k) {
+    case Event::K_W: return 0;
+    case Event::K_S: return 1;
+    case Event::K_A: return 2;
+    case Event::K_D: return 3;
+    case Event::K_Q: return 4;
+    case Event::K_E: return 5;
+    case Event::K_LShift: return 6;
+    default: return -1;
+    }
+  }
+
+void Viewer::keyDownEvent(KeyEvent& e) { if(int i=keyIndex(e.key); i>=0) keys[i] = true;  }
+void Viewer::keyUpEvent  (KeyEvent& e) { if(int i=keyIndex(e.key); i>=0) keys[i] = false; }
