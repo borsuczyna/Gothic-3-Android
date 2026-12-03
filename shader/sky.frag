@@ -29,14 +29,16 @@ float vnoise(vec2 p) {
   }
 float fbm(vec2 p) {
   float v = 0.0, a = 0.5;
-  for(int i = 0; i < 5; ++i) { v += a * vnoise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
+  // each layer turned: the grid of the noise does not line up into straight creases
+  const mat2 r = mat2(1.6, 1.2, -1.2, 1.6);
+  for(int i = 0; i < 5; ++i) { v += a * vnoise(p); p = r * p + vec2(1.7, 9.2); a *= 0.5; }
   return v;
   }
 // coverage 0..1 of the clouds in the direction d (d.y > 0)
 float cloudCover(vec3 d, float time) {
   vec2  p = d.xz / max(d.y, 0.05) * 0.9 + vec2(time * 0.006, time * 0.002);
   float n = fbm(p);
-  return smoothstep(0.48, 0.78, n) * smoothstep(0.0, 0.18, d.y);
+  return smoothstep(0.45, 0.80, n) * smoothstep(0.02, 0.25, d.y);
   }
 vec3 withClouds(vec3 sky, vec3 d, vec3 sunD, float time) {
   if(d.y <= 0.0)
