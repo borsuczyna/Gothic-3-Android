@@ -14,6 +14,8 @@ using namespace Tempest;
 
 namespace {
 
+constexpr float kVegetationRange = 6000.f;  // grass and other small plants (the game: ViewRange 5000)
+
 struct Push {
   float mvp[16];
   float model[16];   // unused cells of the game matrix: [3] = alpha cutoff, [7] = fog distance, [11] = uv scale,
@@ -387,7 +389,7 @@ int World::cellCentre(float v) {
   return int(std::floor(v/10000.f))*10000+5000;
   }
 
-void World::addObject(Cell& cell, const std::string& name, const float* m) {
+void World::addObject(Cell& cell, const std::string& name, const float* m, float maxDist) {
   const GpuMesh* gm = mesh(name);
   if(gm==nullptr)
     return;
@@ -395,7 +397,8 @@ void World::addObject(Cell& cell, const std::string& name, const float* m) {
   in.mesh   = gm;
   in.model  = Mat4::fromRaw(m);
   in.center = in.model.transformPoint(gm->center);
-  in.radius = gm->radius*in.model.maxScale();
+  in.radius  = gm->radius*in.model.maxScale();
+  in.maxDist = maxDist;
   cell.instances.push_back(in);
   ++st.objects;
   }
@@ -460,7 +463,7 @@ void World::loadCell(int64_t key, Cell& c) {
   if(!c.file.empty()) {
     auto data = vfs.read(c.file);
     for(auto& o:g3::loadSectorObjects(data))
-      addObject(c,o.mesh,o.m);
+      addObject(c,o.mesh,o.m,o.vegetation ? kVegetationRange : 0.f);
     }
   for(auto& o:c.locations)
     addObject(c,o.mesh,o.m);
@@ -531,7 +534,7 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
   auto drawList = [&](const std::vector<Instance>& list, bool isHorizon) {
   for(auto& in:list) {
     const float dist = (in.center-camPos).length();
-    if(dist-in.radius>drawDistance)
+    if(dist-in.radius>drawDistance || (in.maxDist>0 && dist>in.maxDist))
       continue;
     // the low detail world only where the detailed cells are not loaded
     if(isHorizon && dist<loadRadius)

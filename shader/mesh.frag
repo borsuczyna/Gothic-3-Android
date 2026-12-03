@@ -14,8 +14,8 @@ layout(location = 6) in float inBlend;
 layout(location = 0) out vec4 outColor;
 
 const vec3 sunDir   = normalize(vec3(0.4, 0.8, 0.3));
-const vec3 sunColor = vec3(1.05, 0.98, 0.88);
-const vec3 ambient  = vec3(0.58, 0.60, 0.66);
+const vec3 sunColor = vec3(1.20, 1.06, 0.88);   // warm sun of a summer day, as in the game
+const vec3 ambient  = vec3(0.46, 0.50, 0.56);
 const vec3 skyColor = vec3(0.62, 0.72, 0.85);
 
 void main() {
@@ -46,6 +46,10 @@ void main() {
   // baked ambient occlusion of the game darkens corners; the textures of Gothic 3 are dark, lift them a bit
   float ao    = mix(0.45, 1.0, inAO);
   vec3  color = tex.rgb * (ambient * ao * sky + sunColor * light * mix(0.7, 1.0, inAO));
-  color = pow(color * 1.15, vec3(0.9));
+  // the game looks saturated and contrasty: lift saturation, a gentle S-curve
+  float lum = dot(color, vec3(0.299, 0.587, 0.114));
+  color = mix(vec3(lum), color, 1.35) * 1.1;
+  color = clamp(color, 0.0, 1.0);
+  color = color * color * (3.0 - 2.0 * color) * 0.35 + color * 0.65;
   outColor = vec4(mix(color, skyColor, inFog), 1.0);
   }

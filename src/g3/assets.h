@@ -34,6 +34,7 @@ std::vector<std::string> loadLodList(const std::vector<uint8_t>& data);
 struct PlacedObject {
   std::string mesh;
   float       m[16];
+  bool        vegetation = false;  // grass, herbs, small stones of eCVegetation_PS: drawn only nearby
   };
 std::vector<PlacedObject> loadSectorObjects(const std::vector<uint8_t>& data);
 

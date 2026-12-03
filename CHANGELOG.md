@@ -1,15 +1,16 @@
 # Changelog
 
 ## NOWE
-1. Płynne przejścia między rodzajami podłoża
-2. Niebo ze słońcem, poprawiona woda
-3. Przedmioty i bronie leżące w świecie, drzewa (na razie zastępcze)
-4. Woda w jeziorach i rzekach
-5. Wczytywanie całego świata w trakcie lotu – można wylecieć poza Geldern
+1. Trawa i drobna roślinność, żywsze kolory
+2. Płynne przejścia między rodzajami podłoża
+3. Niebo ze słońcem, poprawiona woda
+4. Przedmioty i bronie leżące w świecie, drzewa (na razie zastępcze)
+5. Woda w jeziorach i rzekach
 
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 29: Roślinność komórek świata (`eCVegetation_PS`: trawa, zioła, paprocie, poszycie, gałązki, kamyki – ok. 1 400 na komórkę) rysowana do 60 m od kamery; cieplejsze słońce, żywsze kolory i większy kontrast jak w grze.
 - Fix 28: Miękkie oświetlenie (zbocza odwrócone od słońca nie są czarne), uproszczony świat obniżony, żeby nie przebijał przez teren, mapa brudu miast nie jest już brana za drugą teksturę (białe place w Geldern).
 - Fix 27: Płynne przejścia terenu: materiały przejściowe mieszają dwie tekstury (np. ziemia leśna → trawa, żwir → trawa) według wagi zapisanej w wierzchołkach (`eCColorSrcVertexColor` + `eCColorSrcBlend`, kanał alpha strumienia typu 4); mapa detali pomijana przy wyborze tekstury.
 - Fix 26: Niebo z gradientem (horyzont w kolorze mgły, głęboki błękit w zenicie) i słońcem z poświatą zgodnym z kierunkiem oświetlenia; nakładające się warstwy wody nie prześwitują już trójkątami.

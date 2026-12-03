@@ -65,7 +65,9 @@ int main(int argc, char** argv) {
         }
       else if(mode=="node") {
         auto objs = g3::loadSectorObjects(readFile(argv[i]));
-        std::printf("%s: %zu objects\n",argv[i],objs.size());
+        size_t veg = 0;
+        for(auto& o:objs) veg += o.vegetation ? 1 : 0;
+        std::printf("%s: %zu objects (%zu vegetation)\n",argv[i],objs.size(),veg);
         for(size_t k=0; k<objs.size() && k<3; ++k)
           std::printf("  %s at %.1f %.1f %.1f\n",objs[k].mesh.c_str(),objs[k].m[12],objs[k].m[13],objs[k].m[14]);
         }

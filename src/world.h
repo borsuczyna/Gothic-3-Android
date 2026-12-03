@@ -65,8 +65,9 @@ class World {
     struct Instance {
       const GpuMesh* mesh = nullptr;
       Mat4           model;     // game matrix, row vectors
-      Float3           center;    // bounding sphere in the world
+      Float3         center;    // bounding sphere in the world
       float          radius = 0;
+      float          maxDist = 0;  // > 0: drawn only closer than that (vegetation)
       };
 
     const GpuMesh*            mesh(const std::string& name);
@@ -78,7 +79,7 @@ class World {
     std::unordered_map<std::string, LeafAtlas> atlases;
     Tempest::Texture2d        bark, leaves;
     struct Cell;
-    void                      addObject(Cell& cell, const std::string& mesh, const float* m);
+    void                      addObject(Cell& cell, const std::string& mesh, const float* m, float maxDist = 0);
     void                      loadCell(int64_t key, Cell& cell);
     static int64_t            cellKey(int x, int z) { return (int64_t(x)<<32) ^ int64_t(uint32_t(z)); }
     static int                cellCentre(float v);

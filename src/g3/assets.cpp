@@ -265,6 +265,56 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d) {
       meshes.emplace_back(at,mesh);
     });
 
+  // vegetation (eCVegetation_PS): a list of eCVegetation_Mesh (MeshFilePath, in order = index) followed by
+  // instance records: u16 0, u16 mesh, float3 position, quaternion (x,y,z,w), float scale xz, float scale y, u32 colour
+  std::vector<std::string> vegMeshes;
+  size_t vegEnd = 0;
+  scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
+    for(auto& pr:props) {
+      uint16_t id = 0;
+      if(pr.name=="MeshFilePath" && pr.u16(id) && id<S.size()) {
+        std::string path = S[id];
+        auto slash = path.find_last_of("/\\");
+        vegMeshes.push_back(slash==std::string::npos ? path : path.substr(slash+1));
+        vegEnd = size_t(pr.data+pr.size-d.data());
+        }
+      }
+    });
+  if(!vegMeshes.empty()) {
+    for(size_t q=vegEnd; q+44<=end; ) {
+      uint16_t zero, mi;
+      std::memcpy(&zero,d.data()+q,2);
+      std::memcpy(&mi,d.data()+q+2,2);
+      if(zero==0 && mi<vegMeshes.size() && d[q+43]==0xff) {
+        float f[9];
+        std::memcpy(f,d.data()+q+4,36);
+        const float ql = f[3]*f[3]+f[4]*f[4]+f[5]*f[5]+f[6]*f[6];
+        bool ok = std::fabs(ql-1.f)<1e-3f && f[7]>0.05f && f[7]<20.f && f[8]>0.05f && f[8]<20.f &&
+                  std::fabs(f[0])<5e5f && std::fabs(f[2])<5e5f && std::isfinite(f[1]);
+        if(ok) {
+          const float x=f[3], y=f[4], z=f[5], w=f[6], sxz=f[7], sy=f[8];
+          PlacedObject o;
+          o.mesh = vegMeshes[mi];
+          o.vegetation = true;
+          // rotation for row vectors (as D3DXMatrixRotationQuaternion), then scale and translation
+          float r[9] = { 1-2*(y*y+z*z), 2*(x*y+w*z),   2*(x*z-w*y),
+                         2*(x*y-w*z),   1-2*(x*x+z*z), 2*(y*z+w*x),
+                         2*(x*z+w*y),   2*(y*z-w*x),   1-2*(x*x+y*y) };
+          const float s[3] = {sxz,sy,sxz};
+          for(int row=0; row<3; ++row)
+            for(int c=0; c<3; ++c)
+              o.m[row*4+c] = r[row*3+c]*s[row];
+          o.m[3] = o.m[7] = o.m[11] = 0;
+          o.m[12] = f[0]; o.m[13] = f[1]; o.m[14] = f[2]; o.m[15] = 1;
+          out.push_back(std::move(o));
+          q += 44;
+          continue;
+          }
+        }
+      ++q;
+      }
+    }
+
   size_t mi = 0;
   for(size_t i=0; i<ents.size(); ++i) {
     const size_t next = i+1<ents.size() ? ents[i+1].first : end;

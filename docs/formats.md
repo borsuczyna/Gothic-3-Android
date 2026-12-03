@@ -153,3 +153,10 @@ Pliki `*_NPC_0x.lrentdat` miast zawierają postacie (`gCNPC_PS`, `gCInventory_PS
 
 Komórki `_CStat.node` zawierają `eCSpeedTree_PS` z `ResourceFilePath` (`bCSpeedTreeResourceString`) = plik `.spt`
 z `Speedtrees.pak` (SpeedTree RT – opis proceduralny, nie siatka).
+
+## Roślinność: `eCVegetation_PS`
+
+W komórkach `_CStat.node`. Właściwości (`ViewRange` 5000, `FadeOutStart`, `GridNodeSize`), potem tablica
+`eCVegetation_Mesh` (`MeshFilePath` – pełna ścieżka do `.xcmsh`, `MeshShading`, `MinSpacing`, `WindStrength`, `DoubleSided`),
+a za nią węzły siatki z instancjami po 44 B: `u16 0, u16 indeks siatki, float3 pozycja, kwaternion (x,y,z,w),
+float skala XZ, float skala Y, u32 kolor (ARGB)`.
