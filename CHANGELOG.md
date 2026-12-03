@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 23: Drzewa zastępcze z prawdziwą korą z pliku `.spt` i koroną z krzyżujących się kart liści (atlas „composite” z `.spt`, z przezroczystością); archiwum `Speedtrees` wczytywane razem z resztą danych.
 - Fix 22: Drzewa z komórek świata (`eCSpeedTree_PS`, pliki `.spt`): na razie proste zastępcze drzewa o rozmiarze i kształcie z nazwy gatunku (iglaste, liściaste, palmy, krzewy), bo SpeedTree buduje drzewa proceduralnie.
 - Fix 21: Przedmioty, bronie, zbroje i inne obiekty dynamiczne całego świata z `SysDyn_….lrentdat` (ok. 12 000), wczytywane razem z komórkami.
 
