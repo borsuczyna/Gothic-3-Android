@@ -126,10 +126,10 @@ void World::loadSector(const std::string& file, const Float3& center, float minD
     onLog("sector " + file + ": " + std::to_string(objs.size()) + " objects");
   ++st.sectors;
   for(auto& o:objs) {
-    Float3 pos{o.m[12],o.m[13],o.m[14]};
-    const float dx = pos.x-center.x, dz = pos.z-center.z;
-    const float d  = std::sqrt(dx*dx+dz*dz);
-    if(d<minDist || d>maxDist)
+    // the pivot of big pieces (terrain cells) can be far from their geometry: a rough test on the pivot,
+    // then the exact one on the bounding sphere
+    const float px = o.m[12]-center.x, pz = o.m[14]-center.z;
+    if(std::sqrt(px*px+pz*pz)>maxDist+40000.f)
       continue;
     const GpuMesh* gm = mesh(o.mesh);
     if(gm==nullptr)
@@ -139,6 +139,10 @@ void World::loadSector(const std::string& file, const Float3& center, float minD
     in.model  = Mat4::fromRaw(o.m);
     in.center = in.model.transformPoint(gm->center);
     in.radius = gm->radius*in.model.maxScale();
+    const float dx = in.center.x-center.x, dz = in.center.z-center.z;
+    const float d  = std::sqrt(dx*dx+dz*dz);
+    if(d<minDist || d-in.radius>maxDist)
+      continue;
     instances.push_back(in);
     ++st.objects;
     }

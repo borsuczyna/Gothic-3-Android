@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.1.0 – przeglądarka świata
+- Fix 16: Obiekty wybierane według ich brył otaczających, a nie punktu zaczepienia, żeby duże kafelki terenu nie wypadały z wczytywanego obszaru.
 - Fix 15: Wypalone w grze cieniowanie (ambient occlusion z koloru wierzchołków), jaśniejsze i cieplejsze oświetlenie, automatyczne wycinanie przezroczystych tekstur DXT1 (roślinność, sztandary, płoty).
 - Fix 14: `build-g3.sh` uruchamia CMake przy każdym budowaniu, żeby projekt gradle zawsze był aktualny (wcześniej APK po `git pull` nie zawierało kodu launchera i aplikacja zamykała się od razu po starcie).
 - Fix 13: Launcher w stylu OpenGothic-Android: kafelek gry ze stanem i jednym przyciskiem (dostęp do plików → wybór folderu → Graj), menu ⋮ (zmiana folderu, podgląd logu i raportu awarii, dostęp do plików), własna okładka z `cover.png` w folderze aplikacji. Raporty awarii: `Download/Gothic3-crash.txt` (launcher) i wpis `CRASH` z etapem w `Download/Gothic3-log.txt` (silnik).
