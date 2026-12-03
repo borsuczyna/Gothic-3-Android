@@ -1,15 +1,16 @@
 # Changelog
 
 ## NOWE
-1. Odczyt rozmieszczenia obiektów świata z plików `.node`
-2. Odczyt tekstur `.ximg` (DXT1/DXT5) i eksport do DDS/PNG
-3. Odczyt materiałów `.xshmat`
-4. Odczyt siatek `.xcmsh` i eksport do OBJ
-5. Odczyt szablonów `.tple` (GENOMFLE)
+1. Eksport fragmentu świata do glTF (`.glb`) z teksturami
+2. Odczyt rozmieszczenia obiektów świata z plików `.node`
+3. Odczyt tekstur `.ximg` (DXT1/DXT5) i eksport do DDS/PNG
+4. Odczyt materiałów `.xshmat`
+5. Odczyt siatek `.xcmsh` i eksport do OBJ
 
 ## Historia
 
 ### 0.0.2 – świat
+- Fix 7: Narzędzie `g3world.py` składające sektory świata w jeden plik `.glb` (siatki, transformacje, tekstury diffuse); poprawione rozpoznawanie macierzy encji ze skalą.
 - Fix 6: Odczyt rozmieszczenia obiektów z sektorów `.node` (siatka i macierz świata każdej encji), opis podziału świata na sektory i komórki.
 
 ### 0.0.1 – narzędzia do formatów danych

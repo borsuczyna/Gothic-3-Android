@@ -33,6 +33,7 @@ python tools/genomfle.py plik.tple           # właściwości szablonu / materia
 python tools/xcmsh.py model.xcmsh model.obj  # siatka -> OBJ
 python tools/ximg.py tekstura.ximg           # tekstura -> DDS (+ PNG z Pillow)
 python tools/g3node.py sektor.node           # obiekty sektora: siatka + macierz świata
+python tools/g3world.py --meshes meshout --materials mat --images img -o geldern.glb *.node  # fragment świata -> .glb
 ```
 
 ## Plan

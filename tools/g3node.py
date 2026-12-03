@@ -20,7 +20,7 @@ MESH_PROPS = ('eCVisualMeshStatic_PS', 'eCVisualMeshDynamic_PS')
 
 
 def is_matrix(v):
-    if v[3] != 0 or v[7] != 0 or v[11] != 0 or v[15] != 1.0:
+    if abs(v[3]) > 1e-5 or abs(v[7]) > 1e-5 or abs(v[11]) > 1e-5 or abs(v[15] - 1.0) > 1e-3:
         return False
     if not all(math.isfinite(x) for x in v):
         return False
