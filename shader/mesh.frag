@@ -63,16 +63,17 @@ void main() {
                     sin(w.y*1.9 + t*0.8) + 0.6*sin(w.y*2.7 + w.x*1.3 - t*1.2));
     vec4  tx = texture(diffuse, inUV + vec2(t*0.01, t*0.006));
     g += (tx.rg - 0.5) * 0.6;
-    vec3  n  = normalize(vec3(g.x*0.06, 1.0, g.y*0.06));
+    vec3  n  = normalize(vec3(g.x*0.025, 1.0, g.y*0.025));   // gentle: lakes, not the open sea
     vec3  v  = normalize(scene.camera.xyz - inWorld);
     float f  = 0.02 + 0.98 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
     vec3  r  = reflect(-v, n);
     float sh = sunShadow(vec3(0.0, 1.0, 0.0));
-    vec3  deep  = vec3(0.04, 0.11, 0.16);
-    vec3  color = mix(deep, skyAt(r), clamp(f*1.3, 0.0, 1.0));
+    vec3  deep  = vec3(0.03, 0.09, 0.14);
+    // the reflection darker than the sky itself (the game's lakes stay dark blue even when seen flat)
+    vec3  color = mix(deep, skyAt(r) * vec3(0.55, 0.62, 0.72), clamp(f, 0.0, 0.75));
     color += vec3(1.0, 0.92, 0.75) * pow(max(dot(r, sunDir), 0.0), 180.0) * 1.6 * sh;
     color  = mix(color, skyColor, inFog);
-    outColor = vec4(color, mix(0.72, 0.97, max(f, inFog)));
+    outColor = vec4(color, mix(0.80, 0.97, max(f, inFog)));
     return;
     }
   vec4 tex = texture(diffuse, inUV);

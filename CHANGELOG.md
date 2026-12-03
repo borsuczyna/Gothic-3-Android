@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 40: Woda ciemniejsza: łagodniejsze fale i słabsze, przyciemnione odbicie nieba (jasne pasy na jeziorach).
 - Fix 39: Cienie od słońca (mapa cieni 2048², 80 × 80 m wokół postaci, rzucają je budynki, skały, drzewa i postać, z wycięciami liści); woda z falami, odbiciem nieba zależnym od kąta patrzenia (Fresnel) i błyskiem słońca.
 - Fix 38: Czarne kreski w trawie: słabsze podnoszenie przezroczystości na mniejszych poziomach mip. Narzędzie `tools/probki.py` – wyciąganie próbek z archiwów gry prosto do zipa w Pobranych (Termux na telefonie).
 - Fix 37: Tekstury `.ximg` mają poziomy mip zapisane od najmniejszego do największego; dotąd pełny obraz był czytany od początku danych – obraz przesunięty, a mniejsze poziomy były śmieciami. Naprawia kolorowe prostokąty roślin (atlas tekstur) i paski na skałach, budynkach i drzewach z daleka; zioła znów widoczne.
