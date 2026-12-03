@@ -58,6 +58,7 @@ class Viewer final : public Tempest::Window {
     float                    clock = 0;   // seconds, for the waves
     // the shadow pass around the hero (walking) or the camera; fills the matrix and the camera of 'scene'
     void drawShadows(Tempest::Encoder<Tempest::CommandBuffer>& enc, SceneUbo& scene);
+    const Tempest::UniformBuffer<SceneUbo>* shadowUbo = nullptr;   // the buffer of the frame being recorded
 
     void drawSky(Tempest::Encoder<Tempest::CommandBuffer>& enc, float aspect);
     void drawControls(Tempest::Encoder<Tempest::CommandBuffer>& enc);

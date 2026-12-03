@@ -49,7 +49,10 @@ class World {
               const Tempest::UniformBuffer<SceneUbo>& scene, const Tempest::ZBuffer& shadowMap);
     // Depth of everything (but water, grass and the horizon) near 'center' as seen from the sun
     void drawShadow(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& pso,
-                    const Mat4& lightViewProj, const Float3& center, float radius);
+                    const Mat4& lightViewProj, const Float3& center, float radius,
+                    const Tempest::UniformBuffer<SceneUbo>& scene);
+    // Centre of the objects of a location whose sector name contains 'name' (e.g. "ardea")
+    bool locationCenter(const std::string& name, Float3& out) const;
 
     struct Stats {
       size_t sectors = 0, objects = 0, meshes = 0, textures = 0, cells = 0;
@@ -81,6 +84,7 @@ class World {
       float                    cutoff  = 0;
       float                    uvScale = 1;
       bool                     water   = false;  // drawn translucent, after everything else
+      uint8_t                  sway    = 0;      // wind: 1 small plants, 2 leaves of trees
       };
     struct GpuMesh {
       Tempest::VertexBuffer<g3::Vertex> vbo;
@@ -151,6 +155,8 @@ class World {
       };
     std::unordered_map<int64_t, Cell> cells;
     std::vector<Instance>             horizon;      // low detail world, drawn beyond the loaded cells
+    struct LocationSum { double x = 0, y = 0, z = 0; size_t n = 0; };
+    std::unordered_map<std::string, LocationSum> locationSums;
     float                             loadRadius = 20000.f;
     Stats                 st;
   };

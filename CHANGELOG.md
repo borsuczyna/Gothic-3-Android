@@ -1,15 +1,16 @@
 # Changelog
 
 ## NOWE
-1. Cienie od słońca i nowa woda z odbiciem nieba
-2. Poprawny odczyt tekstur: rośliny, mniej pasków na skałach i budynkach
-3. Chodzenie postacią z kamerą zza pleców
-4. Trawa i drobna roślinność, żywsze kolory
-5. Płynne przejścia między rodzajami podłoża
+1. Rośliny na wietrze, chmury, start w Ardei
+2. Cienie od słońca i nowa woda z odbiciem nieba
+3. Poprawny odczyt tekstur: rośliny, mniej pasków na skałach i budynkach
+4. Chodzenie postacią z kamerą zza pleców
+5. Trawa i drobna roślinność, żywsze kolory
 
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 43: Wiatr: trawa, zioła i paprocie oraz liście drzew kołyszą się (fala przechodzi przez łąkę, cienie też się ruszają). Start gry w Ardei, jak w oryginale.
 - Fix 42: Chmury bez prostych „szwów” (każda warstwa szumu obrócona); czarne obwódki trawy i liści usunięte (kolor krawędzi odzyskany z przezroczystości).
 - Fix 41: Chmury na niebie (przesuwają się) i odbite w wodzie; woda: zmarszczki kilku wielkości, błyski słońca, z góry przejrzysta i zielonkawa przy brzegu, w oddali głęboko niebieska.
 - Fix 40: Woda ciemniejsza: łagodniejsze fale i słabsze, przyciemnione odbicie nieba (jasne pasy na jeziorach).

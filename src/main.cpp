@@ -148,6 +148,12 @@ int main(int argc, char** argv) {
       world->onLog = [](const std::string& s){ log(s); };
       step = "loading the world";
       world->init();
+      // the game begins at Ardea, the fishing village on the coast
+      Float3 ardea;
+      if(world->locationCenter("ardea",ardea)) {
+        start = Float3{ardea.x,ardea.y+2000.f,ardea.z};
+        log("start: Ardea ",int(ardea.x),",",int(ardea.y),",",int(ardea.z));
+        }
       world->loadAll(start);
       auto& s = world->stats();
       log("world: ",s.sectors," sectors, ",s.objects," objects, ",s.meshes," meshes, ",s.textures," textures, ",

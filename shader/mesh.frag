@@ -122,7 +122,7 @@ void main() {
     return;
     }
   vec4 tex = texture(diffuse, inUV);
-  if(inWater > 1.5)   // terrain transition: the second texture by the weight of the vertex
+  if(inWater > 1.5 && inWater < 2.5)   // terrain transition: the second texture by the weight of the vertex
     tex.rgb = mix(tex.rgb, texture(diffuse2, inUV).rgb, clamp(inBlend, 0.0, 1.0));
   if(inCutoff > 0.0) {
     // smaller mip levels average the alpha away: leaves and fences would thin out in the distance

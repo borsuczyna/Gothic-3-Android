@@ -19,7 +19,8 @@ constexpr float kVegetationRange = 6000.f;  // grass and other small plants (the
 struct Push {
   float mvp[16];
   float model[16];   // unused cells of the game matrix: [3] = alpha cutoff, [7] = fog distance, [11] = uv scale,
-                     // [15] = 1 for water, 2 for two blended textures (the shader uses only the 3x3 part for normals)
+                     // [15] = 1 for water, 2 for two blended textures, 3 plants and 4 leaves moving in the wind
+                     // (the shader uses only the 3x3 part for normals)
   };
 static_assert(sizeof(Push)==128, "push constants must fit the 128 bytes every Vulkan device has");
 
@@ -392,6 +393,7 @@ std::unique_ptr<World::GpuMesh> World::makeTree(const std::string& spt) {
       }
     p.tex = leafTex;
     p.cutoff = 0.5f;
+    p.sway   = 2;
     } else {
     // no atlas: a simple green cone / ellipsoid
     const int cs = 8;
@@ -535,6 +537,7 @@ const World::GpuMesh* World::mesh(const std::string& name) {
           if(part.cutoff<=0 && alphaTextures.count(g3::lowerName(mt->second.texture)))
             part.cutoff = 0.5f;
           part.uvScale = 1.f;   // the scale nodes of plant shaders feed detail maps, not the leaf atlas
+          part.sway    = part.cutoff>0 ? 1 : 0;
           for(size_t v=base; v<vbo.size(); ++v) {
             vbo[v].nrm[0] = 0; vbo[v].nrm[1] = 1; vbo[v].nrm[2] = 0;
             vbo[v].ao     = 1;
@@ -607,7 +610,9 @@ void World::init() {
     if(f.find("dynamic_objects")==std::string::npos && f.find("items")==std::string::npos)
       continue;
     auto data = vfs.read(f);
+    auto& sum = locationSums[f];
     for(auto& o:g3::loadSectorObjects(data)) {
+      sum.x += o.m[12]; sum.y += o.m[13]; sum.z += o.m[14]; ++sum.n;
       const int x = cellCentre(o.m[12]), z = cellCentre(o.m[14]);
       auto& c = cells[cellKey(x,z)];
       c.x = x; c.z = z;
@@ -642,6 +647,18 @@ void World::init() {
   if(onLog)
     onLog("world: " + std::to_string(cells.size()) + " cells, " + std::to_string(locObjects) + " objects of locations, " +
           std::to_string(horizon.size()) + " pieces of the horizon");
+  }
+
+bool World::locationCenter(const std::string& name, Float3& out) const {
+  const std::string key = g3::lowerName(name);
+  LocationSum best;
+  for(auto& [f,s]:locationSums)
+    if(f.find(key)!=std::string::npos && s.n>best.n)
+      best = s;
+  if(best.n==0)
+    return false;
+  out = Float3{float(best.x/double(best.n)),float(best.y/double(best.n)),float(best.z/double(best.n))};
+  return true;
   }
 
 void World::loadCell(int64_t key, Cell& c) {
@@ -701,9 +718,10 @@ void World::loadAll(const Float3& cam) {
   }
 
 void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const Mat4& lvp,
-                       const Float3& center, float radius) {
+                       const Float3& center, float radius, const UniformBuffer<SceneUbo>& scene) {
   Push push;
   enc.setPipeline(pso);
+  enc.setBinding(2,scene);
   auto one = [&](const Instance& in) {
     const float dx = in.center.x-center.x, dz = in.center.z-center.z;
     if(std::sqrt(dx*dx+dz*dz)-in.radius>radius)
@@ -717,7 +735,7 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
       push.model[3]  = part.cutoff;
       push.model[7]  = 1.f;
       push.model[11] = part.uvScale;
-      push.model[15] = 0.f;
+      push.model[15] = part.sway ? 2.f+float(part.sway) : 0.f;
       enc.setBinding(0,*part.tex);
       enc.setPushData(push);
       enc.draw(in.mesh->vbo,in.mesh->ibo,part.first,part.count);
@@ -786,7 +804,7 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
       if(part.water!=waterPass)
         continue;
       push.model[3]  = part.cutoff;
-      push.model[15] = part.water ? 1.f : (part.tex2!=nullptr ? 2.f : 0.f);
+      push.model[15] = part.water ? 1.f : (part.tex2!=nullptr ? 2.f : (part.sway ? 2.f+float(part.sway) : 0.f));
       push.model[7] = drawDistance;
       push.model[11] = part.uvScale;
       enc.setBinding(0,*part.tex);

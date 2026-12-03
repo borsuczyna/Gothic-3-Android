@@ -6,6 +6,13 @@ layout(push_constant, std140) uniform Push {
   mat4 model;   // model[0][3] = alpha cutoff, model[1][3] = fog distance, model[2][3] = uv scale
   } push;
 
+layout(binding = 2, std140) uniform Scene {
+  mat4 shadowVP;
+  vec4 camera;
+  vec4 sun;
+  vec4 params;     // x: time (s)
+  } scene;
+
 layout(location = 0) in vec3 inPos;
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec2 inUV;
@@ -22,14 +29,28 @@ layout(location = 6) out float outBlend;
 layout(location = 7) out vec3  outWorld;
 
 void main() {
-  gl_Position = push.mvp * vec4(inPos, 1.0);
+  vec3  p    = inPos;
+  float mode = push.model[3][3];
+  if(mode > 2.5) {
+    // wind: the higher above its root, the more a vertex moves; the phase follows the place in the world,
+    // so neighbouring plants move together like in a gust, not all at once
+    bool  tree = mode > 3.5;
+    vec3  wp   = (push.model * vec4(inPos, 1.0)).xyz;
+    float ph   = dot(wp.xz, vec2(0.0011, 0.0007));
+    float t    = scene.params.x;
+    float s    = sin(t * (tree ? 0.9 : 1.7) + ph) * 0.7 + sin(t * (tree ? 1.7 : 3.1) + ph * 2.3) * 0.3;
+    float k    = tree ? 0.006 : 0.09;
+    float hgt  = clamp(inPos.y, 0.0, tree ? 2500.0 : 250.0);
+    p.xz += vec2(s, s * 0.55) * k * hgt;
+    }
+  gl_Position = push.mvp * vec4(p, 1.0);
   outNormal   = mat3(push.model) * inNormal;
   outUV       = inUV * push.model[2][3];
   outAO       = inAO;
   outWater    = push.model[3][3];
   outBlend    = inBlend;
   // the game matrix read as a GLSL matrix gives the world position in xyz (w holds flags, see src/world.cpp)
-  outWorld    = (push.model * vec4(inPos, 1.0)).xyz;
+  outWorld    = (push.model * vec4(p, 1.0)).xyz;
   outCutoff   = push.model[0][3];
   float fogDist = max(push.model[1][3], 1.0);
   outFog      = clamp((gl_Position.w - fogDist*0.6) / (fogDist*0.4), 0.0, 1.0);

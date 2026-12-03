@@ -294,7 +294,7 @@ void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
   s.params[2] = texel;
   enc.setFramebuffer({},{shadowMap,1.f,Tempest::Preserve});
   if(world!=nullptr)
-    world->drawShadow(enc,psoShadow,lvp,c,kShadowHalf*1.5f);
+    world->drawShadow(enc,psoShadow,lvp,c,kShadowHalf*1.5f,*shadowUbo);
   }
 
 void Viewer::render() {
@@ -319,6 +319,7 @@ void Viewer::render() {
     {
     auto enc = cmd.startEncoding(device);
     SceneUbo scene = {};
+    shadowUbo = &sceneUbo[frame];
     drawShadows(enc,scene);
     sceneUbo[frame].update(&scene);
     // red screen: the game data was not found or could not be read (see log.txt)
@@ -354,6 +355,7 @@ void Viewer::screenshot(const std::string& file, int width, int height, const Fl
   {
   auto enc = cmd.startEncoding(device);
   SceneUbo scene = {};
+  shadowUbo = &sceneUbo[0];
   drawShadows(enc,scene);
   sceneUbo[0].update(&scene);
   enc.setFramebuffer({{color,Vec4(0.62f,0.72f,0.85f,1),Tempest::Preserve}},{depth,0.f,Tempest::Discard});
