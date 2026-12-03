@@ -668,7 +668,30 @@ const Texture2d* World::texture(const std::string& name) {
   }
 
 const Texture2d* World::uiTexture(const std::string& name) {
-  if(!vfs.exists(g3::lowerName(name)+".ximg"))
+  const auto key = g3::lowerName(name);
+  if(key.ends_with(".dds")) {
+    // pictures of gui.pak are plain DDS files
+    if(auto it = textures.find(key); it!=textures.end())
+      return it->second.get();
+    std::unique_ptr<Texture2d> tex;
+    try {
+      auto data = vfs.read(key);
+      if(!data.empty()) {
+        MemReader rd(data.data(),data.size());
+        Pixmap    pm(rd);
+        tex = std::make_unique<Texture2d>(device.texture(pm));
+        if(onLog)
+          onLog("gui picture " + key + ": " + std::to_string(pm.w()) + "x" + std::to_string(pm.h()));
+        }
+      }
+    catch(const std::exception& e) {
+      Log::e("gui picture ",name,": ",e.what());
+      }
+    auto* ret = tex.get();
+    textures[key] = std::move(tex);
+    return ret;
+    }
+  if(!vfs.exists(key+".ximg"))
     return nullptr;
   auto* t = texture(name);
   return t==&white ? nullptr : t;
