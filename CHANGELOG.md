@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 41: Chmury na niebie (przesuwają się) i odbite w wodzie; woda: zmarszczki kilku wielkości, błyski słońca, z góry przejrzysta i zielonkawa przy brzegu, w oddali głęboko niebieska.
 - Fix 40: Woda ciemniejsza: łagodniejsze fale i słabsze, przyciemnione odbicie nieba (jasne pasy na jeziorach).
 - Fix 39: Cienie od słońca (mapa cieni 2048², 80 × 80 m wokół postaci, rzucają je budynki, skały, drzewa i postać, z wycięciami liści); woda z falami, odbiciem nieba zależnym od kąta patrzenia (Fresnel) i błyskiem słońca.
 - Fix 38: Czarne kreski w trawie: słabsze podnoszenie przezroczystości na mniejszych poziomach mip. Narzędzie `tools/probki.py` – wyciąganie próbek z archiwów gry prosto do zipa w Pobranych (Termux na telefonie).

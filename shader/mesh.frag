@@ -48,32 +48,75 @@ float sunShadow(vec3 n) {
   return mix(1.0, lit, edge);
   }
 
+
+// clouds: value noise layered (fbm) on a plane high above, drifting with the time
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+  }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1, 0)), u.x), mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), u.x), u.y);
+  }
+float fbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  for(int i = 0; i < 5; ++i) { v += a * vnoise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
+  return v;
+  }
+// coverage 0..1 of the clouds in the direction d (d.y > 0)
+float cloudCover(vec3 d, float time) {
+  vec2  p = d.xz / max(d.y, 0.05) * 0.9 + vec2(time * 0.006, time * 0.002);
+  float n = fbm(p);
+  return smoothstep(0.48, 0.78, n) * smoothstep(0.0, 0.18, d.y);
+  }
+vec3 withClouds(vec3 sky, vec3 d, vec3 sunD, float time) {
+  if(d.y <= 0.0)
+    return sky;
+  float c  = cloudCover(d, time);
+  float lit = 0.75 + 0.25 * max(dot(d, sunD), 0.0);
+  vec3  col = mix(vec3(0.70, 0.73, 0.78), vec3(1.0, 0.98, 0.95), lit);
+  return mix(sky, col, c * 0.9);
+  }
+
 vec3 skyAt(vec3 d) {
   float h = clamp(d.y, 0.0, 1.0);
-  return mix(skyColor, vec3(0.24, 0.42, 0.74), pow(h, 0.6));
+  vec3  c = mix(skyColor, vec3(0.24, 0.42, 0.74), pow(h, 0.55));
+  return withClouds(c, d, sunDir, scene.params.x);
   }
 
 void main() {
   if(inWater > 0.5 && inWater < 1.5) {
-    // water: small moving waves bend the normal; the sky is reflected more the flatter one looks (Fresnel),
-    // the sun leaves a glint, the deep colour shows from above
+    // water: ripples of several sizes moving in different directions bend the normal; the sky with its clouds
+    // is reflected more the flatter one looks (Fresnel); looking down near the shore it is clear and greenish,
+    // in the distance deep blue; the sun sparkles on the ripples
     float t  = scene.params.x;
-    vec2  w  = inWorld.xz * 0.004;
-    vec2  g  = vec2(cos(w.x*1.7 + t*0.9) + 0.6*cos(w.x*3.1 - w.y*2.3 + t*1.4),
-                    sin(w.y*1.9 + t*0.8) + 0.6*sin(w.y*2.7 + w.x*1.3 - t*1.2));
-    vec4  tx = texture(diffuse, inUV + vec2(t*0.01, t*0.006));
-    g += (tx.rg - 0.5) * 0.6;
-    vec3  n  = normalize(vec3(g.x*0.025, 1.0, g.y*0.025));   // gentle: lakes, not the open sea
-    vec3  v  = normalize(scene.camera.xyz - inWorld);
-    float f  = 0.02 + 0.98 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
-    vec3  r  = reflect(-v, n);
-    float sh = sunShadow(vec3(0.0, 1.0, 0.0));
-    vec3  deep  = vec3(0.03, 0.09, 0.14);
-    // the reflection darker than the sky itself (the game's lakes stay dark blue even when seen flat)
-    vec3  color = mix(deep, skyAt(r) * vec3(0.55, 0.62, 0.72), clamp(f, 0.0, 0.75));
-    color += vec3(1.0, 0.92, 0.75) * pow(max(dot(r, sunDir), 0.0), 180.0) * 1.6 * sh;
+    vec2  w  = inWorld.xz;
+    vec2  g  = vec2(0.0);
+    g += vec2(cos(dot(w, vec2( 0.0021,  0.0013)) + t*0.9), sin(dot(w, vec2(-0.0012,  0.0020)) + t*0.8)) * 1.0;
+    g += vec2(cos(dot(w, vec2(-0.0057,  0.0031)) - t*1.5), sin(dot(w, vec2( 0.0042,  0.0050)) + t*1.3)) * 0.55;
+    g += vec2(cos(dot(w, vec2( 0.0150, -0.0090)) + t*2.6), sin(dot(w, vec2( 0.0110,  0.0160)) - t*2.2)) * 0.30;
+    g += (vec2(vnoise(w*0.02 + t*0.35), vnoise(w*0.02 - t*0.31 + 17.0)) - 0.5) * 1.2;
+    vec3  v    = normalize(scene.camera.xyz - inWorld);
+    float dist = length(scene.camera.xyz - inWorld);
+    float amp  = mix(0.05, 0.012, clamp(dist / 8000.0, 0.0, 1.0));   // calmer far away: no glittering noise
+    vec3  n    = normalize(vec3(g.x * amp, 1.0, g.y * amp));
+    float f    = 0.02 + 0.98 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
+    vec3  r    = reflect(-v, n);
+    r.y = abs(r.y);
+    float sh   = sunShadow(vec3(0.0, 1.0, 0.0));
+    float down = clamp(v.y, 0.0, 1.0);                                // 1: looking straight down
+    vec3  deep    = vec3(0.03, 0.10, 0.15);
+    vec3  shallow = vec3(0.10, 0.26, 0.25);
+    vec3  body    = mix(deep, shallow, down * (1.0 - clamp(dist / 4000.0, 0.0, 1.0)));
+    vec3  color   = mix(body, skyAt(r) * 0.85, clamp(f * 1.1, 0.0, 0.85));
+    float spec = pow(max(dot(r, sunDir), 0.0), 400.0) * 3.0 + pow(max(dot(r, sunDir), 0.0), 60.0) * 0.25;
+    color += vec3(1.0, 0.93, 0.80) * spec * sh;
     color  = mix(color, skyColor, inFog);
-    outColor = vec4(color, mix(0.80, 0.97, max(f, inFog)));
+    // clear from above (the ground below shows), opaque at grazing angles and far away
+    float a = mix(0.55, 0.97, max(max(f * 1.3, 1.0 - down), inFog));
+    outColor = vec4(color, clamp(a, 0.0, 0.97));
     return;
     }
   vec4 tex = texture(diffuse, inUV);

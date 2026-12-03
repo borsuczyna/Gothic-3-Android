@@ -85,6 +85,7 @@ void Viewer::drawSky(Encoder<CommandBuffer>& enc, float aspect) {
   push.up[0]=u.x*ty;    push.up[1]=u.y*ty;    push.up[2]=u.z*ty;
   push.fwd[0]=f.x;      push.fwd[1]=f.y;      push.fwd[2]=f.z;
   push.sun[0]=0.4f;     push.sun[1]=0.8f;     push.sun[2]=0.3f;  // the sun of shader/mesh.frag
+  push.sun[3]=clock;    // time: the clouds drift
   enc.setPipeline(psoSky);
   enc.setPushData(push);
   enc.draw(nullptr,0,3);
