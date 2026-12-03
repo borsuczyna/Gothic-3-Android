@@ -37,14 +37,29 @@ def read_mesh(path):
     r = R(path if isinstance(path, (bytes, bytearray)) else open(path, 'rb').read())
     r.u('HBHB'); cls = r.str()
     assert cls == 'eCResourceMeshComplex_PS', cls
-    r.u('HBHHI'); r.u('H')
+    _v, _b, ver_a, ver_b, _size = r.u('HBHHI')
+    if ver_a == 1:  # object-style header: name + GUID + u32
+        r.str(); r.p += 16 + 4
+    r.u('H')
     props = {}
     for _ in range(r.u('I')):
         name, typ = r.str(), r.str(); r.u('H'); size = r.u('I')
         props[name] = r.d[r.p:r.p + size]; r.p += size
     r.u('HHII')
     submeshes = []
-    for _ in range(r.u('I')):
+    count = r.u('I')
+    for i in range(count):
+        if i > 0:
+            # each submesh is followed by extra data (not decoded yet); find the next
+            # submesh header by its material name: u16 ver, u32, bbox, u32 size, str "*.xshmat"
+            k = r.d.find(b'.xshmat', r.p)
+            if k < 0:
+                break
+            q = next((q for q in range(k - 2, max(r.p, k - 300), -1)
+                      if struct.unpack_from('<H', r.d, q)[0] == k + 7 - q - 2), None)
+            if q is None:
+                break
+            r.p = q - 34
         r.u('HI'); bbox = r.u('6f'); r.u('I'); mat = r.str()
         streams = {}
         for _ in range(r.u('I')):

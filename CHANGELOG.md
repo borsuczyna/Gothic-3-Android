@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.0.2 – świat
+- Fix 8: Obsługa siatek `.xcmsh` z nagłówkiem obiektu (nazwa + GUID) i wieloma submeshami; `g3world.py` czyta zasoby bezpośrednio z archiwów `.pak`/`.p0x`.
 - Fix 7: Narzędzie `g3world.py` składające sektory świata w jeden plik `.glb` (siatki, transformacje, tekstury diffuse); poprawione rozpoznawanie macierzy encji ze skalą.
 - Fix 6: Odczyt rozmieszczenia obiektów z sektorów `.node` (siatka i macierz świata każdej encji), opis podziału świata na sektory i komórki.
 

@@ -54,7 +54,9 @@ Część plików `.tple` nie ma opakowania GENOMFLE i zaczyna się od `GENOMETP`
 
 ## `.xcmsh` – siatka statyczna (`eCResourceMeshComplex_PS`)
 
-Napisy zapisane bezpośrednio (u16 długość + znaki). Po nagłówku klasy i właściwościach
+Napisy zapisane bezpośrednio (u16 długość + znaki). Nagłówek klasy: `u16 1, u8 0, u16 verA, u16 verB, u32 size`.
+Gdy `verA == 1` (większość siatek z `_compiledMesh.pak`), dalej jest nazwa obiektu, GUID (16 B) i u32.
+Po nagłówku klasy i właściwościach
 (`BoundingBox`, `ResourcePriority`) lista submeshy. Każdy submesh:
 
 ```
@@ -73,7 +75,7 @@ u32 streamCount, strumienie:
 | 12 | UV0 | 2 × float |
 | 64 | tangenty | 3 × float |
 
-Po strumieniach występują dodatkowe dane (prawdopodobnie LOD), jeszcze nieopisane.
+Po strumieniach każdego submesha występują dodatkowe dane (jeszcze nieopisane); kolejny submesh odnajdywany jest po nazwie materiału. Wersja submesha bywa 4 lub 5.
 
 ## `.xshmat` – materiał
 
