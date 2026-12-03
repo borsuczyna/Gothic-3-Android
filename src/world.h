@@ -107,8 +107,8 @@ class World {
       };
     Collision                 col;
     bool                      collisionDirty = false;
-    static constexpr float    kColHalf   = 12000.f;   // half size of the square around the hero
-    static constexpr float    kColBucket = 250.f;
+    static constexpr float    kColHalf   = 3500.f;    // half size of the square around the hero
+    static constexpr float    kColBucket = 100.f;
     void                      buildCollision(const Float3& p);
     struct Cell;
     void                      addObject(Cell& cell, const std::string& mesh, const float* m, float maxDist = 0);

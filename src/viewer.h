@@ -51,8 +51,17 @@ class Viewer final : public Tempest::Window {
     Tempest::RenderPipeline  pso;
     Tempest::RenderPipeline  psoWater;
     Tempest::RenderPipeline  psoSky;
+    Tempest::RenderPipeline  psoUi;
 
     void drawSky(Tempest::Encoder<Tempest::CommandBuffer>& enc, float aspect);
+    void drawControls(Tempest::Encoder<Tempest::CommandBuffer>& enc);
+
+    // touch controls (as in OpenGothic): a stick at the bottom left, buttons at the bottom right
+    enum Button { BtnNone=-1, BtnJump=0, BtnRun=1, BtnMode=2, BtnCount=3 };
+    float  stickRadius() const;
+    Float3 stickHome() const;                 // x, y: centre of the stick at rest
+    Float3 buttonPos(int b) const;            // x, y: centre, z: radius
+    int    buttonAt(int x, int y) const;
     std::array<Tempest::CommandBuffer,MaxFramesInFlight> commands;
     std::array<Tempest::Fence,MaxFramesInFlight>         fences;
     uint8_t                  frame = 0;
@@ -65,15 +74,18 @@ class Viewer final : public Tempest::Window {
     bool     placed    = false;   // the hero stands on the ground found by the collision
     Float3   heroPos;             // feet
     float    heroYaw   = 0;
-    float    fallSpeed = 0;
-    uint64_t lastTap   = 0;       // double tap on the right half: walk <-> fly
+    float    fallSpeed = 0;       // > 0: down
+    bool     onGround  = false;
+    bool     runToggle = false;   // the run button
+    bool     jumpReq   = false;
     uint64_t lastTick = 0;
 
     struct Touch {
       bool  active = false;
       bool  move   = false;  // left half: movement stick, right half: look
+      int   button = -1;     // pressed a button
       int   x0 = 0, y0 = 0, x = 0, y = 0;
       };
     std::array<Touch,10> touches;
-    bool keys[8] = {};       // W S A D Q E Shift F
+    bool keys[9] = {};       // W S A D Q E Shift F Space
   };

@@ -102,7 +102,7 @@ void World::setHero(bool visible, const Float3& feet, float yaw) {
 
 void World::prepareCollision(const Float3& p) {
   const float dx = p.x-col.center.x, dz = p.z-col.center.z;
-  if(!col.valid || collisionDirty || std::fabs(dx)>kColHalf*0.4f || std::fabs(dz)>kColHalf*0.4f)
+  if(!col.valid || collisionDirty || std::fabs(dx)>kColHalf*0.5f || std::fabs(dz)>kColHalf*0.5f)
     buildCollision(p);
   }
 
@@ -654,7 +654,8 @@ void World::loadCell(int64_t key, Cell& c) {
   for(auto& o:c.locations)
     addObject(c,o.mesh,o.m);
   ++st.cells;
-  if(col.valid && std::fabs(float(c.x)-col.center.x)<kColHalf+5000.f && std::fabs(float(c.z)-col.center.z)<kColHalf+5000.f)
+  if(col.valid && std::fabs(float(c.x)-col.center.x)<kColHalf+5000.f && std::fabs(float(c.z)-col.center.z)<kColHalf+5000.f &&
+     !c.instances.empty())
     collisionDirty = true;
   if(onLog)
     onLog("cell " + std::to_string(c.x) + "," + std::to_string(c.z) + ": " + std::to_string(c.instances.size()) + " objects");

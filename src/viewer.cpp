@@ -18,6 +18,7 @@ constexpr float kWalkSpeed    = 330.f;   // the hero, cm per second
 constexpr float kRunSpeed     = 700.f;
 constexpr float kStepHeight   = 55.f;    // stairs and small stones are walked over
 constexpr float kGravity      = 2200.f;
+constexpr float kJumpSpeed    = 620.f;
 constexpr float kRadius       = 35.f;
 constexpr float kEyeHeight    = 165.f;
 constexpr float kCamDistance  = 330.f;
@@ -47,6 +48,13 @@ Viewer::Viewer(Device& device, World* world, const Float3& start)
   auto svs = device.shader(AppShader::sky_vert_sprv.data,AppShader::sky_vert_sprv.len);
   auto sfs = device.shader(AppShader::sky_frag_sprv.data,AppShader::sky_frag_sprv.len);
   psoSky = device.pipeline(Topology::Triangles,ss,svs,sfs);
+
+  RenderState su = ss;
+  su.setBlendSource(RenderState::BlendMode::SrcAlpha);
+  su.setBlendDest(RenderState::BlendMode::OneMinusSrcAlpha);
+  auto uvs = device.shader(AppShader::ui_vert_sprv.data,AppShader::ui_vert_sprv.len);
+  auto ufs = device.shader(AppShader::ui_frag_sprv.data,AppShader::ui_frag_sprv.len);
+  psoUi = device.pipeline(Topology::Triangles,su,uvs,ufs);
   zbuffer = device.zbuffer(TextureFormat::Depth32F,uint32_t(std::max(1,w())),uint32_t(std::max(1,h())));
   lastTick = Application::tickCount();
   }
@@ -90,14 +98,16 @@ void Viewer::tick(float dt) {
   float speed = kSpeed*(keys[6] ? 4.f : 1.f);
 
   // touch / mouse
-  const float stickRadius = float(std::min(w(),h()))*0.15f;
+  const float sr = stickRadius();
+  bool overshoot = false;
   for(auto& t:touches) {
     if(!t.active || !t.move)
       continue;
-    float sx = float(t.x-t.x0)/stickRadius, sy = float(t.y-t.y0)/stickRadius;
+    float sx = float(t.x-t.x0)/sr, sy = float(t.y-t.y0)/sr;
     float len = std::sqrt(sx*sx+sy*sy);
     if(len>1.f) {               // past the edge of the stick: run
       speed *= std::min(len,3.f);
+      overshoot = len>1.3f;
       sx /= len; sy /= len;
       }
     mx += sx;
@@ -105,9 +115,11 @@ void Viewer::tick(float dt) {
     }
 
   if(walk) {
-    tickWalk(dt,mx,mz,speed>kSpeed*1.2f);
+    tickWalk(dt,mx,mz,runToggle || keys[6] || overshoot);
     return;
     }
+  if(runToggle)
+    speed *= 4.f;
   Float3 move = f*mz + right*mx + Float3{0,1,0}*my;
   camPos = camPos + move*(speed*dt);
   }
@@ -123,6 +135,8 @@ void Viewer::setWalk(bool on) {
     }
   else {
     pitch = std::clamp(pitch,-1.5f,1.5f);
+    if(world!=nullptr)
+      world->setHero(false,heroPos,heroYaw);
     }
   }
 
@@ -137,6 +151,7 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     if(world->collisionReady() && world->groundHeight(heroPos.x,heroPos.z,heroPos.y+100000.f,y)) {
       heroPos.y = y;
       placed    = true;
+      onGround  = true;
       }
     }
 
@@ -165,15 +180,27 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     }
   if(placed) {
     float g = 0;
-    if(world->groundHeight(heroPos.x,heroPos.z,heroPos.y+kStepHeight,g)) {
-      if(g>=heroPos.y-2.f) {
-        heroPos.y = g;          // on the ground or a step up
+    const bool hasGround = world->groundHeight(heroPos.x,heroPos.z,heroPos.y+kStepHeight,g);
+    if(jumpReq && onGround) {
+      fallSpeed = -kJumpSpeed;
+      onGround  = false;
+      }
+    jumpReq = false;
+    if(onGround && hasGround && g>=heroPos.y-40.f) {
+      heroPos.y = g;            // on the ground: follows steps up and slopes down
+      fallSpeed = 0;
+      } else {
+      fallSpeed += kGravity*dt;
+      float y = heroPos.y-fallSpeed*dt;
+      onGround = false;
+      if(hasGround && y<=g && fallSpeed>=0) {
+        y = g;
         fallSpeed = 0;
-        } else {
-        fallSpeed += kGravity*dt;
-        heroPos.y  = std::max(g,heroPos.y-fallSpeed*dt);
-        if(heroPos.y<=g) fallSpeed = 0;
+        onGround  = true;
         }
+      heroPos.y = y;
+      if(!hasGround)
+        fallSpeed = 0;          // nothing below (not loaded yet): hold
       }
     }
 
@@ -214,6 +241,7 @@ void Viewer::render() {
     drawSky(enc,aspect);
     if(world!=nullptr)
       world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance);
+    drawControls(enc);
     }
     fence = device.submit(cmd);
     device.present(swapchain);
@@ -254,29 +282,108 @@ void Viewer::resizeEvent(SizeEvent& e) {
   Window::resizeEvent(e);
   }
 
+float Viewer::stickRadius() const {
+  return float(std::min(w(),h()))*0.13f;
+  }
+
+Float3 Viewer::stickHome() const {
+  const float r = stickRadius();
+  return { r*1.9f, float(h())-r*1.9f, 0 };
+  }
+
+Float3 Viewer::buttonPos(int b) const {
+  const float r = float(std::min(w(),h()))*0.075f;
+  const float W = float(w()), H = float(h());
+  switch(b) {
+    case BtnJump: return { W-r*1.7f, H-r*1.7f, r };
+    case BtnRun:  return { W-r*1.7f, H-r*4.4f, r };
+    case BtnMode: return { W-r*4.4f, H-r*1.7f, r };
+    }
+  return {};
+  }
+
+int Viewer::buttonAt(int x, int y) const {
+  for(int b=0; b<BtnCount; ++b) {
+    Float3 p = buttonPos(b);
+    const float dx = float(x)-p.x, dy = float(y)-p.y;
+    if(dx*dx+dy*dy<=p.z*p.z*1.3f)
+      return b;
+    }
+  return BtnNone;
+  }
+
+void Viewer::drawControls(Encoder<CommandBuffer>& enc) {
+  struct { float rect[4], screen[4], color[4]; } push = {};
+  push.screen[0] = float(std::max(1,w()));
+  push.screen[1] = float(std::max(1,h()));
+  enc.setPipeline(psoUi);
+  auto item = [&](float x, float y, float r, int kind, bool active, float alpha) {
+    push.rect[0] = x; push.rect[1] = y; push.rect[2] = r; push.rect[3] = float(kind);
+    push.screen[2] = active ? 1.f : 0.f;
+    push.color[0] = 0.92f; push.color[1] = 0.88f; push.color[2] = 0.80f; push.color[3] = alpha;
+    enc.setPushData(push);
+    enc.draw(nullptr,0,6);
+    };
+  // the stick: where the finger went down, at rest in its corner
+  const float sr = stickRadius();
+  Float3 base = stickHome(), knob = base;
+  for(auto& t:touches)
+    if(t.active && t.move) {
+      base = {float(t.x0),float(t.y0),0};
+      float dx = float(t.x-t.x0), dy = float(t.y-t.y0);
+      float l  = std::sqrt(dx*dx+dy*dy);
+      if(l>sr) { dx *= sr/l; dy *= sr/l; }
+      knob = {base.x+dx,base.y+dy,0};
+      break;
+      }
+  item(base.x,base.y,sr,0,false,0.55f);
+  item(knob.x,knob.y,sr*0.42f,1,false,0.75f);
+  for(int b=0; b<BtnCount; ++b) {
+    if(b==BtnJump && !walk)
+      continue;
+    Float3 p = buttonPos(b);
+    bool pressed = false;
+    for(auto& t:touches)
+      pressed |= (t.active && t.button==b);
+    const bool on = pressed || (b==BtnRun && runToggle) || (b==BtnMode && !walk);
+    item(p.x,p.y,p.z,2+b,on,0.9f);
+    }
+  }
+
 void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
   const size_t id = size_t(std::clamp(e.mouseID,0,int(touches.size())-1));
   auto& t = touches[id];
   if(down) {
-    // double tap on the right half: walk <-> fly
-    if(e.x>=w()/2) {
-      const uint64_t now = Application::tickCount();
-      if(now-lastTap<300) {
-        setWalk(!walk);
-        lastTap = 0;
-        } else {
-        lastTap = now;
+    t.active = true;
+    t.button = buttonAt(e.x,e.y);
+    t.move   = false;
+    if(t.button==BtnJump) {
+      jumpReq = true;
+      } else if(t.button==BtnRun) {
+      runToggle = !runToggle;
+      } else if(t.button==BtnMode) {
+      setWalk(!walk);
+      } else {
+      t.move = e.x < w()/2;
+      }
+    t.x = e.x;
+    t.y = e.y;
+    t.x0 = t.x;
+    t.y0 = t.y;
+    if(t.move) {
+      // close to the stick at rest: it starts from its centre, elsewhere where the finger is
+      Float3 home = stickHome();
+      const float dx = float(e.x)-home.x, dy = float(e.y)-home.y;
+      if(dx*dx+dy*dy < stickRadius()*stickRadius()*2.5f) {
+        t.x0 = int(home.x);
+        t.y0 = int(home.y);
         }
       }
-    t.active = true;
-    t.move   = e.x < w()/2;
-    t.x0 = t.x = e.x;
-    t.y0 = t.y = e.y;
     return;
     }
   if(!t.active)
     return;
-  if(!t.move) {
+  if(!t.move && t.button<0) {
     const float sens = 3.0f/float(std::max(1,std::min(w(),h())));
     yaw   += float(e.x-t.x)*sens;
     pitch -= float(e.y-t.y)*sens;
@@ -284,8 +391,11 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
     }
   t.x = e.x;
   t.y = e.y;
-  if(up)
+  if(up) {
     t.active = false;
+    t.button = -1;
+    t.move   = false;
+    }
   }
 
 void Viewer::mouseDownEvent(MouseEvent& e) { pointer(e,true,false); }
@@ -303,6 +413,7 @@ static int keyIndex(Event::KeyType k) {
     case Event::K_E: return 5;
     case Event::K_LShift: return 6;
     case Event::K_F: return 7;
+    case Event::K_Space: return 8;
     default: return -1;
     }
   }
@@ -311,6 +422,8 @@ void Viewer::keyDownEvent(KeyEvent& e) {
   if(int i=keyIndex(e.key); i>=0) {
     if(i==7 && !keys[7])
       setWalk(!walk);
+    if(i==8)
+      jumpReq = true;
     keys[i] = true;
     }
   }
