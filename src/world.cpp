@@ -649,12 +649,8 @@ void World::loadCell(int64_t key, Cell& c) {
   c.loaded = true;
   if(!c.file.empty()) {
     auto data = vfs.read(c.file);
-    for(auto& o:g3::loadSectorObjects(data)) {
-      // herbs use a texture atlas whose coordinates are not decoded yet: hidden until then
-      if(o.vegetation && g3::lowerName(o.mesh).find("_herb_")!=std::string::npos)
-        continue;
+    for(auto& o:g3::loadSectorObjects(data))
       addObject(c,o.mesh,o.m,o.vegetation ? kVegetationRange : 0.f);
-      }
     }
   for(auto& o:c.locations)
     addObject(c,o.mesh,o.m);

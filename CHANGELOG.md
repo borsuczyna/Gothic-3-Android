@@ -1,15 +1,16 @@
 # Changelog
 
 ## NOWE
-1. Chodzenie postacią z kamerą zza pleców
-2. Trawa i drobna roślinność, żywsze kolory
-3. Płynne przejścia między rodzajami podłoża
-4. Niebo ze słońcem, poprawiona woda
-5. Przedmioty i bronie leżące w świecie, drzewa (na razie zastępcze)
+1. Poprawny odczyt tekstur: rośliny, mniej pasków na skałach i budynkach
+2. Chodzenie postacią z kamerą zza pleców
+3. Trawa i drobna roślinność, żywsze kolory
+4. Płynne przejścia między rodzajami podłoża
+5. Niebo ze słońcem, poprawiona woda
 
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 37: Tekstury `.ximg` mają poziomy mip zapisane od najmniejszego do największego; dotąd pełny obraz był czytany od początku danych – obraz przesunięty, a mniejsze poziomy były śmieciami. Naprawia kolorowe prostokąty roślin (atlas tekstur) i paski na skałach, budynkach i drzewach z daleka; zioła znów widoczne.
 - Fix 36: Postać nie stawała na ziemi: promień szukający gruntu przy starcie kończył się na wysokości punktu startu, więc nie sięgał terenu pod nim.
 - Fix 35: Ruch postaci: zatrzymują ją tylko strome ściany (nie zbocza i schody), ślizga się wzdłuż nich, nie blokują jej powierzchnie, w których już stoi; wpisy diagnostyczne chodzenia w logu.
 - Fix 34: Sterowanie dotykowe jak w OpenGothic: gałka w lewym dolnym rogu, przyciski skoku, biegu i przełączania chodzenie/latanie; skok (spacja); kolizja budowana tylko w promieniu 35 m – wcześniej przebudowa całego otoczenia przy wczytywaniu komórek zatrzymywała grę.

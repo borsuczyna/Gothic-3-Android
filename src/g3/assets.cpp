@@ -123,14 +123,17 @@ bool g3::loadImage(const std::vector<uint8_t>& d, Image& out) {
   if(std::memcmp(out.fourcc,"DXT1",4)!=0 && std::memcmp(out.fourcc,"DXT3",4)!=0 && std::memcmp(out.fourcc,"DXT5",4)!=0)
     return false;
 
-  // the stored size is floor(top level * 4/3): keep the mip levels that fully fit
+  // the stored size is floor(top level * 4/3): keep the mip levels that fully fit.
+  // They are stored from the smallest to the largest: the top level is the last one.
   uint32_t w = out.width, h = out.height, total = 0;
+  std::vector<uint32_t> levels;
   out.mips = 0;
   for(;;) {
     uint32_t lvl = std::max(1u,(w+3)/4)*std::max(1u,(h+3)/4)*block;
     if(total+lvl>size)
       break;
     total += lvl;
+    levels.push_back(lvl);
     ++out.mips;
     if(w==1 && h==1)
       break;
@@ -139,10 +142,20 @@ bool g3::loadImage(const std::vector<uint8_t>& d, Image& out) {
     }
   if(out.mips==0)
     return false;
+  // the levels in the order of DDS (largest first)
+  std::vector<uint8_t> pixels(total);
+  {
+    size_t src = total, dst = 0;
+    for(auto lvl:levels) {
+      src -= lvl;
+      std::memcpy(pixels.data()+dst,d.data()+data+src,lvl);
+      dst += lvl;
+      }
+  }
 
   // DXT1 blocks with color0 <= color1 and an index 3 are transparent texels
   if(block==8) {
-    const uint8_t* b = d.data()+data;
+    const uint8_t* b = pixels.data();
     const size_t   n = std::max(1u,(out.width+3)/4)*std::max(1u,(out.height+3)/4);
     size_t transparent = 0;
     for(size_t i=0; i<n; ++i, b+=8) {
@@ -157,7 +170,7 @@ bool g3::loadImage(const std::vector<uint8_t>& d, Image& out) {
     } else {
     // DXT3: explicit 4-bit alpha; DXT5: two alpha end points. A block with a texel below half alpha is cut out
     const bool     dxt5 = std::memcmp(out.fourcc,"DXT5",4)==0;
-    const uint8_t* b    = d.data()+data;
+    const uint8_t* b    = pixels.data();
     const size_t   n    = std::max(1u,(out.width+3)/4)*std::max(1u,(out.height+3)/4);
     size_t transparent = 0;
     for(size_t i=0; i<n; ++i, b+=16) {
@@ -190,7 +203,7 @@ bool g3::loadImage(const std::vector<uint8_t>& d, Image& out) {
   hdr[27] = 0x1000|(out.mips>1 ? (0x8|0x400000) : 0);
   out.dds.resize(sizeof(hdr)+total);
   std::memcpy(out.dds.data(),hdr,sizeof(hdr));
-  std::memcpy(out.dds.data()+sizeof(hdr),d.data()+data,total);
+  std::memcpy(out.dds.data()+sizeof(hdr),pixels.data(),total);
   return true;
   }
 

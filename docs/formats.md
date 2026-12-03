@@ -160,3 +160,9 @@ W komórkach `_CStat.node`. Właściwości (`ViewRange` 5000, `FadeOutStart`, `G
 `eCVegetation_Mesh` (`MeshFilePath` – pełna ścieżka do `.xcmsh`, `MeshShading`, `MinSpacing`, `WindStrength`, `DoubleSided`),
 a za nią węzły siatki z instancjami po 44 B: `u16 0, u16 indeks siatki, float3 pozycja, kwaternion (x,y,z,w),
 float skala XZ, float skala Y, u32 kolor (ARGB)`.
+
+## Kolejność poziomów mip w `.ximg`
+
+Poziomy mip są zapisane od najmniejszego do największego: pełny obraz jest na końcu danych, a nie na początku.
+Odczyt od początku dawał przesunięty obraz (na górze widać było pomniejszone kopie) i śmieci zamiast mniejszych
+poziomów, co psuło atlasy tekstur roślin i dawało paski na teksturach oglądanych z daleka.

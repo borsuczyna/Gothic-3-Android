@@ -29,13 +29,19 @@ def read_ximg(path):
     # count mip levels contained in data
     bs, mips, total, mw, mh = BLOCK[fourcc], 0, 0, w, h
     # size is stored as floor(top * 4/3), so keep only mips that fully fit
+    levels = []
     while True:
         lvl = max(1, (mw + 3) // 4) * max(1, (mh + 3) // 4) * bs
         if total + lvl > size: break
-        total += lvl; mips += 1
+        total += lvl; mips += 1; levels.append(lvl)
         if mw == 1 and mh == 1: break
         mw, mh = max(1, mw // 2), max(1, mh // 2)
-    return dict(width=w, height=h, format=fourcc.decode(), mips=mips, data=data)
+    # stored from the smallest level to the largest; DDS wants the largest first
+    out, src = bytearray(), total
+    for lvl in levels:
+        src -= lvl
+        out += data[src:src + lvl]
+    return dict(width=w, height=h, format=fourcc.decode(), mips=mips, data=bytes(out))
 
 
 def dds_bytes(img):
