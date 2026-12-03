@@ -78,6 +78,7 @@ class Viewer final : public Tempest::Window {
     bool     onGround  = false;
     bool     runToggle = false;   // the run button
     bool     jumpReq   = false;
+    uint64_t lastWalkLog = 0;
     uint64_t lastTick = 0;
 
     struct Touch {

@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 35: Ruch postaci: zatrzymują ją tylko strome ściany (nie zbocza i schody), ślizga się wzdłuż nich, nie blokują jej powierzchnie, w których już stoi; wpisy diagnostyczne chodzenia w logu.
 - Fix 34: Sterowanie dotykowe jak w OpenGothic: gałka w lewym dolnym rogu, przyciski skoku, biegu i przełączania chodzenie/latanie; skok (spacja); kolizja budowana tylko w promieniu 35 m – wcześniej przebudowa całego otoczenia przy wczytywaniu komórek zatrzymywała grę.
 - Fix 33: Tryb chodzenia: postać (tymczasowa figura) chodzi po terenie i budynkach z kolizją ścian, kamera za plecami; podwójne stuknięcie prawej połowy ekranu (klawisz F) przełącza chodzenie i latanie.
 - Fix 32: Woda ciemniejsza i prawie nieprzezroczysta; zioła (atlas tekstur) tymczasowo ukryte.

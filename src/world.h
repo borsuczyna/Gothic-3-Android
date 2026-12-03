@@ -50,7 +50,8 @@ class World {
     // Rebuilt when the point moves away or cells nearby are loaded; call once per frame before the queries.
     void prepareCollision(const Float3& p);
     // First hit of the segment o + d*t, t in [0,maxT] (d normalized); false: nothing hit
-    bool raycast(const Float3& o, const Float3& d, float maxT, float& t) const;
+    bool raycast(const Float3& o, const Float3& d, float maxT, float& t, Float3* normal = nullptr) const;
+    size_t collisionTriangles() const { return col.tris.size()/3; }
     // Height of the highest surface at (x,z) not above yMax; false: none (or collision not built there yet)
     bool groundHeight(float x, float z, float yMax, float& y) const;
     bool collisionReady() const { return col.valid; }

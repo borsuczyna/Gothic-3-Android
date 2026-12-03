@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "shader.h"
 
@@ -145,6 +146,11 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     return;
   world->prepareCollision(heroPos);
 
+  if(!placed && world->onLog && Application::tickCount()-lastWalkLog>2000) {
+    lastWalkLog = Application::tickCount();
+    world->onLog("walk: no ground yet at " + std::to_string(int(heroPos.x)) + "," + std::to_string(int(heroPos.z)) +
+                 ", " + std::to_string(world->collisionTriangles()) + " triangles");
+    }
   if(!placed) {
     // the first contact: the highest surface under the start point
     float y = 0;
@@ -163,19 +169,47 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
   if(len>1.f) { dir = dir*(1.f/len); len = 1.f; }
   if(placed && len>0.05f) {
     heroYaw = std::atan2(dir.x,dir.z);
-    const Float3 n    = dir*(1.f/len);
+    Float3       n    = dir*(1.f/len);
     const float  step = (run ? kRunSpeed : kWalkSpeed)*len*dt;
-    // walls: a ray at the height of the knees and one at the chest
-    float  t   = 0;
-    bool   blocked = false;
-    for(float h:{kStepHeight+10.f, 120.f})
-      if(world->raycast(heroPos+Float3{0,h,0},n,step+kRadius,t)) { blocked = true; break; }
+    // walls: rays at the height of the knees and of the chest; only steep surfaces stop the hero (slopes and
+    // stairs are walked on), and he slides along them. Surfaces he already stands in (t ~ 0) do not hold him.
+    auto wall = [&](const Float3& d, Float3& wn) {
+      for(float hgt:{kStepHeight+10.f, 120.f}) {
+        float  t = 0;
+        Float3 nn;
+        if(world->raycast(heroPos+Float3{0,hgt,0},d,step+kRadius,t,&nn) && t>2.f && std::fabs(nn.y)<0.6f) {
+          wn = nn;
+          return true;
+          }
+        }
+      return false;
+      };
+    Float3 wn;
+    bool   blocked = wall(n,wn);
+    if(blocked) {
+      Float3 h = normalize(Float3{wn.x,0,wn.z});
+      Float3 s = n - h*dot(n,h);
+      if(s.length()>0.2f) {
+        n = normalize(s);
+        blocked = wall(n,wn);
+        }
+      }
+    std::string why = blocked ? "wall" : "";
     if(!blocked) {
       // no ground at all (edge of the loaded world, a hole): stay
       Float3 next = heroPos + n*step;
       float  g = 0;
       if(world->groundHeight(next.x,next.z,next.y+kStepHeight,g))
         heroPos = next;
+      else
+        why = "no ground";
+      }
+    if(world->onLog && Application::tickCount()-lastWalkLog>2000) {
+      lastWalkLog = Application::tickCount();
+      char buf[256];
+      std::snprintf(buf,sizeof(buf),"walk: pos %.0f %.0f %.0f, input %.2f, ground %d, %zu triangles %s",
+                    heroPos.x,heroPos.y,heroPos.z,len,int(onGround),world->collisionTriangles(),why.c_str());
+      world->onLog(buf);
       }
     }
   if(placed) {

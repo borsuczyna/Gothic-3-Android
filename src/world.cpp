@@ -152,7 +152,7 @@ void World::buildCollision(const Float3& p) {
           std::to_string(int(p.x)) + "," + std::to_string(int(p.z)));
   }
 
-bool World::raycast(const Float3& o, const Float3& d, float maxT, float& tOut) const {
+bool World::raycast(const Float3& o, const Float3& d, float maxT, float& tOut, Float3* normal) const {
   if(!col.valid)
     return false;
   const Float3 e = o + d*maxT;
@@ -161,8 +161,9 @@ bool World::raycast(const Float3& o, const Float3& d, float maxT, float& tOut) c
   if(bx1<0 || bz1<0 || bx0>=col.n || bz0>=col.n)
     return false;
   bx0 = std::max(bx0,0); bz0 = std::max(bz0,0); bx1 = std::min(bx1,col.n-1); bz1 = std::min(bz1,col.n-1);
-  float best = maxT;
-  bool  hit  = false;
+  float  best = maxT;
+  bool   hit  = false;
+  Float3 bestN;
   for(int z=bz0; z<=bz1; ++z)
     for(int x=bx0; x<=bx1; ++x)
       for(uint32_t t:col.buckets[size_t(z*col.n+x)]) {
@@ -183,10 +184,13 @@ bool World::raycast(const Float3& o, const Float3& d, float maxT, float& tOut) c
         if(v<0 || u+v>1)
           continue;
         const float  dist = dot(e2,qv)*inv;
-        if(dist>=0 && dist<best) { best = dist; hit = true; }
+        if(dist>=0 && dist<best) { best = dist; hit = true; bestN = normalize(cross(e1,e2)); }
         }
-  if(hit)
+  if(hit) {
     tOut = best;
+    if(normal!=nullptr)
+      *normal = bestN;
+    }
   return hit;
   }
 
