@@ -63,7 +63,19 @@ class Source:
 def material_diffuse(path):
     """Return the diffuse texture name (without extension) of a .xshmat."""
     d = path
-    end, S = genomfle.strings(d)
+    try:
+        end, S = genomfle.strings(d)
+    except Exception:
+        # other serialization variant: fall back to texture names found in the raw bytes
+        import re
+        names = [m.decode('cp1252') for m in re.findall(rb'[\w\-]+\.(?:tga|dds)', d)]
+        for n in names:
+            if 'diffuse' in n.lower():
+                return os.path.splitext(n)[0]
+        for n in names:
+            if not any(k in n.lower() for k in ('normal', 'specular', 'cubemap', '_nm', '_spec')):
+                return os.path.splitext(n)[0]
+        return None
     images, p = [], 14
     while p < end - 6:
         r = genomfle.try_props(d, S, p, end)

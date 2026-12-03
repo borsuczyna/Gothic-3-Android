@@ -33,6 +33,21 @@ class R:
         n = s.u('H'); v = s.d[s.p:s.p + n].decode('cp1252'); s.p += n; return v
 
 
+def is_stream_header(d, q):
+    if q + 11 > len(d):
+        return False
+    t, v, b, n = struct.unpack_from('<IHBI', d, q)
+    return v == 1 and b == 1 and t < 256 and 0 < n < 10_000_000
+
+
+def guess_elem(d, p, n):
+    """Element size of an unknown stream: the one after which the next stream header starts."""
+    for es in (4, 8, 12, 16, 2, 1, 24, 32, 6, 20, 28, 36, 48, 64):
+        if is_stream_header(d, p + n * es):
+            return es
+    return None
+
+
 def read_mesh(path):
     r = R(path if isinstance(path, (bytes, bytearray)) else open(path, 'rb').read())
     r.u('HBHB'); cls = r.str()
@@ -64,7 +79,7 @@ def read_mesh(path):
         streams = {}
         for _ in range(r.u('I')):
             t, _v, _b, n = r.u('IHBI')
-            es = ELEM.get(t)
+            es = ELEM.get(t) or guess_elem(r.d, r.p, n)
             if es is None:
                 raise ValueError(f'unknown stream type {t} @0x{r.p:x}')
             streams[t] = r.d[r.p:r.p + n * es]; r.p += n * es
