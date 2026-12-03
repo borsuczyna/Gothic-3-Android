@@ -60,6 +60,29 @@ class Source:
         return open(v, 'rb').read()
 
 
+def material_info(path):
+    """Return (diffuse texture name without extension, alpha cutoff or None) of a .xshmat."""
+    d = path
+    try:
+        end, S = genomfle.strings(d)
+    except Exception:
+        return material_diffuse(path), None
+    blend, mask = 0, 0
+    p = 14
+    while p < end - 6:
+        r = genomfle.try_props(d, S, p, end)
+        if not r:
+            p += 1; continue
+        props, p = r
+        for n, t, raw in props:
+            if n == 'BlendMode' and len(raw) == 6:
+                blend = struct.unpack_from('<I', raw, 2)[0]
+            elif n == 'MaskReference' and len(raw) == 1:
+                mask = raw[0]
+    cutoff = mask / 255 if mask else (0.5 if blend not in (0,) else None)
+    return material_diffuse(path), cutoff
+
+
 def material_diffuse(path):
     """Return the diffuse texture name (without extension) of a .xshmat."""
     d = path
@@ -242,10 +265,10 @@ def main():
             'material': len(gl['materials'])}
         material = {'name': mat, 'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 0.9,
                                                           'baseColorFactor': [0.7, 0.7, 0.7, 1]}}
-        png = None
+        png, cutoff = None, None
         if mat in mats and imgs:
             try:
-                tex = material_diffuse(mats.get(mat))
+                tex, cutoff = material_info(mats.get(mat))
                 if tex and tex.lower() in imgs:
                     png = texture_png(imgs.get(tex.lower()))
             except Exception as e:
@@ -255,7 +278,9 @@ def main():
             gl['textures'].append({'source': len(gl['images']) - 1, 'sampler': 0})
             material['pbrMetallicRoughness'] = {'baseColorTexture': {'index': len(gl['textures']) - 1},
                                                 'metallicFactor': 0.0, 'roughnessFactor': 0.9}
-            material['alphaMode'] = 'MASK'
+            if cutoff is not None:  # alpha-tested material (foliage, fences, ...)
+                material['alphaMode'] = 'MASK'
+                material['alphaCutoff'] = cutoff
             tex_count += 1
         gl['materials'].append(material)
         gl['meshes'][0]['primitives'].append(prim)
