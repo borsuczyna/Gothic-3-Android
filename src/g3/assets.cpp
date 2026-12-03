@@ -23,7 +23,7 @@ std::string lower(std::string s) {
 
 bool isAuxTexture(const std::string& n) {
   auto l = lower(n);
-  for(auto k:{"normal","specular","cubemap","_nm","_spec"})
+  for(auto k:{"normal","specular","cubemap","_nm","_spec","detailmap"})
     if(l.find(k)!=std::string::npos)
       return true;
   return false;
@@ -83,6 +83,19 @@ MaterialInfo g3::loadMaterial(const std::vector<uint8_t>& d) {
       }
     });
   ret.diffuse     = pickDiffuse(images);
+  // two textures mixed by the vertex colour (eCColorSrcVertexColor -> eCColorSrcBlend): the second colour texture
+  bool vertexBlend = false, blendNode = false;
+  for(auto& s:S) {
+    vertexBlend |= (s=="eCColorSrcVertexColor");
+    blendNode   |= (s=="eCColorSrcBlend");
+    }
+  if(vertexBlend && blendNode) {
+    for(auto& i:images)
+      if(!isAuxTexture(i) && stem(i)!=ret.diffuse) {
+        ret.diffuse2 = stem(i);
+        break;
+        }
+    }
   ret.alphaCutoff = mask>0 ? float(mask)/255.f : (blend!=0 ? 0.5f : 0.f);
   ret.uvScale     = scale>0 ? scale : 1.f;
   return ret;

@@ -11,6 +11,7 @@ struct Vertex {
   float nrm[3];
   float uv[2];
   float ao;      // baked ambient occlusion of the game (alpha of the vertex colour), 0..1
+  float blend;   // weight of the second texture of blended terrain materials (alpha of stream 4), 0..1
   };
 
 struct SubMesh {

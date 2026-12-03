@@ -48,7 +48,7 @@ int main(int argc, char** argv) {
         }
       else if(mode=="mat") {
         auto m = g3::loadMaterial(readFile(argv[i]));
-        std::printf("%s: diffuse=%s cutoff=%.2f uvScale=%.4f\n",argv[i],m.diffuse.c_str(),m.alphaCutoff,m.uvScale);
+        std::printf("%s: diffuse=%s diffuse2=%s cutoff=%.2f uvScale=%.4f\n",argv[i],m.diffuse.c_str(),m.diffuse2.c_str(),m.alphaCutoff,m.uvScale);
         }
       else if(mode=="img") {
         g3::Image img;

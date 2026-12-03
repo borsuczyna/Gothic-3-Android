@@ -11,6 +11,7 @@ struct MaterialInfo {
   std::string diffuse;          // texture name without extension, "" when none was found
   float       alphaCutoff = 0;  // 0 = opaque
   float       uvScale     = 1;  // eCTexCoordSrcScale of the material (terrain: UVs are in metres)
+  std::string diffuse2;         // terrain transitions: second texture, mixed by the vertex weight (eCColorSrcBlend)
   };
 MaterialInfo loadMaterial(const std::vector<uint8_t>& data);
 

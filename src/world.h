@@ -50,6 +50,7 @@ class World {
     struct Part {
       uint32_t                 first = 0, count = 0;
       const Tempest::Texture2d* tex   = nullptr;
+      const Tempest::Texture2d* tex2  = nullptr;  // second texture of blended terrain, nullptr = none
       float                    cutoff  = 0;
       float                    uvScale = 1;
       bool                     water   = false;  // drawn translucent, after everything else
@@ -88,7 +89,7 @@ class World {
 
     std::unordered_map<std::string, std::unique_ptr<GpuMesh>>            meshes;
     std::unordered_map<std::string, std::unique_ptr<Tempest::Texture2d>> textures;
-    struct MaterialRef { std::string texture; float cutoff = 0; float uvScale = 1; bool water = false; };
+    struct MaterialRef { std::string texture; float cutoff = 0; float uvScale = 1; bool water = false; std::string texture2; };
     std::unordered_map<std::string, MaterialRef> materials;
     std::unordered_set<std::string> cutoutTextures;
     // the world is a grid of 10000 x 10000 cells, named by their centre (G3_World_01_x-55000y0z45000_CStat.node)

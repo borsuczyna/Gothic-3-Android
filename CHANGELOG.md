@@ -1,15 +1,16 @@
 # Changelog
 
 ## NOWE
-1. Niebo ze słońcem, poprawiona woda
-2. Przedmioty i bronie leżące w świecie, drzewa (na razie zastępcze)
-3. Woda w jeziorach i rzekach
-4. Wczytywanie całego świata w trakcie lotu – można wylecieć poza Geldern
-5. Skala tekstur terenu z materiałów, teren i domy `.xlmsh` w Geldern
+1. Płynne przejścia między rodzajami podłoża
+2. Niebo ze słońcem, poprawiona woda
+3. Przedmioty i bronie leżące w świecie, drzewa (na razie zastępcze)
+4. Woda w jeziorach i rzekach
+5. Wczytywanie całego świata w trakcie lotu – można wylecieć poza Geldern
 
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 27: Płynne przejścia terenu: materiały przejściowe mieszają dwie tekstury (np. ziemia leśna → trawa, żwir → trawa) według wagi zapisanej w wierzchołkach (`eCColorSrcVertexColor` + `eCColorSrcBlend`, kanał alpha strumienia typu 4); mapa detali pomijana przy wyborze tekstury.
 - Fix 26: Niebo z gradientem (horyzont w kolorze mgły, głęboki błękit w zenicie) i słońcem z poświatą zgodnym z kierunkiem oświetlenia; nakładające się warstwy wody nie prześwitują już trójkątami.
 - Fix 25: Gęstsze korony drzew (piętra gałęzi jodeł, więcej mniejszych kęp liści pod różnymi kątami), liście i płoty nie przerzedzają się w oddali.
 - Fix 24: Karty liści pokazują pojedyncze kępy liści z atlasu SpeedTree (wykrywane automatycznie w obrazie atlasu), 2–3 rodzaje na drzewo.

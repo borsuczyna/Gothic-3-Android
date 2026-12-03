@@ -17,7 +17,7 @@ namespace {
 struct Push {
   float mvp[16];
   float model[16];   // unused cells of the game matrix: [3] = alpha cutoff, [7] = fog distance, [11] = uv scale,
-                     // [15] = 1 for water (the shader uses only the 3x3 part for normals)
+                     // [15] = 1 for water, 2 for two blended textures (the shader uses only the 3x3 part for normals)
   };
 static_assert(sizeof(Push)==128, "push constants must fit the 128 bytes every Vulkan device has");
 
@@ -344,7 +344,7 @@ const World::GpuMesh* World::mesh(const std::string& name) {
           // water: the shaders of water are not decoded, the name tells it (lakes, rivers, waterfalls)
           const bool water = mk.find("water")!=std::string::npos || mk.find("ocean")!=std::string::npos ||
                              mk.find("river")!=std::string::npos && mk.find("riverstone")==std::string::npos;
-          mt = materials.emplace(mk,MaterialRef{info.diffuse,info.alphaCutoff,info.uvScale,water}).first;
+          mt = materials.emplace(mk,MaterialRef{info.diffuse,info.alphaCutoff,info.uvScale,water,info.diffuse2}).first;
           if(onLog && !water && (md.empty() || info.diffuse.empty() || !vfs.exists(g3::lowerName(info.diffuse)+".ximg")))
             onLog("no texture: material " + mk + (md.empty() ? " (missing)" : " -> '" + info.diffuse + "'"));
           }
@@ -352,6 +352,11 @@ const World::GpuMesh* World::mesh(const std::string& name) {
         part.cutoff  = mt->second.cutoff;
         part.uvScale = mt->second.uvScale;
         part.water   = mt->second.water;
+        if(!mt->second.texture2.empty()) {
+          part.tex2 = texture(mt->second.texture2);
+          if(part.tex2==&white)
+            part.tex2 = nullptr;
+          }
         if(part.cutoff<=0 && cutoutTextures.count(g3::lowerName(mt->second.texture)))
           part.cutoff = 0.5f;
         gm->parts.push_back(part);
@@ -543,10 +548,11 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
       if(part.water!=waterPass)
         continue;
       push.model[3]  = part.cutoff;
-      push.model[15] = part.water ? 1.f : 0.f;
+      push.model[15] = part.water ? 1.f : (part.tex2!=nullptr ? 2.f : 0.f);
       push.model[7] = drawDistance;
       push.model[11] = part.uvScale;
       enc.setBinding(0,*part.tex);
+      enc.setBinding(1,part.tex2!=nullptr ? *part.tex2 : *part.tex);
       enc.setPushData(push);
       enc.draw(in.mesh->vbo,in.mesh->ibo,part.first,part.count);
       }

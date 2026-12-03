@@ -1,6 +1,7 @@
 #version 450
 
 layout(binding = 0) uniform sampler2D diffuse;
+layout(binding = 1) uniform sampler2D diffuse2;   // blended terrain: second texture
 
 layout(location = 0) in vec3  inNormal;
 layout(location = 1) in vec2  inUV;
@@ -8,6 +9,7 @@ layout(location = 2) in float inCutoff;
 layout(location = 3) in float inFog;
 layout(location = 4) in float inAO;
 layout(location = 5) in float inWater;
+layout(location = 6) in float inBlend;
 
 layout(location = 0) out vec4 outColor;
 
@@ -17,7 +19,7 @@ const vec3 ambient  = vec3(0.58, 0.60, 0.66);
 const vec3 skyColor = vec3(0.62, 0.72, 0.85);
 
 void main() {
-  if(inWater > 0.5) {
+  if(inWater > 0.5 && inWater < 1.5) {
     // water: dark blue-green, the texture of the material (if any) as ripples, a bit of sky towards the distance
     vec4  t     = texture(diffuse, inUV);
     float rip   = dot(t.rgb, vec3(0.333));
@@ -27,6 +29,8 @@ void main() {
     return;
     }
   vec4 tex = texture(diffuse, inUV);
+  if(inWater > 1.5)   // terrain transition: the second texture by the weight of the vertex
+    tex.rgb = mix(tex.rgb, texture(diffuse2, inUV).rgb, clamp(inBlend, 0.0, 1.0));
   if(inCutoff > 0.0) {
     // smaller mip levels average the alpha away: leaves and fences would thin out in the distance
     float lod = textureQueryLod(diffuse, inUV).x;

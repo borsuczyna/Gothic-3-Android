@@ -104,7 +104,7 @@ Mesh g3::loadMesh(const std::vector<uint8_t>& data) {
     sm.material = s.str();
 
     std::vector<float>    pos, nrm, uv;
-    std::vector<uint8_t>  color;
+    std::vector<uint8_t>  color, blend;
     std::vector<uint32_t> idx;
     uint32_t streams = s.get<uint32_t>();
     for(uint32_t k=0; k<streams && s.ok(); ++k) {
@@ -125,6 +125,7 @@ Mesh g3::loadMesh(const std::vector<uint8_t>& data) {
       if(type==12) { uv .resize(size_t(n)*2); std::memcpy(uv .data(),src,bytes); }
       if(type==0)  { idx.resize(n);           std::memcpy(idx.data(),src,bytes); }
       if(type==5 && es==4) { color.assign(src,src+bytes); }
+      if(type==4 && es==4) { blend.assign(src,src+bytes); }
       s.skip(bytes);
       }
     if(!s.ok())
@@ -139,7 +140,8 @@ Mesh g3::loadMesh(const std::vector<uint8_t>& data) {
       std::memcpy(o.pos,&pos[v*3],12);
       if(nrm.size()==nv*3) std::memcpy(o.nrm,&nrm[v*3],12); else { o.nrm[0]=0; o.nrm[1]=1; o.nrm[2]=0; }
       if(uv.size()==nv*2)  std::memcpy(o.uv, &uv [v*2],8);  else { o.uv[0]=0;  o.uv[1]=0; }
-      o.ao = color.size()==nv*4 ? float(color[v*4+3])/255.f : 1.f;
+      o.ao    = color.size()==nv*4 ? float(color[v*4+3])/255.f : 1.f;
+      o.blend = blend.size()==nv*4 ? float(blend[v*4+3])/255.f : 0.f;
       }
     idx.resize(idx.size()/3*3);
     for(auto& id:idx)

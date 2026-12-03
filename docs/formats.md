@@ -90,8 +90,10 @@ Po strumieniach każdego submesha występują dodatkowe dane (jeszcze nieopisane
 Teren to zwykłe siatki `G3_Myrtana_Landscape_Cell_NNN.xcmsh` rozstawione w komórkach `_CStat.node` razem z budynkami,
 z osobnym submeshem dla każdego rodzaju podłoża (trawa, ścieżka, żwir, skała...). UV terenu są w metrach
 (pozycja / 100), a materiały skalują je węzłem `eCTexCoordSrcScale` (`Scale`, bCVector2, np. 0.05 = powtórzenie co 20 m).
-Warstwy podłoża częściowo nakładają się na siebie (wspólne wierzchołki); bajt alpha strumienia typu 4 wygląda na wagę
-przenikania warstw – do potwierdzenia. Punkt zaczepienia kafelka bywa
+Warstwy podłoża stykają się krawędziami (wspólne wierzchołki). Warstwy przejściowe (np. `Forest_01_01_A`, `Gravel_02_A`)
+mają materiał z dwiema teksturami koloru mieszanymi węzłem `eCColorSrcBlend` według `eCColorSrcVertexColor`:
+waga = alpha strumienia typu 4 (0 = pierwsza tekstura, 255 = druga, np. trawa na granicy z warstwą trawy).
+Tekstura `G3_Misc_Detailmap_01` to mapa detali, nie kolor. Punkt zaczepienia kafelka bywa
 daleko od jego geometrii, więc o wczytaniu decyduje bryła otaczająca. Pliki `G3_Myrtana_Landscape_0x_SpG.node`
 odwołują się do siatek, których nie ma w danych gry (pozostałość po edytorze).
 
