@@ -22,10 +22,10 @@ obecnie rozpracowywane są formaty plików gry.
 
 Szczegóły formatów: [docs/formats.md](docs/formats.md).
 
-## Aplikacja na Androida (przeglądarka świata, wersja 0.1)
+## Aplikacja na Androida (przeglądarka świata, wersja 0.2)
 
-Na razie wczytuje okolice Geldern (statyczne komórki świata, obiekty miasta i uproszczony teren na horyzont)
-prosto z archiwów `.pak` gry i pozwala swobodnie latać kamerą.
+Wczytuje świat prosto z archiwów `.pak` gry i pozwala swobodnie latać kamerą. Start jest pod Geldern, komórki świata
+doładowują się wokół kamery w trakcie lotu, a dalej widać uproszczony świat.
 
 **Sterowanie:** lewa połowa ekranu – wirtualna gałka ruchu (dalej od środka = szybciej), prawa połowa – rozglądanie.
 Na PC to samo myszą oraz W/A/S/D, Q/E (dół/góra), Shift (szybciej).

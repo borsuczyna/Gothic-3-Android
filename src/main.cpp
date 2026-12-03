@@ -147,7 +147,8 @@ int main(int argc, char** argv) {
       world = std::make_unique<World>(device,vfs);
       world->onLog = [](const std::string& s){ log(s); };
       step = "loading the world";
-      world->loadAround(Float3{-58000.f,3300.f,45500.f},16000.f);
+      world->init();
+      world->loadAll(start);
       auto& s = world->stats();
       log("world: ",s.sectors," sectors, ",s.objects," objects, ",s.meshes," meshes, ",s.textures," textures, ",
           s.missingMeshes," missing meshes, ",s.badMeshes," unreadable");

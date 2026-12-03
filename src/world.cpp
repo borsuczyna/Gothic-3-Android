@@ -128,55 +128,111 @@ const World::GpuMesh* World::mesh(const std::string& name) {
   return ret;
   }
 
-void World::loadSector(const std::string& file, const Float3& center, float minDist, float maxDist) {
-  auto data = vfs.read(file);
-  if(data.empty())
-    return;
-  auto objs = g3::loadSectorObjects(data);
-  if(onLog)
-    onLog("sector " + file + ": " + std::to_string(objs.size()) + " objects");
-  ++st.sectors;
-  for(auto& o:objs) {
-    // the pivot of big pieces (terrain cells) can be far from their geometry (often at 0,0,0):
-    // the test is on the bounding sphere
-    const GpuMesh* gm = mesh(o.mesh);
-    if(gm==nullptr)
-      continue;
-    Instance in;
-    in.mesh   = gm;
-    in.model  = Mat4::fromRaw(o.m);
-    in.center = in.model.transformPoint(gm->center);
-    in.radius = gm->radius*in.model.maxScale();
-    const float dx = in.center.x-center.x, dz = in.center.z-center.z;
-    const float d  = std::sqrt(dx*dx+dz*dz);
-    if(d<minDist || d-in.radius>maxDist)
-      continue;
-    instances.push_back(in);
-    ++st.objects;
-    }
+int World::cellCentre(float v) {
+  return int(std::floor(v/10000.f))*10000+5000;
   }
 
-size_t World::loadAround(const Float3& center, float radius) {
-  // static cells of the world: G3_World_01_x{X}y0z{Z}_CStat.node, 10000 x 10000 units, named by their centre
-  static const std::regex cell(R"(g3_world_01_x(-?\d+)y-?\d+z(-?\d+)_cstat\.node)");
+void World::addObject(Cell& cell, const std::string& name, const float* m) {
+  const GpuMesh* gm = mesh(name);
+  if(gm==nullptr)
+    return;
+  Instance in;
+  in.mesh   = gm;
+  in.model  = Mat4::fromRaw(m);
+  in.center = in.model.transformPoint(gm->center);
+  in.radius = gm->radius*in.model.maxScale();
+  cell.instances.push_back(in);
+  ++st.objects;
+  }
+
+void World::init() {
+  // static cells: the whole content of the file belongs to the cell (terrain pieces too, whose pivot is at 0,0,0)
+  static const std::regex cellName(R"(g3_world_01_x(-?\d+)y-?\d+z(-?\d+)_cstat\.node)");
   for(auto& f:vfs.find("_cstat.node")) {
     std::smatch m;
-    if(!std::regex_match(f,m,cell))
+    if(!std::regex_match(f,m,cellName))
       continue;
-    const float x = std::stof(m[1].str()), z = std::stof(m[2].str());
-    if(std::fabs(x-center.x)>radius+5000 || std::fabs(z-center.z)>radius+5000)
-      continue;
-    loadSector(f,center,0,radius);
+    const int x = std::stoi(m[1].str()), z = std::stoi(m[2].str());
+    auto& c = cells[cellKey(x,z)];
+    c.x = x; c.z = z; c.file = f;
     }
-  // sectors of locations (dynamic objects, items) in the same area
-  for(auto& f:vfs.find("_shyb.node"))
-    if(f.find("dynamic_objects")!=std::string::npos || f.find("items")!=std::string::npos)
-      loadSector(f,center,0,radius);
-  // low detail world for the horizon, only beyond the loaded area
-  loadSector("g3_world_lowpoly_landscape_01_spg.node",center,radius*0.9f,1e9f);
-  Log::i("world: ",st.sectors," sectors, ",st.objects," objects, ",st.meshes," meshes, ",st.textures," textures, ",
+  // objects of the locations (dynamic objects, items of the cities and camps) go to the cell under them
+  size_t locObjects = 0;
+  for(auto& f:vfs.find("_shyb.node")) {
+    if(f.find("dynamic_objects")==std::string::npos && f.find("items")==std::string::npos)
+      continue;
+    auto data = vfs.read(f);
+    for(auto& o:g3::loadSectorObjects(data)) {
+      const int x = cellCentre(o.m[12]), z = cellCentre(o.m[14]);
+      auto& c = cells[cellKey(x,z)];
+      c.x = x; c.z = z;
+      c.locations.push_back(std::move(o));
+      ++locObjects;
+      }
+    ++st.sectors;
+    }
+  // the low detail world
+  auto data = vfs.read("g3_world_lowpoly_landscape_01_spg.node");
+  Cell tmp;
+  for(auto& o:g3::loadSectorObjects(data))
+    addObject(tmp,o.mesh,o.m);
+  horizon = std::move(tmp.instances);
+  if(onLog)
+    onLog("world: " + std::to_string(cells.size()) + " cells, " + std::to_string(locObjects) + " objects of locations, " +
+          std::to_string(horizon.size()) + " pieces of the horizon");
+  }
+
+void World::loadCell(int64_t key, Cell& c) {
+  (void)key;
+  c.loaded = true;
+  if(!c.file.empty()) {
+    auto data = vfs.read(c.file);
+    for(auto& o:g3::loadSectorObjects(data))
+      addObject(c,o.mesh,o.m);
+    }
+  for(auto& o:c.locations)
+    addObject(c,o.mesh,o.m);
+  ++st.cells;
+  if(onLog)
+    onLog("cell " + std::to_string(c.x) + "," + std::to_string(c.z) + ": " + std::to_string(c.instances.size()) + " objects");
+  }
+
+bool World::update(const Float3& cam) {
+  // free the cells that are far away (meshes and textures stay cached)
+  for(auto& [k,c]:cells) {
+    if(!c.loaded)
+      continue;
+    const float dx = float(c.x)-cam.x, dz = float(c.z)-cam.z;
+    if(std::sqrt(dx*dx+dz*dz)>loadRadius+20000.f) {
+      st.objects -= c.instances.size();
+      c.instances.clear();
+      c.instances.shrink_to_fit();
+      c.loaded = false;
+      --st.cells;
+      }
+    }
+  // load the nearest missing cell
+  Cell*   best  = nullptr;
+  int64_t bestK = 0;
+  float   bestD = loadRadius+7072.f;  // + half of the diagonal of a cell
+  for(auto& [k,c]:cells) {
+    if(c.loaded)
+      continue;
+    const float dx = float(c.x)-cam.x, dz = float(c.z)-cam.z;
+    const float d  = std::sqrt(dx*dx+dz*dz);
+    if(d<bestD) { bestD = d; best = &c; bestK = k; }
+    }
+  if(best==nullptr)
+    return false;
+  loadCell(bestK,*best);
+  return true;
+  }
+
+void World::loadAll(const Float3& cam) {
+  while(update(cam))
+    ;
+  Log::i("world: ",st.cells," cells, ",st.objects," objects, ",st.meshes," meshes, ",st.textures," textures, ",
          st.missingMeshes," missing, ",st.badMeshes," unreadable");
-  return st.objects;
   }
 
 void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const Mat4& viewProj, const Float3& camPos, float drawDistance) {
@@ -199,8 +255,13 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const M
   enc.setPipeline(pso);
   Push push;
   st.drawn = 0;
-  for(auto& in:instances) {
-    if((in.center-camPos).length()-in.radius>drawDistance)
+  auto drawList = [&](const std::vector<Instance>& list, bool isHorizon) {
+  for(auto& in:list) {
+    const float dist = (in.center-camPos).length();
+    if(dist-in.radius>drawDistance)
+      continue;
+    // the low detail world only where the detailed cells are not loaded
+    if(isHorizon && dist<loadRadius)
       continue;
     bool visible = true;
     for(int k=0; k<4 && visible; ++k)
@@ -220,4 +281,9 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const M
       }
     ++st.drawn;
     }
+  };
+  for(auto& [k,c]:cells)
+    if(c.loaded)
+      drawList(c.instances,false);
+  drawList(horizon,true);
   }

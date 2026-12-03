@@ -77,6 +77,8 @@ void Viewer::render() {
     const float    dt  = std::clamp(float(now-lastTick)/1000.f,0.f,0.1f);
     lastTick = now;
     tick(dt);
+    if(world!=nullptr)
+      world->update(camPos);   // streaming: at most one cell per frame
 
     auto& fence = fences[frame];
     auto& cmd   = commands[frame];
@@ -109,6 +111,8 @@ void Viewer::render() {
 
 void Viewer::screenshot(const std::string& file, int width, int height, const Float3& pos, float y, float p) {
   camPos = pos; yaw = y; pitch = p;
+  if(world!=nullptr)
+    world->loadAll(camPos);
   auto color = device.attachment(TextureFormat::RGBA8,uint32_t(width),uint32_t(height));
   auto depth = device.zbuffer(TextureFormat::Depth32F,uint32_t(width),uint32_t(height));
   const float aspect = float(width)/float(height);

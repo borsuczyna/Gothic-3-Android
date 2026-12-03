@@ -14,6 +14,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "g3/assets.h"
 #include "g3/mesh.h"
 #include "g3/pak.h"
 #include "mat.h"
@@ -23,14 +24,19 @@ class World {
   public:
     World(Tempest::Device& device, const g3::Vfs& vfs);
 
-    // Loads the sectors around a point (game units). Returns the number of placed objects.
-    size_t loadAround(const Float3& center, float radius);
+    // Finds the cells of the world and the objects of the locations; loads the low detail world for the horizon.
+    void init();
+    // Streams the cells around the camera: loads at most one missing cell per call, frees far ones.
+    // Returns true when something was loaded.
+    bool update(const Float3& camPos);
+    // Loads all cells around a point at once (start, screenshots).
+    void loadAll(const Float3& camPos);
 
     void draw(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& pso,
               const Mat4& viewProj, const Float3& camPos, float drawDistance);
 
     struct Stats {
-      size_t sectors = 0, objects = 0, meshes = 0, textures = 0;
+      size_t sectors = 0, objects = 0, meshes = 0, textures = 0, cells = 0;
       size_t missingMeshes = 0, badMeshes = 0;
       size_t drawn = 0;
       };
@@ -61,7 +67,11 @@ class World {
 
     const GpuMesh*            mesh(const std::string& name);
     const Tempest::Texture2d* texture(const std::string& name);
-    void                      loadSector(const std::string& file, const Float3& center, float minDist, float maxDist);
+    struct Cell;
+    void                      addObject(Cell& cell, const std::string& mesh, const float* m);
+    void                      loadCell(int64_t key, Cell& cell);
+    static int64_t            cellKey(int x, int z) { return (int64_t(x)<<32) ^ int64_t(uint32_t(z)); }
+    static int                cellCentre(float v);
 
     Tempest::Device&  device;
     const g3::Vfs&    vfs;
@@ -72,6 +82,16 @@ class World {
     struct MaterialRef { std::string texture; float cutoff = 0; float uvScale = 1; };
     std::unordered_map<std::string, MaterialRef> materials;
     std::unordered_set<std::string> cutoutTextures;
-    std::vector<Instance> instances;
+    // the world is a grid of 10000 x 10000 cells, named by their centre (G3_World_01_x-55000y0z45000_CStat.node)
+    struct Cell {
+      int                              x = 0, z = 0;
+      std::string                      file;       // _CStat.node, may be empty
+      std::vector<g3::PlacedObject>    locations;  // objects of the locations (cities, camps) in this cell
+      std::vector<Instance>            instances;
+      bool                             loaded = false;
+      };
+    std::unordered_map<int64_t, Cell> cells;
+    std::vector<Instance>             horizon;      // low detail world, drawn beyond the loaded cells
+    float                             loadRadius = 20000.f;
     Stats                 st;
   };

@@ -1,13 +1,16 @@
 # Changelog
 
 ## NOWE
-1. Skala tekstur terenu z materiałów, teren i domy `.xlmsh` w Geldern
-2. Cieniowanie z gry (AO), jaśniejsze światło, przezroczyste tekstury roślin i sztandarów
-3. Launcher z kafelkiem gry i raportami awarii
-4. Aplikacja na Androida: przeglądarka świata (okolice Geldern) ze sterowaniem dotykowym
-5. Odczyt wszystkich wariantów siatek `.xcmsh` (GENOMFLE, wiele submeshy)
+1. Wczytywanie całego świata w trakcie lotu – można wylecieć poza Geldern
+2. Skala tekstur terenu z materiałów, teren i domy `.xlmsh` w Geldern
+3. Cieniowanie z gry (AO), jaśniejsze światło, przezroczyste tekstury roślin i sztandarów
+4. Launcher z kafelkiem gry i raportami awarii
+5. Aplikacja na Androida: przeglądarka świata (okolice Geldern) ze sterowaniem dotykowym
 
 ## Historia
+
+### 0.2.0 – cały świat
+- Fix 19: Wczytywanie świata w trakcie lotu: komórki 10 000 × 10 000 wokół kamery doładowują się po jednej na klatkę, dalekie są zwalniane; obiekty miast i obozów przypisane do komórek; uproszczony świat rysowany tylko poza wczytanym obszarem.
 
 ### 0.1.0 – przeglądarka świata
 - Fix 18: Skala współrzędnych tekstur z materiału (`eCTexCoordSrcScale`): tekstury terenu i skał nie powtarzają się już co metr.
