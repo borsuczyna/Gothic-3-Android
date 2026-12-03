@@ -3,7 +3,7 @@
 // Matrices are the game's row-major matrices uploaded unchanged (see src/mat.h).
 layout(push_constant, std140) uniform Push {
   mat4 mvp;
-  mat4 model;   // model[0][3] = alpha cutoff, model[1][3] = fog distance
+  mat4 model;   // model[0][3] = alpha cutoff, model[1][3] = fog distance, model[2][3] = uv scale
   } push;
 
 layout(location = 0) in vec3 inPos;
@@ -20,7 +20,7 @@ layout(location = 4) out float outAO;
 void main() {
   gl_Position = push.mvp * vec4(inPos, 1.0);
   outNormal   = mat3(push.model) * inNormal;
-  outUV       = inUV;
+  outUV       = inUV * push.model[2][3];
   outAO       = inAO;
   outCutoff   = push.model[0][3];
   float fogDist = max(push.model[1][3], 1.0);

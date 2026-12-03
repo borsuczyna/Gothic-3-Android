@@ -62,6 +62,7 @@ MaterialInfo g3::loadMaterial(const std::vector<uint8_t>& d) {
 
   std::vector<std::string> images;
   uint32_t blend = 0, mask = 0;
+  float    scale = 0;
   scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
     for(auto& p:props) {
       uint16_t id = 0;
@@ -71,10 +72,19 @@ MaterialInfo g3::loadMaterial(const std::vector<uint8_t>& d) {
         blend = p.enumValue();
       else if(p.name=="MaskReference" && p.size==1)
         mask = p.data[0];
+      else if(p.name=="Scale" && p.type=="bCVector2" && p.size==8) {
+        // texture coordinate scale nodes; which sampler they feed is not decoded yet:
+        // the largest one is taken for the diffuse texture (the other is usually a detail/normal map)
+        float uv[2];
+        std::memcpy(uv,p.data,8);
+        if(uv[0]>0 && uv[0]<=16.f)
+          scale = std::max(scale,uv[0]);
+        }
       }
     });
   ret.diffuse     = pickDiffuse(images);
   ret.alphaCutoff = mask>0 ? float(mask)/255.f : (blend!=0 ? 0.5f : 0.f);
+  ret.uvScale     = scale>0 ? scale : 1.f;
   return ret;
   }
 

@@ -16,7 +16,7 @@ namespace {
 
 struct Push {
   float mvp[16];
-  float model[16];   // unused cells of the game matrix: [3] = alpha cutoff, [7] = fog distance
+  float model[16];   // unused cells of the game matrix: [3] = alpha cutoff, [7] = fog distance, [11] = uv scale
   };
 static_assert(sizeof(Push)==128, "push constants must fit the 128 bytes every Vulkan device has");
 
@@ -97,11 +97,12 @@ const World::GpuMesh* World::mesh(const std::string& name) {
           auto md = vfs.read(mk);
           if(!md.empty())
             info = g3::loadMaterial(md);
-          mt = materials.emplace(mk,std::make_pair(info.diffuse,info.alphaCutoff)).first;
+          mt = materials.emplace(mk,MaterialRef{info.diffuse,info.alphaCutoff,info.uvScale}).first;
           }
-        part.tex    = texture(mt->second.first);
-        part.cutoff = mt->second.second;
-        if(part.cutoff<=0 && cutoutTextures.count(g3::lowerName(mt->second.first)))
+        part.tex     = texture(mt->second.texture);
+        part.cutoff  = mt->second.cutoff;
+        part.uvScale = mt->second.uvScale;
+        if(part.cutoff<=0 && cutoutTextures.count(g3::lowerName(mt->second.texture)))
           part.cutoff = 0.5f;
         gm->parts.push_back(part);
         }
@@ -212,6 +213,7 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const M
     for(auto& part:in.mesh->parts) {
       push.model[3] = part.cutoff;
       push.model[7] = drawDistance;
+      push.model[11] = part.uvScale;
       enc.setBinding(0,*part.tex);
       enc.setPushData(push);
       enc.draw(in.mesh->vbo,in.mesh->ibo,part.first,part.count);

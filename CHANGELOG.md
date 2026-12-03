@@ -1,15 +1,16 @@
 # Changelog
 
 ## NOWE
-1. Cieniowanie z gry (AO), jaśniejsze światło, przezroczyste tekstury roślin i sztandarów
-2. Launcher z kafelkiem gry i raportami awarii
-3. Aplikacja na Androida: przeglądarka świata (okolice Geldern) ze sterowaniem dotykowym
-4. Odczyt wszystkich wariantów siatek `.xcmsh` (GENOMFLE, wiele submeshy)
-5. Eksport fragmentu świata do glTF (`.glb`) z teksturami
+1. Skala tekstur terenu z materiałów, teren i domy `.xlmsh` w Geldern
+2. Cieniowanie z gry (AO), jaśniejsze światło, przezroczyste tekstury roślin i sztandarów
+3. Launcher z kafelkiem gry i raportami awarii
+4. Aplikacja na Androida: przeglądarka świata (okolice Geldern) ze sterowaniem dotykowym
+5. Odczyt wszystkich wariantów siatek `.xcmsh` (GENOMFLE, wiele submeshy)
 
 ## Historia
 
 ### 0.1.0 – przeglądarka świata
+- Fix 18: Skala współrzędnych tekstur z materiału (`eCTexCoordSrcScale`): tekstury terenu i skał nie powtarzają się już co metr.
 - Fix 17: Siatki z poziomami szczegółowości `.xlmsh` (m.in. część domów Geldern) – wczytywana jest najdokładniejsza siatka z listy.
 - Fix 16: Obiekty wybierane według ich brył otaczających, a nie punktu zaczepienia, żeby duże kafelki terenu nie wypadały z wczytywanego obszaru.
 - Fix 15: Wypalone w grze cieniowanie (ambient occlusion z koloru wierzchołków), jaśniejsze i cieplejsze oświetlenie, automatyczne wycinanie przezroczystych tekstur DXT1 (roślinność, sztandary, płoty).

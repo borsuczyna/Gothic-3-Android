@@ -42,7 +42,8 @@ class World {
     struct Part {
       uint32_t                 first = 0, count = 0;
       const Tempest::Texture2d* tex   = nullptr;
-      float                    cutoff = 0;
+      float                    cutoff  = 0;
+      float                    uvScale = 1;
       };
     struct GpuMesh {
       Tempest::VertexBuffer<g3::Vertex> vbo;
@@ -68,7 +69,8 @@ class World {
 
     std::unordered_map<std::string, std::unique_ptr<GpuMesh>>            meshes;
     std::unordered_map<std::string, std::unique_ptr<Tempest::Texture2d>> textures;
-    std::unordered_map<std::string, std::pair<std::string,float>>        materials; // name -> texture, cutoff
+    struct MaterialRef { std::string texture; float cutoff = 0; float uvScale = 1; };
+    std::unordered_map<std::string, MaterialRef> materials;
     std::unordered_set<std::string> cutoutTextures;
     std::vector<Instance> instances;
     Stats                 st;
