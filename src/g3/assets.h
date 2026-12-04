@@ -36,6 +36,9 @@ struct PlacedObject {
   std::string mesh;
   float       m[16];
   bool        vegetation = false;  // grass, herbs, small stones of eCVegetation_PS: drawn only nearby
+  std::string effect;              // gCEffect_PS: the effect on it (eff_env_fire_campfire_02, eff_item_torch_01...)
+  bool        light = false;       // eCStaticPointLight_PS
+  float       lightColor[3] = {1,1,1};
   };
 std::vector<PlacedObject> loadSectorObjects(const std::vector<uint8_t>& data);
 

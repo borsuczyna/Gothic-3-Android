@@ -85,6 +85,15 @@ Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw
   auto ufs = device.shader(AppShader::ui_frag_sprv.data,AppShader::ui_frag_sprv.len);
   psoUi = device.pipeline(Topology::Triangles,su,uvs,ufs);
 
+  // flames: added to what is behind them, tested against the depth but not written
+  RenderState sf = st;
+  sf.setZWriteEnabled(false);
+  sf.setBlendSource(RenderState::BlendMode::SrcAlpha);
+  sf.setBlendDest(RenderState::BlendMode::One);
+  auto fvs = device.shader(AppShader::fire_vert_sprv.data,AppShader::fire_vert_sprv.len);
+  auto ffs = device.shader(AppShader::fire_frag_sprv.data,AppShader::fire_frag_sprv.len);
+  psoFire = device.pipeline(Topology::Triangles,sf,fvs,ffs);
+
   // shadow map: ordinary depth (less is closer), no colour
   RenderState sd;
   sd.setCullFaceMode(RenderState::CullMode::NoCull);
@@ -464,6 +473,8 @@ void Viewer::render() {
     SceneUbo scene = {};
     shadowUbo = &sceneUbo[frame];
     drawShadows(enc,scene);
+    if(world!=nullptr)
+      world->nearLights(walk ? heroPos : camPos,1.f-lighting().day,scene);
     sceneUbo[frame].update(&scene);
     // red screen: the game data was not found or could not be read (see log.txt)
     const Light Lc = lighting();
@@ -473,6 +484,10 @@ void Viewer::render() {
     drawSky(enc,aspect);
     if(world!=nullptr)
       world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[frame],shadowMap,nullptr);
+    if(world!=nullptr) {
+      const Float3 fw = forward();
+      world->drawFires(enc,psoFire,vp,camPos,normalize(cross(Float3{0,1,0},fw)),clock);
+      }
     // the water reads the depth of the solid world: how deep it is, where the shore is
     enc.setFramebuffer({{swapchain[swapchain.currentImage()],Tempest::Preserve,Tempest::Preserve}},
                        {zbufferWater,0.f,Tempest::Discard});
@@ -959,6 +974,12 @@ void Viewer::updateSounds(float dt) {
   const Float3 f   = forward();
   const float  lis[3] = {camPos.x,camPos.y,camPos.z};
   const float  fw[3]  = {f.x,f.y,f.z};
+  {
+    Float3 at; float d = 0;
+    const bool has = world->nearestFire(walk ? heroPos : camPos,at,d) && d<1500.f;
+    const float p[3] = {at.x,at.y,at.z};
+    ambience->fire(has,p,d);
+  }
   ambience->update(dt,hour,lis,fw,screen==Screen::Game,settings.music!=0);
   // the steps of the hero, on what he walks on
   const uint32_t s = world->heroSteps();

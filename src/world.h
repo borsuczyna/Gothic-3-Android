@@ -34,6 +34,9 @@ struct SceneUbo {
   float ambient[4];
   float horizon[4];  // w: 1 by day, 0 at night
   float zenith[4];
+  float lightPos[8][4];  // the nearest fires and lights: xyz position, w radius (cm)
+  float lightCol[8][4];  // rgb colour (strength included), w: a seed for the flicker
+  float lightInfo[4];    // x: how many
   };
 
 // GPU side of the loaded part of the world: unique meshes, their textures and the placed instances.
@@ -78,6 +81,12 @@ class World {
     // what the ground is made of (by the name of its texture): for the sound of the steps
     enum Surface : uint8_t { Earth = 0, Grass, Sand, Wood, Stone };
     Surface groundSurface(const Float3& feet) const;
+    // the lights of fires near the point into the scene constants (the nearest 8), strength by day/night
+    void nearLights(const Float3& p, float night, SceneUbo& ubo) const;
+    bool nearestFire(const Float3& p, Float3& at, float& dist) const;   // with a flame of a fire or torch
+    // the flames of the fires near the camera (additive, after the solid world)
+    void drawFires(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& pso,
+                   const Mat4& viewProj, const Float3& camPos, const Float3& camRight, float time);
     // footsteps of the hero: grows by one with each foot set down; gait of the last one (0 walk, 1 run, 2 sprint)
     uint32_t heroSteps() const { return heroAnim ? heroAnim->steps : 0; }
     int      heroStepGait() const { return heroAnim ? heroAnim->stepGait : 0; }
@@ -125,6 +134,7 @@ class World {
       std::vector<Part>                 parts;
       Float3                              center;
       float                             radius = 0;
+      float                             top = 0;   // highest point (model space)
       std::vector<Float3>               cpuPos;    // collision: positions and the indices of the solid parts
       std::vector<uint32_t>             solidIdx;
       std::vector<uint8_t>              solidSurf; // per solid triangle: Surface (for the footsteps)
@@ -218,6 +228,8 @@ class World {
       std::string                      file;       // _CStat.node, may be empty
       std::vector<g3::PlacedObject>    locations;  // objects of the locations (cities, camps) in this cell
       std::vector<Instance>            instances;
+      struct Fire { Float3 pos; float color[3]; float radius; float flame; };  // flame: height (cm), 0 none
+      std::vector<Fire>                fires;      // fires, torches, candles and other lights
       bool                             loaded = false;
       };
     std::unordered_map<int64_t, Cell> cells;

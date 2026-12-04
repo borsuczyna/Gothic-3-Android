@@ -346,14 +346,52 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d) {
       }
     }
 
-  size_t mi = 0;
+  // effects (gCEffect_PS: Effect) and lights (eCStaticPointLight_PS: Color, bCFloatColor)
+  struct Extra { size_t at; std::string effect; bool light = false; float color[3] = {1,1,1}; };
+  std::vector<Extra> extras;
+  scanPropertyBlocks(d,S,14,end,[&](size_t at, const std::vector<Property>& props){
+    Extra e;
+    e.at = at;
+    bool any = false;
+    for(auto& pr:props) {
+      uint16_t id = 0;
+      if(pr.name=="Effect" && pr.u16(id) && id<S.size() && !S[id].empty()) {
+        e.effect = S[id];
+        any = true;
+        }
+      if(pr.name=="Color" && pr.type=="bCFloatColor" && pr.size>=12) {
+        std::memcpy(e.color,pr.data+(pr.size-12),12);   // after a version: r, g, b
+        e.light = true;
+        any = true;
+        }
+      }
+    if(any)
+      extras.push_back(std::move(e));
+    });
+
+  size_t mi = 0, xi = 0;
   for(size_t i=0; i<ents.size(); ++i) {
     const size_t next = i+1<ents.size() ? ents[i+1].first : end;
     while(mi<meshes.size() && meshes[mi].first<ents[i].first)
       ++mi;
+    while(xi<extras.size() && extras[xi].at<ents[i].first)
+      ++xi;
+    PlacedObject o;
+    bool has = false;
     if(mi<meshes.size() && meshes[mi].first<next) {
-      PlacedObject o;
       o.mesh = meshes[mi].second;
+      has = true;
+      }
+    for(size_t k=xi; k<extras.size() && extras[k].at<next; ++k) {
+      if(!extras[k].effect.empty())
+        o.effect = extras[k].effect;
+      if(extras[k].light) {
+        o.light = true;
+        std::memcpy(o.lightColor,extras[k].color,12);
+        }
+      has = true;
+      }
+    if(has) {
       std::memcpy(o.m,ents[i].second.data(),64);
       out.push_back(std::move(o));
       }

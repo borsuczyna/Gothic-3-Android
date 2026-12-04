@@ -26,6 +26,8 @@ class Ambience {
     void update(float dt, float hour, const float listener[3], const float forward[3], bool on, bool music);
     // a step of the hero: gait 0 walk, 1 run, 2 sprint; surface: World::Surface; feet position (cm)
     void step(int gait, int surface, const float feet[3]);
+    // the crackle of the nearest fire (has = false: none near)
+    void fire(bool has, const float at[3], float distance);
 
   private:
     struct Loop {
@@ -48,7 +50,8 @@ class Ambience {
     std::unordered_map<std::string,std::unique_ptr<Tempest::Sound>> cache;
     std::vector<Tempest::SoundEffect> playing;
 
-    Loop                      day, night, wind, musicDay, musicNight;
+    Loop                      day, night, wind, musicDay, musicNight, crackle;
+    float                     firePos[3] = {0,0,0};
     std::vector<std::string>  birds, nightBirds;
     std::unordered_map<std::string,std::vector<std::string>> steps;   // "walk_left_grass" -> files
     float                     nextCall = 3;

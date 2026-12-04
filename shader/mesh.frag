@@ -41,6 +41,7 @@ void main() {
   float ao    = mix(0.45, 1.0, inAO);
   float shadow = sunShadow(inWorld, n);
   vec3  color = tex.rgb * (ambient * ao * sky + sunColor * light * mix(0.7, 1.0, inAO) * mix(0.35, 1.0, shadow));
+  color += tex.rgb * pointLights(inWorld, n) * mix(0.6, 1.0, inAO);
   // the game looks saturated and contrasty: lift saturation, a gentle S-curve
   float lum = dot(color, vec3(0.299, 0.587, 0.114));
   color = mix(vec3(lum), color, 1.35) * 1.1;

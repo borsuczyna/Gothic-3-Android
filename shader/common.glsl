@@ -9,6 +9,9 @@ layout(binding = 2, std140) uniform Scene {
   vec4 ambient;
   vec4 horizon;    // rgb: sky at the horizon (also the fog), w: 1 by day, 0 at night
   vec4 zenith;
+  vec4 lightPos[8];  // xyz position, w radius
+  vec4 lightCol[8];  // rgb colour, w seed of the flicker
+  vec4 lightInfo;    // x: count
   } scene;
 layout(binding = 3) uniform sampler2D shadowMap;
 
@@ -80,3 +83,26 @@ vec3 skyAt(vec3 d) {
   return withClouds(c, d, sunDir, scene.params.x, normalize(sunColor + 0.001) * 1.6, scene.horizon.w);
   }
 
+
+// warm light of fires, torches and candles nearby (flickering), smooth falloff to 0 at the radius
+vec3 pointLights(vec3 world, vec3 n) {
+  vec3 sum = vec3(0.0);
+  int  cnt = int(scene.lightInfo.x);
+  for(int i = 0; i < 8; ++i) {
+    if(i >= cnt)
+      break;
+    vec3  d    = scene.lightPos[i].xyz - world;
+    float dist = length(d);
+    float r    = scene.lightPos[i].w;
+    if(dist >= r)
+      continue;
+    float s    = scene.lightCol[i].w;
+    float t    = scene.params.x;
+    float flick = 0.85 + 0.1 * sin(t * 9.0 + s) + 0.05 * sin(t * 23.0 + s * 3.7);
+    float fall = 1.0 - dist / r;
+    fall = fall * fall;
+    float lam  = max(dot(n, d / max(dist, 1.0)), 0.0) * 0.75 + 0.25;
+    sum += scene.lightCol[i].rgb * (fall * lam * flick);
+    }
+  return sum;
+  }

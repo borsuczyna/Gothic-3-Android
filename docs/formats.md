@@ -195,3 +195,11 @@ GENOMFLE, potem blok `LMA ` (EMotion FX), 3 bajty wersji, dalej fragmenty `u32 i
 - `2` (wersja 1): klucze poprzedniego węzła: `u32` liczba, 4 znaki rodzaju, klucze. `LR` obrót: `float` czas (s) + kwaternion (20 B). `LP` pozycja: czas + `float3` (16 B).
 
 Hierarchia ruchu jest uboższa niż aktora: nie ma węzłów pomocniczych `…_ROOT` / `…_END`, więc przekształcenie węzła liczy się względem najbliższego przodka, którego ruch też ma (np. `Hero_Spine_Spine_1` względem `Hero_ROOT`). Kości skóry ciała są wszystkie w ruchu. Ruchy stoją w miejscu (bez przesunięcia postaci). Liczba na końcu nazwy to prędkość w cm/s (`Move_Walk` 160, `Move_Run` 400, `Move_Sprint` 600). Bohater: `Hero_Stand_None_None_P0_Move_Stand/Walk/Run/Sprint_N_Fwd`, bezczynne `…_Ambient_Ambient_N_Fwd_00..10`.
+
+## Ogień i światła w obiektach lokacji
+
+W plikach `…_SHyb.node` (obiekty dynamiczne lokacji) encje mogą mieć poza siatką:
+- `gCEffect_PS`, właściwość `Effect` (indeks w tablicy napisów): nazwa efektu, np. `eff_env_fire_campfire_02`, `eff_env_fire_fireplace_01`, `eff_item_torch_01`, `eff_env_fire_candle_01`, `eff_env_misc_glowworms_01`, `eff_env_misc_flies_01`.
+- `eCStaticPointLight_PS`, właściwość `Color` (`bCFloatColor`): po wersji trzy `float` r, g, b (ogień ok. 0.99, 0.77, 0.53).
+
+Zasięg i wysokość płomienia silnik dobiera po rodzaju efektu.

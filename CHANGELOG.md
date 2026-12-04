@@ -5,11 +5,14 @@
 2. Menu gry z opcjami, pauzą i muzyką
 3. Pora dnia: wschód, zachód, noc z gwiazdami; licznik klatek
 4. Drzewa z przepisów SpeedTree z gry
-5. Cienie od słońca, nowa woda, rośliny na wietrze, start w Ardei
+5. Ogień i światła nocą, dźwięki świata, kroki bohatera
 
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 72: Ogniska, kominki, pochodnie i świece z danych lokacji (efekt gCEffect_PS i światło eCStaticPointLight_PS z kolorem z gry).
+- Fix 73: Migoczące ciepłe światło od 8 najbliższych ognisk i pochodni; w dzień słabe, nocą pełne.
+- Fix 74: Płomienie rysowane na ogniskach, pochodniach i świecach; trzask ognia przy ognisku.
 - Fix 69: Dźwięki świata z plików gry: tło dnia i nocy (owady), wiatr, ptaki odzywające się wokół za dnia, nocne ptaki i świerszcze w nocy.
 - Fix 70: Kroki bohatera w rytm animacji, zależne od podłoża (ziemia, trawa, piasek, drewno, kamień) i chodu (chód, bieg, sprint).
 - Fix 71: Muzyka eksploracji Myrtany w grze (osobna na dzień i noc), z przerwami ciszy; wyłącza ją ta sama opcja co muzykę menu.

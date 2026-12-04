@@ -516,6 +516,75 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     }
   }
 
+void World::nearLights(const Float3& p, float night, SceneUbo& ubo) const {
+  struct Near { float d; const Cell::Fire* f; };
+  std::vector<Near> near;
+  for(auto& [k,c]:cells) {
+    if(!c.loaded)
+      continue;
+    for(auto& f:c.fires) {
+      const float d = (f.pos-p).length();
+      if(d<f.radius+4000.f)
+        near.push_back({d-f.radius,&f});
+      }
+    }
+  std::sort(near.begin(),near.end(),[](const Near& a, const Near& b){ return a.d<b.d; });
+  const size_t n = std::min<size_t>(near.size(),8);
+  // by day the sun drowns them; candles and glow only show in the dark
+  for(size_t i=0; i<n; ++i) {
+    const auto& f = *near[i].f;
+    const float strength = (f.flame>=30 ? 1.6f : 1.0f) * (0.15f + 0.85f*night);
+    ubo.lightPos[i][0] = f.pos.x; ubo.lightPos[i][1] = f.pos.y; ubo.lightPos[i][2] = f.pos.z;
+    ubo.lightPos[i][3] = f.radius;
+    for(int c=0; c<3; ++c)
+      ubo.lightCol[i][c] = f.color[c]*strength;
+    ubo.lightCol[i][3] = f.pos.x*0.013f + f.pos.z*0.007f;   // seed of the flicker
+    }
+  ubo.lightInfo[0] = float(n);
+  }
+
+bool World::nearestFire(const Float3& p, Float3& at, float& dist) const {
+  bool found = false;
+  dist = 1e9f;
+  for(auto& [k,c]:cells) {
+    if(!c.loaded)
+      continue;
+    for(auto& f:c.fires)
+      if(f.flame>=30) {
+        const float d = (f.pos-p).length();
+        if(d<dist) { dist = d; at = f.pos; found = true; }
+        }
+    }
+  return found;
+  }
+
+void World::drawFires(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const Mat4& viewProj,
+                      const Float3& camPos, const Float3& camRight, float time) {
+  struct { float vp[16]; float pos[4]; float color[4]; float right[4]; float up[4]; } push = {};
+  static_assert(sizeof(push)<=128, "push constants");
+  std::memcpy(push.vp,viewProj.m,64);
+  push.right[0] = camRight.x; push.right[1] = camRight.y; push.right[2] = camRight.z; push.right[3] = time;
+  push.up[1] = 1;
+  enc.setPipeline(pso);
+  for(auto& [k,c]:cells) {
+    if(!c.loaded)
+      continue;
+    for(auto& f:c.fires) {
+      if(f.flame<=0)
+        continue;
+      const float d = (f.pos-camPos).length();
+      if(d>6000.f)
+        continue;
+      push.pos[0] = f.pos.x; push.pos[1] = f.pos.y - f.flame*0.1f; push.pos[2] = f.pos.z; push.pos[3] = f.flame;
+      for(int i=0; i<3; ++i)
+        push.color[i] = f.color[i];
+      push.color[3] = f.pos.x*0.013f + f.pos.z*0.007f;
+      enc.setPushData(push);
+      enc.draw(nullptr,0,6);
+      }
+    }
+  }
+
 void World::setHero(bool visible, const Float3& feet, float yaw) {
   heroVisible = visible;
   const float c = std::cos(yaw), s = std::sin(yaw);
@@ -1257,6 +1326,7 @@ const World::GpuMesh* World::mesh(const std::string& name) {
         Float3 mn{m.bboxMin[0],m.bboxMin[1],m.bboxMin[2]}, mx{m.bboxMax[0],m.bboxMax[1],m.bboxMax[2]};
         gm->center = (mn+mx)*0.5f;
         gm->radius = (mx-mn).length()*0.5f;
+        gm->top    = mx.y;
         gm->vbo    = device.vbo(vbo);
         gm->ibo    = device.ibo(ibo);
         ++st.meshes;
@@ -1367,8 +1437,37 @@ void World::loadCell(int64_t key, Cell& c) {
     for(auto& o:g3::loadSectorObjects(data))
       addObject(c,o.mesh,o.m,o.vegetation ? kVegetationRange : 0.f);
     }
-  for(auto& o:c.locations)
-    addObject(c,o.mesh,o.m);
+  for(auto& o:c.locations) {
+    if(!o.mesh.empty())
+      addObject(c,o.mesh,o.m);
+    if(!o.light && o.effect.empty())
+      continue;
+    // fires and lights: by the kind of the effect; the flame on the top of the mesh (torch, candle) or in the
+    // middle of a fireplace
+    const std::string e = g3::lowerName(o.effect);
+    Cell::Fire f;
+    float flame = 0, radius = 0;
+    if(e.find("campfire")!=std::string::npos || e.find("fireplace")!=std::string::npos) { radius = 1100; flame = 85; }
+    else if(e.find("torch")!=std::string::npos)      { radius = 750;  flame = 38; }
+    else if(e.find("candle")!=std::string::npos)     { radius = 300;  flame = 9;  }
+    else if(e.find("fire")!=std::string::npos)       { radius = 700;  flame = 30; }
+    else if(e.find("glow")!=std::string::npos)       { radius = 350;  flame = 0;  }
+    else if(o.light && e.empty())                     { radius = 600;  flame = 0;  }
+    else
+      continue;    // flies and other effects that give no light
+    const Mat4  m  = Mat4::fromRaw(o.m);
+    float       up = 0;
+    if(const GpuMesh* gm = o.mesh.empty() ? nullptr : mesh(o.mesh)) {
+      const bool fireplace = e.find("campfire")!=std::string::npos || e.find("fireplace")!=std::string::npos;
+      up = fireplace ? std::min(gm->top,40.f)*0.5f : gm->top - flame*0.25f;
+      }
+    f.pos    = m.transformPoint(Float3{0,up,0});
+    f.radius = radius;
+    f.flame  = flame;
+    for(int i=0; i<3; ++i)
+      f.color[i] = o.light ? o.lightColor[i] : (i==0 ? 1.f : i==1 ? 0.75f : 0.5f);
+    c.fires.push_back(f);
+    }
   ++st.cells;
   if(col.valid && std::fabs(float(c.x)-col.center.x)<kColHalf+5000.f && std::fabs(float(c.z)-col.center.z)<kColHalf+5000.f &&
      !c.instances.empty())
@@ -1387,6 +1486,7 @@ bool World::update(const Float3& cam) {
       st.objects -= c.instances.size();
       c.instances.clear();
       c.instances.shrink_to_fit();
+      c.fires.clear();
       c.loaded = false;
       --st.cells;
       }

@@ -63,6 +63,7 @@ class Viewer final : public Tempest::Window {
     void                     resizeBuffers();
     Tempest::RenderPipeline  pso;
     Tempest::RenderPipeline  psoWater;
+    Tempest::RenderPipeline  psoFire;
     Tempest::RenderPipeline  psoSky;
     Tempest::RenderPipeline  psoUi;
     Tempest::RenderPipeline  psoShadow;
