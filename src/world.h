@@ -230,7 +230,7 @@ class World {
       std::vector<g3::Affine>               mats2;
       int                                   atkRaise[3] = {-1,-1,-1}, atkHit[3] = {-1,-1,-1};  // fwd, left, right
       float                                 atkDist[3]  = {0,0,0};    // how far a blow steps forward (cm)
-      int                                   atkRecover = -1, paradeBegin = -1, paradeStand = -1;
+      int                                   atkRecover = -1, paradeBegin = -1, paradeStand = -1, paradeEnd = -1;
       int                                   attack = 0;      // 1 raising, 2 striking, 3 recovering
       int                                   combo  = 0;
       bool                                  queued = false;  // the next blow was asked for

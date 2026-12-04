@@ -328,10 +328,12 @@ void World::loadHeroMotions() {
     if(data.empty())
       return -1;
     auto m = std::make_unique<g3::Motion>(g3::loadMotion(data));
-    if(m->tracks.empty() || m->duration<=0) {
+    if(m->tracks.empty()) {
       heroLog += "hero motion " + file + ": unreadable\n";
       return -1;
       }
+    if(m->duration<=0)
+      m->duration = 0.05f;   // a held pose (one key per node), e.g. holding the parade
     a.bound.push_back(a.skeleton.bind(*m));
     a.motions.push_back(std::move(m));
     a.speed.push_back(speed);
@@ -404,8 +406,10 @@ void World::loadHeroMotions() {
           }
       }
     a.atkRecover  = motion(sword+"attack_recover_n_fwd_",true);
-    a.paradeBegin = motion("hero_parade_none_1h_p0_stand_begin_n_fwd_",true);
+    // into the parade (the weapon raised, knees bent), holding it (a single pose), out of it again
+    a.paradeBegin = motion(sword+"parade_begin_n_fwd_",true);
     a.paradeStand = motion("hero_parade_none_1h_p0_move_stand_n_fwd_",false);
+    a.paradeEnd   = motion("hero_parade_none_1h_p0_stand_begin_n_fwd_",true);
   }
   a.drawBegin = motion(sword+"holdright_begin_n_fwd_",true);
   a.drawEnd   = motion(sword+"holdright_end_n_fwd_",true);
@@ -490,7 +494,7 @@ void World::loadHeroMotions() {
              ", draw " + has(a.drawBegin) + has(a.drawEnd) + ", blows " + has(a.atkRaise[0]) + has(a.atkHit[0]) +
              has(a.atkRaise[1]) + has(a.atkHit[1]) + has(a.atkRaise[2]) + has(a.atkHit[2]) + has(a.atkRecover) +
              " (" + std::to_string(int(a.atkDist[0])) + "/" + std::to_string(int(a.atkDist[1])) + "/" +
-             std::to_string(int(a.atkDist[2])) + " cm), parade " + has(a.paradeBegin) + has(a.paradeStand) + "\n";
+             std::to_string(int(a.atkDist[2])) + " cm), parade " + has(a.paradeBegin) + has(a.paradeStand) + has(a.paradeEnd) + "\n";
   useSet(a,0);
   if(a.stand<0 && a.walk[0]<0)
     heroAnim.reset();     // nothing to play: the bind pose
@@ -583,7 +587,12 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     }
   else if(a.stance==1 && a.attack==0 && (a.parryHeld || a.parrying) && !st.air && a.paradeStand>=0) {
     // the parade: raise the weapon, hold it while the button is held
-    if(!a.parryHeld) { a.parrying = false; want = a.stand; }
+    if(!a.parryHeld) {
+      // let go: out of the parade, then standing
+      if(a.paradeEnd>=0 && a.cur!=a.paradeEnd) { want = a.paradeEnd; restart = true; }
+      else if(a.paradeEnd>=0 && !done()) want = a.cur;
+      else { a.parrying = false; want = a.stand; }
+      }
     else if(!a.parrying) { a.parrying = true; want = a.paradeBegin>=0 ? a.paradeBegin : a.paradeStand; restart = true; }
     else if(a.cur==a.paradeBegin && !done()) want = a.cur;
     else want = a.paradeStand;

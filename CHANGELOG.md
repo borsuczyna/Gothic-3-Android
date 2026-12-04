@@ -11,7 +11,7 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
-- Fix 96: Walka mieczem: przycisk ataku (cios z animacjami gry: zamach, uderzenie z krokiem do przodu o długość z nazwy animacji, powrót; kolejne dotknięcie w trakcie – następny cios kombinacji: z przodu, z lewej, z prawej); gdy miecz jest na plecach, pierwszy dotyk go dobywa. Przycisk parowania: blok trzymany, dopóki przycisk jest wciśnięty. Ikony z projektu borsuczyna.
+- Fix 96: Walka mieczem: przycisk ataku (cios z animacjami gry: zamach, uderzenie z krokiem do przodu o długość z nazwy animacji, powrót; kolejne dotknięcie w trakcie – następny cios kombinacji: z przodu, z lewej, z prawej); gdy miecz jest na plecach, pierwszy dotyk go dobywa. Przycisk parowania: wejście w blok (Parade_Begin), trzymanie pozy, dopóki przycisk jest wciśnięty, i wyjście z bloku (animacje gry; pozy z jednym kluczem są teraz przyjmowane). Ikony z projektu borsuczyna.
 - Fix 95: Z bronią w prawej dłoni bohater podnosi przedmioty lewą ręką: ruch sięgania i schylania odbity lustrzanie (cała poza, pary kości Left/Right), płynne przejścia; miecz zostaje w dłoni.
 - Fix 93: Broń jednoręczna: „Załóż” / „Zdejmij” w ekwipunku; miecz wisi na plecach (Slot_MeleeBack…), przycisk broni dobywa go i chowa animacjami gry (HoldRight_Begin/End), dłoń chwyta rękojeść w chwili wyliczonej z animacji; z mieczem w dłoni bohater chodzi, biega, skacze i stoi animacjami z bronią (Hero_Stand_None_1H). Zapisywane w grze.
 - Fix 94: Nowa gra zaczyna z prostym mieczem w ekwipunku (do czasu odtworzenia początku fabuły).
