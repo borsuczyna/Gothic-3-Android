@@ -177,6 +177,7 @@ class Viewer final : public Tempest::Window {
     enum class Screen { Main, Game, Pause, Options, About, Inventory, Save, Load, Loading, Dialog, Video };
     Screen   screen    = Screen::Main;
     Screen   optionsBack = Screen::Main;
+    int      optionsPage = 0;      // 0: the groups of the settings, 1..5: Grafika, Dźwięk, Wydajność, Sterowanie, Inne
     Screen   saveBack    = Screen::Main;
     // loading the world around a point behind the loading screen, then the screen given
     void     startLoading(const Tempest::Vec3& at, Screen after);
@@ -198,6 +199,7 @@ class Viewer final : public Tempest::Window {
       int videos  = 1;   // the logos at the start and the intro of a new game
       } settings;
     void                     testKit();
+    void                     backKey();      // the back key of the phone: one step back
     // beaten (1: knocked down, gets up) or killed (2: then the saved games); how long so far
     int                      downMode = 0;
     float                    downT = 0;

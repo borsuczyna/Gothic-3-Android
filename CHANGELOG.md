@@ -15,6 +15,7 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 141: Ustawienia w grupach (Grafika, Dźwięk, Wydajność, Sterowanie, Inne), „Wróć” pod każdą grupą i listą grup; klawisz wstecz telefonu cofa w menu (w grze otwiera pauzę). Po śmierci bez samoczynnego wczytywania: bohater leży, napis „Nie żyjesz – wczytaj grę z menu”.
 - Fix 140: Muzyka śmierci: `myrtana_dead_day_01.ogg` (wcześniej trafiało w `deathvalley_explore_day_01` – muzykę Doliny Śmierci).
 - Fix 139: Śmierć bohatera: muzyka świata i walki milknie od razu; muzyka śmierci tylko z utworu wyraźnie tak nazwanego (szukanie „dead”/„tod” trafiało w utwór pustyni); po wczytaniu gry muzyka śmierci gaśnie.
 - Fix 138: Plan dnia, krok 2: nawigacja miast z gry (`…_NavZones_01_SHyb.node`): pokoje (małe strefy `gCNavZone_PS` – wnętrza domów, piętra) i ścieżki między nimi (`gCNavPath_PS` – drzwi, schody); droga przez najmniej drzwi, punkty ścieżek po kolei, wysokość schodów z drogi; między domami na wprost. Menu pauzy: „Przeczekaj 3 godziny”.

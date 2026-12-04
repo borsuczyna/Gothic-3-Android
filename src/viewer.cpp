@@ -605,12 +605,10 @@ void Viewer::render() {
           stats.hp = std::max(stats.hp,stats.hpMax*0.3f);
           downMode = 0;
           }
-        else if(downMode==2 && downT>6.f) {
-          downMode = 0;
-          saveBack = Screen::Main;
-          screen = Screen::Load;
-          filesSel = -1;
-          slotInfoStale = true;
+        else if(downMode==2 && downT>4.f && toastUntil<Application::tickCount()) {
+          // dead: he stays so; the game is loaded from the menu (pause) when the player wants
+          toast = "Nie żyjesz – wczytaj grę z menu";
+          toastUntil = Application::tickCount()+600000;
           }
         }
       for(auto& sh:world->takeShouts())
@@ -1082,6 +1080,11 @@ void Viewer::keyDownEvent(KeyEvent& e) {
     nextVideo();
     return;
     }
+  // the back key of the phone (Escape): back one step in the menus; in the game: the pause menu
+  if(e.key==KeyEvent::K_Back || e.key==KeyEvent::K_ESCAPE) {
+    backKey();
+    return;
+    }
   if(int i=keyIndex(e.key); i>=0) {
     if(i==7 && !keys[7])
       setWalk(!walk);
@@ -1183,9 +1186,16 @@ void Viewer::orbitCamera(float dt) {
 namespace {
 enum MenuAction {
   ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack, ActSaveMenu, ActLoadMenu,
-  ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos, ActWait
+  ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos, ActWait, ActOptGroup
   };
 }
+
+void Viewer::backKey() {
+  if(screen==Screen::Game) screen = Screen::Pause;
+  else if(screen==Screen::Pause) menuAction(ActResume);
+  else if(screen==Screen::Options || screen==Screen::Save || screen==Screen::Load || screen==Screen::About) menuAction(ActBack);
+  else if(screen==Screen::Inventory) menuAction(1000);
+  }
 
 void Viewer::menuAction(int a) {
   if(a==2500) {
@@ -1299,6 +1309,10 @@ void Viewer::menuAction(int a) {
     else if(a==1051) invScroll += 1.f;
     return;
     }
+  if(a>=ActOptGroup && a<ActOptGroup+5) {
+    optionsPage = a-ActOptGroup+1;
+    return;
+    }
   switch(a) {
     case ActSaveMenu: saveBack = screen; screen = Screen::Save; filesSel = -1; slotInfoStale = true; break;
     case ActLoadMenu: saveBack = screen; screen = Screen::Load; filesSel = -1; slotInfoStale = true; break;
@@ -1317,10 +1331,12 @@ void Viewer::menuAction(int a) {
     case ActOptions:
       optionsBack = screen;
       screen = Screen::Options;
+      optionsPage = 0;
       break;
     case ActAbout:    screen = Screen::About; break;
     case ActMainMenu: screen = Screen::Main;  break;
     case ActBack:
+      if(screen==Screen::Options && optionsPage!=0) { optionsPage = 0; break; }   // a group: back to the groups
       screen = (screen==Screen::Options) ? optionsBack : (screen==Screen::Save || screen==Screen::Load) ? saveBack
                                                                                                         : Screen::Main;
       break;
@@ -2128,6 +2144,7 @@ bool Viewer::loadGame(int i) {
     world->setNpcDead(i);
   world->heroRevive();
   downMode = 0;
+  toastUntil = 0;
   deathMusic = SoundEffect();
   if(ambience) ambience->unsilence();
   focus = takeWhat = World::Focus{};
@@ -3230,18 +3247,39 @@ void Viewer::paintMenu(Painter& p) {
       const char* look[]    = {"niska","średnia","wysoka","bardzo wysoka"};
       const char* uiSize[]  = {"małe","średnie","duże","bardzo duże"};
       const char* speeds[]  = {"1,5×","2×","2,5×","3×"};
-      dy = H*0.058f;
-      y  = menuArt[0]!=nullptr ? H*0.46f : H*0.33f;
-      item(std::string("Trawa: ")+grass[settings.grass],y,ActGrass); y += dy;
-      item(std::string("Cienie: ")+shadows[settings.shadows],y,ActShadows); y += dy;
-      item(std::string("Doba: ")+day[settings.day],y,ActDay); y += dy;
-      item(std::string("Licznik klatek: ")+onoff[settings.fps],y,ActFps); y += dy;
-      item(std::string("Czułość kamery: ")+look[settings.look],y,ActLook); y += dy;
-      item(std::string("Muzyka: ")+(settings.music ? "włączona" : "wyłączona"),y,ActMusic); y += dy;
-      item(std::string("Przyciski: ")+uiSize[settings.ui],y,ActUi); y += dy;
-      item(std::string("Przewijanie: ")+speeds[settings.speed],y,ActSpeed); y += dy;
-      item(std::string("Filmy: ")+(settings.videos ? "włączone" : "wyłączone"),y,ActVideos); y += dy;
-      item(std::string("Tryb testowy: ")+(settings.test ? "włączony" : "wyłączony"),y,ActTest); y += dy*1.3f;
+      // the settings in groups: the list of the groups, a group, "Wróć" under each
+      dy = H*0.07f;
+      y  = menuArt[0]!=nullptr ? H*0.48f : H*0.35f;
+      static const char* groups[] = {"Grafika","Dźwięk","Wydajność","Sterowanie","Inne"};
+      if(optionsPage==0) {
+        for(int g=0; g<5; ++g) { item(groups[g],y,ActOptGroup+g); y += dy; }
+        }
+      else {
+        centred(fontItem,groups[optionsPage-1],y-dy*0.9f,gold);
+        switch(optionsPage) {
+          case 1:
+            item(std::string("Trawa: ")+grass[settings.grass],y,ActGrass); y += dy;
+            item(std::string("Cienie: ")+shadows[settings.shadows],y,ActShadows); y += dy;
+            break;
+          case 2:
+            item(std::string("Muzyka: ")+(settings.music ? "włączona" : "wyłączona"),y,ActMusic); y += dy;
+            item(std::string("Filmy: ")+(settings.videos ? "włączone" : "wyłączone"),y,ActVideos); y += dy;
+            break;
+          case 3:
+            item(std::string("Licznik klatek: ")+onoff[settings.fps],y,ActFps); y += dy;
+            break;
+          case 4:
+            item(std::string("Czułość kamery: ")+look[settings.look],y,ActLook); y += dy;
+            item(std::string("Przyciski: ")+uiSize[settings.ui],y,ActUi); y += dy;
+            item(std::string("Przewijanie: ")+speeds[settings.speed],y,ActSpeed); y += dy;
+            break;
+          case 5:
+            item(std::string("Doba: ")+day[settings.day],y,ActDay); y += dy;
+            item(std::string("Tryb testowy: ")+(settings.test ? "włączony" : "wyłączony"),y,ActTest); y += dy;
+            break;
+          }
+        }
+      y += dy*0.3f;
       item("Wróć",y,ActBack);
       break;
       }
