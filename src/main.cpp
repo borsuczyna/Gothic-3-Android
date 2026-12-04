@@ -144,8 +144,8 @@ int main(int argc, char** argv) {
     log("data: ",data.string());
     try {
       step = "reading the archives";
-      vfs.addDataFolder(data.string(),{"Projects_compiled","_compiledMesh","_compiledMaterial","_compiledImage","Speedtrees","gui","Music","_compiledAnimation","Sound","Templates","Strings"});
-      log("archives: ",vfs.archives(),", files: ",vfs.files());
+      vfs.addDataFolder(data.string(),{"Projects_compiled","_compiledMesh","_compiledMaterial","_compiledImage","Speedtrees","gui","Music","_compiledAnimation","Sound","Templates","Strings","Speech*"});
+      log("archives: ",vfs.archives(),", files: ",vfs.files(),", voices (polish): ",vfs.find("_polish.ogg").size());
       world = std::make_unique<World>(device,vfs);
       world->onLog = [](const std::string& s){ log(s); };
       if(!world->heroLog.empty())

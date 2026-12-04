@@ -58,4 +58,5 @@ class Ambience {
     bool                      left = false;
     uint32_t                  seed = 0x9e3779b9u;
     float                     musicPause = 20;   // the music plays now and then, not all the time
+    float                     offTime = 0;       // how long the game was not on (menus, loading)
   };

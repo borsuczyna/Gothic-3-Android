@@ -140,7 +140,15 @@ void Ambience::update(float dt, float hour, const float lis[3], const float fwd[
   day.target   = on ? 0.45f*d : 0.f;
   night.target = on ? 0.45f*(1.f-d) : 0.f;
   wind.target  = on ? 0.18f : 0.f;
-  // the music of exploring: a piece, then a while of quiet
+  // the music of exploring: a piece, then a while of quiet; back in the game after the menus or the loading screen
+  // (longer than a few seconds) it begins soon
+  if(!on)
+    offTime += dt>0 ? dt : 0.016f;
+  else {
+    if(offTime>3.f && !musicDay.playing && !musicNight.playing)
+      musicPause = std::min(musicPause,1.5f);
+    offTime = 0;
+    }
   bool musicOn = false;
   if(on && music) {
     Loop& cur = d>0.5f ? musicDay : musicNight;

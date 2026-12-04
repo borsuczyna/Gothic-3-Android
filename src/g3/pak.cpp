@@ -159,9 +159,15 @@ size_t Vfs::addDataFolder(const std::string& dataDir, const std::vector<std::str
     bool isPak = ext=="pak" || (ext.size()==3 && ext[0]=='p' && std::isdigit(uint8_t(ext[1])) && std::isdigit(uint8_t(ext[2])));
     if(!isPak)
       continue;
-    for(auto& p:prefixes)
-      if(base==lowerName(p))
+    for(auto& p:prefixes) {
+      // "Speech*": every archive whose name begins so (Speech_Polish, Speech_English, ...)
+      const std::string lp = lowerName(p);
+      const bool any = !lp.empty() && lp.back()=='*';
+      if(any ? base.rfind(lp.substr(0,lp.size()-1),0)==0 : base==lp) {
         found.push_back(it.path());
+        break;
+        }
+      }
     }
   std::sort(found.begin(),found.end(),[](const fs::path& a, const fs::path& b){
     auto ea = lowerName(a.extension().string()), eb = lowerName(b.extension().string());
