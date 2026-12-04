@@ -20,6 +20,7 @@
 
 #include "g3/animation.h"
 #include "g3/assets.h"
+#include "g3/items.h"
 #include "g3/mesh.h"
 #include "g3/pak.h"
 #include "mat.h"
@@ -81,6 +82,20 @@ class World {
     // what the ground is made of (by the name of its texture): for the sound of the steps
     enum Surface : uint8_t { Earth = 0, Grass, Sand, Wood, Stone };
     Surface groundSurface(const Float3& feet) const;
+    // Items lying in the world (from the item templates, matched by their model)
+    struct Focus {
+      bool        valid = false;
+      int64_t     cell  = 0;
+      size_t      item  = 0;
+      std::string title;          // its name in the language of the game
+      };
+    Focus focusItem(const Float3& feet, const Float3& dir) const;
+    // takes it out of the world; false when it is no more there
+    bool  takeItem(const Focus& f, g3::ItemTemplate& out);
+    std::string itemTitle(const g3::ItemTemplate& t) const;
+    std::string itemDescription(const g3::ItemTemplate& t) const;
+    void  setLanguage(const std::string& lang) { language = lang; }
+
     // the lights of fires near the point into the scene constants (the nearest 8), strength by day/night
     void nearLights(const Float3& p, float night, SceneUbo& ubo) const;
     bool nearestFire(const Float3& p, Float3& at, float& dist) const;   // with a flame of a fire or torch
@@ -230,12 +245,19 @@ class World {
       std::vector<Instance>            instances;
       struct Fire { Float3 pos; float color[3]; float radius; float flame; };  // flame: height (cm), 0 none
       std::vector<Fire>                fires;      // fires, torches, candles and other lights
+      struct Item { size_t instance; const g3::ItemTemplate* tmpl; Float3 pos; uint64_t id; };
+      std::vector<Item>                items;      // items lying there (their instances can be taken away)
       bool                             loaded = false;
       };
     std::unordered_map<int64_t, Cell> cells;
     std::vector<Instance>             horizon;      // low detail world, drawn beyond the loaded cells
     struct LocationSum { double x = 0, y = 0, z = 0; size_t n = 0; };
     std::unordered_map<std::string, LocationSum> locationSums;
+    std::unordered_map<std::string, g3::ItemTemplate> itemsByMesh;   // lower case model name -> item
+    g3::StringTable                   strings;
+    std::string                       language = "Polish";
+    std::unordered_set<uint64_t>      taken;        // items taken out of the world (by place and model)
+    void                              loadItems();
     float                             loadRadius = 20000.f;
     float                             vegScale   = 1.f;
     Stats                 st;

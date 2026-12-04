@@ -372,6 +372,7 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     dist = std::max(40.f,t-20.f);
   camPos = target - f*dist;
   world->setHero(true,heroPos,heroYaw);
+  focus = placed ? world->focusItem(heroPos,Float3{std::sin(heroYaw),0,std::cos(heroYaw)}) : World::Focus{};
   }
 
 void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
@@ -664,6 +665,19 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
     for(auto& tt:touches) tt = Touch{};
     return;
     }
+  if(walk && focus.valid && takeRect[2]>0 && e.x>=takeRect[0] && e.x<=takeRect[0]+takeRect[2] &&
+     e.y>=takeRect[1] && e.y<=takeRect[1]+takeRect[3]) {
+    // the button of taking the item in front of the hero
+    if(down)
+      takePressed = true;
+    if(up && takePressed) {
+      takePressed = false;
+      takeFocused();
+      }
+    return;
+    }
+  if(up)
+    takePressed = false;
   if(down) {
     t.active = true;
     t.button = buttonAt(e.x,e.y);
@@ -839,11 +853,72 @@ void Viewer::menuAction(int a) {
     }
   }
 
+void Viewer::takeFocused() {
+  g3::ItemTemplate it;
+  if(world==nullptr || !world->takeItem(focus,it))
+    return;
+  const std::string title = world->itemTitle(it);
+  const std::string ln = g3::lowerName(it.name);
+  if(ln=="it_gold" || ln.starts_with("it_gold_stack")) {   // coins and stacks of coins: the purse
+    gold += it.amount;
+    toast = "+" + std::to_string(it.amount) + " złota";
+    } else {
+    bool found = false;
+    for(auto& e:inventory)
+      if(e.tmpl.name==it.name) { e.count += it.amount; found = true; break; }
+    if(!found)
+      inventory.push_back({it,title,it.amount});
+    toast = "Podniesiono: " + title + (it.amount>1 ? " (" + std::to_string(it.amount) + ")" : "");
+    }
+  toastUntil = Application::tickCount()+2500;
+  focus = World::Focus{};
+  if(world->onLog)
+    world->onLog("taken " + it.name + " x" + std::to_string(it.amount) + ", gold " + std::to_string(gold));
+  }
+
+void Viewer::paintHud(Painter& p) {
+  takeRect = {0,0,0,0};
+  if(!fontOk)
+    return;
+  const float W = float(w()), H = float(h());
+  fontItem.setPixelSize(H*0.05f);
+  fontSmall.setPixelSize(H*0.034f);
+  auto textW = [&](const Font& f, const std::string& s) {
+    float x = 0;
+    Utf8Iterator i(s);
+    while(i.hasData()) x += float(f.letterGeometry(char16_t(i.next())).advance.x);
+    return x;
+    };
+  const Color gold(0.92f,0.80f,0.52f,1.f), light(0.95f,0.92f,0.85f,1.f);
+  if(walk && focus.valid) {
+    // the name of the item and the button to take it, low in the middle of the screen
+    const std::string s = "Weź: " + focus.title;
+    const float tw = textW(fontItem,s), th = H*0.08f, pad = H*0.03f;
+    const float x = W*0.5f-tw*0.5f-pad, y = H*0.70f;
+    takeRect = {x,y,tw+pad*2,th};
+    p.setBrush(Brush(Color(0.08f,0.06f,0.05f,takePressed ? 0.85f : 0.65f)));
+    p.drawRect(int(x),int(y),int(tw+pad*2),int(th));
+    p.setBrush(Brush(Color(0.6f,0.48f,0.3f,0.9f)));
+    p.drawRect(int(x),int(y),int(tw+pad*2),2);
+    p.drawRect(int(x),int(y+th)-2,int(tw+pad*2),2);
+    p.setFont(fontItem);
+    p.setBrush(Brush(takePressed ? gold : light));
+    p.drawText(int(W*0.5f-tw*0.5f),int(y+th*0.72f),s);
+    }
+  if(!toast.empty() && Application::tickCount()<toastUntil) {
+    const float tw = textW(fontSmall,toast);
+    p.setFont(fontSmall);
+    p.setBrush(Brush(gold));
+    p.drawText(int(W*0.5f-tw*0.5f),int(H*0.62f),toast);
+    }
+  }
+
 void Viewer::paintMenu(Painter& p) {
   menuItems.clear();
   const float W = float(w()), H = float(h());
   if(screen==Screen::Game) {
-    // in the game only the frames per second (when on) - drawn by drawControls
+    // in the game: the item in front of the hero and what was just taken (the rest: drawControls)
+    paintHud(p);
     return;
     }
   if(!menuArtLooked && world!=nullptr) {

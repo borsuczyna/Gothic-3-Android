@@ -585,6 +585,100 @@ void World::drawFires(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, co
     }
   }
 
+void World::loadItems() {
+  // the item templates: model -> item. A model can serve several templates (story copies, fakes): those of
+  // the world first
+  size_t n = 0;
+  std::unordered_map<std::string,int> rankOf;
+  for(auto& f:vfs.find(".tple")) {
+    if(f.find("_it_")==std::string::npos)
+      continue;
+    auto data = vfs.read(f);
+    g3::ItemTemplate t;
+    if(!g3::loadItemTemplate(data,f,t))
+      continue;
+    const std::string key = g3::lowerName(t.mesh);
+    auto rank = [](const std::string& file) {
+      if(file.find("fake")!=std::string::npos)  return 0;
+      if(file.find("story")!=std::string::npos) return 1;
+      return 2;
+      };
+    auto r = rankOf.find(key);
+    if(r==rankOf.end() || rank(f)>r->second) {
+      rankOf[key]      = rank(f);
+      itemsByMesh[key] = t;
+      }
+    ++n;
+    }
+  auto data = vfs.read("stringtable.ini");
+  if(!data.empty())
+    strings.load(data,language);
+  if(onLog)
+    onLog("items: " + std::to_string(n) + " templates, " + std::to_string(itemsByMesh.size()) + " models, " +
+          std::to_string(strings.size()) + " texts (" + language + ")");
+  }
+
+std::string World::itemTitle(const g3::ItemTemplate& t) const {
+  auto s = strings.get("FO_"+t.name);
+  return s.empty() ? t.name : s;
+  }
+
+std::string World::itemDescription(const g3::ItemTemplate& t) const {
+  return strings.get("ITEMDESC_"+t.name);
+  }
+
+World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
+  Focus f;
+  float best = 1e9f;
+  for(auto& [k,c]:cells) {
+    if(!c.loaded)
+      continue;
+    for(size_t i=0; i<c.items.size(); ++i) {
+      const auto& it = c.items[i];
+      Float3 d = it.pos-feet;
+      if(d.y<-60.f || d.y>200.f)
+        continue;
+      d.y = 0;
+      const float dist = d.length();
+      if(dist>230.f)
+        continue;
+      // in front of him, or right at his feet
+      const float ahead = dist>1.f ? dot(d*(1.f/dist),dir) : 1.f;
+      if(dist>90.f && ahead<0.35f)
+        continue;
+      const float score = dist*(1.6f-ahead);
+      if(score<best) {
+        best    = score;
+        f.valid = true;
+        f.cell  = k;
+        f.item  = i;
+        f.title = itemTitle(*it.tmpl);
+        }
+      }
+    }
+  return f;
+  }
+
+bool World::takeItem(const Focus& f, g3::ItemTemplate& out) {
+  if(!f.valid)
+    return false;
+  auto ci = cells.find(f.cell);
+  if(ci==cells.end() || !ci->second.loaded || f.item>=ci->second.items.size())
+    return false;
+  auto& c  = ci->second;
+  auto  it = c.items[f.item];
+  out = *it.tmpl;
+  taken.insert(it.id);
+  if(it.instance<c.instances.size())
+    c.instances.erase(c.instances.begin()+std::ptrdiff_t(it.instance));
+  c.items.erase(c.items.begin()+std::ptrdiff_t(f.item));
+  for(auto& o:c.items)
+    if(o.instance>it.instance)
+      --o.instance;
+  collisionDirty = true;
+  return true;
+  }
+
 void World::setHero(bool visible, const Float3& feet, float yaw) {
   heroVisible = visible;
   const float c = std::cos(yaw), s = std::sin(yaw);
@@ -1362,6 +1456,7 @@ void World::addObject(Cell& cell, const std::string& name, const float* m, float
   }
 
 void World::init() {
+  loadItems();
   // static cells: the whole content of the file belongs to the cell (terrain pieces too, whose pivot is at 0,0,0)
   static const std::regex cellName(R"(g3_world_01_x(-?\d+)y-?\d+z(-?\d+)_cstat\.node)");
   for(auto& f:vfs.find("_cstat.node")) {
@@ -1438,8 +1533,23 @@ void World::loadCell(int64_t key, Cell& c) {
       addObject(c,o.mesh,o.m,o.vegetation ? kVegetationRange : 0.f);
     }
   for(auto& o:c.locations) {
-    if(!o.mesh.empty())
+    if(!o.mesh.empty()) {
+      auto it = itemsByMesh.find(g3::lowerName(o.mesh));
+      if(it!=itemsByMesh.end()) {
+        // an item: not when it was taken; remember which instance it is
+        uint64_t id = std::hash<std::string>()(it->first);
+        for(int k=12; k<15; ++k)
+          id = id*1000003u ^ uint64_t(int64_t(std::lround(o.m[k])));
+        if(taken.count(id))
+          continue;
+        const size_t before = c.instances.size();
+        addObject(c,o.mesh,o.m);
+        if(c.instances.size()>before)
+          c.items.push_back({before,&it->second,Float3{o.m[12],o.m[13],o.m[14]},id});
+        continue;
+        }
       addObject(c,o.mesh,o.m);
+      }
     if(!o.light && o.effect.empty())
       continue;
     // fires and lights: by the kind of the effect; the flame on the top of the mesh (torch, candle) or in the
@@ -1487,6 +1597,7 @@ bool World::update(const Float3& cam) {
       c.instances.clear();
       c.instances.shrink_to_fit();
       c.fires.clear();
+      c.items.clear();
       c.loaded = false;
       --st.cells;
       }

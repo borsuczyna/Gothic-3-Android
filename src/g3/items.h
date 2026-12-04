@@ -1,0 +1,34 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace g3 {
+
+// An item of the game, from its template (Templates.pak, *.tple with gCItem_PS)
+struct ItemTemplate {
+  std::string name;       // It_Gold
+  std::string mesh;       // the model in the world (.xcmsh)
+  std::string icon;       // IT_Gold.tga (picture in the inventory)
+  int32_t     gold     = 0;   // value in gold
+  int32_t     amount   = 1;   // how many lie there (gold stacks)
+  uint32_t    category = 0;   // gEItemCategory
+  };
+// false when the template is not an item
+bool loadItemTemplate(const std::vector<uint8_t>& data, const std::string& fileName, ItemTemplate& out);
+
+// The texts of the game (Strings.pak, stringtable.ini: UTF-16, KEY=English;;Italian;;...;;Polish;;...)
+class StringTable {
+  public:
+    // language: as in the header of the file (English, Polish...)
+    void        load(const std::vector<uint8_t>& data, const std::string& language);
+    // FO_<template> is the name of an item, ITEMDESC_<template> its description; empty when missing
+    std::string get(const std::string& key) const;
+    size_t      size() const { return text.size(); }
+  private:
+    std::unordered_map<std::string,std::string> text;   // key in lower case -> UTF-8
+  };
+
+}

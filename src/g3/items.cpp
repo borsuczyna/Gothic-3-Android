@@ -1,0 +1,133 @@
+#include "items.h"
+
+#include <algorithm>
+#include <cstring>
+
+#include "genome.h"
+
+bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& fileName, ItemTemplate& out) {
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return false;
+  bool item = false;
+  out = ItemTemplate{};
+  scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
+    for(auto& pr:props) {
+      uint16_t id = 0;
+      if(pr.name=="ResourceFileName" && pr.u16(id) && id<S.size() && out.mesh.empty())
+        out.mesh = S[id];
+      else if(pr.name=="Texture" && pr.type=="bCString" && pr.u16(id) && id<S.size()) {
+        out.icon = S[id];
+        item = true;
+        }
+      else if(pr.name=="GoldValue" && pr.size==4) {
+        std::memcpy(&out.gold,pr.data,4);
+        item = true;
+        }
+      else if(pr.name=="Amount" && pr.size==4)
+        std::memcpy(&out.amount,pr.data,4);
+      else if(pr.name=="Category" && pr.size==6)
+        out.category = pr.enumValue();
+      }
+    });
+  if(!item || out.mesh.empty())
+    return false;
+  // the name of the template: the file is <group>_<subgroup>_It_Name.tple
+  std::string f = fileName;
+  if(auto s = f.find_last_of("/\\"); s!=std::string::npos)
+    f = f.substr(s+1);
+  if(f.size()>5 && f.ends_with(".tple"))
+    f.resize(f.size()-5);
+  auto lower = f;
+  std::transform(lower.begin(),lower.end(),lower.begin(),[](unsigned char c){ return char(std::tolower(c)); });
+  auto p = lower.find("_it_");
+  out.name = p!=std::string::npos ? f.substr(p+1) : f;
+  if(out.amount<=0)
+    out.amount = 1;
+  return true;
+  }
+
+namespace {
+// UTF-16 LE -> UTF-8
+std::string utf8(const char16_t* s, size_t n) {
+  std::string o;
+  o.reserve(n);
+  for(size_t i=0; i<n; ++i) {
+    uint32_t c = s[i];
+    if(c>=0xD800 && c<0xDC00 && i+1<n) {
+      c = 0x10000 + ((c-0xD800)<<10) + (uint32_t(s[i+1])-0xDC00);
+      ++i;
+      }
+    if(c<0x80) o += char(c);
+    else if(c<0x800) { o += char(0xC0|(c>>6)); o += char(0x80|(c&0x3F)); }
+    else if(c<0x10000) { o += char(0xE0|(c>>12)); o += char(0x80|((c>>6)&0x3F)); o += char(0x80|(c&0x3F)); }
+    else { o += char(0xF0|(c>>18)); o += char(0x80|((c>>12)&0x3F)); o += char(0x80|((c>>6)&0x3F)); o += char(0x80|(c&0x3F)); }
+    }
+  return o;
+  }
+std::string lowerAscii(std::string s) {
+  for(auto& c:s) c = char(std::tolower(static_cast<unsigned char>(c)));
+  return s;
+  }
+}
+
+void g3::StringTable::load(const std::vector<uint8_t>& d, const std::string& language) {
+  text.clear();
+  if(d.size()<4)
+    return;
+  std::u16string all(d.size()/2,u'\0');
+  std::memcpy(all.data(),d.data(),all.size()*2);
+  size_t p = (!all.empty() && all[0]==0xFEFF) ? 1 : 0;
+  int col = -1, english = 0;
+  while(p<all.size()) {
+    size_t e = all.find(u'\n',p);
+    if(e==std::u16string::npos)
+      e = all.size();
+    size_t n = e-p;
+    if(n>0 && all[p+n-1]==u'\r')
+      --n;
+    const std::string line = utf8(all.data()+p,n);
+    p = e+1;
+    auto eq = line.find('=');
+    if(eq==std::string::npos || line.empty() || line[0]=='[')
+      continue;
+    const std::string key = line.substr(0,eq);
+    const std::string val = line.substr(eq+1);
+    if(key=="Languages") {
+      // the order of the columns
+      int i = 0;
+      size_t s = 0;
+      while(true) {
+        auto q = val.find(';',s);
+        const std::string l = val.substr(s,q==std::string::npos ? std::string::npos : q-s);
+        if(l==language) col = i;
+        if(l=="English") english = i;
+        if(q==std::string::npos) break;
+        s = q+1; ++i;
+        }
+      continue;
+      }
+    // columns separated by ";;"
+    std::vector<std::string> cols;
+    size_t s = 0;
+    while(true) {
+      auto q = val.find(";;",s);
+      cols.push_back(val.substr(s,q==std::string::npos ? std::string::npos : q-s));
+      if(q==std::string::npos) break;
+      s = q+2;
+      }
+    std::string t;
+    if(col>=0 && size_t(col)<cols.size())
+      t = cols[size_t(col)];
+    if(t.empty() && size_t(english)<cols.size())
+      t = cols[size_t(english)];
+    if(!t.empty())
+      text[lowerAscii(key)] = t;
+    }
+  }
+
+std::string g3::StringTable::get(const std::string& key) const {
+  auto it = text.find(lowerAscii(key));
+  return it==text.end() ? std::string() : it->second;
+  }

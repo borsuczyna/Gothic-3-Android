@@ -10,6 +10,8 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 75: Przedmioty w świecie rozpoznawane po modelu z szablonów gry (Templates.pak); nazwy i opisy po polsku ze Strings.pak.
+- Fix 76: Przycisk „Weź” przy przedmiocie przed bohaterem: przedmiot znika ze świata i trafia do ekwipunku, monety do sakiewki.
 - Fix 72: Ogniska, kominki, pochodnie i świece z danych lokacji (efekt gCEffect_PS i światło eCStaticPointLight_PS z kolorem z gry).
 - Fix 73: Migoczące ciepłe światło od 8 najbliższych ognisk i pochodni; w dzień słabe, nocą pełne.
 - Fix 74: Płomienie rysowane na ogniskach, pochodniach i świecach; trzask ognia przy ognisku.

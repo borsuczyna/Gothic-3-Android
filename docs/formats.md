@@ -203,3 +203,11 @@ W plikach `…_SHyb.node` (obiekty dynamiczne lokacji) encje mogą mieć poza si
 - `eCStaticPointLight_PS`, właściwość `Color` (`bCFloatColor`): po wersji trzy `float` r, g, b (ogień ok. 0.99, 0.77, 0.53).
 
 Zasięg i wysokość płomienia silnik dobiera po rodzaju efektu.
+
+## Przedmioty
+
+Szablony (`Templates.pak`, `…_It_<Nazwa>.tple`) mają tablicę napisów i bloki właściwości jak węzły świata. Przedmiot ma `gCItem_PS`: `Amount` (long), `GoldValue` (long), `Category` (enum `gEItemCategory`), `Texture` (`bCString`, nazwa ikony `.tga`). Model w świecie: `ResourceFileName` z `eCVisualMeshDynamic_PS`. Przedmioty leżące w świecie silnik rozpoznaje po nazwie modelu (ten sam model ma czasem kilka szablonów: najpierw szablony świata, potem fabularne, na końcu „Fake”).
+
+Teksty (`Strings.pak`, `stringtable.ini`): UTF-16 LE, sekcja `[LocAdmin_Strings]`, wiersze `KLUCZ=angielski;;włoski;;…`, kolejność języków w `Languages=` sekcji `[LocAdmin_Languages]`. Nazwa przedmiotu: `FO_<szablon>`, opis: `ITEMDESC_<szablon>`.
+
+Ikony przedmiotów leżą w arkuszach `gui.pak` (`icons/compiled/g3_hud_it_*.dds`); położenia ikon na arkuszach nie ma ani w `g3.gui.res`, ani w `theme_g3.thm` (ten opisuje ramki okien na `theme_g3_00.dds`).

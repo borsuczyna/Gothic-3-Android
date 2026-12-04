@@ -112,6 +112,17 @@ class Viewer final : public Tempest::Window {
     std::unique_ptr<Ambience> ambience;
     uint32_t                 lastStep = 0;
     void                     updateSounds(float dt);
+    // items: the one in front of the hero, the inventory
+    World::Focus             focus;
+    std::array<float,4>      takeRect = {0,0,0,0};
+    bool                     takePressed = false;
+    struct InvItem { g3::ItemTemplate tmpl; std::string title; int count = 0; };
+    std::vector<InvItem>     inventory;
+    int                      gold = 0;
+    std::string              toast;
+    uint64_t                 toastUntil = 0;
+    void                     takeFocused();
+    void                     paintHud(Tempest::Painter& p);
     void                     updateMusic();
     std::string              settingsFile;
     void                     saveSettings() const;
