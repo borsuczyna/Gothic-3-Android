@@ -53,10 +53,19 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
   auto gm = std::make_unique<GpuMesh>();
   // the hero of the game (body and head from _compiledAnimation.pak), in his bind pose for now
   try {
-    for(const char* f:{"g3_hero_body_player.xact","g3_hero_head_player.xact"}) {
+    // as the template of the hero (Humans_Master_PC_Hero.tple): Slot_Body G3_Hero_Body_Player,
+    // Slot_Head G3_Head_Hero_Hero_01 (with the hair); the older G3_Hero_Head_Player only when that one is missing
+    bool head = false;
+    for(const char* f:{"g3_hero_body_player.xact","g3_head_hero_hero_01.xact","g3_hero_head_player.xact"}) {
+      const bool isHead = std::string(f).find("head")!=std::string::npos;
+      if(isHead && head)
+        continue;
       auto data = vfs.read(f);
       if(data.empty())
         continue;
+      if(isHead)
+        head = true;
+      heroLog += std::string("hero part ") + f + "\n";
       for(auto& m:g3::loadActor(data)) {
         Part part;
         part.first = uint32_t(ibo.size());
