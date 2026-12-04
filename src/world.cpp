@@ -80,8 +80,9 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
         part.tex = texture(m.texture);
         if(part.tex==&white) {
           // the name is a material (G3_..._A.xshmat / _B): its diffuse picture
-          for(const char* sfx:{"_a.xshmat","_b.xshmat",".xshmat"}) {
-            auto md = vfs.read(g3::lowerName(m.texture)+sfx);
+          for(std::string mn:{g3::lowerName(m.material)+".xshmat",g3::lowerName(m.texture)+"_a.xshmat",
+                              g3::lowerName(m.texture)+"_b.xshmat",g3::lowerName(m.texture)+".xshmat"}) {
+            auto md = vfs.read(mn);
             if(md.empty())
               continue;
             auto info = g3::loadMaterial(md);

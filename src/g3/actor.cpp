@@ -6,9 +6,9 @@
 // Layout: docs/formats.md, "Aktorzy .xact". After the GENOMFLE header an "FXA " block: u8 major, u8 minor,
 // then chunks (u32 id, u32 size, u32 version, data).
 //   chunk 3 (mesh): u32 node, u32 original vertices, u32 vertices, u32 indices, u32 submeshes, u32 uv layers,
-//     16 bytes per submesh (..., u32 indices, u32 vertices), then the vertices, 36 bytes each:
-//     u32 original vertex, float3 position, float3 normal, float2 uv; then u32 indices (triangle list)
-//   chunk 7 (material): the name of the diffuse texture at its end
+//     4 bytes, then per submesh: u8 material, u8, u16, u32 indices, u32 vertices, the vertices (36 bytes each:
+//     u32 original vertex, float3 position, float3 normal, float2 uv), then its u32 indices (local, triangle list)
+//   chunk 6 (material): its name at the end; a following chunk 7 names its diffuse picture
 
 namespace {
 
@@ -31,7 +31,8 @@ std::string lastName(const uint8_t* b, size_t n) {
 
 std::vector<g3::ActorMesh> g3::loadActor(const std::vector<uint8_t>& d) {
   std::vector<ActorMesh> out;
-  std::vector<std::string> materials;
+  struct Material { std::string name, texture; };
+  std::vector<Material> materials;     // chunk 6 opens a material, a following chunk 7 names its picture
   const char tag[] = "FXA ";
   auto it = std::search(d.begin(),d.end(),tag,tag+4);
   if(it==d.end())
@@ -45,8 +46,17 @@ std::vector<g3::ActorMesh> g3::loadActor(const std::vector<uint8_t>& d) {
     if(id>100 || size>d.size()-p-12)
       break;
     const size_t b = p+12;
-    if(id==7)
-      materials.push_back(lastName(d.data()+b,size));
+    if(id==6) {
+      std::string n = lastName(d.data()+b,size);
+      while(!n.empty() && n.back()=='|')
+        n.pop_back();
+      materials.push_back({n,""});
+      }
+    if(id==7) {
+      if(materials.empty())
+        materials.push_back({});
+      materials.back().texture = lastName(d.data()+b,size);
+      }
     if(id==3)
       meshes.push_back({b,size});
     p = b+size;
@@ -55,29 +65,45 @@ std::vector<g3::ActorMesh> g3::loadActor(const std::vector<uint8_t>& d) {
     uint32_t h[6] = {};
     for(int i=0; i<6; ++i)
       get(d,m.pos+size_t(i)*4,h[i]);
-    const uint32_t nv = h[2], ni = h[3], subs = h[4];
-    const size_t   vb = m.pos+24+size_t(subs)*16;
-    const size_t   ib = vb+size_t(nv)*36;
-    if(nv==0 || ni==0 || ib+size_t(ni)*4>m.pos+m.size)
-      continue;
-    ActorMesh am;
-    am.vertices.resize(nv);
-    for(uint32_t i=0; i<nv; ++i) {
-      float f[8];
-      std::memcpy(f,d.data()+vb+size_t(i)*36+4,32);
-      Vertex& v = am.vertices[i];
-      v = Vertex{};
-      v.pos[0]=f[0]; v.pos[1]=f[1]; v.pos[2]=f[2];
-      v.nrm[0]=f[3]; v.nrm[1]=f[4]; v.nrm[2]=f[5];
-      v.uv[0]=f[6];  v.uv[1]=f[7];
-      v.ao = 1;
+    const uint32_t subs = h[4];
+    const size_t   end  = m.pos+m.size;
+    size_t q = m.pos+24+4;                       // 4 bytes of the layer, then the submeshes one after another
+    for(uint32_t s=0; s<subs; ++s) {
+      uint32_t ni=0, nv=0;
+      if(!get(d,q+4,ni) || !get(d,q+8,nv))
+        break;
+      const uint8_t mat = d[q];
+      const size_t vb = q+12;
+      const size_t ib = vb+size_t(nv)*36;
+      if(nv==0 || ni==0 || ib+size_t(ni)*4>end)
+        break;
+      ActorMesh am;
+      am.vertices.resize(nv);
+      for(uint32_t i=0; i<nv; ++i) {
+        float f[8];
+        std::memcpy(f,d.data()+vb+size_t(i)*36+4,32);
+        Vertex& v = am.vertices[i];
+        v = Vertex{};
+        v.pos[0]=f[0]; v.pos[1]=f[1]; v.pos[2]=f[2];
+        v.nrm[0]=f[3]; v.nrm[1]=f[4]; v.nrm[2]=f[5];
+        v.uv[0]=f[6];  v.uv[1]=f[7];
+        v.ao = 1;
+        }
+      am.indices.resize(ni);
+      std::memcpy(am.indices.data(),d.data()+ib,size_t(ni)*4);
+      for(auto& i:am.indices)
+        if(i>=nv) i = 0;
+      if(mat<materials.size()) {
+        am.material = materials[mat].name;
+        am.texture  = materials[mat].texture.empty() ? materials[mat].name : materials[mat].texture;
+        }
+      else if(!materials.empty()) {
+        am.material = materials.back().name;
+        am.texture  = materials.back().texture;
+        }
+      out.push_back(std::move(am));
+      q = ib+size_t(ni)*4;
       }
-    am.indices.resize(ni);
-    std::memcpy(am.indices.data(),d.data()+ib,size_t(ni)*4);
-    for(auto& i:am.indices)
-      if(i>=nv) i = 0;
-    am.texture = materials.empty() ? std::string() : materials.front();
-    out.push_back(std::move(am));
     }
   return out;
   }
