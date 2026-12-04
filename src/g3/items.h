@@ -44,6 +44,13 @@ std::string templateText(const std::vector<uint8_t>& data, const char* name);
 std::vector<std::string> npcTemplateTreasure(const std::vector<uint8_t>& data);
 // the GUIDs after u32 62 (0x3E): the own GUID of a template is among those of its beginning
 std::vector<std::string> templateGuids(const std::vector<uint8_t>& data, size_t from = 0, size_t to = size_t(-1));
+// A treasure set (gCTreasureSet_PS with its gCInventory_PS): stacks (the GUID of an item template, how many),
+// of which MinTransferStacks..MaxTransferStacks are given
+struct TreasureSet {
+  std::vector<std::pair<std::string,int>> stacks;
+  int minStacks = 0, maxStacks = 0;
+  };
+TreasureSet loadTreasureSet(const std::vector<uint8_t>& data);
 // the items of a treasure set: GUIDs after the bytes 17 00 00 00 01 00 01
 std::vector<std::string> treasureGuids(const std::vector<uint8_t>& data);
 

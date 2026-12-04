@@ -15,6 +15,7 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 143: Łupy: zabitego wroga można przeszukać (przycisk akcji przy ciele) – rzeczy z jego zestawów skarbów z szablonu (`TS_Plunder_*`: MinTransferStacks..MaxTransferStacks losowych stosów, np. orkowie: 50 złota, gorzałka, zioło; `TS_Weaponry_*`: jego broń; z trofeów zwierząt na razie tylko mięso – skóry i kły po umiejętnościach). Przedmioty o wspólnym modelu (złoto, rośliny, mięso) znajdowane też po nazwie.
 - Fix 142: Spokojne zwierzęta (ptaki, owce, jelenie, króliki, kury, chrząszcze…) nie atakują; w logu liczba stworów każdego rodzaju.
 - Fix 141: Ustawienia w grupach (Grafika, Dźwięk, Wydajność, Sterowanie, Inne), „Wróć” pod każdą grupą i listą grup; klawisz wstecz telefonu cofa w menu (w grze otwiera pauzę). Po śmierci bez samoczynnego wczytywania: bohater leży, napis „Nie żyjesz – wczytaj grę z menu”.
 - Fix 140: Muzyka śmierci: `myrtana_dead_day_01.ogg` (wcześniej trafiało w `deathvalley_explore_day_01` – muzykę Doliny Śmierci).

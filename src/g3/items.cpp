@@ -228,3 +228,35 @@ std::string g3::templateText(const std::vector<uint8_t>& d, const char* name) {
     });
   return out;
   }
+
+g3::TreasureSet g3::loadTreasureSet(const std::vector<uint8_t>& d) {
+  TreasureSet out;
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return out;
+  int pending = 1;
+  static const char* hx = "0123456789abcdef";
+  scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
+    for(auto& pr:props) {
+      if(pr.name=="Amount" && pr.size==4) {
+        int32_t v = 0;
+        std::memcpy(&v,pr.data,4);
+        pending = std::max<int32_t>(1,v);
+        }
+      else if(pr.name=="Template" && pr.size==0x17) {
+        // eCTemplateEntityProxy: u16, u8, the GUID of the template
+        std::string g;
+        for(int k=0; k<16; ++k) { const uint8_t v = pr.data[3+k]; g += hx[v>>4]; g += hx[v&15]; }
+        out.stacks.emplace_back(g,pending);
+        pending = 1;
+        }
+      else if((pr.name=="MinTransferStacks" || pr.name=="MaxTransferStacks") && pr.size==4) {
+        int32_t v = 0;
+        std::memcpy(&v,pr.data,4);
+        (pr.name[1]=='i' ? out.minStacks : out.maxStacks) = v;
+        }
+      }
+    });
+  return out;
+  }

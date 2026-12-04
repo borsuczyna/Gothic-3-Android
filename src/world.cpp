@@ -1170,6 +1170,27 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
   // (FocusNameBone Head_Head_End). An item right before him still comes first.
   for(size_t i=0; i<npcs.size(); ++i) {
     const auto& n = npcs[i];
+    if(n.ch && n.fight>=5 && !n.looted) {
+      // a fallen enemy: searched like an item lying there
+      Float3 d = n.pos-feet;
+      if(std::fabs(d.y)>200.f) continue;
+      d.y = 0;
+      const float dist = d.length();
+      if(dist>230.f) continue;
+      const float ahead = dist>1.f ? dot(d*(1.f/dist),dir) : 1.f;
+      if(dist>90.f && ahead<0.35f) continue;
+      const float score = dist*(1.6f-ahead);
+      if(score<best) {
+        best = score;
+        f = Focus{};
+        f.valid  = true;
+        f.corpse = true;
+        f.npc    = i;
+        f.title  = n.title.empty() ? std::string("Zwłoki") : n.title;
+        f.pos    = n.pos;
+        }
+      continue;
+      }
     if(!n.ch || n.title.empty() || n.fight>=5)
       continue;
     Float3 d = n.pos-feet;
@@ -1197,7 +1218,7 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
   }
 
 bool World::takeItem(const Focus& f, g3::ItemTemplate& out) {
-  if(!f.valid || f.talk)
+  if(!f.valid || f.talk || f.corpse)
     return false;
   auto ci = cells.find(f.cell);
   if(ci==cells.end() || !ci->second.loaded || f.item>=ci->second.items.size())
@@ -1266,7 +1287,45 @@ const g3::ItemTemplate* World::itemByName(const std::string& name) const {
   for(auto& [k,it]:itemsByMesh)
     if(g3::lowerName(it.name)==n)
       return &it;
+  for(auto& [k,it]:itemsByGuid)       // templates sharing a model with another one (gold, plants, meat...)
+    if(g3::lowerName(it.name)==n)
+      return &it;
   return nullptr;
+  }
+
+std::vector<std::pair<std::string,int>> World::lootNpc(size_t i) {
+  std::vector<std::pair<std::string,int>> out;
+  if(i>=npcs.size() || npcs[i].looted)
+    return out;
+  auto& n = npcs[i];
+  n.looted = true;
+  uint32_t rng = uint32_t(std::lround(std::fabs(n.pos.x*3.f+n.pos.z*7.f)))|1u;
+  auto rnd = [&]() { rng = rng*1664525u+1013904223u; return rng>>8; };
+  for(auto& ts:n.treasure) {
+    const std::string want = "_" + g3::lowerName(ts) + ".tple";
+    for(auto& f:vfs.find(want)) {
+      if(!f.ends_with(want)) continue;
+      auto set = g3::loadTreasureSet(vfs.read(f));
+      std::vector<std::pair<std::string,int>> st = set.stacks;
+      const bool trophy = g3::lowerName(ts).find("trophy")!=std::string::npos;
+      size_t take = st.size();
+      if(set.maxStacks>0) {
+        const int lo = std::max(0,set.minStacks), hi = std::max(lo,set.maxStacks);
+        take = std::min(st.size(),size_t(lo+int(rnd()%uint32_t(hi-lo+1))));
+        for(size_t k=st.size(); k>1; --k) std::swap(st[k-1],st[rnd()%k]);
+        }
+      for(size_t k=0; k<take; ++k) {
+        auto it = itemsByGuid.find(st[k].first);
+        if(it==itemsByGuid.end()) continue;
+        if(trophy && g3::lowerName(it->second.name).find("meat")==std::string::npos) continue;
+        out.emplace_back(it->second.name,st[k].second);
+        }
+      break;
+      }
+    }
+  n.weapon = nullptr;                 // taken with the rest
+  if(onLog) onLog("searched " + n.e.name + ": " + std::to_string(out.size()) + " stacks");
+  return out;
   }
 
 const g3::ItemTemplate* World::findItem(std::initializer_list<const char*> words, bool weapon) const {
@@ -1799,6 +1858,7 @@ void World::armNpc(Npc& n) {
     return;
   if(n.level<0) n.level = g3::npcTemplateLevel(tdata);
   n.voice = g3::templateText(tdata,"Voice");
+  n.treasure = g3::npcTemplateTreasure(tdata);
   for(auto& ts:g3::npcTemplateTreasure(tdata)) {
     const std::string lts = g3::lowerName(ts);
     if(lts.find("weaponry")==std::string::npos)

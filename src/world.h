@@ -96,6 +96,7 @@ class World {
       Float3      pos;
       bool        talk = false;   // a person (talking), not an item: pos is over its head
       size_t      npc  = 0;
+      bool        corpse = false; // a fallen enemy to search (npc)
       };
     Focus focusItem(const Float3& feet, const Float3& dir) const;
     // takes it out of the world; false when it is no more there
@@ -123,7 +124,9 @@ class World {
     // the fallen (indices of npcs, the same order on every load): kept in saves
     std::vector<size_t> deadNpcs() const { std::vector<size_t> v; for(size_t i=0; i<npcs.size(); ++i) if(npcs[i].fight>=5) v.push_back(i); return v; }
     void           setNpcDead(size_t i) { if(i<npcs.size()) { npcs[i].fight = 6; npcs[i].hp = 0; npcs[i].hpMax = 1; } }
-    void           reviveAll() { for(auto& n:npcs) { n.fight = 0; n.hp = n.hpMax = 0; } }
+    bool           npcLooted(size_t i) const { return i<npcs.size() && npcs[i].looted; }
+    void           setNpcLooted(size_t i) { if(i<npcs.size()) { npcs[i].looted = true; npcs[i].weapon = nullptr; } }
+    void           reviveAll() { for(auto& n:npcs) { n.fight = 0; n.hp = n.hpMax = 0; n.looted = false; n.armed = false; } }
     // a blow taken staggers him only now and then and not in the middle of his own blow (several enemies would
     // keep him staggering: he could never strike back)
     void           heroStagger() {
@@ -161,6 +164,9 @@ class World {
     const std::unordered_set<uint64_t>& takenItems() const { return taken; }
     void  setTakenItems(const std::unordered_set<uint64_t>& t);   // the cells load again (update / loading screen)
     const g3::ItemTemplate* itemByName(const std::string& name) const;
+    // the things on a fallen enemy (its treasure sets: plunder, weapon; of the trophies of beasts only the meat
+    // until the skills of hunting are there); once
+    std::vector<std::pair<std::string,int>> lootNpc(size_t i);
     // the template whose name contains all the words (lower case), with a model; the most damage first
     const g3::ItemTemplate* findItem(std::initializer_list<const char*> words, bool weapon) const;
     // the corners of the world shown by the map of the world (It_Map_World, gCMap_PS): x,z top left, x,z bottom right
@@ -384,6 +390,8 @@ class World {
       Mat4                                  weaponLocal;
       bool                                  armed = false;      // weapon looked for
       std::string                           voice;              // Voice of its template (shouts)
+      std::vector<std::string>              treasure;           // its treasure sets (TS_Plunder_..., TS_Trophy_...)
+      bool                                  looted = false;
       // the plan of the day: its places (work, rest, sleep: World::Place), home (where it stood in the file),
       // the phase of the day it follows, walking there (1) or being there (2)
       struct Place { Float3 pos; float yaw = 0; int use = -1; std::string name; bool ok = false; };

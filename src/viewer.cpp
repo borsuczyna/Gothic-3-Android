@@ -1002,6 +1002,20 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         for(auto& tt:touches) tt = Touch{};
         return;
         }
+      else if(walk && focus.valid && focus.corpse && !world->heroBusy()) {
+        // a fallen enemy: searched (what it carried into the bag)
+        heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
+        std::string got;
+        for(auto& [name,n]:world->lootNpc(focus.npc)) {
+          giveItem(name,n);
+          const auto* t = world->itemByName(name);
+          const std::string title = g3::lowerName(name)=="it_gold" ? std::string("złoto") : (t ? world->itemTitle(*t) : name);
+          got += (got.empty() ? "" : ", ") + (n>1 ? std::to_string(n) + " " : std::string()) + title;
+          }
+        toast = got.empty() ? std::string("Nic nie znaleziono") : "Znaleziono: " + got;
+        toastUntil = Application::tickCount()+3500;
+        focus = World::Focus{};
+        }
       else if(walk && focus.valid && !world->heroBusy()) {
         // turns to it and bends down; it leaves the world when his hand reaches it
         heroYaw  = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
@@ -1982,7 +1996,7 @@ bool Viewer::saveGame(int i) {
           out << "qlog=" << q << "\t" << who << "\t" << key << "\n";
       if(world!=nullptr)
         for(auto i:world->deadNpcs())
-          out << "dead=" << i << "\n";
+          out << (world->npcLooted(i) ? "looted=" : "dead=") << i << "\n";
       if(world!=nullptr)
         for(auto& [sec,on]:world->sectorChanges())
           out << "sector=" << (on ? 1 : 0) << " " << sec << "\n";
@@ -2080,7 +2094,7 @@ bool Viewer::loadGame(int i) {
   std::array<std::string,10> q;
   std::unordered_set<uint64_t> taken;
   std::vector<std::pair<std::string,bool>> secs;   // sectors switched by the story
-  std::vector<size_t> dead;                         // the fallen
+  std::vector<size_t> dead, looted;                 // the fallen, the searched
   std::string wpn;
   Stats st;
   while(std::getline(in,line)) {
@@ -2112,6 +2126,7 @@ bool Viewer::loadGame(int i) {
         ts.log[v.substr(0,a)].emplace_back(v.substr(a+1,b-a-1),v.substr(b+1));
       }
     if(k=="dead") dead.push_back(size_t(std::strtoull(v.c_str(),nullptr,10)));
+    if(k=="looted") { dead.push_back(size_t(std::strtoull(v.c_str(),nullptr,10))); looted.push_back(dead.back()); }
     if(k=="sector" && v.size()>2) secs.emplace_back(v.substr(2),v[0]=='1');
     if(k=="taken")  taken.insert(std::strtoull(v.c_str(),nullptr,10));
     if(k=="end")    complete = true;
@@ -2142,6 +2157,8 @@ bool Viewer::loadGame(int i) {
   world->reviveAll();
   for(auto i:dead)
     world->setNpcDead(i);
+  for(auto i:looted)
+    world->setNpcLooted(i);
   world->heroRevive();
   downMode = 0;
   toastUntil = 0;
