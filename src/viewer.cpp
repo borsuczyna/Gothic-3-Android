@@ -1421,7 +1421,8 @@ void Viewer::paintQuests(Painter& p, const PageXf& pg) {
     std::snprintf(t,sizeof(t),"%d. dzień, %02d:%02d",gameDay,int(hour),int((hour-std::floor(hour))*60.f));
     centred(fontItem,15,t,X(330),X(488),Y(515),light);
   }
-  // the map of the world (38,46 - 480,438): its pictures come with the maps of the game, later
+  // the map of the world (38,46 - 480,438): g3_hud_maps_03, the map with the signs of the towns
+  sprite(p,HudSprite{"g3_hud_maps_03.dds",1,1,510,510},X(40),Y(48),438*S,388*S);
 
   // the tabs (503,44 - 918,88)
   const char* tabKey[3]  = {"HUD_Quest_Running","HUD_Quest_Success","HUD_Quest_Failed"};
