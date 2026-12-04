@@ -97,6 +97,10 @@ class World {
     std::string itemTitle(const g3::ItemTemplate& t) const;
     std::string itemDescription(const g3::ItemTemplate& t) const;
     void  setLanguage(const std::string& lang) { language = lang; }
+    // saved games: the items taken out of the world; setting them reloads the cells around the point
+    const std::unordered_set<uint64_t>& takenItems() const { return taken; }
+    void  setTakenItems(const std::unordered_set<uint64_t>& t, const Float3& around);
+    const g3::ItemTemplate* itemByName(const std::string& name) const;
     // draws the model of an item filling a square target (its picture in the inventory), turned by yaw
     void  drawThumbnail(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& pso,
                         const std::string& meshName, float aspect);

@@ -106,14 +106,22 @@ class Viewer final : public Tempest::Window {
     float                    quickSlot() const;    // size of a slot (pixels)
     Tempest::Point           quickOrigin() const;  // top left of the bar
     void                     useQuick(int i);
+    // saved games: 5 slots in <app folder>/saves/slot<N>.sav (text)
+    static constexpr int     kSlots = 5;
+    std::string              slotFile(int i) const;
+    std::string              slotSummary(int i) const;   // empty: free
+    bool                     saveGame(int i);
+    bool                     loadGame(int i);
+    void                     resetGame();
     Float3                   defaultButtonPos(int b) const;
     void                     editPointer(const Tempest::MouseEvent& e, bool down, bool up);
     void                     paintEditor(Tempest::Painter& p);
 
     // menus: the main menu at the start (the world turns slowly behind it), the pause menu, the options
-    enum class Screen { Main, Game, Pause, Options, About, Inventory };
+    enum class Screen { Main, Game, Pause, Options, About, Inventory, Save, Load };
     Screen   screen    = Screen::Main;
     Screen   optionsBack = Screen::Main;
+    Screen   saveBack    = Screen::Main;
     bool     started   = false;            // a game was begun: "continue" instead of "new game" only
     Float3   startPos;
     float    startYaw0 = 0;

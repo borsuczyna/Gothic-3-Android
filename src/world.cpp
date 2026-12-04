@@ -760,6 +760,31 @@ void World::drawThumbnail(Encoder<CommandBuffer>& enc, const RenderPipeline& pso
     }
   }
 
+void World::setTakenItems(const std::unordered_set<uint64_t>& t, const Float3& around) {
+  taken = t;
+  // every loaded cell again, so that items come back or go away as the save has them
+  for(auto& [k,c]:cells) {
+    if(!c.loaded)
+      continue;
+    st.objects -= c.instances.size();
+    c.instances.clear();
+    c.fires.clear();
+    c.items.clear();
+    c.loaded = false;
+    --st.cells;
+    }
+  collisionDirty = true;
+  loadAll(around);
+  }
+
+const g3::ItemTemplate* World::itemByName(const std::string& name) const {
+  const std::string n = g3::lowerName(name);
+  for(auto& [k,it]:itemsByMesh)
+    if(g3::lowerName(it.name)==n)
+      return &it;
+  return nullptr;
+  }
+
 void World::setHero(bool visible, const Float3& feet, float yaw) {
   heroVisible = visible;
   const float c = std::cos(yaw), s = std::sin(yaw);
@@ -1618,7 +1643,10 @@ void World::loadCell(int64_t key, Cell& c) {
       auto it = itemsByMesh.find(g3::lowerName(o.mesh));
       if(it!=itemsByMesh.end()) {
         // an item: not when it was taken; remember which instance it is
-        uint64_t id = std::hash<std::string>()(it->first);
+        // the same number in every build (saved games keep it): FNV-1a of the model, then the place
+        uint64_t id = 1469598103934665603ull;
+        for(char ch:it->first)
+          id = (id ^ uint8_t(ch))*1099511628211ull;
         for(int k=12; k<15; ++k)
           id = id*1000003u ^ uint64_t(int64_t(std::lround(o.m[k])));
         if(taken.count(id))

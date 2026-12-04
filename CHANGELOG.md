@@ -1,15 +1,17 @@
 # Changelog
 
 ## NOWE
-1. Podnoszenie przedmiotów i ekwipunek z obrazkami przedmiotów
-2. Bohater z gry: ciało, głowa z oczami, animacje stania, chodu, biegu i bezczynności
-3. Menu gry z opcjami, pauzą i muzyką
-4. Pora dnia: wschód, zachód, noc z gwiazdami; licznik klatek
+1. Zapis i wczytywanie gry (5 miejsc)
+2. Podnoszenie przedmiotów, ekwipunek, pasek szybkiego wyboru, edytor układu przycisków
+3. Bohater z gry: ciało, głowa z oczami, animacje stania, chodu, biegu i bezczynności
+4. Menu gry z opcjami, pauzą i muzyką
 5. Ogień i światła nocą, dźwięki świata, kroki bohatera
 
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 90: Zapis i wczytywanie gry: 5 miejsc (pauza: „Zapisz grę”, „Wczytaj grę”; menu główne: „Wczytaj grę”). Zapisuje położenie bohatera i kamery, godzinę, złoto, ekwipunek, pasek szybkiego wyboru i przedmioty zabrane ze świata (nie wracają po wczytaniu). Plik zapisywany w całości albo wcale; opis miejsca: data, godzina w grze, złoto.
+- Fix 91: „Nowa gra” zaczyna od pustego ekwipunku i oddaje światu zabrane przedmioty.
 - Fix 88: Ekwipunek: jeden przycisk „Na pasek” (pierwsze wolne miejsce) / „Zdejmij z paska” zamiast dziesięciu małych pól.
 - Fix 89: Przycisk pory dnia ma znów symbol zegara (przesuwa godzinę w grze, nie przyspiesza rozgrywki).
 - Fix 85: Sprint i przyspieszenie czasu włączane i wyłączane dotknięciem (sprint kończy się, gdy bohater stanie); drążek wychylony za krawędź już nie włącza sprintu.

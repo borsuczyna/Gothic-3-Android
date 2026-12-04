@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
+#include <filesystem>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -958,12 +960,25 @@ void Viewer::orbitCamera(float dt) {
 
 namespace {
 enum MenuAction {
-  ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack,
+  ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack, ActSaveMenu, ActLoadMenu,
   ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi
   };
 }
 
 void Viewer::menuAction(int a) {
+  if(a>=2000 && a<2200) {
+    const int slot = a%100;
+    if(a<2100) {
+      if(saveGame(slot)) { toast = "Zapisano grę (" + std::to_string(slot+1) + ")"; screen = Screen::Game; }
+      else               { toast = "Nie udało się zapisać"; }
+      }
+    else {
+      if(loadGame(slot)) { toast = "Wczytano grę (" + std::to_string(slot+1) + ")"; screen = Screen::Game; }
+      else               { toast = "Nie udało się wczytać"; }
+      }
+    toastUntil = Application::tickCount()+2500;
+    return;
+    }
   if(a>=1000) {
     // inventory: 1000 close, 1100+ tab, 1200+ entry, 1050/1051 scroll
     if(a==1000)
@@ -1004,7 +1019,10 @@ void Viewer::menuAction(int a) {
     return;
     }
   switch(a) {
+    case ActSaveMenu: saveBack = screen; screen = Screen::Save; break;
+    case ActLoadMenu: saveBack = screen; screen = Screen::Load; break;
     case ActNew:
+      resetGame();
       heroPos = startPos; heroYaw = startYaw0; yaw = startYaw0; pitch = -0.25f;
       placed = false; fallSpeed = 0; walk = true; hour = 9.f;
       started = true; screen = Screen::Game;
@@ -1020,7 +1038,10 @@ void Viewer::menuAction(int a) {
       break;
     case ActAbout:    screen = Screen::About; break;
     case ActMainMenu: screen = Screen::Main;  break;
-    case ActBack:     screen = (screen==Screen::Options) ? optionsBack : Screen::Main; break;
+    case ActBack:
+      screen = (screen==Screen::Options) ? optionsBack : (screen==Screen::Save || screen==Screen::Load) ? saveBack
+                                                                                                        : Screen::Main;
+      break;
     case ActExit:     SystemApi::exit(); break;
     case ActGrass:    settings.grass   = (settings.grass+1)%3;   applySettings(); saveSettings(); break;
     case ActShadows:  settings.shadows = (settings.shadows+1)%3; applySettings(); saveSettings(); break;
@@ -1248,6 +1269,141 @@ void Viewer::paintInventory(Painter& p) {
   text(fontItem,"Złoto",lx+H*0.03f,ly+lh+H*0.03f+H*0.07f,light);
   const std::string g = std::to_string(gold);
   text(fontItem,g,lx+lw-H*0.03f-textW(fontItem,g),ly+lh+H*0.03f+H*0.07f,goldC);
+  }
+
+// ---- saved games ------------------------------------------------------------------------------------------------
+// <app folder>/saves/slot<N>.sav, lines "key=value": what the hero has and where he is, the items taken out of the
+// world, the quick bar
+
+std::string Viewer::slotFile(int i) const {
+  namespace fs = std::filesystem;
+  fs::path dir = settingsFile.empty() ? fs::path(".") : fs::path(settingsFile).parent_path();
+  return (dir/"saves"/("slot" + std::to_string(i+1) + ".sav")).string();
+  }
+
+std::string Viewer::slotSummary(int i) const {
+  std::ifstream in(slotFile(i));
+  if(!in)
+    return {};
+  std::string line, when, hourS, goldS;
+  while(std::getline(in,line)) {
+    auto eq = line.find('=');
+    if(eq==std::string::npos) continue;
+    const std::string k = line.substr(0,eq), v = line.substr(eq+1);
+    if(k=="saved") when = v;
+    if(k=="hour")  hourS = v;
+    if(k=="gold")  goldS = v;
+    }
+  if(when.empty())
+    return {};
+  const float h = float(std::atof(hourS.c_str()));
+  char buf[64];
+  std::snprintf(buf,sizeof(buf),"  %02d:%02d w grze,  %s zł",int(h),int((h-std::floor(h))*60.f),goldS.c_str());
+  return when + buf;
+  }
+
+bool Viewer::saveGame(int i) {
+  namespace fs = std::filesystem;
+  try {
+    const fs::path f = slotFile(i);
+    fs::create_directories(f.parent_path());
+    const fs::path tmp = f.string() + ".tmp";
+    {
+      std::ofstream out(tmp,std::ios::trunc);
+      if(!out)
+        return false;
+      char when[32] = {};
+      const std::time_t now = std::time(nullptr);
+      std::strftime(when,sizeof(when),"%Y-%m-%d %H:%M",std::localtime(&now));
+      out << "version=1\n" << "saved=" << when << "\n";
+      out << "pos=" << heroPos.x << " " << heroPos.y << " " << heroPos.z << "\n";
+      out << "yaw=" << heroYaw << "\n" << "camera=" << yaw << " " << pitch << "\n";
+      out << "hour=" << hour << "\n" << "gold=" << gold << "\n";
+      for(auto& e:inventory)
+        out << "item=" << e.count << " " << e.tmpl.name << "\n";
+      for(int q=0; q<10; ++q)
+        if(!quick[size_t(q)].empty())
+          out << "quick" << q << "=" << quick[size_t(q)] << "\n";
+      if(world!=nullptr)
+        for(auto id:world->takenItems())
+          out << "taken=" << id << "\n";
+      out << "end=1\n";
+      if(!out)
+        return false;
+    }
+    fs::rename(tmp,f);    // whole or not at all: an old save is not left half written
+    if(world!=nullptr && world->onLog)
+      world->onLog("saved game " + std::to_string(i+1) + ": " + f.string());
+    return true;
+    }
+  catch(const std::exception& e) {
+    if(world!=nullptr && world->onLog)
+      world->onLog(std::string("save failed: ") + e.what());
+    return false;
+    }
+  }
+
+void Viewer::resetGame() {
+  gold = 0;
+  inventory.clear();
+  quick = {};
+  invSel = -1;
+  focus = takeWhat = World::Focus{};
+  sprintOn = fastTime = false;
+  if(world!=nullptr && !world->takenItems().empty())
+    world->setTakenItems({},startPos);
+  }
+
+bool Viewer::loadGame(int i) {
+  std::ifstream in(slotFile(i));
+  if(!in || world==nullptr)
+    return false;
+  std::string line;
+  bool   complete = false;
+  Float3 pos = startPos;
+  float  hy = startYaw0, cy = startYaw0, cp = -0.25f, hr = 9.f;
+  int    g = 0;
+  std::vector<InvItem> inv;
+  std::array<std::string,10> q;
+  std::unordered_set<uint64_t> taken;
+  while(std::getline(in,line)) {
+    auto eq = line.find('=');
+    if(eq==std::string::npos) continue;
+    const std::string k = line.substr(0,eq), v = line.substr(eq+1);
+    if(k=="pos")    std::sscanf(v.c_str(),"%f %f %f",&pos.x,&pos.y,&pos.z);
+    if(k=="yaw")    hy = float(std::atof(v.c_str()));
+    if(k=="camera") std::sscanf(v.c_str(),"%f %f",&cy,&cp);
+    if(k=="hour")   hr = float(std::atof(v.c_str()));
+    if(k=="gold")   g  = std::atoi(v.c_str());
+    if(k=="taken")  taken.insert(std::strtoull(v.c_str(),nullptr,10));
+    if(k=="end")    complete = true;
+    if(k=="item") {
+      auto sp = v.find(' ');
+      if(sp==std::string::npos) continue;
+      const int n = std::atoi(v.c_str());
+      const std::string name = v.substr(sp+1);
+      if(auto* t = world->itemByName(name))
+        inv.push_back({*t,world->itemTitle(*t),std::max(1,n)});
+      else if(world->onLog)
+        world->onLog("load: unknown item " + name);
+      }
+    if(k.rfind("quick",0)==0) {
+      const int s = std::atoi(k.c_str()+5);
+      if(s>=0 && s<10) q[size_t(s)] = v;
+      }
+    }
+  if(!complete)
+    return false;   // cut short: not used
+  gold = g; inventory = std::move(inv); quick = q; invSel = -1;
+  focus = takeWhat = World::Focus{};
+  sprintOn = fastTime = false;
+  heroPos = pos; heroYaw = hy; yaw = cy; pitch = cp; hour = std::fmod(std::max(0.f,hr),24.f);
+  placed = false; onGround = false; fallSpeed = 0; walk = true; started = true;
+  world->setTakenItems(taken,pos);
+  if(world->onLog)
+    world->onLog("loaded game " + std::to_string(i+1) + ": " + std::to_string(inventory.size()) + " items, " +
+                 std::to_string(taken.size()) + " taken from the world");
+  return true;
   }
 
 void Viewer::useQuick(int i) {
@@ -1535,13 +1691,15 @@ void Viewer::paintMenu(Painter& p) {
     case Screen::Main:
       if(started) { item("Kontynuuj",y,ActContinue); y += dy; }
       item("Nowa gra",y,ActNew); y += dy;
-      item("Wczytaj grę",y,0,false); y += dy;
+      item("Wczytaj grę",y,ActLoadMenu); y += dy;
       item("Opcje",y,ActOptions); y += dy;
       item("O projekcie",y,ActAbout); y += dy;
       item("Wyjdź z gry",y,ActExit);
       break;
     case Screen::Pause:
       item("Wróć do gry",y,ActResume); y += dy;
+      item("Zapisz grę",y,ActSaveMenu); y += dy;
+      item("Wczytaj grę",y,ActLoadMenu); y += dy;
       item("Opcje",y,ActOptions); y += dy;
       item("Menu główne",y,ActMainMenu);
       break;
@@ -1571,6 +1729,21 @@ void Viewer::paintMenu(Painter& p) {
       centred(fontSmall,"Gra należy do jej twórców i wydawców.",H*0.50f,dim);
       item("Wróć",H*0.70f,ActBack);
       break;
+    case Screen::Save:
+    case Screen::Load: {
+      // the slots: when it was saved, the hour in the game, the gold; free ones
+      dy = H*0.075f;
+      y  = menuArt[0]!=nullptr ? H*0.48f : H*0.33f;
+      centred(fontSmall,screen==Screen::Save ? "Zapisz grę" : "Wczytaj grę",y-H*0.07f,gold);
+      for(int i=0; i<kSlots; ++i) {
+        const std::string sum = slotSummary(i);
+        const std::string l   = std::to_string(i+1) + ". " + (sum.empty() ? "pusty" : sum);
+        item(l,y,(screen==Screen::Save ? 2000 : 2100)+i,screen==Screen::Save || !sum.empty());
+        y += dy;
+        }
+      item("Wróć",y+dy*0.3f,ActBack);
+      break;
+      }
     case Screen::Game:
     case Screen::Inventory:   // drawn by paintHud / paintInventory
       break;
