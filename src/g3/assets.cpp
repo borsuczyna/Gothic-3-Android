@@ -505,14 +505,22 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
       }
     if(e.body.empty() || e.head.empty()) {
       // a creature: G3_Orc_Body_Warrior.fxa (with G3_Orc_Head_Head01.fxa), G3_Wolf_Body_01.fxa, G3_Lurker_Body_01.fxa
+      // A character only (gCNPC_PS), its files after its animation block (eCVisualAnimation_PS): the indices of strings
+      // are looked for in raw bytes, and the items of the world (chests, cups) gave false bodies otherwise
       NpcEntry c;
       c.name = e.name;
+      bool isNpc = false;
+      size_t visAt = 0;
       for(size_t q=s0; q+2<=own; ++q) {
         uint16_t x = 0;
         std::memcpy(&x,d.data()+q,2);
         if(x<3 || x>=S.size())
           continue;
         const std::string& t = S[x];
+        if(t=="gCNPC_PS") { isNpc = true; continue; }
+        if(t=="eCVisualAnimation_PS") { if(visAt==0) visAt = q; continue; }
+        if(!isNpc || visAt==0 || q<visAt || q>visAt+2000)
+          continue;
         if(!begins(t,"G3_") || !ends(t,".fxa"))
           continue;
         const auto bp = t.find("_Body_");
