@@ -66,6 +66,17 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
         for(auto i:m.indices)
           ibo.push_back(base+i);
         part.tex = texture(m.texture);
+        if(part.tex==&white) {
+          // not under its exact name: a picture whose name contains it (other edition, other case)
+          auto key = g3::lowerName(m.texture);
+          for(auto& c:vfs.find(key.substr(0,std::min<size_t>(key.size(),24))))
+            if(c.ends_with(".ximg")) { part.tex = texture(c.substr(0,c.size()-5)); break; }
+          heroLog += "hero texture " + m.texture + (part.tex==&white ? ": not found; similar: " : ": found by its prefix");
+          if(part.tex==&white)
+            for(auto& c:vfs.find("face_diffuse"))
+              heroLog += c + " ";
+          heroLog += "\n";
+          }
         gm->parts.push_back(part);
         }
       }
@@ -78,8 +89,7 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
     gm->radius = 110;
     gm->vbo    = device.vbo(vbo);
     gm->ibo    = device.ibo(ibo);
-    if(onLog)
-      onLog("hero: " + std::to_string(gm->parts.size()) + " meshes, " + std::to_string(ibo.size()/3) + " triangles");
+    heroLog += "hero: " + std::to_string(gm->parts.size()) + " meshes, " + std::to_string(ibo.size()/3) + " triangles";
     return gm;
     }
   gm->parts.clear();

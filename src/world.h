@@ -127,6 +127,9 @@ class World {
     Mat4                      heroModel;
     bool                      heroVisible = false;
     std::unique_ptr<GpuMesh>  makeHero();
+  public:
+    std::string               heroLog;      // what the loading of the hero found (written to the log by main)
+  private:
 
     struct Collision {
       bool                               valid  = false;

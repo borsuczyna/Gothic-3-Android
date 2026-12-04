@@ -148,6 +148,8 @@ int main(int argc, char** argv) {
       log("archives: ",vfs.archives(),", files: ",vfs.files());
       world = std::make_unique<World>(device,vfs);
       world->onLog = [](const std::string& s){ log(s); };
+      if(!world->heroLog.empty())
+        log(world->heroLog);
       step = "loading the world";
       world->init();
       world->loadAll(start);
