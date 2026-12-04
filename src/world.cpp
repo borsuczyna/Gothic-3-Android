@@ -149,6 +149,57 @@ std::string centerEyes(std::vector<g3::Vertex>& v, const g3::Image& img) {
   return "iris at " + std::to_string(iu) + "," + std::to_string(iv) + log;
   }
 
+// Heads without their own eye mesh (Gorn, Diego...: only face and hair): the eyeballs are two small balls inside
+// the face mesh, mirrored left and right, mapping the same rectangle of the face picture. Their vertices, else empty.
+std::vector<uint32_t> eyeBalls(const g3::ActorMesh& m) {
+  const size_t n = m.vertices.size();
+  std::vector<uint32_t> up(n);
+  for(size_t i=0; i<n; ++i) up[i] = uint32_t(i);
+  std::function<uint32_t(uint32_t)> root = [&](uint32_t x) {
+    while(up[x]!=x) { up[x] = up[up[x]]; x = up[x]; }
+    return x;
+    };
+  for(size_t t=0; t+2<m.indices.size(); t+=3) {
+    const uint32_t a = m.indices[t], b = m.indices[t+1], c = m.indices[t+2];
+    if(a>=n || b>=n || c>=n) continue;
+    up[root(a)] = root(b);
+    up[root(c)] = root(b);
+    }
+  struct Ball { uint32_t root; float lo[3] = {1e9f,1e9f,1e9f}, hi[3] = {-1e9f,-1e9f,-1e9f}; std::vector<uint32_t> v; };
+  std::map<uint32_t,Ball> parts;
+  for(size_t i=0; i<n; ++i) {
+    auto& b = parts[root(uint32_t(i))];
+    b.v.push_back(uint32_t(i));
+    for(int k=0; k<3; ++k) {
+      b.lo[k] = std::min(b.lo[k],m.vertices[i].pos[k]);
+      b.hi[k] = std::max(b.hi[k],m.vertices[i].pos[k]);
+      }
+    }
+  std::vector<const Ball*> balls;
+  for(auto& [r,b]:parts) {
+    if(b.v.size()<12 || b.v.size()*4>n)
+      continue;
+    float lo = 1e9f, hi = 0;
+    for(int k=0; k<3; ++k) { const float e = b.hi[k]-b.lo[k]; lo = std::min(lo,e); hi = std::max(hi,e); }
+    if(lo>=1.8f && hi<=6.f && hi<lo*1.5f)
+      balls.push_back(&b);
+    }
+  for(size_t i=0; i<balls.size(); ++i)
+    for(size_t j=i+1; j<balls.size(); ++j) {
+      const Ball& a = *balls[i];
+      const Ball& b = *balls[j];
+      const float ax = (a.lo[0]+a.hi[0])*0.5f, bx = (b.lo[0]+b.hi[0])*0.5f;
+      const float ay = (a.lo[1]+a.hi[1])*0.5f, by = (b.lo[1]+b.hi[1])*0.5f;
+      const float az = (a.lo[2]+a.hi[2])*0.5f, bz = (b.lo[2]+b.hi[2])*0.5f;
+      if(ax*bx<0 && std::fabs(ax+bx)<1.5f && std::fabs(ay-by)<1.f && std::fabs(az-bz)<1.f) {
+        std::vector<uint32_t> out = a.v;
+        out.insert(out.end(),b.v.begin(),b.v.end());
+        return out;
+        }
+    }
+  return {};
+  }
+
 }
 
 // A plain wooden-doll figure 180 cm tall made of boxes: the stand-in of the hero (feet at 0, looking along +z)
@@ -1294,6 +1345,9 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
     auto meshes = g3::loadActor(data);
     const auto map = ch->skeleton.addNodes(g3::loadActorNodes(data));
     const bool head = f.find("_head_")!=std::string::npos;
+    bool hasEyeMesh = false;
+    for(auto& m:meshes)
+      if(g3::lowerName(m.material).ends_with("_b")) hasEyeMesh = true;
     for(auto& m:meshes) {
       if(m.influences.size()!=m.vertices.size())
         return nullptr;
@@ -1314,9 +1368,23 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
         if(!td.empty() && g3::loadImage(td,img))
           centerEyes(m.vertices,img);
         }
+      // a head without an eye mesh: the eyeballs inside the face, turned to look ahead as well
+      std::vector<uint32_t> balls;
+      if(head && !eyes && !hasEyeMesh)
+        balls = eyeBalls(m);
+      if(!balls.empty()) {
+        std::vector<g3::Vertex> ev;
+        for(auto i:balls) ev.push_back(m.vertices[i]);
+        g3::Image img;
+        auto td = vfs.read(g3::lowerName(m.texture)+".ximg");
+        if(!td.empty() && g3::loadImage(td,img))
+          log += "eyes in the face: " + centerEyes(ev,img) + "; ";
+        for(size_t k=0; k<balls.size(); ++k) m.vertices[balls[k]] = ev[k];
+        }
       vbo.insert(vbo.end(),m.vertices.begin(),m.vertices.end());
       if(eyes)
         for(size_t i=base; i<vbo.size(); ++i) vbo[i].ao = 0.55f;
+      for(auto i:balls) vbo[base+i].ao = 0.55f;
       for(auto i:m.indices) ibo.push_back(base+i);
       part.tex = actorTexture(m,meshes,part.cutoff,log);
       // the face of this person: the picture of its variant (Head_Hero_04_S16 -> G3_Animation_Head_Hero_04_S16), only
