@@ -46,6 +46,108 @@ World::World(Device& device, const g3::Vfs& vfs) : device(device), vfs(vfs) {
   heroMesh = makeHero();
   }
 
+namespace {
+
+// The luminance of one texel of the top level of a DXT1/3/5 picture (the in-memory DDS of g3::loadImage)
+float dxtLuma(const g3::Image& img, uint32_t x, uint32_t y) {
+  const bool   dxt1  = std::string(img.fourcc)=="DXT1";
+  const size_t bsize = dxt1 ? 8 : 16;
+  const size_t bw    = std::max(1u,(img.width+3)/4);
+  const size_t off   = 128 + ((y/4)*bw + x/4)*bsize + (dxt1 ? 0 : 8);
+  if(off+8>img.dds.size())
+    return 0;
+  const uint8_t* b = img.dds.data()+off;
+  const uint16_t c0 = uint16_t(b[0] | (b[1]<<8)), c1 = uint16_t(b[2] | (b[3]<<8));
+  auto lum = [](uint16_t c) {
+    return 0.299f*float((c>>11)&31)/31.f + 0.587f*float((c>>5)&63)/63.f + 0.114f*float(c&31)/31.f;
+    };
+  const float l0 = lum(c0), l1 = lum(c1);
+  const uint32_t bits = uint32_t(b[4]) | (uint32_t(b[5])<<8) | (uint32_t(b[6])<<16) | (uint32_t(b[7])<<24);
+  const uint32_t code = (bits >> (2*((y%4)*4 + x%4))) & 3;
+  if(code==0) return l0;
+  if(code==1) return l1;
+  if(c0>c1 || !dxt1)
+    return code==2 ? (2*l0+l1)/3 : (l0+2*l1)/3;
+  return code==2 ? (l0+l1)/2 : 0;
+  }
+
+// The centre of the iris in the picture of an eye: the dark texels inside the uv rectangle of the eye,
+// without the rows that are dark across (the lashes painted above it). False when nothing stands out.
+bool irisCenter(const g3::Image& img, float u0, float u1, float v0, float v1, float& iu, float& iv) {
+  if(img.width==0 || img.height==0)
+    return false;
+  const int x0 = std::clamp(int(u0*float(img.width)), 0,int(img.width)-1);
+  const int x1 = std::clamp(int(u1*float(img.width)), 0,int(img.width)-1);
+  const int y0 = std::clamp(int(v0*float(img.height)),0,int(img.height)-1);
+  const int y1 = std::clamp(int(v1*float(img.height)),0,int(img.height)-1);
+  if(x1-x0<4 || y1-y0<4)
+    return false;
+  float lo = 1, hi = 0;
+  for(int y=y0; y<=y1; ++y)
+    for(int x=x0; x<=x1; ++x) {
+      const float l = dxtLuma(img,uint32_t(x),uint32_t(y));
+      lo = std::min(lo,l); hi = std::max(hi,l);
+      }
+  if(hi-lo<0.2f)
+    return false;
+  const float thr = lo + (hi-lo)*0.2f;
+  double sx = 0, sy = 0, n = 0;
+  for(int y=y0; y<=y1; ++y) {
+    int dark = 0;
+    for(int x=x0; x<=x1; ++x)
+      if(dxtLuma(img,uint32_t(x),uint32_t(y))<thr)
+        ++dark;
+    if(dark>(x1-x0+1)*6/10)
+      continue;
+    for(int x=x0; x<=x1; ++x)
+      if(dxtLuma(img,uint32_t(x),uint32_t(y))<thr) {
+        sx += x; sy += y; n += 1;
+        }
+    }
+  if(n<4)
+    return false;
+  iu = float((sx/n+0.5)/double(img.width));
+  iv = float((sy/n+0.5)/double(img.height));
+  return true;
+  }
+
+// The eyes of a head lie in their bind pose looking aside (the game turns them by moving the uv of the
+// picture): move the uv of each eye so that the iris sits on its front-most point, looking ahead.
+std::string centerEyes(std::vector<Vertex>& v, const g3::Image& img) {
+  if(v.empty())
+    return "no vertices";
+  float cx = 0;
+  for(auto& p:v) cx += p.pos[0];
+  cx /= float(v.size());
+  float u0=1, u1=0, v0=1, v1=0;
+  for(auto& p:v) {
+    u0 = std::min(u0,p.uv[0]); u1 = std::max(u1,p.uv[0]);
+    v0 = std::min(v0,p.uv[1]); v1 = std::max(v1,p.uv[1]);
+    }
+  float iu=0, iv=0;
+  if(!irisCenter(img,u0,u1,v0,v1,iu,iv))
+    return "iris not found";
+  std::string log;
+  for(int side=0; side<2; ++side) {
+    const Vertex* front = nullptr;
+    for(auto& p:v)
+      if((p.pos[0]<cx)==(side==0) && (front==nullptr || p.pos[2]>front->pos[2]))
+        front = &p;
+    if(front==nullptr)
+      continue;
+    const float du = iu-front->uv[0], dv = iv-front->uv[1];
+    for(auto& p:v)
+      if((p.pos[0]<cx)==(side==0)) {
+        p.uv[0] = std::clamp(p.uv[0]+du,u0,u1);
+        p.uv[1] = std::clamp(p.uv[1]+dv,v0,v1);
+        }
+    log += " shift " + std::to_string(du) + "," + std::to_string(dv);
+    }
+  return "iris at " + std::to_string(iu) + "," + std::to_string(iv) + log;
+  }
+
+}
+
 // A plain wooden-doll figure 180 cm tall made of boxes: the stand-in of the hero (feet at 0, looking along +z)
 std::unique_ptr<World::GpuMesh> World::makeHero() {
   std::vector<g3::Vertex> vbo;
@@ -74,6 +176,12 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
         part.first = uint32_t(ibo.size());
         part.count = uint32_t(m.indices.size());
         const uint32_t base = uint32_t(vbo.size());
+        if(g3::lowerName(m.material).ends_with("_b")) {
+          g3::Image img;
+          auto td = vfs.read(g3::lowerName(m.texture)+".ximg");
+          if(!td.empty() && g3::loadImage(td,img))
+            heroLog += "hero eyes: " + centerEyes(m.vertices,img) + "\n";
+          }
         vbo.insert(vbo.end(),m.vertices.begin(),m.vertices.end());
         if(g3::lowerName(m.material).ends_with("_b")) {
           // the eyes: their material darkens the picture (a constant of 0.7) and the sockets shade them;
