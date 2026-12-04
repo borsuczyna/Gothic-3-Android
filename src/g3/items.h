@@ -38,6 +38,8 @@ class StringTable {
 
 // the level of a character template (gCNPC_PS Level); -1 when it has none
 int npcTemplateLevel(const std::vector<uint8_t>& data);
+// a text property of a template (bCString), e.g. "Voice" (Orc_Warrior_Dumb); empty when missing
+std::string templateText(const std::vector<uint8_t>& data, const char* name);
 // its treasure sets (TreasureSet1..5: TS_Weaponry_Orc_Axe, ...)
 std::vector<std::string> npcTemplateTreasure(const std::vector<uint8_t>& data);
 // the GUIDs after u32 62 (0x3E): the own GUID of a template is among those of its beginning

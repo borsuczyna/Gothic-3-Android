@@ -121,7 +121,23 @@ class World {
     std::vector<size_t> deadNpcs() const { std::vector<size_t> v; for(size_t i=0; i<npcs.size(); ++i) if(npcs[i].fight>=5) v.push_back(i); return v; }
     void           setNpcDead(size_t i) { if(i<npcs.size()) { npcs[i].fight = 6; npcs[i].hp = 0; npcs[i].hpMax = 1; } }
     void           reviveAll() { for(auto& n:npcs) { n.fight = 0; n.hp = n.hpMax = 0; } }
-    void           heroDown() { for(auto& n:npcs) if(n.fight>=1 && n.fight<=4) { n.fight = 7; n.cool = 6.f; } }
+    void           heroStagger() { if(heroAnim && heroAnim->react==0) heroAnim->react = 1; }
+    void           heroKnockDown() { if(heroAnim) heroAnim->react = 2; }
+    void           heroGetUp() { if(heroAnim && heroAnim->react==3) heroAnim->react = 4; }
+    void           heroDie() { if(heroAnim) heroAnim->react = 5; }
+    void           heroRevive() { if(heroAnim) heroAnim->react = 0; }
+    bool           heroLying() const { return heroAnim && heroAnim->react>=2; }
+    // shouts of the fight (SVM of the game): the voice of the one shouting, what, where
+    struct Shout { std::string voice, key; Float3 pos; };
+    std::vector<Shout> takeShouts() { return std::move(shouts); }
+    bool           lastHitByBeast = false;   // the last blow taken came from a beast (they kill; orcs knock down)
+    void           heroDown() {
+      bool said = false;
+      for(auto& n:npcs) if(n.fight>=1 && n.fight<=4) {
+        n.fight = 7; n.cool = 9.f;
+        if(!said && !n.voice.empty()) { shouts.push_back({n.voice,"battlewon",n.pos}); said = true; }
+        }
+      }
     // sectors switched on and off by the story (SetSectorStatus): their people come and go
     void           setSector(const std::string& name, bool on);
     void           resetSectors();
@@ -295,6 +311,9 @@ class World {
       std::vector<std::pair<float,int>>     lipKeys;
       float                                 lipT = 0;
       bool                                  speaking = false;
+      // hit and beaten: 1 staggering, 2 falling, 3 lying, 4 getting up, 5 dying, 6 dead
+      int                                   react = 0;
+      int                                   stumble[2] = {-1,-1}, knock = -1, lie = -1, getUp = -1, die = -1;
       int                                   cur = -1, prev = -1;
       float                                 t = 0, tPrev = 0, fade = 1;
       float                                 idleWait = 8;
@@ -351,6 +370,7 @@ class World {
       int                                   weaponDamage = 0;
       Mat4                                  weaponLocal;
       bool                                  armed = false;      // weapon looked for
+      std::string                           voice;              // Voice of its template (shouts)
       };
     std::vector<Npc>                        npcs;
     std::vector<std::unique_ptr<g3::Motion>> npcMotions;   // 0: standing, then idle ones
@@ -428,6 +448,7 @@ class World {
       };
     std::map<std::string,MotionSet>   kindMotions;
     float                             heroDamage = 0;     // taken since the viewer last asked
+    std::vector<Shout>                shouts;
     std::unordered_map<std::string,g3::ItemTemplate> itemsByGuid;
     void                              armNpc(Npc& n);
     int                               killXp = 0;

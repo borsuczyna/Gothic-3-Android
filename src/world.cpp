@@ -497,6 +497,20 @@ void World::loadHeroMotions() {
     a.paradeStand = motion("hero_parade_none_1h_p0_move_stand_n_fwd_",false);
     a.paradeEnd   = motion("hero_parade_none_1h_p0_stand_begin_n_fwd_",true);
   }
+  // hit and beaten: staggering (with the weapon, else without), falling down, lying, getting up, dying
+  a.stumble[0] = motion(sword+"stumblel_hit_n_fwd_",true);
+  if(a.stumble[0]<0) a.stumble[0] = motion(base+"stumblel_hit_n_fwd_",true);
+  a.stumble[1] = motion(sword+"stumbler_hit_n_fwd_",true);
+  if(a.stumble[1]<0) a.stumble[1] = motion(base+"stumbler_hit_n_fwd_",true);
+  if(a.stumble[0]<0) a.stumble[0] = motion(sword+"quickstumble_hit_n_fwd_",true);
+  a.knock = motion(base+"lieknockdown_begin_n_fwd_",true);
+  if(a.knock<0) a.knock = motion(sword+"lieknockdown_begin_n_fwd_",true);
+  a.lie   = motion("hero_lieknockdown_none_none_p0_ambient_loop_n_fwd_",false);
+  a.getUp = motion("hero_lieknockdown_none_none_p0_stand_begin_n_fwd_",true);
+  a.die   = motion("hero_lieknockdown_none_none_p0_die_begin_n_fwd_",true);
+  heroLog += "hero hit motions: stumble " + std::to_string(a.stumble[0]) + "/" + std::to_string(a.stumble[1]) +
+             ", down " + std::to_string(a.knock) + ", lying " + std::to_string(a.lie) + ", up " + std::to_string(a.getUp) +
+             ", death " + std::to_string(a.die) + "\n";
   a.drawBegin = motion(sword+"holdright_begin_n_fwd_",true);
   a.drawEnd   = motion(sword+"holdright_end_n_fwd_",true);
   // taking an item: from the ground and low places bending down, higher (tables, shelves) reaching with the
@@ -641,7 +655,30 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   int  want    = -1;
   bool restart = false;
   a.lunge = 0;
-  if(a.attack!=0 && a.stance==1 && !st.air) {
+  if(a.react!=0 && !st.air) {
+    // hit or beaten: these motions come before everything else
+    a.attack = 0; a.combo = 0; a.queued = false; a.parrying = false;
+    auto play = [&](int m, int next) {
+      if(m<0) { a.react = next; return; }
+      if(a.cur!=m) { want = m; restart = true; }
+      else if(done()) { a.react = next; want = a.cur; }
+      else want = a.cur;
+      };
+    switch(a.react) {
+      case 1: {
+        const int m = a.stumble[a.rng&1]>=0 ? a.stumble[a.rng&1] : a.stumble[0];
+        if(a.cur==a.stumble[0] || a.cur==a.stumble[1]) { if(done()) { a.react = 0; want = a.stand; } else want = a.cur; }
+        else play(m,0);
+        break;
+        }
+      case 2: play(a.knock,3); break;
+      case 3: want = a.lie>=0 ? a.lie : a.cur; break;
+      case 4: play(a.getUp,0); if(a.react==0) want = a.stand; break;
+      case 5: play(a.die,6); break;
+      case 6: want = a.cur; break;
+      }
+    }
+  else if(a.attack!=0 && a.stance==1 && !st.air) {
     // a blow: raise, strike (stepping forward), then the next blow of the combo when asked for, else recover
     const int k = a.combo%3;
     const int raise = a.atkRaise[k]>=0 ? a.atkRaise[k] : a.atkRaise[0];
@@ -1732,6 +1769,7 @@ void World::armNpc(Npc& n) {
   if(tdata.empty())
     return;
   if(n.level<0) n.level = g3::npcTemplateLevel(tdata);
+  n.voice = g3::templateText(tdata,"Voice");
   for(auto& ts:g3::npcTemplateTreasure(tdata)) {
     const std::string lts = g3::lowerName(ts);
     if(lts.find("weaponry")==std::string::npos)
@@ -1858,11 +1896,13 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           n.hp -= heroBlow;
           if(n.hp<=0) {
             n.fight = 5; n.fightT = 0;
+            if(!n.voice.empty()) shouts.push_back({n.voice,"dead",n.pos});
             killXp += 10*std::max(1,n.level);
             if(onLog) onLog("killed " + n.e.name);
             }
           else {
             n.fight = 4; n.fightT = 0;
+            if(!n.voice.empty() && rnd()<0.6f) shouts.push_back({n.voice,"aargh",n.pos});
             c.cur = -1;
             setMotion(fs->stumble[rnd()<0.5f ? 0 : 1]);
             if(c.cur<0) c.cur = 0;
@@ -1880,7 +1920,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       switch(n.fight) {
         case 0:
           if(c.cur==0 && n.weapon && mStand!=0) setMotion(mStand);
-          if(combatEnabled && d<1400.f && std::fabs(n.pos.y-hero.y)<400.f) n.fight = 1;
+          if(combatEnabled && d<1400.f && std::fabs(n.pos.y-hero.y)<400.f) {
+            n.fight = 1;
+            if(!n.voice.empty()) shouts.push_back({n.voice,rnd()<0.5f ? "dieenemy" : "intruder",n.pos});
+            }
           break;
         case 1: case 7: {
           n.yawTarget = std::atan2(hero.x-n.pos.x,hero.z-n.pos.z);
@@ -1916,8 +1959,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           if(!n.struck && c.t>=mdur(c.cur)*0.45f) {
             n.struck = true;
             const bool parried = heroAnim && heroAnim->parrying;
-            if(combatEnabled && d<230.f && !parried)
+            if(combatEnabled && d<230.f && !parried) {
               heroDamage += 8.f+float(std::max(1,n.level))+float(n.weaponDamage)/10.f;
+              lastHitByBeast = n.e.kind!="orc" && n.e.kind!="goblin";
+              }
             }
           if(c.t>=mdur(c.cur)) { n.fight = 7; n.cool = 0.5f+rnd()*1.0f; setMotion(mStand); }
           break;

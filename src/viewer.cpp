@@ -217,6 +217,10 @@ void Viewer::tick(float dt) {
     mz -= sy;
     }
 
+  if(walk && world!=nullptr && world->heroLying()) {
+    mx = mz = 0;                // down on the ground: no walking
+    sprintOn = false;
+    }
   if(walk) {
     (void)overshoot;   // the stick past its edge does not sprint: the sprint button does
     // stamina: sprinting uses it (out of it: the sprint ends), standing and walking bring it back
@@ -548,23 +552,55 @@ void Viewer::render() {
     // the people near the hero (or the camera): built, standing, breathing
     if(world!=nullptr && screen!=Screen::Loading) {
       // fighting: only while he walks the game (not in talks, menus, the free camera) and stands
-      world->combatEnabled = walk && screen==Screen::Game && stats.hp>0.f;
+      world->combatEnabled = walk && screen==Screen::Game && stats.hp>0.f && downMode==0;
       int wd = 0;
       if(!weapon.empty())
         if(auto* t = world->itemByName(weapon)) wd = t->damage;
       world->heroBlow = 10.f+float(attr.str)+float(wd)/4.f;
       world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog) ? dt : 0.f,frame);
-      if(float hurt = world->takeHeroDamage(); hurt>0.f) {
+      if(float hurt = world->takeHeroDamage(); hurt>0.f && downMode==0) {
         if(settings.test) hurt *= 0.25f;       // the paladin armour of the test mode
         stats.hp = std::max(0.f,stats.hp-hurt);
-        if(stats.hp<=0.f) {
-          // beaten: the enemies leave him a moment; he comes to with a little life
+        if(stats.hp>0.f) {
+          world->heroStagger();
+          if((Application::tickCount()/7)%2==0)
+            playShout("PC_Hero","aargh",heroPos);
+          }
+        else if(world->lastHitByBeast) {
+          // killed (beasts kill): he falls dead, the music of death, then the saved games
+          world->heroDie();
           world->heroDown();
-          stats.hp = stats.hpMax*0.3f;
+          downMode = 2; downT = 0;
+          playDeathMusic();
+          toast = "Nie żyjesz";
+          toastUntil = Application::tickCount()+5000;
+          }
+        else {
+          // beaten (orcs and men knock down): he lies a while, the enemies leave him, he gets up with a little life
+          world->heroKnockDown();
+          world->heroDown();
+          downMode = 1; downT = 0;
           toast = "Zostałeś pokonany";
           toastUntil = Application::tickCount()+3000;
           }
         }
+      if(downMode!=0 && screen==Screen::Game) {
+        downT += dt;
+        if(downMode==1 && downT>6.f) {
+          world->heroGetUp();
+          stats.hp = std::max(stats.hp,stats.hpMax*0.3f);
+          downMode = 0;
+          }
+        else if(downMode==2 && downT>6.f) {
+          downMode = 0;
+          saveBack = Screen::Main;
+          screen = Screen::Load;
+          filesSel = -1;
+          slotInfoStale = true;
+          }
+        }
+      for(auto& sh:world->takeShouts())
+        playShout(sh.voice,sh.key,sh.pos);
       if(const int xp = world->takeKillXp(); xp>0)
         giveXp(xp);
       }
@@ -907,7 +943,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       setWalk(!walk);
       } else if(t.button==BtnAttack) {
       // a blow (it costs stamina; too tired: none); the weapon still on his back: drawn first
-      if(walk && world!=nullptr) {
+      if(walk && world!=nullptr && !world->heroLying()) {
         if(world->heroArmed()) {
           if(stats.sta>=8.f && world->heroAttack())
             stats.sta -= 8.f;
@@ -1919,7 +1955,8 @@ void Viewer::resetGame() {
   gameDay = 1;
   attr = Attributes{};
   talkState = Dialogs::State{};
-  if(world!=nullptr) { world->resetSectors(); world->reviveAll(); }
+  if(world!=nullptr) { world->resetSectors(); world->reviveAll(); world->heroRevive(); }
+  downMode = 0;
   inventory.clear();
   quick = {};
   invSel = -1;
@@ -2041,6 +2078,8 @@ bool Viewer::loadGame(int i) {
   world->reviveAll();
   for(auto i:dead)
     world->setNpcDead(i);
+  world->heroRevive();
+  downMode = 0;
   focus = takeWhat = World::Focus{};
   sprintOn = fastTime = false;
   heroPos = pos; heroYaw = hy; yaw = cy; pitch = cp; hour = std::fmod(std::max(0.f,hr),24.f);
@@ -3245,4 +3284,63 @@ void Viewer::updateMusic() {
     music.pause();
     musicPlaying = false;
     }
+  }
+
+// A shout of the fight: SVM_<voice>_<key>[_NN]_<Language>.ogg, one of them at random, quieter far away
+void Viewer::playShout(const std::string& voice, const std::string& key, const Float3& at) {
+  if(!sound || world==nullptr || voice.empty())
+    return;
+  const std::string pre  = "svm_" + g3::lowerName(voice) + "_" + key;
+  const std::string tail = "_" + g3::lowerName(world->gameLanguage()) + ".ogg";
+  auto& list = shoutFiles[pre];
+  if(list.empty()) {
+    for(auto& f:world->findFiles(pre))
+      if(f.starts_with(pre) && f.ends_with(tail)) list.push_back(f);
+    if(world->onLog) world->onLog("shouts " + pre + ": " + std::to_string(list.size()) + " files");
+    if(list.empty()) list.push_back("");          // none: not looked for again
+    }
+  if(list.size()==1 && list[0].empty())
+    return;
+  const auto& f = list[size_t(Application::tickCount()/13)%list.size()];
+  const float dx = at.x-heroPos.x, dz = at.z-heroPos.z;
+  const float vol = std::clamp(1.f-std::sqrt(dx*dx+dz*dz)/2500.f,0.f,1.f);
+  if(vol<=0.02f)
+    return;
+  try {
+    auto data = world->readFile(f);
+    if(data.empty()) return;
+    MemReader rd(data.data(),data.size());
+    Sound snd(rd);
+    shoutsPlaying.erase(std::remove_if(shoutsPlaying.begin(),shoutsPlaying.end(),
+                                       [](const SoundEffect& e){ return e.isFinished(); }),shoutsPlaying.end());
+    if(shoutsPlaying.size()>=4) return;
+    shoutsPlaying.push_back(sound->load(snd));
+    shoutsPlaying.back().setVolume(vol);
+    shoutsPlaying.back().play();
+    }
+  catch(const std::exception& e) {
+    if(world->onLog) world->onLog("shout " + f + ": " + e.what());
+    }
+  }
+
+// The music of death: a piece of the game named for it (death, tod), the first found
+void Viewer::playDeathMusic() {
+  if(!sound || world==nullptr)
+    return;
+  std::string found;
+  for(const char* w:{"death","_tod","dead"})
+    for(auto& f:world->findFiles(w))
+      if(found.empty() && f.ends_with(".ogg") && !f.starts_with("svm_") && !f.starts_with("info_")) found = f;
+  if(world->onLog)
+    world->onLog("music of death: " + (found.empty() ? std::string("none found") : found));
+  if(found.empty())
+    return;
+  try {
+    auto data = world->readFile(found);
+    MemReader rd(data.data(),data.size());
+    Sound snd(rd);
+    deathMusic = sound->load(snd);
+    deathMusic.play();
+    }
+  catch(const std::exception&) {}
   }

@@ -212,3 +212,19 @@ std::vector<std::string> g3::treasureGuids(const std::vector<uint8_t>& d) {
     }
   return out;
   }
+
+std::string g3::templateText(const std::vector<uint8_t>& d, const char* name) {
+  std::vector<std::string> S;
+  size_t end = 0;
+  std::string out;
+  if(!readStringTable(d,S,end))
+    return out;
+  scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
+    for(auto& pr:props) {
+      uint16_t id = 0;
+      if(out.empty() && pr.name==name && pr.type=="bCString" && pr.u16(id) && id<S.size())
+        out = S[id];
+      }
+    });
+  return out;
+  }

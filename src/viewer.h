@@ -193,6 +193,14 @@ class Viewer final : public Tempest::Window {
       int test    = 0;   // test mode: a strong sword and paladin armour, a quarter of the damage taken
       } settings;
     void                     testKit();
+    // beaten (1: knocked down, gets up) or killed (2: then the saved games); how long so far
+    int                      downMode = 0;
+    float                    downT = 0;
+    std::map<std::string,std::vector<std::string>> shoutFiles;   // SVM files per voice and key
+    std::vector<Tempest::SoundEffect> shoutsPlaying;
+    Tempest::SoundEffect     deathMusic;
+    void                     playShout(const std::string& voice, const std::string& key, const Float3& at);
+    void                     playDeathMusic();
     std::unique_ptr<Tempest::SoundDevice> sound;
     Tempest::SoundEffect     music;
     bool                     musicTried = false;
