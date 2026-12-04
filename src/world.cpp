@@ -1328,7 +1328,16 @@ void World::loadNpcs() {
     if(f.ends_with(".lrentdat")) files.push_back(f);
   for(auto& f:vfs.find("sysdyn_"))
     if(f.ends_with(".lrentdat")) files.push_back(f);
-  size_t fromSys = 0, hidden = 0;
+  // the files of creatures of the locations (orc camps, story monsters, birds); not the objects, lights, maps
+  for(auto& f:vfs.find(".lrentdat")) {
+    if(f.starts_with("{") || f.starts_with("sysdyn_") || f.find("_npc_")!=std::string::npos)
+      continue;
+    bool skip = false;
+    for(const char* w:{"dynamic_objects","_lights_","_vfx","levelmesh","_border_","_map","maps","firemagecups","chronicles"})
+      if(f.find(w)!=std::string::npos) skip = true;
+    if(!skip) files.push_back(f);
+    }
+  size_t fromSys = 0, hidden = 0, creatures = 0;
   for(auto& f:files) {
     const bool sys = f.starts_with("sysdyn_");
     // the sector of the file: G3_Myrtana_01_Ardea_NPC_02.lrentdat belongs to G3_Myrtana_01_Ardea_NPC_02.sec
@@ -1349,6 +1358,7 @@ void World::loadNpcs() {
       n.title = strings.get("FO_"+e.name);
       n.sector = sector;
       n.off   = !on;
+      if(!e.kind.empty()) ++creatures;
       if(n.off) ++hidden;
       npcs.push_back(std::move(n));
       }
@@ -1383,7 +1393,7 @@ void World::loadNpcs() {
     onLog("talk gestures: " + std::to_string(npcMotions.size()-npcIdleEnd) + gest);
   if(onLog)
     onLog("people: " + std::to_string(npcs.size()) + " (" + std::to_string(fromSys) + " of the story, " +
-          std::to_string(hidden) + " in sectors switched off), motions " +
+          std::to_string(hidden) + " in sectors switched off, " + std::to_string(creatures) + " creatures), motions " +
           std::to_string(npcMotions.size()));
   }
 
@@ -1466,10 +1476,40 @@ void World::addHeadPart(NpcChar& ch, const std::string& name, uint16_t headBone,
           std::to_string(int(m.bboxMax[1])) + (colourTex ? " colour" : ""));
   }
 
+const World::MotionSet* World::motionsOf(const std::string& kind) {
+  auto it = kindMotions.find(kind);
+  if(it!=kindMotions.end())
+    return it->second.list.empty() ? nullptr : &it->second;
+  MotionSet& set = kindMotions[kind];
+  auto add = [&](const std::string& f) {
+    auto data = vfs.read(f);
+    if(data.empty()) return;
+    auto m = std::make_unique<g3::Motion>(g3::loadMotion(data));
+    if(m->tracks.empty()) return;
+    if(m->duration<=0) m->duration = 0.05f;
+    set.list.push_back(std::move(m));
+    };
+  const std::string pre = kind + "_stand_none_none_p0_";
+  add(pre + "move_stand_n_fwd_00_%_00_p0_0.xmot");
+  if(!set.list.empty())
+    for(auto& f:vfs.find(pre + "ambient_"))
+      if(f.starts_with(pre) && f.ends_with(".xmot")) add(f);
+  set.idleEnd = set.list.size();
+  if(onLog)
+    onLog("motions of " + kind + ": " + std::to_string(set.list.size()));
+  return set.list.empty() ? nullptr : &set;
+  }
+
 std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
   if(npcMotions.empty())
     return nullptr;
+  const MotionSet* kindSet = nullptr;
+  if(!e.kind.empty() && (kindSet = motionsOf(e.kind))==nullptr)
+    return nullptr;
   auto ch = std::make_unique<NpcChar>();
+  ch->person = e.kind.empty();
+  if(kindSet) { ch->motions = &kindSet->list; ch->idleEnd = kindSet->idleEnd; }
+  else        { ch->motions = &npcMotions;    ch->idleEnd = npcIdleEnd; }
   std::vector<g3::Vertex> vbo;
   std::vector<uint32_t>   ibo;
   std::vector<Part>       parts;
@@ -1477,9 +1517,9 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
   std::map<uint16_t,float> headWeight;   // the bone that carries the head: the most weight of its vertices
   auto fileOf = [](const std::string& fxa) { return g3::lowerName(fxa.substr(0,fxa.size()-4)) + ".xact"; };
   // the head with the bones of the face (the same meshes) when it is there: it can talk
-  std::string headFile = fileOf(e.head);
+  std::string headFile = e.head.empty() ? std::string() : fileOf(e.head);
   std::string headAnim = e.headAnim;
-  if(headAnim.empty() || !vfs.exists(fileOf(headAnim))) {
+  if(!e.head.empty() && (headAnim.empty() || !vfs.exists(fileOf(headAnim)))) {
     // not among the slots: by the name of the head, G3_Head_Fat_Myrtana_02 -> G3_Head_Fat_Animated_02,
     // G3_Head_Hero_Gorn_01 -> G3_Head_Hero_Gorn_Animated_01
     headAnim.clear();
@@ -1495,11 +1535,19 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
       }
     }
   bool animated = false;
-  if(!headAnim.empty()) {
+  if(!headAnim.empty() && vfs.exists(fileOf(headAnim))) {
     headFile = fileOf(headAnim);
     animated = true;
     }
+  // a creature with a skeleton of its own file (G3_Orc_Skeleton): its bones first
+  if(!e.kind.empty()) {
+    auto sk = vfs.read("g3_" + e.kind + "_skeleton.xact");
+    if(!sk.empty())
+      ch->skeleton.addNodes(g3::loadActorNodes(sk));
+    }
   for(const std::string& f:{fileOf(e.body),headFile}) {
+    if(f.empty())
+      continue;
     auto data = vfs.read(f);
     if(data.empty()) { log += f + " missing; "; continue; }
     auto meshes = g3::loadActor(data);
@@ -1582,7 +1630,7 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
     if(!part.empty())
       addHeadPart(*ch,part,headBone,vbo,ibo,parts,log);
   ch->bind = vbo;
-  for(auto& m:npcMotions)
+  for(auto& m:*ch->motions)
     ch->bound.push_back(ch->skeleton.bind(*m));
   if(animated) {
     auto data = vfs.read(g3::lowerName(headAnim.substr(0,headAnim.size()-4)) + "_lipsync.xmot");
@@ -1606,7 +1654,8 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
   ch->t    = float(ch->rng%1000)/1000.f;
   ch->wait = 4.f+float(ch->rng%900)/100.f;
   if(onLog)
-    onLog("person " + e.name + ": head " + (animated ? headAnim : e.head) + (ch->lip ? ", mouth moves" : ", no mouth") +
+    onLog((e.kind.empty() ? "person " : e.kind + " ") + e.name + ": " + (e.kind.empty() ? "head " + (animated ? headAnim : e.head) : e.body) +
+          (ch->lip ? ", mouth moves" : ", no mouth") +
           (log.empty() ? std::string() : "; " + log));
   return ch;
   }
@@ -1686,24 +1735,25 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       continue;            // far: the last pose stays
     auto& c = *n.ch;
     auto rnd = [&]() { c.rng = c.rng*1664525u+1013904223u; return float(c.rng>>8)/float(1u<<24); };
-    const float dur = npcMotions[size_t(c.cur)]->duration;
+    const auto& motions = *c.motions;
+    const float dur = motions[size_t(c.cur)]->duration;
     c.t += dt;
     c.talkLeft = std::max(0.f,c.talkLeft-dt);
     if(c.cur==0) {
       c.t = std::fmod(c.t,std::max(dur,0.05f));
       c.wait -= dt;
-      const size_t gestures = npcMotions.size()-npcIdleEnd;
+      const size_t gestures = c.person ? motions.size()-c.idleEnd : 0;
       if(c.talkLeft>0.8f && gestures>0 && c.wait>0.6f)
         c.wait = 0.2f+rnd()*0.4f;     // speaking: the hands soon
       if(c.wait<=0 && c.talkLeft>0.8f && gestures>0) {
         // speaking: one of the gestures of talks
-        c.cur  = int(npcIdleEnd)+int(rnd()*float(gestures))%int(gestures);
+        c.cur  = int(c.idleEnd)+int(rnd()*float(gestures))%int(gestures);
         c.t    = 0;
         c.wait = 0.3f+rnd()*0.8f;
         }
-      else if(c.wait<=0 && npcIdleEnd>1) {
+      else if(c.wait<=0 && c.idleEnd>1) {
         // now and then something of the idle ones
-        c.cur  = 1+int(rnd()*float(npcIdleEnd-1))%int(npcIdleEnd-1);
+        c.cur  = 1+int(rnd()*float(c.idleEnd-1))%int(c.idleEnd-1);
         c.t    = 0;
         c.wait = 6.f+rnd()*12.f;
         }

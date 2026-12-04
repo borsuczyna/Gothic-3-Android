@@ -310,6 +310,10 @@ class World {
       float                                 lipT = 0;
       bool                                  speaking = false;
       float                                 talkLeft = 0;   // seconds of its line left: gestures meanwhile
+      // its motions: those of the people (npcMotions) or of its kind of creature
+      const std::vector<std::unique_ptr<g3::Motion>>* motions = nullptr;
+      size_t                                idleEnd = 0;
+      bool                                  person = true;
       };
     struct Npc {
       g3::NpcEntry                          e;
@@ -388,7 +392,14 @@ class World {
     size_t                            npcIdleEnd = 0;
     std::unordered_map<std::string,bool> sectorDefault;   // as the .sec of the game says (the flag at its end)
     std::map<std::string,bool>        sectorChanged;      // switched by the story since the beginning
-    bool                              sectorOn(const std::string& lowerName);   // npcMotions: standing, the idle ones, then the gestures of talks
+    bool                              sectorOn(const std::string& lowerName);
+    // the motions of the creatures, per kind (orc, wolf, ...): standing, then the idle ones
+    struct MotionSet {
+      std::vector<std::unique_ptr<g3::Motion>> list;
+      size_t                                   idleEnd = 0;
+      };
+    std::map<std::string,MotionSet>   kindMotions;
+    const MotionSet*                  motionsOf(const std::string& kind);
     float                             worldMapArea[4] = {};
     bool                              hasWorldMap = false;
     std::vector<Instance>             horizon;      // low detail world, drawn beyond the loaded cells

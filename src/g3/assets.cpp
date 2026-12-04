@@ -503,8 +503,39 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
       else if(e.motion.empty() && ends(t,".xmot"))
         e.motion = t;
       }
-    if(e.body.empty() || e.head.empty())
+    if(e.body.empty() || e.head.empty()) {
+      // a creature: G3_Orc_Body_Warrior.fxa (with G3_Orc_Head_Head01.fxa), G3_Wolf_Body_01.fxa, G3_Lurker_Body_01.fxa
+      NpcEntry c;
+      c.name = e.name;
+      for(size_t q=s0; q+2<=own; ++q) {
+        uint16_t x = 0;
+        std::memcpy(&x,d.data()+q,2);
+        if(x<3 || x>=S.size())
+          continue;
+        const std::string& t = S[x];
+        if(!begins(t,"G3_") || !ends(t,".fxa"))
+          continue;
+        const auto bp = t.find("_Body_");
+        if(c.body.empty() && bp!=std::string::npos && bp>3) {
+          const std::string k = t.substr(3,bp-3);
+          if(k!="Hero" && k!="OrcBoulder" && k.find('_')==std::string::npos) {
+            c.body = t;
+            c.kind = k;
+            }
+          }
+        else if(t.find("_Head_")!=std::string::npos && !begins(t,"G3_Head_")) {
+          if(t.find("Animated")!=std::string::npos) { if(c.headAnim.empty()) c.headAnim = t; }
+          else if(c.head.empty()) c.head = t;
+          }
+        }
+      if(c.body.empty())
+        continue;
+      std::transform(c.kind.begin(),c.kind.end(),c.kind.begin(),[](unsigned char ch){ return char(std::tolower(ch)); });
+      if(c.head.empty()) c.headAnim.clear();
+      std::memcpy(c.m,m.data(),64);
+      out.push_back(std::move(c));
       continue;
+      }
     if(e.body=="G3_Hero_Body_Player.fxa")
       continue;              // the hero himself, kept among the entities of the world
     // G3_Head_<type>_<group>_<nr>.fxa: the face picture of the same type and number (Head_Fat_02_S14 for
