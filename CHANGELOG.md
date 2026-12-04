@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 58: Gdy głowy z szablonu nie da się odczytać, wraca poprzednia (bohater bez głowy).
 - Fix 57: Głowa bohatera jak w szablonie gry (`Humans_Master_PC_Hero.tple`): `G3_Head_Hero_Hero_01`; poprzednia `G3_Hero_Head_Player` tylko awaryjnie.
 - Fix 56: Twarz bohatera bez dziur: kanał alfa obrazu twarzy to nie wycinanie (materiał `_A` ma próg 0,5).
 - Fix 55: Biała głowa bohatera: nazwa w siatce to materiał (`…_A.xshmat`), tekstura brana z niego.

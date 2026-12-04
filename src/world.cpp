@@ -63,10 +63,13 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
       auto data = vfs.read(f);
       if(data.empty())
         continue;
+      auto parts = g3::loadActor(data);
+      heroLog += std::string("hero part ") + f + ": " + std::to_string(parts.size()) + " meshes\n";
+      if(parts.empty())
+        continue;               // not readable yet: the next candidate
       if(isHead)
         head = true;
-      heroLog += std::string("hero part ") + f + "\n";
-      for(auto& m:g3::loadActor(data)) {
+      for(auto& m:parts) {
         Part part;
         part.first = uint32_t(ibo.size());
         part.count = uint32_t(m.indices.size());
