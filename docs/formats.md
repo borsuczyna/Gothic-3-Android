@@ -176,3 +176,12 @@ z tego, gdzie zaczyna się następny token). `1000` „__IdvSpt_02_”, `2000` k
 `BezierSpline min max wariancja { punkty }`; `6008` podział obwodu, `6009` podział długości, `6010`/`6011` od–do
 na rodzicu, gdzie wyrastają dzieci, `6012` ile ich jest. `3000` wielkość liści, `4003` tekstura liści,
 `14002` tekstura „frond”.
+
+## Aktorzy `.xact` (postacie: szkielet, ciało, głowa) – w toku
+
+GENOMFLE, potem blok `FXA ` (EMotion FX): `u8` wersja główna, `u8` poboczna, dalej fragmenty
+`u32 id, u32 rozmiar, u32 wersja, dane`. Szkielet bohatera: 112 kości (fragment `0` w wersji 3: pozycja `float3`,
+obrót kwaternion, kwaternion obrotu skali, skala `float3`, 3 liczby, nazwa i nazwa rodzica jako `u32` długość + tekst).
+Ciało (`G3_Hero_Body_Player.xact`): `16` informacje, `6`/`7` materiały (nazwy tekstur), `3` siatka
+(węzeł, liczba wierzchołków pierwotnych i rozdzielonych, indeksy, podsiatki, warstwy), `4` wagi kości.
+Narzędzie: `tools/xact.py`.
