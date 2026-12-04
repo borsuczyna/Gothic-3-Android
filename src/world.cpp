@@ -78,6 +78,21 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
         for(auto i:m.indices)
           ibo.push_back(base+i);
         part.tex = texture(m.texture);
+        if(!m.material.empty()) {
+          // the alpha of the face picture cuts out the eye openings: the eyes (own submesh) sit behind them.
+          // Only with the eyes present, else the head would get holes.
+          bool eyes = false;
+          for(auto& o:parts)
+            if(&o!=&m && !o.material.empty() && g3::lowerName(o.material).ends_with("_b"))
+              eyes = true;
+          auto md = vfs.read(g3::lowerName(m.material)+".xshmat");
+          if(eyes && !md.empty()) {
+            auto info = g3::loadMaterial(md);
+            part.cutoff = info.alphaCutoff;
+            if(part.cutoff>0)
+              heroLog += "hero material " + m.material + ": cutoff " + std::to_string(part.cutoff) + "\n";
+            }
+          }
         if(part.tex==&white) {
           // the name is a material (G3_..._A.xshmat / _B): its diffuse picture
           for(std::string mn:{g3::lowerName(m.material)+".xshmat",g3::lowerName(m.texture)+"_a.xshmat",
