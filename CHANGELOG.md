@@ -11,6 +11,7 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 105: Aktorzy z dwiema warstwami UV (np. ciało `G3_Hero_Body_NrdWarrior` Gorna): wierzchołek ma 28 bajtów + 8 na warstwę, a nie stałe 36 – zamiast rozsypanych czarnych odłamków; z kilku obrazów materiału (diffuse, normal, specular) wybierany obraz koloru.
 - Fix 104: Postacie: obraz odmiany twarzy tylko na samej twarzy (siatka `…_Main_01`), nie na oczach i ustach – koniec z białymi oczami; odmiana dobierana po typie i numerze głowy (`Head_Fat_02_S…` dla `G3_Head_Fat_Myrtana_02`, wcześniej trafiała się odmiana głowy Hero); głowy postaci fabularnych (Gorn, Diego, Milten) bez dodatkowych włosów, brody i odmiany; w encjach świata (sysdyn) zakres postaci bez sięgania po części (cudze włosy i brody); pominięta kopia bohatera zapisana wśród encji świata.
 - Fix 103: Włosy zapisane wewnątrz głowy postaci fabularnych (Gorn, Diego, Milten, Lee) i rzęsy wycinane kanałem alfa obrazu (materiały nie mają progu, a obraz włosów to DXT3) – zamiast szarej bryły za głową.
 - Fix 102: Włosy i brody mieszkańców: napisy `Hair_Head_<nr>_<grupa>_<styl>_S<kolor>` i `Beard_Head_…` z zakresu postaci (zakres sięga przez jej części zapisane w 0,0,0); siatka z szablonu `HumanBodyParts_FacialStuff_*.tple` albo z nazwy (`G3_Animation_Head_Hair_<grupa>_<nr>_<styl>.xcmsh`), przypięta do kości głowy; kolor z obrazu `…_S<kolor+1>`, kosmyki wycinane kanałem alfa.

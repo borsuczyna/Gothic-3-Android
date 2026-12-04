@@ -1,13 +1,14 @@
 #include "actor.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 
 // Layout: docs/formats.md, "Aktorzy .xact". After the GENOMFLE header an "FXA " block: u8 major, u8 minor,
 // then chunks (u32 id, u32 size, u32 version, data).
 //   chunk 3 (mesh): u32 node, u32 original vertices, u32 vertices, u32 indices, u32 submeshes, u32 uv layers,
-//     4 bytes, then per submesh: u8 material, u8, u16, u32 indices, u32 vertices, the vertices (36 bytes each:
-//     u32 original vertex, float3 position, float3 normal, float2 uv), then its u32 indices (local, triangle list)
+//     4 bytes, then per submesh: u8 material, u8, u16, u32 indices, u32 vertices, the vertices (28 + 8 per uv layer:
+//     u32 original vertex, float3 position, float3 normal, float2 uv per layer), then its u32 indices (local)
 //   chunk 6 (material): its name at the end; a following chunk 7 names its diffuse picture
 
 namespace {
@@ -56,7 +57,13 @@ std::vector<g3::ActorMesh> g3::loadActor(const std::vector<uint8_t>& d) {
     if(id==7) {
       if(materials.empty())
         materials.push_back({});
-      materials.back().texture = lastName(d.data()+b,size);
+      // several pictures per material (diffuse, normal, specular): the diffuse one, else the first
+      auto n = lastName(d.data()+b,size);
+      auto low = n;
+      for(auto& c:low) c = char(std::tolower(static_cast<unsigned char>(c)));
+      auto& t = materials.back().texture;
+      if(t.empty() || (low.find("diffuse")!=std::string::npos && t.find("iffuse")==std::string::npos))
+        t = n;
       }
     if(id==3)
       meshes.push_back({b,size});
@@ -98,6 +105,8 @@ std::vector<g3::ActorMesh> g3::loadActor(const std::vector<uint8_t>& d) {
         }
       }
     const uint32_t subs = h[4];
+    // a vertex: u32 original vertex, position, normal, then a float2 per uv layer (36 bytes with one layer)
+    const size_t stride = 28 + 8*size_t(std::max<uint32_t>(1,std::min<uint32_t>(h[5],4)));
     const size_t   end  = m.pos+m.size;
     size_t q = m.pos+24+4;                       // 4 bytes of the layer, then the submeshes one after another
     for(uint32_t s=0; s<subs; ++s) {
@@ -106,7 +115,7 @@ std::vector<g3::ActorMesh> g3::loadActor(const std::vector<uint8_t>& d) {
         break;
       const uint8_t mat = d[q];
       const size_t vb = q+12;
-      const size_t ib = vb+size_t(nv)*36;
+      const size_t ib = vb+size_t(nv)*stride;
       if(nv==0 || ni==0 || ib+size_t(ni)*4>end)
         break;
       ActorMesh am;
@@ -115,11 +124,11 @@ std::vector<g3::ActorMesh> g3::loadActor(const std::vector<uint8_t>& d) {
         am.influences.resize(nv);
       for(uint32_t i=0; i<nv; ++i) {
         uint32_t ov = 0;
-        get(d,vb+size_t(i)*36,ov);
+        get(d,vb+size_t(i)*stride,ov);
         if(!orig.empty() && ov<orig.size())
           am.influences[i] = orig[ov];
         float f[8];
-        std::memcpy(f,d.data()+vb+size_t(i)*36+4,32);
+        std::memcpy(f,d.data()+vb+size_t(i)*stride+4,32);
         Vertex& v = am.vertices[i];
         v = Vertex{};
         v.pos[0]=f[0]; v.pos[1]=f[1]; v.pos[2]=f[2];
