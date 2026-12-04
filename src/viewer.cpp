@@ -2496,7 +2496,8 @@ void Viewer::talkNext() {
         }
       // the mouth of the person (its own lines only): the movement of the line (.xlip of the game), else a made up
       // one as long as the line
-      if(!lowerEq(l.entity1,"player") && (lowerEq(l.entity1,"npc") || l.entity1.empty() || g3::lowerName(l.entity1)==g3::lowerName(talk.owner))) {
+      const bool byHero = lowerEq(l.entity1,"player");
+      if(byHero || lowerEq(l.entity1,"npc") || l.entity1.empty() || g3::lowerName(l.entity1)==g3::lowerName(talk.owner)) {
         std::vector<std::pair<float,int>> keys;
         if(g3::lowerName(l.text).rfind("info_",0)==0) {
           const std::string want = "_" + g3::lowerName(l.text.substr(5)) + "_" + g3::lowerName(world->gameLanguage()) + ".xlip";
@@ -2511,7 +2512,10 @@ void Viewer::talkNext() {
             }
           keys.emplace_back(talk.dur-0.2f,1);
           }
-        world->npcSpeak(talk.npc,std::move(keys));
+        if(byHero)
+          world->heroSpeak(std::move(keys));
+        else
+          world->npcSpeak(talk.npc,std::move(keys));
         }
       // the log of its quest: who said what
       if(!in.quest.empty() && !in.suppressLog && world->dialogs().quest(in.quest)!=nullptr)

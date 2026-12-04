@@ -220,19 +220,42 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
     // as the template of the hero (Humans_Master_PC_Hero.tple): Slot_Body G3_Hero_Body_Player,
     // Slot_Head G3_Head_Hero_Hero_01 (with the hair); the older G3_Hero_Head_Player only when that one is missing
     bool head = false;
-    for(const char* f:{"g3_hero_body_player.xact","g3_head_hero_hero_01.xact","g3_hero_head_player.xact"}) {
-      const bool isHead = std::string(f).find("head")!=std::string::npos;
+    // the animated head (bones of the face: it can talk) when it has all the meshes of the plain one (the hair)
+    std::string animHead;
+    {
+      auto plain = vfs.read("g3_head_hero_hero_01.xact");
+      auto anim1 = vfs.read("g3_head_hero_hero_animated_01.xact");
+      const size_t np = plain.empty() ? 0 : g3::loadActor(plain).size();
+      const size_t na = anim1.empty() ? 0 : g3::loadActor(anim1).size();
+      heroLog += "hero animated head: " + std::to_string(na) + " meshes (plain " + std::to_string(np) + ")\n";
+      if(na>0 && na>=np)
+        animHead = "g3_head_hero_hero_animated_01.xact";
+    }
+    for(std::string f:{std::string("g3_hero_body_player.xact"),animHead,std::string("g3_head_hero_hero_01.xact"),
+                       std::string("g3_hero_head_player.xact")}) {
+      if(f.empty())
+        continue;
+      const bool isHead = f.find("head")!=std::string::npos;
       if(isHead && head)
         continue;
       auto data = vfs.read(f);
       if(data.empty())
         continue;
       auto parts = g3::loadActor(data);
-      heroLog += std::string("hero part ") + f + ": " + std::to_string(parts.size()) + " meshes\n";
+      heroLog += "hero part " + f + ": " + std::to_string(parts.size()) + " meshes\n";
       if(parts.empty())
         continue;               // not readable yet: the next candidate
-      if(isHead)
+      if(isHead) {
         head = true;
+        if(f==animHead) {
+          auto ld = vfs.read("g3_head_hero_hero_animated_01_lipsync.xmot");
+          if(!ld.empty()) {
+            anim->lip = std::make_unique<g3::Motion>(g3::loadMotion(ld));
+            if(anim->lip->tracks.empty()) anim->lip.reset();
+            }
+          heroLog += std::string("hero mouth: ") + (anim->lip ? "moves" : "no lip motion") + "\n";
+          }
+        }
       const auto map = anim->skeleton.addNodes(g3::loadActorNodes(data));
       for(auto& m:parts) {
         if(m.influences.size()!=m.vertices.size())
@@ -321,6 +344,8 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
     if(weights && anim->influences.size()==vbo.size() && anim->skeleton.size()>0) {
       anim->skeleton.finish();
       anim->bind = vbo;
+      if(anim->lip)
+        anim->lipBound = anim->skeleton.bind(*anim->lip);
       for(auto& f:anim->frames) {
         f = std::make_unique<GpuMesh>();
         f->parts  = gm->parts;
@@ -863,6 +888,20 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     a.skeleton.pose(a.bound[size_t(a.cur)],tc,&a.bound[size_t(a.prev)],a.tPrev,1.f-a.fade,a.mats);
   else
     a.skeleton.pose(a.bound[size_t(a.cur)],tc,nullptr,0,0,a.mats);
+  if(a.speaking && a.lip) {
+    a.lipT += dt;
+    const auto& k = a.lipKeys;
+    size_t i = 0;
+    while(i+1<k.size() && k[i+1].first<=a.lipT) ++i;
+    if(a.lipT>k.back().first+0.15f)
+      a.speaking = false;
+    else {
+      const size_t j = std::min(i+1,k.size()-1);
+      const float span = k[j].first-k[i].first;
+      const float w    = span>1e-4f ? std::clamp((a.lipT-k[i].first)/span,0.f,1.f) : 0.f;
+      a.skeleton.overlay(a.lipBound,float(k[i].second)*0.04f,float(k[j].second)*0.04f,w,a.mats);
+      }
+    }
   g3::skin(a.bind,a.influences,a.mats,a.out);
   // where the weapon is: the slot in the hand or on the back (column vectors -> the row vectors of Mat4)
   {
@@ -1024,9 +1063,22 @@ void World::npcSpeak(size_t i, std::vector<std::pair<float,int>> keys) {
   c.lipKeys  = std::move(keys);
   c.lipT     = 0;
   c.speaking = !c.lipKeys.empty() && c.lip!=nullptr;
+  c.talkLeft = c.lipKeys.empty() ? 0.f : c.lipKeys.back().first;
   if(onLog && !c.lipKeys.empty())
     onLog("mouth of " + npcs[i].e.name + ": " + std::to_string(c.lipKeys.size()) + " poses" +
           (c.lip ? std::string() : " (its head has no bones of the face)"));
+  }
+
+void World::heroSpeak(std::vector<std::pair<float,int>> keys) {
+  if(!heroAnim)
+    return;
+  auto& a = *heroAnim;
+  a.lipKeys  = std::move(keys);
+  a.lipT     = 0;
+  a.speaking = !a.lipKeys.empty() && a.lip!=nullptr;
+  if(onLog && !a.lipKeys.empty())
+    onLog("mouth of the hero: " + std::to_string(a.lipKeys.size()) + " poses" +
+          (a.lip ? std::string() : " (no animated head)"));
   }
 
 void World::npcFace(size_t i, const Float3& at) {
@@ -1307,6 +1359,22 @@ void World::loadNpcs() {
   add("hero_stand_none_none_p0_move_stand_n_fwd_00_%_00_p0_0.xmot");
   for(auto& f:vfs.find("hero_stand_none_none_p0_ambient_ambient_n_fwd_"))
     if(f.ends_with(".xmot")) add(f);
+  npcIdleEnd = npcMotions.size();
+  // the gestures of talks (hands moving while speaking): the standing motions named for talking
+  std::string gest;
+  for(auto& f:vfs.find("hero_stand_none_none_p0_")) {
+    if(!f.ends_with(".xmot") || f.find("lipsync")!=std::string::npos)
+      continue;
+    if(f.find("dialog")==std::string::npos && f.find("talk")==std::string::npos &&
+       f.find("gesture")==std::string::npos && f.find("_sd_")==std::string::npos)
+      continue;
+    const size_t before = npcMotions.size();
+    add(f);
+    if(npcMotions.size()>before && gest.size()<600)
+      gest += " " + f;
+    }
+  if(onLog)
+    onLog("talk gestures: " + std::to_string(npcMotions.size()-npcIdleEnd) + gest);
   if(onLog)
     onLog("people: " + std::to_string(npcs.size()) + " (" + std::to_string(fromSys) + " of the story), motions " +
           std::to_string(npcMotions.size()));
@@ -1571,12 +1639,22 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     auto rnd = [&]() { c.rng = c.rng*1664525u+1013904223u; return float(c.rng>>8)/float(1u<<24); };
     const float dur = npcMotions[size_t(c.cur)]->duration;
     c.t += dt;
+    c.talkLeft = std::max(0.f,c.talkLeft-dt);
     if(c.cur==0) {
       c.t = std::fmod(c.t,std::max(dur,0.05f));
       c.wait -= dt;
-      if(c.wait<=0 && npcMotions.size()>1) {
+      const size_t gestures = npcMotions.size()-npcIdleEnd;
+      if(c.talkLeft>0.8f && gestures>0 && c.wait>0.6f)
+        c.wait = 0.2f+rnd()*0.4f;     // speaking: the hands soon
+      if(c.wait<=0 && c.talkLeft>0.8f && gestures>0) {
+        // speaking: one of the gestures of talks
+        c.cur  = int(npcIdleEnd)+int(rnd()*float(gestures))%int(gestures);
+        c.t    = 0;
+        c.wait = 0.3f+rnd()*0.8f;
+        }
+      else if(c.wait<=0 && npcIdleEnd>1) {
         // now and then something of the idle ones
-        c.cur  = 1+int(rnd()*float(npcMotions.size()-1))%int(npcMotions.size()-1);
+        c.cur  = 1+int(rnd()*float(npcIdleEnd-1))%int(npcIdleEnd-1);
         c.t    = 0;
         c.wait = 6.f+rnd()*12.f;
         }

@@ -110,6 +110,7 @@ class World {
     void           npcFace(size_t i, const Float3& at);   // the person turns to it (smoothly)
     // the person moves its mouth: (time, pose of the mouth) from the .xlip of the line; empty keys: silent
     void           npcSpeak(size_t i, std::vector<std::pair<float,int>> keys);
+    void           heroSpeak(std::vector<std::pair<float,int>> keys);
     std::string itemDescription(const g3::ItemTemplate& t) const;
     void  setLanguage(const std::string& lang) { language = lang; }
     // saved games: the items taken out of the world; setting them reloads the cells around the point
@@ -271,6 +272,12 @@ class World {
       int                                   taking = 0;      // 1 reaching down, 2 rising with it
       uint32_t                              grabs = 0;
       std::vector<int>                      idles;
+      // talking: as the people (the animated head of the hero and its lip motion)
+      std::unique_ptr<g3::Motion>           lip;
+      g3::Skeleton::Bound                   lipBound;
+      std::vector<std::pair<float,int>>     lipKeys;
+      float                                 lipT = 0;
+      bool                                  speaking = false;
       int                                   cur = -1, prev = -1;
       float                                 t = 0, tPrev = 0, fade = 1;
       float                                 idleWait = 8;
@@ -297,6 +304,7 @@ class World {
       std::vector<std::pair<float,int>>     lipKeys;
       float                                 lipT = 0;
       bool                                  speaking = false;
+      float                                 talkLeft = 0;   // seconds of its line left: gestures meanwhile
       };
     struct Npc {
       g3::NpcEntry                          e;
@@ -370,6 +378,7 @@ class World {
       bool                             loaded = false;
       };
     std::unordered_map<int64_t, Cell> cells;
+    size_t                            npcIdleEnd = 0;   // npcMotions: standing, the idle ones, then the gestures of talks
     float                             worldMapArea[4] = {};
     bool                              hasWorldMap = false;
     std::vector<Instance>             horizon;      // low detail world, drawn beyond the loaded cells
