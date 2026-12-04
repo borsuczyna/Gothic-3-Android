@@ -15,6 +15,7 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 132: Ustawienia: tryb testowy – najmocniejszy miecz paladyna (albo najmocniejszy jednoręczny) w dłoni i zbroja paladyna w plecaku; zbroi nie da się jeszcze założyć, więc w zastępstwie bohater dostaje 1/4 obrażeń.
 - Fix 131: Walka: wrogowie z bronią w prawej ręce (pierwszy przedmiot ich zestawu `TS_Weaponry_*` z szablonu, odszukany po GUID), z ruchami dwuręcznymi orków (stanie, bieg, zamach, cios); obrażenia broni dodają 1/10 do ich ciosu.
 - Fix 130: Walka, krok 1: wrogowie (stwory oraz najeźdźcy Ardei) w pobliżu biegną do bohatera i biją (zamach, cios; blok zatrzymuje); ciosy bohatera ranią ich (zachwianie), bez życia padają i leżą. Życie wroga z poziomu jego szablonu (40 + 12 × poziom), cios bohatera 10 + siła + 1/4 obrażeń broni, cios wroga 8 + poziom. Pokonany bohater wstaje z 30% życia, wrogowie odczekują chwilę. Doświadczenie za zabitych, polegli w zapisie. Wartości liczbowe są własne (gra liczy je skryptem).
 - Fix 129: Stwory tylko z encji postaci (`gCNPC_PS`), z plikiem ciała za blokiem `eCVisualAnimation_PS` – przedmioty świata (szkatuły, kielichy) dawały fałszywe krwiopijce.

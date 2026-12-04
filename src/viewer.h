@@ -190,7 +190,9 @@ class Viewer final : public Tempest::Window {
       int music   = 1;   // music of the menu on/off
       int ui      = 1;   // size of the controls: 0 small, 1 medium, 2 large, 3 very large
       int speed   = 1;   // fast-forward: 0 x1.5, 1 x2, 2 x2.5, 3 x3
+      int test    = 0;   // test mode: a strong sword and paladin armour, a quarter of the damage taken
       } settings;
+    void                     testKit();
     std::unique_ptr<Tempest::SoundDevice> sound;
     Tempest::SoundEffect     music;
     bool                     musicTried = false;

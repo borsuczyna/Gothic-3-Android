@@ -1232,6 +1232,19 @@ const g3::ItemTemplate* World::itemByName(const std::string& name) const {
   return nullptr;
   }
 
+const g3::ItemTemplate* World::findItem(std::initializer_list<const char*> words, bool weapon) const {
+  const g3::ItemTemplate* best = nullptr;
+  auto scan = [&](const g3::ItemTemplate& t) {
+    if(t.mesh.empty() || (weapon && t.damage<=0)) return;
+    const std::string n = g3::lowerName(t.name);
+    for(auto w:words) if(n.find(w)==std::string::npos) return;
+    if(best==nullptr || t.damage>best->damage || (t.damage==best->damage && t.gold>best->gold)) best = &t;
+    };
+  for(auto& [k,t]:itemsByGuid) scan(t);
+  for(auto& [k,t]:itemsByMesh) scan(t);
+  return best;
+  }
+
 bool World::heroAttack() {
   if(!heroAnim || heroAnim->stance!=1 || heroAnim->atkHit[0]<0 || heroAnim->drawing!=0 || heroAnim->taking!=0)
     return false;

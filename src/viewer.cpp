@@ -554,7 +554,8 @@ void Viewer::render() {
         if(auto* t = world->itemByName(weapon)) wd = t->damage;
       world->heroBlow = 10.f+float(attr.str)+float(wd)/4.f;
       world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog) ? dt : 0.f,frame);
-      if(const float hurt = world->takeHeroDamage(); hurt>0.f) {
+      if(float hurt = world->takeHeroDamage(); hurt>0.f) {
+        if(settings.test) hurt *= 0.25f;       // the paladin armour of the test mode
         stats.hp = std::max(0.f,stats.hp-hurt);
         if(stats.hp<=0.f) {
           // beaten: the enemies leave him a moment; he comes to with a little life
@@ -1043,6 +1044,7 @@ void Viewer::setSettingsFile(const std::string& file) {
     if(k=="music")   settings.music   = std::clamp(v,0,1);
     if(k=="ui")      settings.ui      = std::clamp(v,0,3);
     if(k=="speed")   settings.speed   = std::clamp(v,0,3);
+    if(k=="test")    settings.test    = std::clamp(v,0,1);
     // place<i>=x y scale (layout of the controls), quick<i>=template (the quick bar)
     if(k.rfind("place",0)==0) {
       int i = std::atoi(k.c_str()+5);
@@ -1073,6 +1075,7 @@ void Viewer::saveSettings() const {
       << "music="   << settings.music   << "\n"
       << "ui="      << settings.ui      << "\n"
       << "speed="   << settings.speed   << "\n"
+      << "test="    << settings.test    << "\n"
       << "layout=2\n";
   for(int i=0; i<kPlaces; ++i)
     if(places[size_t(i)].x>=0 || places[size_t(i)].scale!=1.f)
@@ -1108,7 +1111,7 @@ void Viewer::orbitCamera(float dt) {
 namespace {
 enum MenuAction {
   ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack, ActSaveMenu, ActLoadMenu,
-  ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi, ActSpeed
+  ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi, ActSpeed, ActTest
   };
 }
 
@@ -1259,6 +1262,7 @@ void Viewer::menuAction(int a) {
     case ActMusic:    settings.music   = (settings.music+1)%2;   saveSettings(); break;
     case ActUi:       settings.ui      = (settings.ui+1)%4;      saveSettings(); break;
     case ActSpeed:    settings.speed   = (settings.speed+1)%4;   saveSettings(); break;
+    case ActTest:     settings.test    = 1-settings.test; saveSettings(); if(settings.test && started) testKit(); break;
     }
   }
 
@@ -1929,7 +1933,35 @@ void Viewer::resetGame() {
     world->setHeroWeapon("");
     if(auto* t = world->itemByName("It_1H_Sword_01"))
       inventory.push_back({*t,world->itemTitle(*t),1});
+    if(settings.test)
+      testKit();
     }
+  }
+
+// Test mode: the strongest paladin sword (else the strongest one-handed one) in the hand, a paladin armour in the
+// pack (armour is not worn yet: a quarter of the damage stands for it)
+void Viewer::testKit() {
+  if(world==nullptr)
+    return;
+  auto add = [&](const g3::ItemTemplate* t) {
+    if(t==nullptr) return std::string();
+    bool have = false;
+    for(auto& e:inventory) if(e.tmpl.name==t->name) have = true;
+    if(!have) inventory.push_back({*t,world->itemTitle(*t),1});
+    return t->name;
+    };
+  const g3::ItemTemplate* sword = world->findItem({"it_1h_","paladin"},true);
+  if(sword==nullptr) sword = world->findItem({"it_1h_"},true);
+  const std::string s = add(sword);
+  const g3::ItemTemplate* armour = world->findItem({"armor","paladin"},false);
+  add(armour);
+  if(!s.empty())
+    equipWeapon(s);
+  toast = "Tryb testowy: " + (sword ? world->itemTitle(*sword) + " (" + std::to_string(sword->damage) + ")" : std::string("brak miecza")) +
+          (armour ? ", " + world->itemTitle(*armour) : std::string());
+  toastUntil = Application::tickCount()+4000;
+  if(world->onLog)
+    world->onLog("test kit: " + (sword ? sword->name : std::string("-")) + ", " + (armour ? armour->name : std::string("-")));
   }
 
 bool Viewer::loadGame(int i) {
@@ -3105,7 +3137,8 @@ void Viewer::paintMenu(Painter& p) {
       item(std::string("Czułość kamery: ")+look[settings.look],y,ActLook); y += dy;
       item(std::string("Muzyka: ")+(settings.music ? "włączona" : "wyłączona"),y,ActMusic); y += dy;
       item(std::string("Przyciski: ")+uiSize[settings.ui],y,ActUi); y += dy;
-      item(std::string("Przewijanie: ")+speeds[settings.speed],y,ActSpeed); y += dy*1.3f;
+      item(std::string("Przewijanie: ")+speeds[settings.speed],y,ActSpeed); y += dy;
+      item(std::string("Tryb testowy: ")+(settings.test ? "włączony" : "wyłączony"),y,ActTest); y += dy*1.3f;
       item("Wróć",y,ActBack);
       break;
       }

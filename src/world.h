@@ -132,6 +132,8 @@ class World {
     const std::unordered_set<uint64_t>& takenItems() const { return taken; }
     void  setTakenItems(const std::unordered_set<uint64_t>& t);   // the cells load again (update / loading screen)
     const g3::ItemTemplate* itemByName(const std::string& name) const;
+    // the template whose name contains all the words (lower case), with a model; the most damage first
+    const g3::ItemTemplate* findItem(std::initializer_list<const char*> words, bool weapon) const;
     // the corners of the world shown by the map of the world (It_Map_World, gCMap_PS): x,z top left, x,z bottom right
     bool worldMap(float area[4]) const;
     // draws the model of an item filling a square target (its picture in the inventory), turned by yaw
