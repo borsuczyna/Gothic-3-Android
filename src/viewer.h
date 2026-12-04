@@ -141,6 +141,10 @@ class Viewer final : public Tempest::Window {
     float    heroYaw   = 0;
     float    heroSpeed = 0;           // cm/s over the ground, smoothed (the motions of the hero follow it)
     bool     heroSprint = false;
+    int      heroDir    = 0;          // 0 forward, 1 back, 2 left, 3 right (relative to where he looks)
+    int      heroTurn   = 0;          // turning on the spot: -1 left, 1 right
+    bool     heroJumped = false;
+    bool     turning    = false;
     float    fallSpeed = 0;       // > 0: down
     bool     onGround  = false;
     bool     runToggle = false;   // the run button

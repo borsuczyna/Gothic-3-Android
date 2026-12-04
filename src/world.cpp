@@ -323,7 +323,7 @@ void World::loadHeroMotions() {
   if(!heroAnim)
     return;
   auto& a = *heroAnim;
-  auto add = [&](const std::string& file, float speed) -> int {
+  auto add = [&](const std::string& file, float speed, bool once) -> int {
     auto data = vfs.read(file);
     if(data.empty())
       return -1;
@@ -335,24 +335,35 @@ void World::loadHeroMotions() {
     a.bound.push_back(a.skeleton.bind(*m));
     a.motions.push_back(std::move(m));
     a.speed.push_back(speed);
+    a.once.push_back(once ? 1 : 0);
     return int(a.motions.size())-1;
     };
   const std::string base = "hero_stand_none_none_p0_";
-  a.stand  = add(base+"move_stand_n_fwd_00_%_00_p0_0.xmot",0);
-  a.walk   = add(base+"move_walk_n_fwd_00_%_00_p0_160.xmot",160);
-  a.run    = add(base+"move_run_n_fwd_00_%_00_p0_400.xmot",400);
-  a.sprint = add(base+"move_sprint_n_fwd_00_%_00_p0_600.xmot",600);
+  const char* dirs[4] = {"fwd","back","left","right"};
+  a.stand  = add(base+"move_stand_n_fwd_00_%_00_p0_0.xmot",0,false);
+  for(int d=0; d<4; ++d) {
+    a.walk[d] = add(base+"move_walk_n_"+dirs[d]+"_00_%_00_p0_160.xmot",160,false);
+    a.run[d]  = add(base+"move_run_n_"+dirs[d]+"_00_%_00_p0_"+(d>=2 ? "300" : "400")+".xmot",d>=2 ? 300.f : 400.f,false);
+    }
+  a.sprint  = add(base+"move_sprint_n_fwd_00_%_00_p0_600.xmot",600,false);
+  a.turn[0] = add(base+"move_turn90_n_left_00_%_00_p0_0.xmot",0,false);
+  a.turn[1] = add(base+"move_turn90_n_right_00_%_00_p0_0.xmot",0,false);
+  a.jump    = add(base+"jump_stand_n_fwd_00_%_00_p0_0.xmot",0,true);
+  a.fall    = add(base+"fall_loop_n_fwd_00_%_00_p0_0.xmot",0,false);
+  a.land    = add(base+"fall_end_n_fwd_00_%_00_p0_0.xmot",0,true);
   // the idle motions of standing (scratching, stretching...): Ambient_Ambient_N_Fwd_00.._10
   for(auto& f:vfs.find(base+"ambient_ambient_n_fwd_"))
     if(f.ends_with(".xmot")) {
-      const int i = add(f,0);
+      const int i = add(f,0,true);
       if(i>=0)
         a.idles.push_back(i);
       }
-  heroLog += "hero motions: stand " + std::to_string(a.stand>=0) + ", walk " + std::to_string(a.walk>=0) +
-             ", run " + std::to_string(a.run>=0) + ", sprint " + std::to_string(a.sprint>=0) +
-             ", idle " + std::to_string(a.idles.size()) + "\n";
-  if(a.stand<0 && a.walk<0)
+  auto has = [](int i) { return std::to_string(i>=0 ? 1 : 0); };
+  heroLog += "hero motions: stand " + has(a.stand) + ", walk " + has(a.walk[0]) + has(a.walk[1]) + has(a.walk[2]) +
+             has(a.walk[3]) + ", run " + has(a.run[0]) + has(a.run[1]) + has(a.run[2]) + has(a.run[3]) +
+             ", sprint " + has(a.sprint) + ", turn " + has(a.turn[0]) + has(a.turn[1]) + ", jump " + has(a.jump) +
+             ", fall " + has(a.fall) + ", land " + has(a.land) + ", idle " + std::to_string(a.idles.size()) + "\n";
+  if(a.stand<0 && a.walk[0]<0)
     heroAnim.reset();     // nothing to play: the bind pose
   }
 
@@ -362,49 +373,74 @@ const World::GpuMesh* World::heroDraw() const {
   return heroMesh.get();
   }
 
-void World::animateHero(float dt, float speed, bool sprint, uint8_t frame) {
+void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   if(!heroAnim || !heroVisible)
     return;
   auto& a = *heroAnim;
   dt = std::clamp(dt,0.f,0.1f);
-  auto rnd = [&]() { a.rng = a.rng*1664525u+1013904223u; return float(a.rng>>8)/float(1u<<24); };
+  auto rnd  = [&]() { a.rng = a.rng*1664525u+1013904223u; return float(a.rng>>8)/float(1u<<24); };
+  auto dur  = [&](int m) { return a.motions[size_t(m)]->duration; };
+  auto done = [&]() { return a.cur>=0 && a.t>=dur(a.cur); };
+  auto pick = [](int m, int fallback) { return m>=0 ? m : fallback; };
 
-  // which motion: the one made for the speed nearest to the hero's
-  int want = a.stand;
-  if(speed>20.f) {
-    if(sprint && a.sprint>=0)
-      want = a.sprint;
-    else if(speed<250.f && a.walk>=0)
-      want = a.walk;
-    else if(a.run>=0)
-      want = a.run;
-    else
-      want = a.walk;
-    }
-  const bool idling = a.cur>=0 && std::find(a.idles.begin(),a.idles.end(),a.cur)!=a.idles.end();
-  if(want==a.stand && idling) {
-    // an idle motion plays to its end, then back to standing
-    if(a.t>=a.motions[size_t(a.cur)]->duration)
-      want = a.stand;
+  int  want    = -1;
+  bool restart = false;
+  if(st.air) {
+    a.airTime += dt;
+    if(st.jumped && a.jump>=0) {
+      want    = a.jump;
+      restart = true;
+      }
+    else if(a.cur==a.jump && !done())
+      want = a.jump;
+    else if(a.airTime>0.25f)
+      want = pick(a.fall,a.cur);
     else
       want = a.cur;
     }
-  else if(want==a.stand && a.cur==a.stand && !a.idles.empty()) {
-    a.idleWait -= dt;
-    if(a.idleWait<=0) {
-      want       = a.idles[size_t(rnd()*float(a.idles.size()))%a.idles.size()];
-      a.idleWait = 8.f + rnd()*10.f;
+  else {
+    const bool landed = a.airTime>0.5f;
+    a.airTime = 0;
+    if(st.speed>20.f) {
+      // moving: the motion made for his way and speed
+      const int d = std::clamp(st.dir,0,3);
+      if(d==0 && st.sprint && a.sprint>=0)
+        want = a.sprint;
+      else if(st.speed<(d>=2 ? 200.f : 250.f) && a.walk[d]>=0)
+        want = a.walk[d];
+      else
+        want = pick(a.run[d],pick(a.run[0],a.walk[0]));
+      }
+    else if(landed && a.land>=0) {
+      want    = a.land;
+      restart = true;
+      }
+    else if(a.cur>=0 && a.once[size_t(a.cur)] && a.cur!=a.jump && !done())
+      want = a.cur;           // the landing or an idle motion plays to its end
+    else if(st.turn!=0 && a.turn[st.turn>0 ? 1 : 0]>=0)
+      want = a.turn[st.turn>0 ? 1 : 0];
+    else {
+      want = a.stand;
+      if(a.cur==a.stand && !a.idles.empty()) {
+        a.idleWait -= dt;
+        if(a.idleWait<=0) {
+          want       = a.idles[size_t(rnd()*float(a.idles.size()))%a.idles.size()];
+          a.idleWait = 8.f + rnd()*10.f;
+          }
+        }
       }
     }
   if(want<0)
+    want = a.stand>=0 ? a.stand : a.walk[0];
+  if(want<0)
     return;
-  if(want!=a.cur) {
-    // cross-fade from the motion playing now; walk and run keep the phase of the steps
+  if(want!=a.cur || restart) {
+    // cross-fade from the motion playing now; the gaits keep the phase of the steps
     const bool gait = a.cur>=0 && a.speed[size_t(a.cur)]>0 && a.speed[size_t(want)]>0;
     a.prev  = a.cur;
     a.tPrev = a.t;
     a.fade  = a.cur>=0 ? 0.f : 1.f;
-    a.t     = gait ? a.t/a.motions[size_t(a.cur)]->duration*a.motions[size_t(want)]->duration : 0.f;
+    a.t     = gait ? a.t/dur(a.cur)*dur(want) : 0.f;
     a.cur   = want;
     if(want==a.stand)
       a.idleWait = std::max(a.idleWait,4.f);
@@ -412,24 +448,23 @@ void World::animateHero(float dt, float speed, bool sprint, uint8_t frame) {
 
   // the steps follow the speed: feet do not slide
   const float ms   = a.speed[size_t(a.cur)];
-  const float rate = ms>0 ? std::clamp(speed/ms,0.5f,1.6f) : 1.f;
-  const float dur  = a.motions[size_t(a.cur)]->duration;
+  const float rate = ms>0 ? std::clamp(st.speed/ms,0.5f,1.6f) : 1.f;
   a.t += dt*rate;
-  const bool loop = !(std::find(a.idles.begin(),a.idles.end(),a.cur)!=a.idles.end());
-  if(loop && dur>0)
-    a.t = std::fmod(a.t,dur);
+  if(!a.once[size_t(a.cur)] && dur(a.cur)>0)
+    a.t = std::fmod(a.t,dur(a.cur));
   if(a.prev>=0) {
-    const float pd = a.motions[size_t(a.prev)]->duration;
     a.tPrev += dt*rate;
-    if(pd>0)
-      a.tPrev = std::fmod(a.tPrev,pd);
+    if(!a.once[size_t(a.prev)] && dur(a.prev)>0)
+      a.tPrev = std::fmod(a.tPrev,dur(a.prev));
+    a.tPrev = std::min(a.tPrev,dur(a.prev));
     }
-  a.fade = std::min(1.f,a.fade+dt/0.25f);
+  a.fade = std::min(1.f,a.fade+dt/0.2f);
 
+  const float tc = std::min(a.t,dur(a.cur));
   if(a.prev>=0 && a.fade<1.f)
-    a.skeleton.pose(a.bound[size_t(a.cur)],std::min(a.t,dur),&a.bound[size_t(a.prev)],a.tPrev,1.f-a.fade,a.mats);
+    a.skeleton.pose(a.bound[size_t(a.cur)],tc,&a.bound[size_t(a.prev)],a.tPrev,1.f-a.fade,a.mats);
   else
-    a.skeleton.pose(a.bound[size_t(a.cur)],std::min(a.t,dur),nullptr,0,0,a.mats);
+    a.skeleton.pose(a.bound[size_t(a.cur)],tc,nullptr,0,0,a.mats);
   g3::skin(a.bind,a.influences,a.mats,a.out);
 
   auto& f = a.frames[frame%a.frames.size()];

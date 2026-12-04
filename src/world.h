@@ -88,9 +88,18 @@ class World {
 
     // The hero (a stand-in figure until the character models are read): feet position and direction
     void setHero(bool visible, const Float3& feet, float yaw);
-    // Plays the motions of the hero (stand, walk, run, sprint, now and then an idle one) for his speed in cm/s
+    // What the hero does, for his motions
+    struct HeroState {
+      float speed  = 0;        // cm/s over the ground
+      int   dir    = 0;        // the way he moves relative to where he looks: 0 forward, 1 back, 2 left, 3 right
+      bool  sprint = false;
+      bool  air    = false;    // not on the ground
+      bool  jumped = false;    // jumped in this frame
+      int   turn   = 0;        // turning on the spot: -1 left, 1 right
+      };
+    // Plays the motions of the hero (stand, walk, run, sprint, turn, jump, fall, now and then an idle one)
     // and skins his meshes into the vertex buffer of this frame in flight.
-    void animateHero(float dt, float speed, bool sprint, uint8_t frame);
+    void animateHero(float dt, const HeroState& st, uint8_t frame);
 
   private:
     struct Part {
@@ -138,7 +147,11 @@ class World {
       std::vector<std::unique_ptr<g3::Motion>> motions;
       std::vector<g3::Skeleton::Bound>      bound;
       std::vector<float>                    speed;        // cm/s the motion was made for (0: in place)
-      int                                   stand = -1, walk = -1, run = -1, sprint = -1;
+      int                                   stand = -1, sprint = -1, jump = -1, fall = -1, land = -1;
+      int                                   walk[4] = {-1,-1,-1,-1}, run[4] = {-1,-1,-1,-1};  // fwd back left right
+      int                                   turn[2] = {-1,-1};                               // left right
+      std::vector<char>                     once;         // per motion: played once, not looped
+      float                                 airTime = 0;
       std::vector<int>                      idles;
       int                                   cur = -1, prev = -1;
       float                                 t = 0, tPrev = 0, fade = 1;

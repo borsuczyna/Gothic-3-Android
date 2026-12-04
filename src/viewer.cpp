@@ -239,11 +239,18 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
   float  len = dir.length();
   if(len>1.f) { dir = dir*(1.f/len); len = 1.f; }
   const Float3 before = heroPos;
-  heroSprint = run;
+  // the hero looks where the camera looks (as in the game): the stick moves him forward, back or aside
+  auto wrap = [](float a) { while(a>3.14159265f) a -= 6.2831853f; while(a<-3.14159265f) a += 6.2831853f; return a; };
+  const float toCam = wrap(yaw-heroYaw);
+  heroDir    = std::fabs(mz)>=std::fabs(mx) ? (mz>=0 ? 0 : 1) : (mx>0 ? 3 : 2);
+  heroSprint = run && heroDir==0;
+  heroTurn   = 0;
   if(placed && len>0.05f) {
-    heroYaw = std::atan2(dir.x,dir.z);
+    heroYaw = wrap(heroYaw + std::clamp(toCam,-10.f*dt,10.f*dt));
     Float3       n    = dir*(1.f/len);
-    const float  step = (run ? kRunSpeed : kWalkSpeed)*len*dt;
+    // back and aside slower, like the motions of the game (back 400, aside 300); sprint only forward
+    const float  top  = heroDir==0 ? (heroSprint ? kRunSpeed : kWalkSpeed) : (heroDir==1 ? kWalkSpeed : 300.f);
+    const float  step = top*len*dt;
     // walls: rays at the height of the knees and of the chest; only steep surfaces stop the hero (slopes and
     // stairs are walked on), and he slides along them. Surfaces he already stands in (t ~ 0) do not hold him.
     auto wall = [&](const Float3& d, Float3& wn) {
@@ -288,9 +295,11 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
   if(placed) {
     float g = 0;
     const bool hasGround = world->groundHeight(heroPos.x,heroPos.z,heroPos.y+kStepHeight,g);
+    heroJumped = false;
     if(jumpReq && onGround) {
-      fallSpeed = -kJumpSpeed;
-      onGround  = false;
+      fallSpeed  = -kJumpSpeed;
+      onGround   = false;
+      heroJumped = true;
       }
     jumpReq = false;
     if(onGround && hasGround && g>=heroPos.y-40.f) {
@@ -311,6 +320,20 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       }
     }
 
+  // standing: he turns after the camera once it looks well aside, with the motion of turning
+  if(placed && len<=0.05f) {
+    if(std::fabs(toCam)>0.9f)
+      turning = true;
+    if(turning) {
+      const float st = std::clamp(toCam,-2.5f*dt,2.5f*dt);
+      heroYaw  = wrap(heroYaw+st);
+      heroTurn = toCam>0 ? 1 : -1;
+      if(std::fabs(toCam)<0.05f)
+        turning = false;
+      }
+    }
+  else
+    turning = false;
   // how fast he really went (walls stop him): the motions follow it
   {
     const float dx = heroPos.x-before.x, dz = heroPos.z-before.z;
@@ -403,7 +426,17 @@ void Viewer::render() {
     auto& cmd   = commands[frame];
     fence.wait();
     if(world!=nullptr && walk && screen==Screen::Game)
-      world->animateHero(dt,heroSpeed,heroSprint,frame);
+      {
+      World::HeroState st;
+      st.speed  = heroSpeed;
+      st.dir    = heroDir;
+      st.sprint = heroSprint;
+      st.air    = !onGround;
+      st.jumped = heroJumped;
+      st.turn   = heroTurn;
+      heroJumped = false;
+      world->animateHero(dt,st,frame);
+      }
 
     const float aspect = float(std::max(1,w()))/float(std::max(1,h()));
     Mat4 view = Mat4::lookTo(camPos,forward(),Float3{0,1,0});

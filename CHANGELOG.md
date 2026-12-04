@@ -10,6 +10,8 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 65: Bohater patrzy tam, gdzie kamera: drążek w tył to cofanie się, w bok to krok w bok (animacje chodu i biegu w tył i na boki); stojąc obraca się za kamerą z animacją obrotu.
+- Fix 66: Skok, spadanie i lądowanie z animacjami gry.
 - Fix 63: Bohater ma szkielet i animacje z plików gry: stanie, chód, bieg, sprint (z płynnym przejściem), a po kilku sekundach stania losowe animacje bezczynności; tempo kroków idzie za prędkością.
 - Fix 64: Prędkości bohatera jak w grze: 400 cm/s (bieg), 600 cm/s (sprint); delikatne wychylenie drążka to chód.
 - Fix 62: Tęczówki bohatera na środku oka (w pozie spoczynkowej oczy patrzyły w bok).
