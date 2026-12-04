@@ -123,6 +123,9 @@ class Viewer final : public Tempest::Window {
     std::string              toast;
     uint64_t                 toastUntil = 0;
     void                     takeFocused();
+    void                     takeItem(const World::Focus& what);
+    World::Focus             takeWhat;          // being taken: leaves the world when his hand reaches it
+    uint32_t                 takeGrab = 0;
     float                    uiScale() const { return 0.7f+0.15f*float(settings.ui); }
     void                     paintHud(Tempest::Painter& p);
     void                     paintInventory(Tempest::Painter& p);

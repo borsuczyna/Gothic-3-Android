@@ -88,6 +88,7 @@ class World {
       int64_t     cell  = 0;
       size_t      item  = 0;
       std::string title;          // its name in the language of the game
+      Float3      pos;
       };
     Focus focusItem(const Float3& feet, const Float3& dir) const;
     // takes it out of the world; false when it is no more there
@@ -135,6 +136,11 @@ class World {
     // Plays the motions of the hero (stand, walk, run, sprint, turn, jump, fall, now and then an idle one)
     // and skins his meshes into the vertex buffer of this frame in flight.
     void animateHero(float dt, const HeroState& st, uint8_t frame);
+    // the hero bends down and takes something: false when the motions are missing (take at once then)
+    bool startHeroTake();
+    bool heroBusy() const { return heroAnim && heroAnim->taking!=0; }
+    // grows by one when his hand reaches the item (the moment it leaves the world)
+    uint32_t heroGrabs() const { return heroAnim ? heroAnim->grabs : 0; }
 
   private:
     struct Part {
@@ -193,6 +199,9 @@ class World {
       uint32_t                              steps = 0;
       int                                   stepGait = 0;
       float                                 airTime = 0;
+      int                                   takeBegin = -1, takeEnd = -1;
+      int                                   taking = 0;      // 1 reaching down, 2 rising with it
+      uint32_t                              grabs = 0;
       std::vector<int>                      idles;
       int                                   cur = -1, prev = -1;
       float                                 t = 0, tPrev = 0, fade = 1;

@@ -353,6 +353,8 @@ void World::loadHeroMotions() {
   a.jump    = add(base+"jump_stand_n_fwd_00_%_00_p0_0.xmot",0,true);
   a.fall    = add(base+"fall_loop_n_fwd_00_%_00_p0_0.xmot",0,false);
   a.land    = add(base+"fall_end_n_fwd_00_%_00_p0_0.xmot",0,true);
+  a.takeBegin = add(base+"take_begin_n_fwd_00_%_00_p0_0.xmot",0,true);
+  a.takeEnd   = add(base+"take_end_n_fwd_00_%_00_p0_0.xmot",0,true);
   // the moments a foot is set down in the gaits (for the steps): where a foot is lowest, once per foot and cycle
   {
     const int feet[2] = {a.skeleton.find("Hero_Left_Foot_Foot_1"),a.skeleton.find("Hero_Right_Foot_Foot_1")};
@@ -391,9 +393,17 @@ void World::loadHeroMotions() {
   heroLog += "hero motions: stand " + has(a.stand) + ", walk " + has(a.walk[0]) + has(a.walk[1]) + has(a.walk[2]) +
              has(a.walk[3]) + ", run " + has(a.run[0]) + has(a.run[1]) + has(a.run[2]) + has(a.run[3]) +
              ", sprint " + has(a.sprint) + ", turn " + has(a.turn[0]) + has(a.turn[1]) + ", jump " + has(a.jump) +
-             ", fall " + has(a.fall) + ", land " + has(a.land) + ", idle " + std::to_string(a.idles.size()) + "\n";
+             ", fall " + has(a.fall) + ", land " + has(a.land) + ", take " + has(a.takeBegin) + has(a.takeEnd) + ", idle " + std::to_string(a.idles.size()) + "\n";
   if(a.stand<0 && a.walk[0]<0)
     heroAnim.reset();     // nothing to play: the bind pose
+  }
+
+bool World::startHeroTake() {
+  if(!heroAnim || heroAnim->takeBegin<0 || heroAnim->takeEnd<0)
+    return false;
+  if(heroAnim->taking==0)
+    heroAnim->taking = 1;
+  return true;
   }
 
 const World::GpuMesh* World::heroDraw() const {
@@ -414,7 +424,29 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
 
   int  want    = -1;
   bool restart = false;
-  if(st.air) {
+  if(a.taking!=0 && !st.air) {
+    // taking: down to the item, the hand closes on it, up again
+    if(a.taking==1 && a.cur==a.takeBegin && done()) {
+      ++a.grabs;
+      a.taking = 2;
+      want     = a.takeEnd;
+      restart  = true;
+      }
+    else if(a.taking==2 && a.cur==a.takeEnd && done()) {
+      a.taking = 0;
+      want     = a.stand;
+      }
+    else if(a.taking==1 && a.cur!=a.takeBegin) {
+      want    = a.takeBegin;
+      restart = true;
+      }
+    else
+      want = a.cur;
+    }
+  else if(st.air) {
+    if(a.taking==1)
+      ++a.grabs;              // jumped away: he takes it anyway
+    a.taking = 0;
     a.airTime += dt;
     if(st.jumped && a.jump>=0) {
       want    = a.jump;
@@ -653,6 +685,7 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
         f.cell  = k;
         f.item  = i;
         f.title = itemTitle(*it.tmpl);
+        f.pos   = it.pos;
         }
       }
     }

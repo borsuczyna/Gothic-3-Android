@@ -256,6 +256,11 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
   Float3 dir = flat*mz + right*mx;
   float  len = dir.length();
   if(len>1.f) { dir = dir*(1.f/len); len = 1.f; }
+  if(world->heroBusy()) {
+    // bent down for an item: he stands
+    mx = mz = 0;
+    run = false;
+    }
   const Float3 before = heroPos;
   // the hero looks where the camera looks (as in the game): the stick moves him forward, back or aside
   auto wrap = [](float a) { while(a>3.14159265f) a -= 6.2831853f; while(a<-3.14159265f) a += 6.2831853f; return a; };
@@ -381,7 +386,14 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     dist = std::max(40.f,t-20.f);
   camPos = target - f*dist;
   world->setHero(true,heroPos,heroYaw);
-  focus = placed ? world->focusItem(heroPos,Float3{std::sin(heroYaw),0,std::cos(heroYaw)}) : World::Focus{};
+  if(takeWhat.valid && world->heroGrabs()!=takeGrab) {
+    takeItem(takeWhat);
+    takeWhat = World::Focus{};
+    }
+  if(world->heroBusy())
+    focus = World::Focus{};
+  else
+    focus = placed ? world->focusItem(heroPos,Float3{std::sin(heroYaw),0,std::cos(heroYaw)}) : World::Focus{};
   }
 
 void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
@@ -702,8 +714,15 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       } else if(t.button==BtnTime) {
       // held: the time runs fast (see render)
       } else if(t.button==BtnAction) {
-      if(walk && focus.valid)
-        takeFocused();
+      if(walk && focus.valid && !world->heroBusy()) {
+        // turns to it and bends down; it leaves the world when his hand reaches it
+        heroYaw  = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
+        takeWhat = focus;
+        if(world->startHeroTake())
+          takeGrab = world->heroGrabs();
+        else
+          takeFocused();
+        }
       } else if(t.button==BtnPause) {
       screen = Screen::Pause;
       for(auto& tt:touches) tt = Touch{};
@@ -882,8 +901,12 @@ void Viewer::menuAction(int a) {
   }
 
 void Viewer::takeFocused() {
+  takeItem(focus);
+  }
+
+void Viewer::takeItem(const World::Focus& what) {
   g3::ItemTemplate it;
-  if(world==nullptr || !world->takeItem(focus,it))
+  if(world==nullptr || !world->takeItem(what,it))
     return;
   const std::string title = world->itemTitle(it);
   const std::string ln = g3::lowerName(it.name);
