@@ -88,7 +88,8 @@ class Viewer final : public Tempest::Window {
     void drawControls(Tempest::Encoder<Tempest::CommandBuffer>& enc);
 
     // touch controls (as in OpenGothic): a stick at the bottom left, buttons at the bottom right
-    enum Button { BtnNone=-1, BtnJump=0, BtnRun=1, BtnMode=2, BtnTime=3, BtnPause=4, BtnAction=5, BtnCount=6 };
+    enum Button { BtnNone=-1, BtnJump=0, BtnRun=1, BtnMode=2, BtnTime=3, BtnPause=4, BtnAction=5, BtnSprint=6, BtnBag=7,
+                  BtnCount=8 };   // BtnRun: walk slowly (toggle), BtnSprint: held
 
     // menus: the main menu at the start (the world turns slowly behind it), the pause menu, the options
     enum class Screen { Main, Game, Pause, Options, About, Inventory };
@@ -130,7 +131,9 @@ class Viewer final : public Tempest::Window {
     void                     paintHud(Tempest::Painter& p);
     void                     paintInventory(Tempest::Painter& p);
     void                     renderThumbnails(Tempest::Encoder<Tempest::CommandBuffer>& enc);
-    std::array<float,4>      bagRect = {0,0,0,0};       // the button of the inventory in the game
+    std::unordered_map<std::string,Tempest::Texture2d> icons;   // pictures of the buttons (assets/icons)
+    const Tempest::Texture2d* icon(const std::string& name);
+    bool                     buttonShown(int b) const;
     int                      invTab  = 0;               // 0 all, then the categories
     int                      invSel  = -1;              // selected entry of the inventory
     float                    invScroll = 0;

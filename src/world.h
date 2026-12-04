@@ -89,6 +89,7 @@ class World {
       size_t      item  = 0;
       std::string title;          // its name in the language of the game
       Float3      pos;
+      bool        talk = false;   // a person (talking), not an item
       };
     Focus focusItem(const Float3& feet, const Float3& dir) const;
     // takes it out of the world; false when it is no more there

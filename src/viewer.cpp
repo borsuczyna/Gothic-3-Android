@@ -13,6 +13,9 @@
 #include <Tempest/SystemApi>
 #include <Tempest/Utf8Iterator>
 #include <Tempest/MemReader>
+#include <Tempest/Pixmap>
+
+#include "appicons.h"
 
 #include "shader.h"
 
@@ -203,11 +206,15 @@ void Viewer::tick(float dt) {
     }
 
   if(walk) {
-    tickWalk(dt,mx,mz,runToggle || keys[6] || overshoot);
+    bool sprintHeld = false;
+    for(auto& t:touches)
+      sprintHeld |= (t.active && t.button==BtnSprint);
+    tickWalk(dt,mx,mz,sprintHeld || keys[6] || overshoot);
     return;
     }
-  if(runToggle)
-    speed *= 4.f;
+  for(auto& t:touches)
+    if(t.active && t.button==BtnSprint)
+      speed *= 4.f;
   Float3 move = f*mz + right*mx + Float3{0,1,0}*my;
   camPos = camPos + move*(speed*dt);
   }
@@ -273,7 +280,9 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     heroYaw = wrap(heroYaw + std::clamp(toCam,-10.f*dt,10.f*dt));
     Float3       n    = dir*(1.f/len);
     // back and aside slower, like the motions of the game (back 400, aside 300); sprint only forward
-    const float  top  = heroDir==0 ? (heroSprint ? kRunSpeed : kWalkSpeed) : (heroDir==1 ? kWalkSpeed : 300.f);
+    float        top  = heroDir==0 ? (heroSprint ? kRunSpeed : kWalkSpeed) : (heroDir==1 ? kWalkSpeed : 300.f);
+    if(runToggle && !heroSprint)
+      top = 160.f;     // walking slowly: the speed of the walk motions
     const float  step = top*len*dt;
     // walls: rays at the height of the knees and of the chest; only steep surfaces stop the hero (slopes and
     // stairs are walked on), and he slides along them. Surfaces he already stands in (t ~ 0) do not hold him.
@@ -595,18 +604,48 @@ Float3 Viewer::buttonPos(int b) const {
   const float r = float(std::min(w(),h()))*0.075f*uiScale();
   const float W = float(w()), H = float(h());
   switch(b) {
-    case BtnJump: return { W-r*1.7f, H-r*1.7f, r };
-    case BtnRun:  return { W-r*1.7f, H-r*4.4f, r };
-    case BtnMode: return { W-r*4.4f, H-r*1.7f, r };
-    case BtnTime: return { W-r*4.4f, H-r*4.4f, r };
-    case BtnPause: return { W-r*3.2f, r*1.7f, r*0.8f };
-    case BtnAction: return { W-r*1.7f, H-r*7.1f, r };   // take, talk (as in OpenGothic): above the run
+    // at the thumb: jump, action (take, talk), sprint (held), walk slowly (toggle)
+    case BtnJump:   return { W-r*1.7f, H-r*1.7f, r };
+    case BtnAction: return { W-r*4.4f, H-r*1.7f, r };
+    case BtnSprint: return { W-r*1.7f, H-r*4.4f, r };
+    case BtnRun:    return { W-r*4.4f, H-r*4.4f, r*0.85f };
+    // along the top: the time running fast, camera mode, pause; the bag under the clock at the left
+    case BtnPause:  return { W-r*1.7f, r*1.5f, r*0.75f };
+    case BtnTime:   return { W-r*3.7f, r*1.5f, r*0.75f };
+    case BtnMode:   return { W-r*5.7f, r*1.5f, r*0.75f };
+    case BtnBag:    return { r*1.5f, r*4.2f, r*0.8f };
     }
   return {};
   }
 
+bool Viewer::buttonShown(int b) const {
+  if(b==BtnJump || b==BtnAction || b==BtnSprint || b==BtnBag || b==BtnRun)
+    return walk;
+  return true;
+  }
+
+const Tempest::Texture2d* Viewer::icon(const std::string& name) {
+  auto it = icons.find(name);
+  if(it!=icons.end())
+    return &it->second;
+  auto ic = AppIcons::get(name);
+  if(ic.data==nullptr)
+    return nullptr;
+  try {
+    MemReader rd(reinterpret_cast<const char*>(ic.data),ic.len);
+    Pixmap pm(rd);
+    auto r = icons.emplace(name,device.texture(pm,true));
+    return &r.first->second;
+    }
+  catch(...) {
+    return nullptr;
+    }
+  }
+
 int Viewer::buttonAt(int x, int y) const {
   for(int b=0; b<BtnCount; ++b) {
+    if(!buttonShown(b))
+      continue;
     Float3 p = buttonPos(b);
     const float dx = float(x)-p.x, dy = float(y)-p.y;
     if(dx*dx+dy*dy<=p.z*p.z*1.3f)
@@ -642,16 +681,16 @@ void Viewer::drawControls(Encoder<CommandBuffer>& enc) {
   item(base.x,base.y,sr,0,false,0.55f);
   item(knob.x,knob.y,sr*0.42f,1,false,0.75f);
   for(int b=0; b<BtnCount; ++b) {
-    if(b==BtnJump && !walk)
+    if(!buttonShown(b))
       continue;
     Float3 p = buttonPos(b);
     bool pressed = false;
     for(auto& t:touches)
       pressed |= (t.active && t.button==b);
-    if(b==BtnAction && !walk)
-      continue;
     const bool on = pressed || (b==BtnRun && runToggle) || (b==BtnMode && !walk) || (b==BtnAction && focus.valid);
-    item(p.x,p.y,p.z,2+b,on,b==BtnAction && !focus.valid ? 0.4f : 0.9f);
+    // the camera mode keeps its own symbol; the others get their picture over the ring (paintHud)
+    const int kind = b==BtnMode ? 4 : 8;
+    item(p.x,p.y,p.z,kind,on,b==BtnAction && !focus.valid ? 0.4f : 0.9f);
     }
   // frames per second, top left, and the hour
   {
@@ -691,15 +730,6 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
     for(auto& tt:touches) tt = Touch{};
     return;
     }
-  if(screen==Screen::Game && walk && bagRect[2]>0 && e.x>=bagRect[0] && e.x<=bagRect[0]+bagRect[2] &&
-     e.y>=bagRect[1] && e.y<=bagRect[1]+bagRect[3]) {
-    if(up) {
-      screen = Screen::Inventory;
-      invSel = inventory.empty() ? -1 : 0;
-      for(auto& tt:touches) tt = Touch{};
-      }
-    return;
-    }
   if(up)
     takePressed = false;
   if(down) {
@@ -724,6 +754,11 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         else
           takeFocused();
         }
+      } else if(t.button==BtnBag) {
+      screen = Screen::Inventory;
+      invSel = inventory.empty() ? -1 : 0;
+      for(auto& tt:touches) tt = Touch{};
+      return;
       } else if(t.button==BtnPause) {
       screen = Screen::Pause;
       for(auto& tt:touches) tt = Touch{};
@@ -1137,24 +1172,27 @@ void Viewer::paintHud(Painter& p) {
     p.setBrush(Brush(takePressed ? goldC : light));
     p.drawText(int(W*0.5f-tw*0.5f),int(y+th*0.72f),s);
     }
+  // the pictures of the buttons over their rings (drawControls), the gold under the bag
+  for(int b=0; b<BtnCount; ++b) {
+    static const char* names[BtnCount] = {"jump","walk",nullptr,"fast_forward","pause","interact","sprint","inventory"};
+    if(names[b]==nullptr || !buttonShown(b))
+      continue;
+    const char* n = (b==BtnAction && focus.valid && focus.talk) ? "talk" : names[b];
+    if(auto* tex = icon(n)) {
+      const Float3 bp = buttonPos(b);
+      const float  s  = bp.z*1.05f;
+      const float  a  = (b==BtnAction && !focus.valid) ? 0.4f : 0.95f;
+      p.setBrush(Brush(*tex,Color(1,1,1,a),PaintDevice::Alpha,ClampMode::ClampToEdge));
+      p.drawRect(bp.x-s*0.5f,bp.y-s*0.5f,s,s, 0.f,0.f,float(tex->w()),float(tex->h()));
+      }
+    }
   if(walk) {
-    // the button of the inventory, at the top left under the clock
-    const std::string s = "Ekwipunek";
-    const float tw = textW(fontSmall,s), pad = H*0.02f, bh = H*0.07f;
-    const float x = H*0.03f, y = H*0.17f*uiScale();
-    bagRect = {x,y,tw+pad*2,bh};
-    p.setBrush(Brush(Color(0.08f,0.06f,0.05f,0.6f)));
-    p.drawRect(int(x),int(y),int(tw+pad*2),int(bh));
-    p.setBrush(Brush(Color(0.6f,0.48f,0.3f,0.9f)));
-    p.drawRect(int(x),int(y+bh)-2,int(tw+pad*2),2);
-    p.setFont(fontSmall);
-    p.setBrush(Brush(light));
-    p.drawText(int(x+pad),int(y+bh*0.68f),s);
-    p.setBrush(Brush(goldC));
+    const Float3 bp = buttonPos(BtnBag);
     const std::string g = std::to_string(gold) + " zł";
-    p.drawText(int(x+pad),int(y+bh+H*0.045f),g);
-    } else
-    bagRect = {0,0,0,0};
+    p.setFont(fontSmall);
+    p.setBrush(Brush(goldC));
+    p.drawText(int(bp.x-textW(fontSmall,g)*0.5f),int(bp.y+bp.z+H*0.04f),g);
+    }
   if(!toast.empty() && Application::tickCount()<toastUntil) {
     const float tw = textW(fontSmall,toast);
     p.setFont(fontSmall);

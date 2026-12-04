@@ -21,6 +21,7 @@ add_subdirectory("${G3_TEMPEST_DIR}/Engine" Tempest)
 
 # shaders
 add_subdirectory(shader)
+add_subdirectory(assets)
 
 # readers of the game formats
 add_library(g3formats STATIC
@@ -41,7 +42,7 @@ else()
   add_executable(gothic3 ${APP_SOURCES})
 endif()
 target_include_directories(gothic3 PRIVATE src "${G3_TEMPEST_DIR}/Engine/include")
-target_link_libraries(gothic3 PRIVATE g3formats G3Shaders Tempest)
+target_link_libraries(gothic3 PRIVATE g3formats G3Shaders AppIcons Tempest)
 
 # command line test of the readers (desktop): g3check <Data folder>
 if(NOT ANDROID)
