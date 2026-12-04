@@ -441,6 +441,8 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     a.tPrev = a.t;
     a.fade  = a.cur>=0 ? 0.f : 1.f;
     a.t     = gait ? a.t/dur(a.cur)*dur(want) : 0.f;
+    if(want==a.jump)
+      a.t = std::min(0.2f,dur(want));   // the crouch before the take-off: he is already in the air
     a.cur   = want;
     if(want==a.stand)
       a.idleWait = std::max(a.idleWait,4.f);
