@@ -4,6 +4,7 @@
 #include <Tempest/SoundDevice>
 #include <Tempest/SoundEffect>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <string>
@@ -28,6 +29,9 @@ class Ambience {
     void step(int gait, int surface, const float feet[3]);
     // the crackle of the nearest fire (has = false: none near)
     void fire(bool has, const float at[3], float distance);
+    // the music of exploring begins soon (back from the loading screen); prepare: decode its pieces now
+    void musicSoon() { musicPause = std::min(musicPause,1.5f); }
+    void prepareMusic();
 
   private:
     struct Loop {

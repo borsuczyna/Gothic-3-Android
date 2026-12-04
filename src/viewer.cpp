@@ -532,6 +532,10 @@ void Viewer::render() {
         ;
       if(world->pendingCells(loadAt)==0 && loadShown>=0.99f) {
         screen = loadAfter;
+        if(ambience) {
+          ambience->prepareMusic();     // decoded behind the last frame of the loading screen
+          ambience->musicSoon();
+          }
         camPos = loadAt;
         }
       }

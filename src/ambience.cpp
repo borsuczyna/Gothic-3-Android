@@ -117,6 +117,12 @@ void Ambience::updateLoop(Loop& l, float dt, const float at[3]) {
     }
   }
 
+void Ambience::prepareMusic() {
+  for(Loop* l:{&musicDay,&musicNight})
+    if(l->fx.isEmpty())
+      l->fx = make(l->file);
+  }
+
 void Ambience::oneShot(const std::string& file, const float at[3], float volume, float maxDist) {
   if(file.empty())
     return;
