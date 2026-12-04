@@ -144,6 +144,8 @@ Narzędzie `tools/g3node.py` wypisuje obiekty jako `siatka;16 wartości macierzy
 
 Sektor (`<nazwa>.sec`, `gCSector`): po właściwościach (`Marked`, `Freezed`, `Locked`, `VisualLoDFactor`, `ObjectCullFactor`, `IsPersistable`) leży `u16 0x1B` i bajt włączenia – ostatni bajt przed tablicą napisów (jej położenie: `u32` pod 10). W Ardei `…_Ardea_NPC_01` ma 1, `…_Ardea_NPC_02` (mieszkańcy po odbiciu miasta) 0; włącza go dialog poleceniem `SetSectorStatus <sektor> true`. Plik `.lrent` sektora (`gCDynamicLayer`) i `.wrl` (`gCWorld`) flagi nie mają.
 
+Szablony postaci (`Templates/NPC/…/<plik>_<nazwa>.tple`): `gCNPC_PS` ma `Level` (najeźdźcy Ardei: wojownik 10, zwiadowca 5, herszt 15; Gorn 20), `Species` (5 – ork), `PoliticalAlignment`, `TreasureSet1..5` (np. `TS_Weaponry_Orc_Halberd`); `HitPoints`/`HitPointsMax` w szablonie to 1 – życie liczy gra. Broń: `gCDamage_PS.DamageAmount` w szablonie przedmiotu (`It_Axe_OrcSword_01`: 125). Ruchy walki stworów: `<Rodzaj>_Stand_None_Fist_P0_Attack_Raise/Hit_N_Fwd_*` (orkowie także `_None_2H_`), `…_None_None_P0_StumbleL/R_Hit_N_Fwd_*`, `<Rodzaj>_LieKnockDown_None_None_P0_Die_Begin_N_Fwd_*` i `…_Ambient_Loop_N_Fwd_*`, zwierzęta `<Rodzaj>_LieDead_None_None_P0_Ambient_Loop_*`.
+
 ## Encje dynamiczne: `.lrentdat`
 
 GENOMFLE z nagłówkiem `GENOMEDLS`. `SysDyn_{9A103CC2-…}.lrentdat` (80 MB) zawiera encje całego świata: przedmioty

@@ -112,6 +112,16 @@ class World {
     // the person moves its mouth: (time, pose of the mouth) from the .xlip of the line; empty keys: silent
     void           npcSpeak(size_t i, std::vector<std::pair<float,int>> keys);
     void           heroSpeak(std::vector<std::pair<float,int>> keys);
+    // fighting: the enemies run at the hero and strike; his blows hurt them (World::updateNpcs)
+    bool           combatEnabled = false;   // set by the viewer: in the game, not in talks or menus
+    float          heroBlow = 20.f;         // the damage of a blow of the hero
+    float          takeHeroDamage() { float d = heroDamage; heroDamage = 0; return d; }
+    int            takeKillXp() { int x = killXp; killXp = 0; return x; }
+    // the fallen (indices of npcs, the same order on every load): kept in saves
+    std::vector<size_t> deadNpcs() const { std::vector<size_t> v; for(size_t i=0; i<npcs.size(); ++i) if(npcs[i].fight>=5) v.push_back(i); return v; }
+    void           setNpcDead(size_t i) { if(i<npcs.size()) { npcs[i].fight = 6; npcs[i].hp = 0; npcs[i].hpMax = 1; } }
+    void           reviveAll() { for(auto& n:npcs) { n.fight = 0; n.hp = n.hpMax = 0; } }
+    void           heroDown() { for(auto& n:npcs) if(n.fight>=1 && n.fight<=4) { n.fight = 7; n.cool = 6.f; } }
     // sectors switched on and off by the story (SetSectorStatus): their people come and go
     void           setSector(const std::string& name, bool on);
     void           resetSectors();
@@ -326,6 +336,14 @@ class World {
       bool                                  turning = false;
       std::string                           sector;     // its sector (lower case): off with the sector
       bool                                  off = false;
+      // fighting: 0 calm, 1 running at the hero, 2 raising a blow, 3 striking, 4 staggering, 5 dying, 6 dead,
+      // 7 waiting between blows
+      bool                                  hostile = false;
+      int                                   level = -1;
+      float                                 hp = 0, hpMax = 0;
+      int                                   fight = 0;
+      float                                 fightT = 0, cool = 0;
+      bool                                  struck = false;
       };
     std::vector<Npc>                        npcs;
     std::vector<std::unique_ptr<g3::Motion>> npcMotions;   // 0: standing, then idle ones
@@ -397,8 +415,15 @@ class World {
     struct MotionSet {
       std::vector<std::unique_ptr<g3::Motion>> list;
       size_t                                   idleEnd = 0;
+      // the motions of fighting (indices into list, -1: none)
+      int run = -1, raise = -1, hit = -1, stumble[2] = {-1,-1}, die = -1, dead = -1;
       };
     std::map<std::string,MotionSet>   kindMotions;
+    float                             heroDamage = 0;     // taken since the viewer last asked
+    int                               killXp = 0;
+    bool                              heroStrikeDone = false;
+    const MotionSet*                  setOf(const NpcChar& c) const;
+    void                              placeNpc(Npc& n);
     const MotionSet*                  motionsOf(const std::string& kind);
     float                             worldMapArea[4] = {};
     bool                              hasWorldMap = false;

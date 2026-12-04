@@ -16,6 +16,7 @@ struct ItemTemplate {
   int32_t     amount   = 1;   // how many lie there (gold stacks)
   uint32_t    category = 0;   // gEItemCategory
   // a map (gCMap_PS): the corners of the world its picture shows, x and z (cm) of the top left and bottom right
+  int         damage   = 0;     // gCDamage_PS DamageAmount (the largest of its blocks)
   bool        map      = false;
   float       mapArea[4] = {};
   };
@@ -33,5 +34,8 @@ class StringTable {
   private:
     std::unordered_map<std::string,std::string> text;   // key in lower case -> UTF-8
   };
+
+// the level of a character template (gCNPC_PS Level); -1 when it has none
+int npcTemplateLevel(const std::vector<uint8_t>& data);
 
 }

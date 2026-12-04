@@ -29,6 +29,11 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         std::memcpy(&out.amount,pr.data,4);
       else if(pr.name=="Category" && pr.size==6)
         out.category = pr.enumValue();
+      else if(pr.name=="DamageAmount" && pr.type=="long" && pr.size==4) {
+        int32_t v = 0;
+        std::memcpy(&v,pr.data,4);
+        out.damage = std::max<int>(out.damage,v);
+        }
       else if((pr.name=="WorldTopLeft" || pr.name=="WorldBottomRight") && pr.type=="bCVector" && pr.size==12) {
         float v[3];
         std::memcpy(v,pr.data,12);
@@ -138,4 +143,21 @@ void g3::StringTable::load(const std::vector<uint8_t>& d, const std::string& lan
 std::string g3::StringTable::get(const std::string& key) const {
   auto it = text.find(lowerAscii(key));
   return it==text.end() ? std::string() : it->second;
+  }
+
+int g3::npcTemplateLevel(const std::vector<uint8_t>& d) {
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return -1;
+  int level = -1;
+  scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
+    for(auto& pr:props)
+      if(pr.name=="Level" && pr.type=="long" && pr.size==4 && level<0) {
+        int32_t v = 0;
+        std::memcpy(&v,pr.data,4);
+        level = v;
+        }
+    });
+  return level;
   }

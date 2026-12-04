@@ -546,8 +546,27 @@ void Viewer::render() {
     auto& cmd   = commands[frame];
     fence.wait();
     // the people near the hero (or the camera): built, standing, breathing
-    if(world!=nullptr && screen!=Screen::Loading)
+    if(world!=nullptr && screen!=Screen::Loading) {
+      // fighting: only while he walks the game (not in talks, menus, the free camera) and stands
+      world->combatEnabled = walk && screen==Screen::Game && stats.hp>0.f;
+      int wd = 0;
+      if(!weapon.empty())
+        if(auto* t = world->itemByName(weapon)) wd = t->damage;
+      world->heroBlow = 10.f+float(attr.str)+float(wd)/4.f;
       world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog) ? dt : 0.f,frame);
+      if(const float hurt = world->takeHeroDamage(); hurt>0.f) {
+        stats.hp = std::max(0.f,stats.hp-hurt);
+        if(stats.hp<=0.f) {
+          // beaten: the enemies leave him a moment; he comes to with a little life
+          world->heroDown();
+          stats.hp = stats.hpMax*0.3f;
+          toast = "Zostałeś pokonany";
+          toastUntil = Application::tickCount()+3000;
+          }
+        }
+      if(const int xp = world->takeKillXp(); xp>0)
+        giveXp(xp);
+      }
     if(world!=nullptr && walk && (screen==Screen::Game || screen==Screen::Dialog))
       {
       World::HeroState st;
@@ -1858,6 +1877,9 @@ bool Viewer::saveGame(int i) {
         for(auto& [who,key]:lines)
           out << "qlog=" << q << "\t" << who << "\t" << key << "\n";
       if(world!=nullptr)
+        for(auto i:world->deadNpcs())
+          out << "dead=" << i << "\n";
+      if(world!=nullptr)
         for(auto& [sec,on]:world->sectorChanges())
           out << "sector=" << (on ? 1 : 0) << " " << sec << "\n";
       out << "stats=" << stats.hp << " " << stats.hpMax << " " << stats.mana << " " << stats.manaMax << " "
@@ -1893,7 +1915,7 @@ void Viewer::resetGame() {
   gameDay = 1;
   attr = Attributes{};
   talkState = Dialogs::State{};
-  if(world!=nullptr) world->resetSectors();
+  if(world!=nullptr) { world->resetSectors(); world->reviveAll(); }
   inventory.clear();
   quick = {};
   invSel = -1;
@@ -1925,6 +1947,7 @@ bool Viewer::loadGame(int i) {
   std::array<std::string,10> q;
   std::unordered_set<uint64_t> taken;
   std::vector<std::pair<std::string,bool>> secs;   // sectors switched by the story
+  std::vector<size_t> dead;                         // the fallen
   std::string wpn;
   Stats st;
   while(std::getline(in,line)) {
@@ -1955,6 +1978,7 @@ bool Viewer::loadGame(int i) {
       if(b!=std::string::npos)
         ts.log[v.substr(0,a)].emplace_back(v.substr(a+1,b-a-1),v.substr(b+1));
       }
+    if(k=="dead") dead.push_back(size_t(std::strtoull(v.c_str(),nullptr,10)));
     if(k=="sector" && v.size()>2) secs.emplace_back(v.substr(2),v[0]=='1');
     if(k=="taken")  taken.insert(std::strtoull(v.c_str(),nullptr,10));
     if(k=="end")    complete = true;
@@ -1982,6 +2006,9 @@ bool Viewer::loadGame(int i) {
   world->resetSectors();
   for(auto& [sec,on]:secs)
     world->setSector(sec,on);
+  world->reviveAll();
+  for(auto i:dead)
+    world->setNpcDead(i);
   focus = takeWhat = World::Focus{};
   sprintOn = fastTime = false;
   heroPos = pos; heroYaw = hy; yaw = cy; pitch = cp; hour = std::fmod(std::max(0.f,hr),24.f);

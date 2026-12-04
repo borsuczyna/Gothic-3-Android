@@ -15,6 +15,7 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 130: Walka, krok 1: wrogowie (stwory oraz najeźdźcy Ardei) w pobliżu biegną do bohatera i biją (zamach, cios; blok zatrzymuje); ciosy bohatera ranią ich (zachwianie), bez życia padają i leżą. Życie wroga z poziomu jego szablonu (40 + 12 × poziom), cios bohatera 10 + siła + 1/4 obrażeń broni, cios wroga 8 + poziom. Pokonany bohater wstaje z 30% życia, wrogowie odczekują chwilę. Doświadczenie za zabitych, polegli w zapisie. Wartości liczbowe są własne (gra liczy je skryptem).
 - Fix 129: Stwory tylko z encji postaci (`gCNPC_PS`), z plikiem ciała za blokiem `eCVisualAnimation_PS` – przedmioty świata (szkatuły, kielichy) dawały fałszywe krwiopijce.
 - Fix 128: Aktorzy: koniec kawałka opisu (16) liczony po jego napisach – głowy z błędnym rozmiarem w nagłówku (Diego) wczytywały się bez siatek i postać stała bez głowy.
 - Fix 127: Orkowie, gobliny, topielce, wilki, ścierwojady i inne stwory w świecie: rozpoznawane po ciele `G3_<Rodzaj>_Body_*` (orkowie z głową i szkieletem `G3_Orc_Skeleton`), stoją na swoich miejscach z ruchami spoczynku swojego rodzaju; wczytywane też pliki stworów lokacji (obozy orków, stwory fabularne).

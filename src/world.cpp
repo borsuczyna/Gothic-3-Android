@@ -1131,7 +1131,7 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
   // (FocusNameBone Head_Head_End). An item right before him still comes first.
   for(size_t i=0; i<npcs.size(); ++i) {
     const auto& n = npcs[i];
-    if(!n.ch || n.title.empty())
+    if(!n.ch || n.title.empty() || n.fight>=5)
       continue;
     Float3 d = n.pos-feet;
     if(std::fabs(d.y)>200.f)
@@ -1359,6 +1359,11 @@ void World::loadNpcs() {
       n.sector = sector;
       n.off   = !on;
       if(!e.kind.empty()) ++creatures;
+      // enemies: the creatures, but of the orcs only the raiders of Ardea at the beginning (the others are at peace)
+      if(!e.kind.empty()) {
+        const std::string ln = g3::lowerName(e.name);
+        n.hostile = e.kind!="orc" || ln.find("gamestartraider")!=std::string::npos || ln.find("orkboss")!=std::string::npos;
+        }
       if(n.off) ++hidden;
       npcs.push_back(std::move(n));
       }
@@ -1495,8 +1500,33 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
     for(auto& f:vfs.find(pre + "ambient_"))
       if(f.starts_with(pre) && f.ends_with(".xmot")) add(f);
   set.idleEnd = set.list.size();
+  // fighting: the first motion found by each of the beginnings of names
+  auto role = [&](std::initializer_list<std::string> starts) {
+    for(auto& st:starts)
+      for(auto& f:vfs.find(st))
+        if(f.starts_with(st) && f.ends_with(".xmot")) {
+          const size_t before = set.list.size();
+          add(f);
+          if(set.list.size()>before) return int(before);
+          }
+    return -1;
+    };
+  if(!set.list.empty()) {
+    const std::string k = kind;
+    set.run        = role({pre+"move_run_n_fwd_",pre+"move_walk_n_fwd_"});
+    set.raise      = role({k+"_stand_none_fist_p0_attack_raise_n_fwd_",k+"_stand_none_1h_p0_attack_raise_n_fwd_",
+                           k+"_stand_none_2h_p0_attack_raise_n_fwd_"});
+    set.hit        = role({k+"_stand_none_fist_p0_attack_hit_n_fwd_",k+"_stand_none_1h_p0_attack_hit_n_fwd_",
+                           k+"_stand_none_2h_p0_attack_hit_n_fwd_"});
+    set.stumble[0] = role({pre+"stumblel_hit_n_fwd_"});
+    set.stumble[1] = role({pre+"stumbler_hit_n_fwd_"});
+    set.die        = role({k+"_lieknockdown_none_none_p0_die_begin_n_fwd_"});
+    set.dead       = role({k+"_lieknockdown_none_none_p0_ambient_loop_n_fwd_",k+"_liedead_none_none_p0_ambient_loop_"});
+    }
   if(onLog)
-    onLog("motions of " + kind + ": " + std::to_string(set.list.size()));
+    onLog("motions of " + kind + ": " + std::to_string(set.list.size()) + " (run " + std::to_string(set.run) +
+          ", blow " + std::to_string(set.raise) + "/" + std::to_string(set.hit) + ", death " + std::to_string(set.die) +
+          "/" + std::to_string(set.dead) + ")");
   return set.list.empty() ? nullptr : &set;
   }
 
@@ -1660,6 +1690,22 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
   return ch;
   }
 
+const World::MotionSet* World::setOf(const NpcChar& c) const {
+  for(auto& [k,set]:kindMotions)
+    if(&set.list==c.motions) return &set;
+  return nullptr;
+  }
+
+void World::placeNpc(Npc& n) {
+  const float c = std::cos(n.yaw)*n.scale, s = std::sin(n.yaw)*n.scale;
+  Mat4 m;   // rotation about y (row vectors): +z turns to (sin, 0, cos), as the hero
+  m.m[0] = c;  m.m[2]  = -s;
+  m.m[8] = s;  m.m[10] = c;
+  m.m[5] = n.scale;
+  m.m[12] = n.pos.x; m.m[13] = n.pos.y; m.m[14] = n.pos.z;
+  n.model = m;
+  }
+
 bool World::sectorOn(const std::string& name) {
   auto it = sectorDefault.find(name);
   if(it!=sectorDefault.end())
@@ -1702,6 +1748,8 @@ void World::resetSectors() {
 
 void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   int built = 0;
+  if(!heroAnim || heroAnim->attack!=2)
+    heroStrikeDone = false;
   for(auto& n:npcs) {
     if(n.off)
       continue;
@@ -1723,23 +1771,116 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       const float step = 4.f*dt;
       if(std::fabs(diff)<=step) { n.yaw = n.yawTarget; n.turning = false; }
       else n.yaw += diff>0 ? step : -step;
-      const float c = std::cos(n.yaw)*n.scale, s = std::sin(n.yaw)*n.scale;
-      Mat4 m;   // rotation about y (row vectors): +z turns to (sin, 0, cos), as the hero
-      m.m[0] = c;  m.m[2]  = -s;
-      m.m[8] = s;  m.m[10] = c;
-      m.m[5] = n.scale;
-      m.m[12] = n.pos.x; m.m[13] = n.pos.y; m.m[14] = n.pos.z;
-      n.model = m;
+      placeNpc(n);
       }
     if(!n.ch || d>3500.f)
       continue;            // far: the last pose stays
     auto& c = *n.ch;
     auto rnd = [&]() { c.rng = c.rng*1664525u+1013904223u; return float(c.rng>>8)/float(1u<<24); };
     const auto& motions = *c.motions;
-    const float dur = motions[size_t(c.cur)]->duration;
     c.t += dt;
     c.talkLeft = std::max(0.f,c.talkLeft-dt);
-    if(c.cur==0) {
+    // fighting: an enemy near the hero runs at him and strikes; hit, it staggers; at no life left it falls
+    const MotionSet* fs = c.person ? nullptr : setOf(c);
+    if(fs && n.hostile && dt>0) {
+      if(n.hpMax<=0) {
+        if(n.level<0) {
+          for(auto& f:vfs.find("_" + g3::lowerName(n.e.name) + ".tple")) {
+            if(!f.ends_with("_" + g3::lowerName(n.e.name) + ".tple")) continue;
+            n.level = g3::npcTemplateLevel(vfs.read(f));
+            break;
+            }
+          if(n.level<0) n.level = n.e.kind=="orc" ? 10 : 5;
+          }
+        n.hpMax = n.hp = 40.f+12.f*float(n.level);
+        }
+      auto setMotion = [&](int m) { if(m>=0 && c.cur!=m) { c.cur = m; c.t = 0; } };
+      auto mdur = [&](int m) { return m>=0 ? motions[size_t(m)]->duration : 0.5f; };
+      const Float3 fwdHero{heroModel.m[8],0,heroModel.m[10]};
+      // the blow of the hero: once, at a third of his striking motion; the nearest enemy before him
+      if(heroAnim && heroAnim->attack==2 && heroAnim->cur>=0 && !heroStrikeDone && n.fight<5 &&
+         heroAnim->t>=heroAnim->motions[size_t(heroAnim->cur)]->duration*0.35f && d<230.f && std::fabs(n.pos.y-hero.y)<150.f) {
+        const float ax = n.pos.x-hero.x, az = n.pos.z-hero.z;
+        if((ax*fwdHero.x+az*fwdHero.z)>0.4f*d) {
+          heroStrikeDone = true;
+          n.hp -= heroBlow;
+          if(n.hp<=0) {
+            n.fight = 5; n.fightT = 0;
+            killXp += 10*std::max(1,n.level);
+            if(onLog) onLog("killed " + n.e.name);
+            }
+          else {
+            n.fight = 4; n.fightT = 0;
+            c.cur = -1;
+            setMotion(fs->stumble[rnd()<0.5f ? 0 : 1]);
+            if(c.cur<0) c.cur = 0;
+            }
+          }
+        }
+      n.fightT += dt;
+      const float runSpeed = n.e.kind=="lurker" ? 220.f : 330.f;
+      switch(n.fight) {
+        case 0:
+          if(combatEnabled && d<1400.f && std::fabs(n.pos.y-hero.y)<400.f) n.fight = 1;
+          break;
+        case 1: case 7: {
+          n.yawTarget = std::atan2(hero.x-n.pos.x,hero.z-n.pos.z);
+          n.turning = true;
+          if(n.fight==7) {
+            n.cool -= dt;
+            setMotion(0);
+            if(n.cool<=0) n.fight = 1;
+            break;
+            }
+          if(!combatEnabled || d>3000.f) { n.fight = 0; setMotion(0); break; }
+          if(d>150.f) {
+            setMotion(fs->run>=0 ? fs->run : 0);
+            const float step = std::min(runSpeed*dt,d-140.f);
+            n.pos.x -= dx/d*step;
+            n.pos.z -= dz/d*step;
+            float gy = 0;
+            if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && std::fabs(gy-n.pos.y)<120.f) n.pos.y = gy;
+            placeNpc(n);
+            }
+          else {
+            n.fight = 2; n.fightT = 0;
+            c.cur = -1;
+            setMotion(fs->raise>=0 ? fs->raise : (fs->hit>=0 ? fs->hit : 0));
+            if(fs->raise<0) { n.fight = 3; n.struck = false; }
+            }
+          break;
+          }
+        case 2:
+          if(c.t>=mdur(c.cur)) { n.fight = 3; n.struck = false; setMotion(fs->hit>=0 ? fs->hit : 0); }
+          break;
+        case 3:
+          if(!n.struck && c.t>=mdur(c.cur)*0.45f) {
+            n.struck = true;
+            const bool parried = heroAnim && heroAnim->parrying;
+            if(combatEnabled && d<230.f && !parried)
+              heroDamage += 8.f+float(std::max(1,n.level));
+            }
+          if(c.t>=mdur(c.cur)) { n.fight = 7; n.cool = 0.5f+rnd()*1.0f; setMotion(0); }
+          break;
+        case 4:
+          if(c.t>=mdur(c.cur)) { n.fight = 1; setMotion(0); }
+          break;
+        case 5:
+          if(fs->die>=0) { if(c.cur!=fs->die) { c.cur = fs->die; c.t = 0; } if(c.t>=mdur(fs->die)) n.fight = 6; }
+          else n.fight = 6;
+          break;
+        case 6:
+          if(fs->dead>=0) setMotion(fs->dead);
+          else if(fs->die>=0) { c.cur = fs->die; c.t = mdur(fs->die); }
+          break;
+        }
+      }
+    const float dur = motions[size_t(c.cur)]->duration;
+    if(n.fight>=1) {
+      // the motions of fighting: looped while running or dead, held at their end otherwise
+      if(n.fight==1 || n.fight==6 || n.fight==7) c.t = std::fmod(c.t,std::max(dur,0.05f));
+      }
+    else if(c.cur==0) {
       c.t = std::fmod(c.t,std::max(dur,0.05f));
       c.wait -= dt;
       const size_t gestures = c.person ? motions.size()-c.idleEnd : 0;
@@ -1787,7 +1928,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
 
 bool World::npcBlocks(const Float3& p, float radius) const {
   for(auto& n:npcs) {
-    if(!n.ch) continue;
+    if(!n.ch || n.fight>=5) continue;
     const float dx = n.pos.x-p.x, dz = n.pos.z-p.z;
     if(dx*dx+dz*dz<(radius+35.f)*(radius+35.f) && std::fabs(n.pos.y-p.y)<180.f)
       return true;
