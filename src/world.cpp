@@ -1414,7 +1414,8 @@ void World::loadNpcs() {
       // enemies: the creatures, but of the orcs only the raiders of Ardea at the beginning (the others are at peace)
       if(!e.kind.empty()) {
         const std::string ln = g3::lowerName(e.name);
-        n.hostile = e.kind!="orc" || ln.find("gamestartraider")!=std::string::npos || ln.find("orkboss")!=std::string::npos;
+        // (the raiders of Ardea held back for now: orcsHostile, until the beginning of the story is played out)
+        n.hostile = e.kind!="orc" || (orcsHostile && (ln.find("gamestartraider")!=std::string::npos || ln.find("orkboss")!=std::string::npos));
         }
       if(n.off) ++hidden;
       npcs.push_back(std::move(n));

@@ -17,6 +17,7 @@
 #include <Tempest/Sound>
 
 #include "ambience.h"
+#include "video.h"
 
 #include <array>
 #include <memory>
@@ -36,6 +37,9 @@ class Viewer final : public Tempest::Window {
 
     // Settings are kept in this file (key=value lines); read now, written on every change.
     void setSettingsFile(const std::string& file);
+    // the Data folder of the game (its Video folder); the logos of the start, then the menu
+    void setDataDir(const std::string& dir) { dataDir = dir; }
+    void playStartVideos();
 
     // Renders one frame from the given camera into a PNG file (for tests and bug reports).
     void screenshot(const std::string& file, int width, int height, const Float3& pos, float yaw, float pitch);
@@ -170,7 +174,7 @@ class Viewer final : public Tempest::Window {
     void                     paintEditor(Tempest::Painter& p);
 
     // menus: the main menu at the start (the world turns slowly behind it), the pause menu, the options
-    enum class Screen { Main, Game, Pause, Options, About, Inventory, Save, Load, Loading, Dialog };
+    enum class Screen { Main, Game, Pause, Options, About, Inventory, Save, Load, Loading, Dialog, Video };
     Screen   screen    = Screen::Main;
     Screen   optionsBack = Screen::Main;
     Screen   saveBack    = Screen::Main;
@@ -191,6 +195,7 @@ class Viewer final : public Tempest::Window {
       int ui      = 1;   // size of the controls: 0 small, 1 medium, 2 large, 3 very large
       int speed   = 1;   // fast-forward: 0 x1.5, 1 x2, 2 x2.5, 3 x3
       int test    = 0;   // test mode: a strong sword and paladin armour, a quarter of the damage taken
+      int videos  = 1;   // the logos at the start and the intro of a new game
       } settings;
     void                     testKit();
     // beaten (1: knocked down, gets up) or killed (2: then the saved games); how long so far
@@ -262,6 +267,16 @@ class Viewer final : public Tempest::Window {
     int                      invSel  = -1;              // selected entry of the inventory
     float                    invScroll = 0;
     Tempest::RenderPipeline  psoThumb;
+    // the videos of the game (Data/Video/*.bik): the logos at the start, the intro of a new game
+    Tempest::RenderPipeline  psoBink;
+    std::unique_ptr<VideoPlayer> video;
+    std::vector<std::string> videoQueue;
+    Screen                   videoAfter = Screen::Main;
+    bool                     videoNewGame = false;
+    std::string              dataDir;
+    void                     nextVideo();
+    void                     startNewGame();
+    void                     playVideos(std::vector<std::string> names, Screen after, bool newGame);
     Tempest::ZBuffer         thumbZ;
     std::unordered_map<std::string,Tempest::Attachment> thumbs;   // picture of an item by its model
     std::vector<std::string> thumbWanted;

@@ -36,13 +36,14 @@ add_library(g3formats STATIC
   lib/miniz/miniz.c)
 target_include_directories(g3formats PUBLIC src lib/miniz)
 
-set(APP_SOURCES src/main.cpp src/viewer.cpp src/world.cpp src/ambience.cpp src/dialog.cpp)
+set(APP_SOURCES src/main.cpp src/viewer.cpp src/world.cpp src/ambience.cpp src/dialog.cpp src/video.cpp
+                lib/bink/video.cpp lib/bink/frame.cpp)
 if(ANDROID)
   add_library(gothic3 SHARED ${APP_SOURCES})
 else()
   add_executable(gothic3 ${APP_SOURCES})
 endif()
-target_include_directories(gothic3 PRIVATE src "${G3_TEMPEST_DIR}/Engine/include")
+target_include_directories(gothic3 PRIVATE src lib "${G3_TEMPEST_DIR}/Engine/include")
 target_link_libraries(gothic3 PRIVATE g3formats G3Shaders AppIcons Tempest)
 
 # command line test of the readers (desktop): g3check <Data folder>

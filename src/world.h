@@ -113,7 +113,8 @@ class World {
     void           npcSpeak(size_t i, std::vector<std::pair<float,int>> keys);
     void           heroSpeak(std::vector<std::pair<float,int>> keys);
     // fighting: the enemies run at the hero and strike; his blows hurt them (World::updateNpcs)
-    bool           combatEnabled = false;   // set by the viewer: in the game, not in talks or menus
+    bool           combatEnabled = false;
+    bool           orcsHostile = false;     // the raiders of Ardea attack (off for now)   // set by the viewer: in the game, not in talks or menus
     float          heroBlow = 20.f;         // the damage of a blow of the hero
     float          takeHeroDamage() { float d = heroDamage; heroDamage = 0; return d; }
     int            takeKillXp() { int x = killXp; killXp = 0; return x; }

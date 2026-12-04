@@ -162,6 +162,7 @@ int main(int argc, char** argv) {
   step = "creating the window";
   Viewer viewer(device,world.get(),start,startYaw);
   viewer.setSettingsFile((appDir/"settings.ini").string());
+  viewer.setDataDir(data.string());
   // G3_SHOT="file.png x y z yaw pitch": one frame into a file, then exit (tests)
   if(const char* shot = std::getenv("G3_SHOT")) {
     char  file[512] = {};
@@ -177,6 +178,8 @@ int main(int argc, char** argv) {
     }
   step = "rendering";
   log("rendering");
+  if(world)
+    viewer.playStartVideos();
   int ret = app.exec();
   if(logFile!=nullptr)
     std::fclose(logFile);

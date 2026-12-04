@@ -77,3 +77,6 @@ python probki.py NAZWA "WZORZEC" ["WZORZEC" ...]
 ```
 
 Wynik trafia do `Download/probki_NAZWA.zip`. Pliki gry służą tylko do analizy – nie publikuj ich.
+
+**Kod z innych projektów:** dekoder filmów Bink (`lib/bink`) pochodzi z OpenGothic (https://github.com/Try/OpenGothic,
+licencja MIT); jak podaje jego autor, oparty jest na kodzie biblioteki ffmpeg (LGPL 2.1+) – szczegóły w `lib/bink/README.md`.

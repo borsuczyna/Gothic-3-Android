@@ -110,6 +110,17 @@ Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw
   auto ffs = device.shader(AppShader::fire_frag_sprv.data,AppShader::fire_frag_sprv.len);
   psoFire = device.pipeline(Topology::Triangles,sf,fvs,ffs);
 
+  // the frames of the videos: YUV planes to RGB, a triangle over the image
+  {
+    RenderState sb;
+    sb.setCullFaceMode(RenderState::CullMode::NoCull);
+    sb.setZTestMode(RenderState::ZTestMode::Always);
+    sb.setZWriteEnabled(false);
+    auto bvs = device.shader(AppShader::bink_vert_sprv.data,AppShader::bink_vert_sprv.len);
+    auto bfs = device.shader(AppShader::bink_frag_sprv.data,AppShader::bink_frag_sprv.len);
+    psoBink = device.pipeline(Topology::Triangles,sb,bvs,bfs);
+  }
+
   // pictures of the items in the inventory: their models drawn into small textures
   {
     auto tvs = device.shader(AppShader::thumb_vert_sprv.data,AppShader::thumb_vert_sprv.len);
@@ -629,8 +640,12 @@ void Viewer::render() {
     auto enc = cmd.startEncoding(device);
     SceneUbo scene = {};
     shadowUbo = &sceneUbo[frame];
+    const bool film = screen==Screen::Video && video;
+    if(film)
+      video->update(enc,frame,psoBink);
     renderThumbnails(enc);
-    drawShadows(enc,scene);
+    if(!film)
+      drawShadows(enc,scene);
     if(world!=nullptr)
       world->nearLights(walk ? heroPos : camPos,1.f-lighting().day,scene);
     sceneUbo[frame].update(&scene);
@@ -639,17 +654,18 @@ void Viewer::render() {
     const Vec4 clear = world!=nullptr ? Vec4(Lc.horizon[0],Lc.horizon[1],Lc.horizon[2],1) : Vec4(0.6f,0.1f,0.1f,1);
     enc.setFramebuffer({{swapchain[swapchain.currentImage()],clear,Tempest::Preserve}},
                        {zbuffer,0.f,Tempest::Preserve});
-    drawSky(enc,aspect);
-    if(world!=nullptr)
+    if(!film)
+      drawSky(enc,aspect);
+    if(world!=nullptr && !film)
       world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[frame],shadowMap,nullptr);
-    if(world!=nullptr) {
+    if(world!=nullptr && !film) {
       const Float3 fw = forward();
       world->drawFires(enc,psoFire,vp,camPos,normalize(cross(Float3{0,1,0},fw)),clock);
       }
     // the water reads the depth of the solid world: how deep it is, where the shore is
     enc.setFramebuffer({{swapchain[swapchain.currentImage()],Tempest::Preserve,Tempest::Preserve}},
                        {zbufferWater,0.f,Tempest::Discard});
-    if(world!=nullptr)
+    if(world!=nullptr && !film)
       world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[frame],shadowMap,&zbuffer);
     // the controls and the menus over everything
     enc.setFramebuffer({{swapchain[swapchain.currentImage()],Tempest::Preserve,Tempest::Preserve}});
@@ -666,6 +682,8 @@ void Viewer::render() {
     }
     fence = device.submit(cmd);
     device.present(swapchain);
+    if(screen==Screen::Video && (!video || !video->playing()))
+      nextVideo();
     frame = uint8_t((frame+1)%MaxFramesInFlight);
     }
   catch(const SwapchainSuboptimal&) {
@@ -871,6 +889,10 @@ void Viewer::drawControls(Encoder<CommandBuffer>& enc) {
 void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
   const size_t id = size_t(std::clamp(e.mouseID,0,int(touches.size())-1));
   auto& t = touches[id];
+  if(screen==Screen::Video) {
+    if(down) nextVideo();      // a tap: the next video (or what comes after them)
+    return;
+    }
   if(screen==Screen::Inventory) {
     // the list of the bag follows the finger; a drag is no tap on an item
     const auto& r = invListRect;
@@ -1053,6 +1075,10 @@ static int keyIndex(Event::KeyType k) {
   }
 
 void Viewer::keyDownEvent(KeyEvent& e) {
+  if(screen==Screen::Video) {
+    nextVideo();
+    return;
+    }
   if(int i=keyIndex(e.key); i>=0) {
     if(i==7 && !keys[7])
       setWalk(!walk);
@@ -1086,6 +1112,7 @@ void Viewer::setSettingsFile(const std::string& file) {
     if(k=="ui")      settings.ui      = std::clamp(v,0,3);
     if(k=="speed")   settings.speed   = std::clamp(v,0,3);
     if(k=="test")    settings.test    = std::clamp(v,0,1);
+    if(k=="videos")  settings.videos  = std::clamp(v,0,1);
     // place<i>=x y scale (layout of the controls), quick<i>=template (the quick bar)
     if(k.rfind("place",0)==0) {
       int i = std::atoi(k.c_str()+5);
@@ -1117,6 +1144,7 @@ void Viewer::saveSettings() const {
       << "ui="      << settings.ui      << "\n"
       << "speed="   << settings.speed   << "\n"
       << "test="    << settings.test    << "\n"
+      << "videos="  << settings.videos  << "\n"
       << "layout=2\n";
   for(int i=0; i<kPlaces; ++i)
     if(places[size_t(i)].x>=0 || places[size_t(i)].scale!=1.f)
@@ -1152,7 +1180,7 @@ void Viewer::orbitCamera(float dt) {
 namespace {
 enum MenuAction {
   ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack, ActSaveMenu, ActLoadMenu,
-  ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi, ActSpeed, ActTest
+  ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos
   };
 }
 
@@ -1272,12 +1300,11 @@ void Viewer::menuAction(int a) {
     case ActSaveMenu: saveBack = screen; screen = Screen::Save; filesSel = -1; slotInfoStale = true; break;
     case ActLoadMenu: saveBack = screen; screen = Screen::Load; filesSel = -1; slotInfoStale = true; break;
     case ActNew:
-      resetGame();
-      heroPos = startPos; heroYaw = startYaw0; yaw = startYaw0; pitch = -0.25f;
-      placed = false; fallSpeed = 0; walk = true; hour = 9.f;
-      started = true;
-      stats = Stats{};
-      startLoading(Vec3(startPos.x,startPos.y,startPos.z),Screen::Game);
+      // the intro of the game (the orcs), then the new game; without videos: at once
+      if(settings.videos)
+        playVideos({"G3_Intro"},screen,true);
+      else
+        startNewGame();
       break;
     case ActContinue:
     case ActResume:
@@ -1303,6 +1330,7 @@ void Viewer::menuAction(int a) {
     case ActMusic:    settings.music   = (settings.music+1)%2;   saveSettings(); break;
     case ActUi:       settings.ui      = (settings.ui+1)%4;      saveSettings(); break;
     case ActSpeed:    settings.speed   = (settings.speed+1)%4;   saveSettings(); break;
+    case ActVideos:   settings.videos  = 1-settings.videos; saveSettings(); break;
     case ActTest:     settings.test    = 1-settings.test; saveSettings(); if(settings.test && started) testKit(); break;
     }
   }
@@ -3065,6 +3093,18 @@ void Viewer::paintFiles(Painter& p) {
 void Viewer::paintMenu(Painter& p) {
   menuItems.clear();
   const float W = float(w()), H = float(h());
+  if(screen==Screen::Video) {
+    // the video over black, as large as the screen allows (its proportions kept); a tap skips it
+    p.setBrush(Brush(Color(0,0,0,1)));
+    p.drawRect(0,0,int(W),int(H));
+    if(video && video->hasImage()) {
+      const float vw = float(video->width()), vh = float(video->height());
+      const float k  = std::min(W/vw,H/vh);
+      p.setBrush(Brush(textureCast<const Texture2d&>(video->image()),PaintDevice::NoBlend,ClampMode::ClampToEdge));
+      p.drawRect(int((W-vw*k)*0.5f),int((H-vh*k)*0.5f),int(vw*k),int(vh*k),0.f,0.f,vw,vh);
+      }
+    return;
+    }
   if(screen==Screen::Game) {
     // in the game: the item in front of the hero and what was just taken (the rest: drawControls)
     paintHud(p);
@@ -3182,6 +3222,7 @@ void Viewer::paintMenu(Painter& p) {
       item(std::string("Muzyka: ")+(settings.music ? "włączona" : "wyłączona"),y,ActMusic); y += dy;
       item(std::string("Przyciski: ")+uiSize[settings.ui],y,ActUi); y += dy;
       item(std::string("Przewijanie: ")+speeds[settings.speed],y,ActSpeed); y += dy;
+      item(std::string("Filmy: ")+(settings.videos ? "włączone" : "wyłączone"),y,ActVideos); y += dy;
       item(std::string("Tryb testowy: ")+(settings.test ? "włączony" : "wyłączony"),y,ActTest); y += dy*1.3f;
       item("Wróć",y,ActBack);
       break;
@@ -3259,13 +3300,14 @@ void Viewer::updateSounds(float dt) {
   }
 
 void Viewer::updateMusic() {
-  const bool want = settings.music && screen!=Screen::Game && screen!=Screen::Dialog && world!=nullptr;
+  const bool want = settings.music && screen!=Screen::Game && screen!=Screen::Dialog && screen!=Screen::Video && world!=nullptr;
   if(want && !musicTried) {
     musicTried = true;
     try {
       auto data = world->readFile("myrtana_title_day_01.ogg");
       if(!data.empty()) {
-        sound = std::make_unique<SoundDevice>();
+        if(!sound)
+          sound = std::make_unique<SoundDevice>();   // one device: the ambience and the videos use it too
         MemReader rd(data.data(),data.size());
         Sound snd(rd);
         music = sound->load(snd);
@@ -3359,4 +3401,58 @@ void Viewer::playDeathMusic() {
     deathMusic.play();
     }
   catch(const std::exception&) {}
+  }
+
+void Viewer::startNewGame() {
+  resetGame();
+  heroPos = startPos; heroYaw = startYaw0; yaw = startYaw0; pitch = -0.25f;
+  placed = false; fallSpeed = 0; walk = true; hour = 9.f;
+  started = true;
+  stats = Stats{};
+  startLoading(Vec3(startPos.x,startPos.y,startPos.z),Screen::Game);
+  }
+
+void Viewer::playStartVideos() {
+  // the logos of the start, in the order of the game; the menu after them
+  if(settings.videos)
+    playVideos({"Publisher","G3_Logo_01","G3_Logo_02","G3_Logo_03","G3_Logo_04"},Screen::Main,false);
+  }
+
+void Viewer::playVideos(std::vector<std::string> names, Screen after, bool newGame) {
+  std::reverse(names.begin(),names.end());       // taken from the back
+  videoQueue   = std::move(names);
+  videoAfter   = after;
+  videoNewGame = newGame;
+  screen       = Screen::Video;
+  if(music.isEmpty()==false) music.pause();
+  nextVideo();
+  }
+
+void Viewer::nextVideo() {
+  if(!video) {
+    if(!sound) {
+      try { sound = std::make_unique<SoundDevice>(); } catch(...) {}
+      }
+    video = std::make_unique<VideoPlayer>(device,sound.get());
+    }
+  while(!videoQueue.empty()) {
+    const std::string name = videoQueue.back();
+    videoQueue.pop_back();
+    // Data/Video/<name>.bik (the folder in either case)
+    for(const char* dir:{"/Video/","/video/","/VIDEO/"}) {
+      const std::string f = dataDir + dir + name + ".bik";
+      if(video->open(f)) {
+        if(world!=nullptr && world->onLog) world->onLog("video " + f);
+        return;
+        }
+      }
+    if(world!=nullptr && world->onLog) world->onLog("video " + name + ".bik: not found or not readable");
+    }
+  video->close();
+  screen = videoAfter;
+  if(!music.isEmpty() && screen!=Screen::Game) music.play();
+  if(videoNewGame) {
+    videoNewGame = false;
+    startNewGame();
+    }
   }
