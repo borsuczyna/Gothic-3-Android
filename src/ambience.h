@@ -32,6 +32,8 @@ class Ambience {
     // the music of exploring begins soon (back from the loading screen); prepare: decode its pieces now
     void musicSoon() { musicPause = std::min(musicPause,1.5f); }
     void prepareMusic();
+    // a fight goes on: the music of fighting (a piece of the game named for it) instead of that of exploring
+    void fighting(bool on);
 
   private:
     struct Loop {
@@ -54,7 +56,9 @@ class Ambience {
     std::unordered_map<std::string,std::unique_ptr<Tempest::Sound>> cache;
     std::vector<Tempest::SoundEffect> playing;
 
-    Loop                      day, night, wind, musicDay, musicNight, crackle;
+    Loop                      day, night, wind, musicDay, musicNight, crackle, musicFight;
+    bool                      fightOn = false, fightLooked = false;
+    float                     fightLeft = 0;      // the music of fighting goes on a while after the last blow
     float                     firePos[3] = {0,0,0};
     std::vector<std::string>  birds, nightBirds;
     std::unordered_map<std::string,std::vector<std::string>> steps;   // "walk_left_grass" -> files

@@ -15,6 +15,7 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 134: Walka: bohater zatacza się od ciosu najwyżej co 2,5 s i nie w trakcie własnego ciosu ani bloku (kilku orków trzymało go w ciągłym zachwianiu i nie mógł oddać); muzyka walki z plików gry (utwór z „fight” w nazwie) zamiast muzyki zwiedzania, póki trwa walka i 8 s po niej.
 - Fix 133: Walka: okrzyki z głosów gry (SVM według `Voice` szablonu: na widok bohatera `DieEnemy`/`Intruder`, przy ranie `Aargh`, przy śmierci `Dead`, po pokonaniu bohatera `BattleWon`; bohater `PC_Hero` `Aargh`). Bohater zatacza się od ciosów; pokonany przez orków pada, leży i po chwili wstaje; zabity przez zwierzę lub potwora umiera (ruch śmierci, muzyka śmierci z plików gry), po czym otwiera się wczytywanie gry.
 - Fix 132: Ustawienia: tryb testowy – najmocniejszy miecz paladyna (albo najmocniejszy jednoręczny) w dłoni i zbroja paladyna w plecaku; zbroi nie da się jeszcze założyć, więc w zastępstwie bohater dostaje 1/4 obrażeń.
 - Fix 131: Walka: wrogowie z bronią w prawej ręce (pierwszy przedmiot ich zestawu `TS_Weaponry_*` z szablonu, odszukany po GUID), z ruchami dwuręcznymi orków (stanie, bieg, zamach, cios); obrażenia broni dodają 1/10 do ich ciosu.

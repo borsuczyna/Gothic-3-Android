@@ -1845,6 +1845,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   int built = 0;
   if(!heroAnim || heroAnim->attack!=2)
     heroStrikeDone = false;
+  staggerCool = std::max(0.f,staggerCool-dt);
   for(auto& n:npcs) {
     if(n.off)
       continue;

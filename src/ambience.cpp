@@ -117,6 +117,21 @@ void Ambience::updateLoop(Loop& l, float dt, const float at[3]) {
     }
   }
 
+void Ambience::fighting(bool on) {
+  if(on && !fightLooked) {
+    fightLooked = true;
+    std::string best;
+    for(auto& f:find("fight")) {
+      if(!f.ends_with(".ogg") || f.starts_with("svm_") || f.starts_with("info_")) continue;
+      if(best.empty() || (f.find("myrtana")!=std::string::npos && best.find("myrtana")==std::string::npos)) best = f;
+      }
+    musicFight.file = best;
+    if(log) log("music of fighting: " + (best.empty() ? std::string("none found") : best));
+    }
+  if(on) fightLeft = 8.f;
+  fightOn = on || fightLeft>0;
+  }
+
 void Ambience::prepareMusic() {
   for(Loop* l:{&musicDay,&musicNight})
     if(l->fx.isEmpty())
@@ -169,9 +184,14 @@ void Ambience::update(float dt, float hour, const float lis[3], const float fwd[
       musicOn = musicPause<=0;
       }
     }
+  fightLeft = std::max(0.f,fightLeft-dt);
+  if(fightLeft<=0) fightOn = false;
+  const bool fightMusic = on && music && fightOn && !musicFight.file.empty();
+  if(fightMusic) musicOn = false;
   musicDay.target   = musicOn && d>0.5f  ? 0.35f : 0.f;
   musicNight.target = musicOn && d<=0.5f ? 0.35f : 0.f;
-  for(Loop* l:{&day,&night,&wind,&musicDay,&musicNight})
+  musicFight.target = fightMusic ? 0.45f : 0.f;
+  for(Loop* l:{&day,&night,&wind,&musicDay,&musicNight,&musicFight})
     updateLoop(*l,dt,lis);
   if(!on)
     crackle.target = 0;

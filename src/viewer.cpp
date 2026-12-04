@@ -3240,6 +3240,7 @@ void Viewer::updateSounds(float dt) {
     const float p[3] = {at.x,at.y,at.z};
     ambience->fire(has,p,d);
   }
+  ambience->fighting(world!=nullptr && world->fightingNow());
   ambience->update(dt,hour,lis,fw,screen==Screen::Game || screen==Screen::Dialog,settings.music!=0);
   // the steps of the hero, on what he walks on
   const uint32_t s = world->heroSteps();

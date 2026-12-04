@@ -121,7 +121,14 @@ class World {
     std::vector<size_t> deadNpcs() const { std::vector<size_t> v; for(size_t i=0; i<npcs.size(); ++i) if(npcs[i].fight>=5) v.push_back(i); return v; }
     void           setNpcDead(size_t i) { if(i<npcs.size()) { npcs[i].fight = 6; npcs[i].hp = 0; npcs[i].hpMax = 1; } }
     void           reviveAll() { for(auto& n:npcs) { n.fight = 0; n.hp = n.hpMax = 0; } }
-    void           heroStagger() { if(heroAnim && heroAnim->react==0) heroAnim->react = 1; }
+    // a blow taken staggers him only now and then and not in the middle of his own blow (several enemies would
+    // keep him staggering: he could never strike back)
+    void           heroStagger() {
+      if(heroAnim && heroAnim->react==0 && heroAnim->attack==0 && !heroAnim->parrying && staggerCool<=0) {
+        heroAnim->react = 1; staggerCool = 2.5f;
+        }
+      }
+    bool           fightingNow() const { for(auto& n:npcs) if(n.fight>=1 && n.fight<=4) return true; return false; }
     void           heroKnockDown() { if(heroAnim) heroAnim->react = 2; }
     void           heroGetUp() { if(heroAnim && heroAnim->react==3) heroAnim->react = 4; }
     void           heroDie() { if(heroAnim) heroAnim->react = 5; }
@@ -449,6 +456,7 @@ class World {
     std::map<std::string,MotionSet>   kindMotions;
     float                             heroDamage = 0;     // taken since the viewer last asked
     std::vector<Shout>                shouts;
+    float                             staggerCool = 0;
     std::unordered_map<std::string,g3::ItemTemplate> itemsByGuid;
     void                              armNpc(Npc& n);
     int                               killXp = 0;
