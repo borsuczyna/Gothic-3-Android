@@ -1000,6 +1000,18 @@ std::string World::npcTitle(size_t i) const {
   return i<npcs.size() ? npcs[i].title : std::string();
   }
 
+Float3 World::npcPos(size_t i) const {
+  return i<npcs.size() ? npcs[i].pos : Float3{};
+  }
+
+void World::npcFace(size_t i, const Float3& at) {
+  if(i>=npcs.size())
+    return;
+  auto& n = npcs[i];
+  n.yawTarget = std::atan2(at.x-n.pos.x,at.z-n.pos.z);
+  n.turning   = true;
+  }
+
 std::string World::gameText(const std::string& key) const {
   return strings.get(key);
   }
@@ -1250,6 +1262,9 @@ void World::loadNpcs() {
       Npc n;
       n.e     = e;
       n.model = Mat4::fromRaw(e.m);
+      n.scale = std::max(0.01f,n.model.maxScale());
+      n.yaw   = std::atan2(e.m[8],e.m[10]);   // the z axis of the person (its front)
+      n.yawTarget = n.yaw;
       n.pos   = Float3{e.m[12],e.m[13],e.m[14]};
       n.title = strings.get("FO_"+e.name);
       npcs.push_back(std::move(n));
@@ -1477,6 +1492,20 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       }
     else if(n.ch && d>7000.f)
       n.ch.reset();
+    if(n.turning) {
+      // turning to someone: the shortest way, about a quarter turn in 0.4 s
+      float diff = std::remainder(n.yawTarget-n.yaw,6.2831853f);
+      const float step = 4.f*dt;
+      if(std::fabs(diff)<=step) { n.yaw = n.yawTarget; n.turning = false; }
+      else n.yaw += diff>0 ? step : -step;
+      const float c = std::cos(n.yaw)*n.scale, s = std::sin(n.yaw)*n.scale;
+      Mat4 m;   // rotation about y (row vectors): +z turns to (sin, 0, cos), as the hero
+      m.m[0] = c;  m.m[2]  = -s;
+      m.m[8] = s;  m.m[10] = c;
+      m.m[5] = n.scale;
+      m.m[12] = n.pos.x; m.m[13] = n.pos.y; m.m[14] = n.pos.z;
+      n.model = m;
+      }
     if(!n.ch || d>3500.f)
       continue;            // far: the last pose stays
     auto& c = *n.ch;

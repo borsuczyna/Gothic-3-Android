@@ -141,7 +141,10 @@ class Viewer final : public Tempest::Window {
       bool                   endAfter = false;
       std::vector<const g3::Info*> choices;          // shown when nothing is told
       Tempest::SoundEffect   voice;
+      float                  camA = 0;                // the camera going slowly round the two
+      size_t                 scroll = 0;              // first choice shown
       } talk;
+    void                     dialogCamera(float dt);
     void                     talkBegin(size_t npc, const std::string& title);
     void                     talkStart(const g3::Info* in);
     void                     talkNext();                 // the next line of the info, its commands; then the choices

@@ -496,6 +496,8 @@ void Viewer::render() {
     lastTick = now;
     if(screen==Screen::Game)
       tick(dt);
+    else if(screen==Screen::Dialog)
+      dialogCamera(dt);
     else if(screen==Screen::Main || (!started && screen!=Screen::Pause))
       orbitCamera(dt);
     clock += dt;
@@ -1094,6 +1096,8 @@ void Viewer::menuAction(int a) {
     talkNext();
     return;
     }
+  if(a==2700) { if(talk.scroll>0) --talk.scroll; return; }
+  if(a==2701) { ++talk.scroll; return; }
   if(a>=2600 && a<2700) {
     const size_t i = size_t(a-2600);
     if(i<talk.choices.size()) {
@@ -2163,6 +2167,12 @@ void Viewer::talkBegin(size_t npc, const std::string& title) {
   heroSpeed = 0;
   sprintOn  = false;
   screen    = Screen::Dialog;
+  world->npcFace(npc,heroPos);
+  {
+    // the camera starts beside the hero, looking past him at the person, then goes slowly round them
+    const Float3 np = world->npcPos(npc);
+    talk.camA = std::atan2(heroPos.x-np.x,heroPos.z-np.z)+1.0f;
+  }
   if(world->onLog)
     world->onLog("talk with " + talk.owner + (first!=nullptr ? " (" + first->name + ")" : std::string()));
   if(first!=nullptr)
@@ -2281,9 +2291,33 @@ void Viewer::talkChoices() {
     }
   talk.choices = D.choices(talk.owner,talkState,items);
   talk.choices.push_back(D.endChoice());   // nullptr: our own "Koniec"
+  talk.scroll  = 0;
+  }
+
+void Viewer::dialogCamera(float dt) {
+  if(world==nullptr)
+    return;
+  // as in Gothic 3: round the middle of the two at the height of their heads, slowly, kept out of walls
+  const Float3 np = world->npcPos(talk.npc);
+  const Float3 mid{(heroPos.x+np.x)*0.5f,std::max(heroPos.y,np.y)+150.f,(heroPos.z+np.z)*0.5f};
+  const float  dx = np.x-heroPos.x, dz = np.z-heroPos.z;
+  const float  r  = std::max(230.f,std::sqrt(dx*dx+dz*dz)*0.5f+190.f);
+  talk.camA += dt*0.06f;
+  Float3 dir = normalize(Float3{std::sin(talk.camA),0.22f,std::cos(talk.camA)});
+  float dist = r, t = 0;
+  if(world->raycast(mid,dir,r+20.f,t))
+    dist = std::max(60.f,t-20.f);
+  camPos = mid + dir*dist;
+  const Float3 look = normalize(mid-camPos);
+  yaw   = std::atan2(look.x,look.z);
+  pitch = std::asin(std::clamp(look.y,-1.f,1.f));
+  world->setHero(true,heroPos,heroYaw);
   }
 
 void Viewer::talkEnd() {
+  // the camera goes back behind the hero
+  yaw   = heroYaw;
+  pitch = -0.15f;
   talk.voice    = SoundEffect();
   talk.speaking = false;
   talk.choices.clear();
@@ -2307,11 +2341,13 @@ void Viewer::paintDialog(Painter& p) {
   menuItems.clear();
   if(!fontOk)
     return;
-  const float W = float(w());
-  const auto  pg = page();
-  const float S  = pg.s;
-  auto X = [&](float v) { return pg.x(v); };
-  auto Y = [&](float v) { return pg.y(v); };
+  const float W = float(w()), H = float(this->h());
+  // the views of the game, larger than on its page: the dialogue as wide as 80% of the screen (the text readable on a
+  // phone); X, Y: coordinates of the page as before, around the place of each view
+  const float S  = std::min(W*0.80f/980.f,H*0.40f/213.f);
+  float vx0 = 0, vy0 = 0, sx0 = 0, sy0 = 0;        // a point of the view on the page and on the screen
+  auto X = [&](float v) { return sx0+(v-vx0)*S; };
+  auto Y = [&](float v) { return sy0+(v-vy0)*S; };
   auto textW = [&](const Font& f, const std::string& s) {
     float x = 0;
     Utf8Iterator i(s);
@@ -2347,7 +2383,9 @@ void Viewer::paintDialog(Painter& p) {
   const Color light(0.90f,0.87f,0.80f,1.f), goldC(0.92f,0.78f,0.42f,1.f), name(0.86f,0.30f,0.24f,1.f);
 
   if(talk.speaking) {
-    // the line: the speaker in red (as in the log of the game), the text below, as many lines as it needs
+    // the line (IDD_VIEW_TALK at 227,100): at the top of the screen, in the middle
+    vx0 = 227; vy0 = 100; sx0 = (W-570.f*S)*0.5f; sy0 = H*0.03f;
+    // the speaker in red (as in the log of the game), the text below, as many lines as it needs
     fontItem.setPixelSize(16*S);
     auto lines = wrap(fontItem,talk.text,526*S);
     const float h = std::max(81.f,30.f+18.f*float(lines.size())+10.f);
@@ -2366,13 +2404,24 @@ void Viewer::paintDialog(Painter& p) {
     return;
     }
 
-  // the choices
+  // the choices (IDD_VIEW_DIALOG at 22,534; its list 60,22 - 918,191): at the bottom of the screen, five rows,
+  // more with the arrows of the theme
+  vx0 = 22; vy0 = 534; sx0 = (W-980.f*S)*0.5f; sy0 = H-213.f*S-H*0.015f;
   sprite(p,HudSprite{"g3_hud_backgrounds_17.dds",1,1,980,213},X(22),Y(534),980*S,213*S);
-  const float lx = 22+60, ly = 534+22, lw = 858, rowH = 169.f/6.f;
-  const size_t n = std::min<size_t>(talk.choices.size(),6);
-  // with more than six: the first five and the end
+  const float  lx = 22+60, ly = 534+22, lw = 830, rowH = 169.f/5.f;
+  const size_t rows = 5;
+  const size_t maxScroll = talk.choices.size()>rows ? talk.choices.size()-rows : 0;
+  talk.scroll = std::min(talk.scroll,maxScroll);
+  if(maxScroll>0) {
+    const float ax = 22+918-34;
+    sprite(p,hud::arrowUp,  X(ax),Y(ly+4),30*S,30*S,talk.scroll>0 ? Color(1,1,1,1) : Color(0.5f,0.5f,0.5f,1));
+    sprite(p,hud::arrowDown,X(ax),Y(ly+169-34),30*S,30*S,talk.scroll<maxScroll ? Color(1,1,1,1) : Color(0.5f,0.5f,0.5f,1));
+    menuItems.push_back({X(ax-10),Y(ly),50*S,60*S,2700});
+    menuItems.push_back({X(ax-10),Y(ly+169-60),50*S,60*S,2701});
+    }
+  const size_t n = std::min(talk.choices.size(),rows);
   for(size_t i=0; i<n; ++i) {
-    const size_t k = (talk.choices.size()>6 && i==5) ? talk.choices.size()-1 : i;
+    const size_t k = talk.scroll+i;
     const g3::Info* in = talk.choices[k];
     std::string s;
     if(in!=nullptr && world!=nullptr)
@@ -2381,19 +2430,19 @@ void Viewer::paintDialog(Painter& p) {
       s = "Koniec";
     const int action = 2600+int(k);
     const bool down  = menuPressed==action;
-    fontItem.setPixelSize(17*S);
+    fontItem.setPixelSize(19*S);
     while(s.size()>4 && textW(fontItem,s)>lw*S) s = s.substr(0,s.size()-4) + "…";
     const float y = ly+rowH*float(i);
     if(down) {
       p.setBrush(Brush(Color(0.55f,0.42f,0.20f,0.45f)));
       p.drawRect(int(X(lx-6)),int(Y(y+1)),int((lw+12)*S),int((rowH-2)*S));
       }
-    put(fontItem,17,s,X(lx),Y(y+rowH*0.72f),down ? goldC : light);
+    put(fontItem,19,s,X(lx),Y(y+rowH*0.70f),down ? goldC : light);
     menuItems.push_back({X(lx-6),Y(y),(lw+12)*S,rowH*S,action});
     }
   if(!toast.empty() && Application::tickCount()<toastUntil) {
     fontItem.setPixelSize(17*S);
-    put(fontItem,17,toast,W*0.5f-textW(fontItem,toast)*0.5f,Y(500),goldC);
+    put(fontItem,17,toast,W*0.5f-textW(fontItem,toast)*0.5f,Y(534)-30.f*S,goldC);
     }
   }
 

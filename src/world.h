@@ -106,6 +106,8 @@ class World {
     const Dialogs& dialogs() const { return talks; }
     std::string    npcEntity(size_t i) const;
     std::string    npcTitle(size_t i) const;
+    Float3         npcPos(size_t i) const;
+    void           npcFace(size_t i, const Float3& at);   // the person turns to it (smoothly)
     std::string itemDescription(const g3::ItemTemplate& t) const;
     void  setLanguage(const std::string& lang) { language = lang; }
     // saved games: the items taken out of the world; setting them reloads the cells around the point
@@ -293,6 +295,8 @@ class World {
       std::string                           title;      // its name in the language of the game (FO_<entity>)
       std::unique_ptr<NpcChar>              ch;
       bool                                  failed = false;
+      float                                 yaw = 0, yawTarget = 0, scale = 1;   // turning to someone (talks)
+      bool                                  turning = false;
       };
     std::vector<Npc>                        npcs;
     std::vector<std::unique_ptr<g3::Motion>> npcMotions;   // 0: standing, then idle ones
