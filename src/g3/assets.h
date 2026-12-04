@@ -50,6 +50,8 @@ struct NpcEntry {
   std::string head;          // G3_Head_Hero_Myrtana_04.fxa
   std::string headVariant;   // Head_Hero_04_S16 (the face picture: G3_Animation_Head_Hero_04_S16)
   std::string motion;        // the first motion named for it
+  std::string hair;          // Hair_Head_07_Myrtana_01_S06 (head 07, style 01, colour 06); empty: bald
+  std::string beard;         // Beard_Head_02_Fat_01_S03
   };
 std::vector<NpcEntry> loadNpcEntities(const std::vector<uint8_t>& data);
 

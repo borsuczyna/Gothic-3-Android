@@ -431,7 +431,12 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d) {
     const auto& m = ents[i].second;
     if(std::fabs(m[12])<1.f && std::fabs(m[13])<1.f && std::fabs(m[14])<1.f)
       continue;                // copies kept at 0,0,0 (templates of the parts)
-    const size_t s0 = ents[i].first, s1 = i+1<ents.size() ? ents[i+1].first : end;
+    // the range of the person reaches over its parts (hair, beard, the items: entities kept at 0,0,0) up to the next one
+    size_t nx = i+1;
+    while(nx<ents.size() && std::fabs(ents[nx].second[12])<1.f && std::fabs(ents[nx].second[13])<1.f &&
+          std::fabs(ents[nx].second[14])<1.f)
+      ++nx;
+    const size_t s0 = ents[i].first, s1 = nx<ents.size() ? ents[nx].first : end;
     NpcEntry e;
     std::vector<std::string> variants;
     for(size_t q=s0; q+2<=s1; ++q) {
@@ -449,6 +454,10 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d) {
         e.motion = s;
       else if(begins(s,"Head_") && s.find("_S")!=std::string::npos)
         variants.push_back(s);
+      else if(e.hair.empty() && begins(s,"Hair_Head_") && s.find("_S")!=std::string::npos)
+        e.hair = s;
+      else if(e.beard.empty() && begins(s,"Beard_Head_") && s.find("_S")!=std::string::npos)
+        e.beard = s;
       }
     if(e.body.empty() || e.head.empty())
       continue;

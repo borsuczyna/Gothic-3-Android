@@ -289,6 +289,9 @@ class World {
     std::vector<std::unique_ptr<g3::Motion>> npcMotions;   // 0: standing, then idle ones
     void                                    loadNpcs();
     std::unique_ptr<NpcChar>                buildNpc(const g3::NpcEntry& e);
+    void                                    addHeadPart(NpcChar& ch, const std::string& name, uint16_t headBone,
+                                                        std::vector<g3::Vertex>& vbo, std::vector<uint32_t>& ibo,
+                                                        std::vector<Part>& parts, std::string& log);
     const Tempest::Texture2d*               actorTexture(const g3::ActorMesh& m, const std::vector<g3::ActorMesh>& all,
                                                          float& cutoff, std::string& log);
     std::unique_ptr<HeroAnim> heroAnim;

@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <functional>
+#include <cstring>
+#include <map>
 #include <cstdio>
 #include <regex>
 
@@ -1162,6 +1164,85 @@ void World::loadNpcs() {
           std::to_string(npcMotions.size()));
   }
 
+// Hair_Head_07_Myrtana_01_S06 (beard alike): the mesh G3_Animation_Head_Hair_Myrtana_07_01.xcmsh, the colour 06.
+// The template HumanBodyParts_FacialStuff_<name>.tple names them, when it is there; otherwise by the name.
+void World::addHeadPart(NpcChar& ch, const std::string& name, uint16_t headBone, std::vector<g3::Vertex>& vbo,
+                        std::vector<uint32_t>& ibo, std::vector<Part>& parts, std::string& log) {
+  static const std::regex re(R"(^(Hair|Beard)_Head_(\d+)_([A-Za-z]+)_(\d+)_S(\d+)$)");
+  std::smatch mt;
+  if(!std::regex_match(name,mt,re)) { log += "hair " + name + "?; "; return; }
+  const std::string kind = mt[1], group = mt[3], num = mt[2], style = mt[4];
+  const int colour = std::stoi(mt[5].str());
+  std::string meshName, texName;
+  // the template: the names in it beginning with G3_Animation_Head_
+  {
+    auto td = vfs.read(g3::lowerName("HumanBodyParts_FacialStuff_" + name) + ".tple");
+    std::string run;
+    auto take = [&]() {
+      auto p = run.find("G3_Animation_Head_");
+      if(p!=std::string::npos) {
+        std::string n = run.substr(p);
+        if(n.ends_with(".xcmsh") || n.ends_with(".xlmsh")) { if(meshName.empty()) meshName = n; }
+        else if(n.find('.')==std::string::npos && texName.empty()) texName = n;
+        }
+      run.clear();
+      };
+    for(auto c:td) {
+      if(c>=32 && c<127) run.push_back(char(c)); else take();
+      }
+    take();
+  }
+  if(meshName.empty())
+    meshName = "G3_Animation_Head_" + kind + "_" + group + "_" + num + "_" + style + ".xcmsh";
+  auto data = vfs.read(g3::lowerName(meshName));
+  if(data.empty()) { log += meshName + " missing; "; return; }
+  g3::Mesh m;
+  try { m = g3::loadMesh(data); } catch(...) { log += meshName + " not read; "; return; }
+  // in the space of the model (about the height of the head) or of the bone of the head
+  const bool local = m.bboxMax[1]<100.f;
+  g3::Affine at;
+  if(local) {
+    int slot = ch.skeleton.find(kind=="Hair" ? "Slot_Hair" : "Slot_Beard");
+    at = ch.skeleton.global(std::vector<g3::Affine>(ch.skeleton.size()),slot>=0 ? slot : int(headBone));
+    }
+  // the colour: the picture of the template, or G3_Animation_Head_Hair_<group>_01_S<colour+1>
+  const Tempest::Texture2d* colourTex = nullptr;
+  for(std::string t:{texName,"G3_Animation_Head_Hair_" + group + "_" + style + "_S" + std::to_string(colour+1),
+                     "G3_Animation_Head_Hair_" + group + "_01_S" + std::to_string(colour+1)})
+    if(!t.empty() && vfs.exists(g3::lowerName(t)+".ximg")) { colourTex = texture(t); break; }
+  for(auto& sm:m.subMeshes) {
+    Part part;
+    part.first = uint32_t(ibo.size());
+    part.count = uint32_t(sm.indices.size());
+    const uint32_t base = uint32_t(vbo.size());
+    for(auto v:sm.vertices) {
+      if(local) {
+        float p[3], n[3];
+        for(int r=0; r<3; ++r) {
+          p[r] = at.r[r][0]*v.pos[0]+at.r[r][1]*v.pos[1]+at.r[r][2]*v.pos[2]+at.t[r];
+          n[r] = at.r[r][0]*v.nrm[0]+at.r[r][1]*v.nrm[1]+at.r[r][2]*v.nrm[2];
+          }
+        std::memcpy(v.pos,p,sizeof(p));
+        std::memcpy(v.nrm,n,sizeof(n));
+        }
+      vbo.push_back(v);
+      g3::Influence in;
+      in.bone[0] = headBone;
+      ch.influences.push_back(in);
+      }
+    for(auto i:sm.indices) ibo.push_back(base+i);
+    g3::MaterialInfo info;
+    auto md = vfs.read(g3::lowerName(sm.material));
+    if(!md.empty()) info = g3::loadMaterial(md);
+    part.tex    = colourTex!=nullptr ? colourTex : texture(info.diffuse);
+    part.cutoff = info.alphaCutoff>0 ? info.alphaCutoff : 0.5f;   // strands: cards cut out by the alpha
+    parts.push_back(part);
+    }
+  if(onLog)
+    onLog("  " + name + ": " + meshName + (local ? " (bone)" : "") + " y " + std::to_string(int(m.bboxMin[1])) + ".." +
+          std::to_string(int(m.bboxMax[1])) + (colourTex ? " colour" : ""));
+  }
+
 std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
   if(npcMotions.empty())
     return nullptr;
@@ -1170,6 +1251,7 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
   std::vector<uint32_t>   ibo;
   std::vector<Part>       parts;
   std::string             log;
+  std::map<uint16_t,float> headWeight;   // the bone that carries the head: the most weight of its vertices
   auto fileOf = [](const std::string& fxa) { return g3::lowerName(fxa.substr(0,fxa.size()-4)) + ".xact"; };
   for(const std::string& f:{fileOf(e.body),fileOf(e.head)}) {
     auto data = vfs.read(f);
@@ -1182,6 +1264,8 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
         return nullptr;
       for(auto in:m.influences) {
         for(auto& b:in.bone) b = b<map.size() ? map[b] : uint16_t(0);
+        if(head)
+          for(int k=0; k<4; ++k) headWeight[in.bone[k]] += in.weight[k];
         ch->influences.push_back(in);
         }
       Part part;
@@ -1213,6 +1297,16 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
     return nullptr;
     }
   ch->skeleton.finish();
+  // hair and beard: rigid meshes on the head
+  uint16_t headBone = 0;
+  {
+    float best = -1;
+    for(auto& [b,w]:headWeight)
+      if(w>best) { best = w; headBone = b; }
+  }
+  for(const std::string& part:{e.hair,e.beard})
+    if(!part.empty())
+      addHeadPart(*ch,part,headBone,vbo,ibo,parts,log);
   ch->bind = vbo;
   for(auto& m:npcMotions)
     ch->bound.push_back(ch->skeleton.bind(*m));
@@ -1242,7 +1336,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       n.failed = !n.ch;
       if(onLog && n.ch)
         onLog("person at " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.z)) + ": " + n.e.body +
-              " / " + n.e.head + " " + n.e.headVariant);
+              " / " + n.e.head + " " + n.e.headVariant + " " + n.e.hair + " " + n.e.beard);
       ++built;
       }
     else if(n.ch && d>7000.f)
