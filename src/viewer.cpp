@@ -718,7 +718,7 @@ void Viewer::drawControls(Encoder<CommandBuffer>& enc) {
     const bool on = pressed || (b==BtnRun && runToggle) || (b==BtnMode && !walk) || (b==BtnAction && focus.valid) ||
                     (b==BtnSprint && sprintOn) || (b==BtnTime && fastTime) || (editLayout && b==editSel);
     // the camera mode keeps its own symbol; the others get their picture over the ring (paintHud)
-    const int kind = b==BtnMode ? 4 : 8;
+    const int kind = b==BtnMode ? 4 : (b==BtnTime ? 5 : 8);
     item(p.x,p.y,p.z,kind,on,b==BtnAction && !focus.valid ? 0.4f : 0.9f);
     }
   // frames per second, top left, and the hour
@@ -969,6 +969,20 @@ void Viewer::menuAction(int a) {
     if(a==1000)
       screen = Screen::Game;
     else if(a>=1100 && a<1200) { invTab = a-1100; invScroll = 0; invSel = -1; }
+    else if(a==1310) {
+      // on the quick bar: the first free slot; when it is there already, off it
+      if(invSel>=0 && size_t(invSel)<inventory.size()) {
+        const std::string& n = inventory[size_t(invSel)].tmpl.name;
+        bool was = false;
+        for(auto& q:quick) if(q==n) { q.clear(); was = true; }
+        if(!was) {
+          bool put = false;
+          for(auto& q:quick) if(q.empty()) { q = n; put = true; break; }
+          if(!put) { toast = "Pasek jest pełny"; toastUntil = Application::tickCount()+1500; }
+          }
+        saveSettings();
+        }
+      }
     else if(a>=1300 && a<1310) {
       // the selected entry on the quick bar (again on the same slot: off)
       if(invSel>=0 && size_t(invSel)<inventory.size()) {
@@ -1212,20 +1226,20 @@ void Viewer::paintInventory(Painter& p) {
       dy += H*0.042f;
       }
     const std::string v = "Wartość w złocie: " + std::to_string(e.tmpl.gold);
-    text(fontSmall,v,lx+H*0.03f,ly+lh-H*0.12f,dim);
-    // put it on the quick bar: the 10 slots, the one holding it lit
-    const std::string q = "Na pasek:";
-    text(fontSmall,q,lx+H*0.03f,ly+lh-H*0.035f,light);
-    const float qx = lx+H*0.05f+textW(fontSmall,q), qw = (lx+lw-H*0.02f-qx)/10.f;
-    for(int i=0; i<10; ++i) {
-      const float x = qx+qw*float(i), y = ly+lh-H*0.085f;
-      const bool  here = quick[size_t(i)]==e.tmpl.name;
-      p.setBrush(Brush(here ? Color(0.75f,0.2f,0.12f,0.7f) : Color(0.05f,0.05f,0.05f,0.7f)));
-      p.drawRect(int(x+2),int(y),int(qw-4),int(H*0.065f));
-      const std::string n = std::to_string((i+1)%10);
-      text(fontSmall,n,x+qw*0.5f-textW(fontSmall,n)*0.5f,y+H*0.048f,here ? goldC : light);
-      menuItems.push_back({x,y,qw,H*0.065f,1300+i});
-      }
+    text(fontSmall,v,lx+H*0.03f,ly+lh-H*0.135f,dim);
+    // one button: on the quick bar (the first free slot) or off it again
+    int onBar = -1;
+    for(int i=0; i<10; ++i)
+      if(quick[size_t(i)]==e.tmpl.name) onBar = i;
+    const std::string q = onBar>=0 ? "Zdejmij z paska (" + std::to_string((onBar+1)%10) + ")" : "Na pasek";
+    const float qw = textW(fontItem,q)+H*0.06f, qh = H*0.085f;
+    const float qx = lx+H*0.03f, qy = ly+lh-H*0.105f;
+    p.setBrush(Brush(Color(0.35f,0.24f,0.12f,menuPressed==1310 ? 0.95f : 0.8f)));
+    p.drawRect(int(qx),int(qy),int(qw),int(qh));
+    p.setBrush(Brush(Color(0.6f,0.48f,0.3f,0.9f)));
+    p.drawRect(int(qx),int(qy),int(qw),2); p.drawRect(int(qx),int(qy+qh)-2,int(qw),2);
+    text(fontItem,q,qx+H*0.03f,qy+qh*0.7f,menuPressed==1310 ? goldC : light);
+    menuItems.push_back({qx,qy,qw,qh,1310});
     } else {
     const std::string s = inventory.empty() ? "Ekwipunek jest pusty" : "Wybierz przedmiot";
     text(fontSmall,s,lx+lw*0.5f-textW(fontSmall,s)*0.5f,ly+lh*0.5f,dim);
@@ -1373,7 +1387,7 @@ void Viewer::paintHud(Painter& p) {
     }
   // the pictures of the buttons over their rings (drawControls), the gold under the bag
   for(int b=0; b<BtnCount; ++b) {
-    static const char* names[BtnCount] = {"jump","walk",nullptr,"fast_forward","pause","interact","sprint","inventory",
+    static const char* names[BtnCount] = {"jump","walk",nullptr,nullptr,"pause","interact","sprint","inventory",
                                           "settings"};
     if(names[b]==nullptr || !buttonShown(b))
       continue;

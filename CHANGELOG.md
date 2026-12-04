@@ -10,6 +10,8 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 88: Ekwipunek: jeden przycisk „Na pasek” (pierwsze wolne miejsce) / „Zdejmij z paska” zamiast dziesięciu małych pól.
+- Fix 89: Przycisk pory dnia ma znów symbol zegara (przesuwa godzinę w grze, nie przyspiesza rozgrywki).
 - Fix 85: Sprint i przyspieszenie czasu włączane i wyłączane dotknięciem (sprint kończy się, gdy bohater stanie); drążek wychylony za krawędź już nie włącza sprintu.
 - Fix 86: Pasek szybkiego wyboru na 10 miejsc (1–0) z obrazkami przedmiotów i ich liczbą; w ekwipunku „Na pasek” przypisuje wybrany przedmiot do miejsca (ponowne dotknięcie zdejmuje). Użycie przedmiotów przyjdzie z atrybutami bohatera.
 - Fix 87: Zębatka w górnym pasku: edytor układu – każdy przycisk, drążek i pasek można przeciągnąć oraz zmniejszyć lub powiększyć; „Domyślne” przywraca układ, „Gotowe” zapisuje (settings.ini).
