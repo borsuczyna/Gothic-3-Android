@@ -12,6 +12,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <Tempest/SystemApi>
 #include <Tempest/Utf8Iterator>
 #include <Tempest/MemReader>
@@ -55,11 +56,19 @@ Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw
     if(!std::filesystem::exists(f,ec))
       continue;
     try {
-      fontBig = Font(f); fontItem = Font(f); fontSmall = Font(f);
+      fontBig = Font(f); fontItem = Font(f); fontSmall = Font(f); fontTitle = Font(f);
       fontOk  = true;
       break;
       }
     catch(...) {}
+    }
+  // the headers of the game's windows: bold italic serif
+  for(const char* f:{"/system/fonts/NotoSerif-BoldItalic.ttf","/usr/share/fonts/truetype/dejavu/DejaVuSerif-BoldItalic.ttf",
+                     "C:/Windows/Fonts/georgiaz.ttf"}) {
+    std::error_code ec;
+    if(!fontOk || !std::filesystem::exists(f,ec))
+      continue;
+    try { fontTitle = Font(f); break; } catch(...) {}
     }
   RenderState st;
   st.setCullFaceMode(RenderState::CullMode::NoCull);
@@ -494,8 +503,12 @@ void Viewer::render() {
     updateSounds(screen==Screen::Game ? dt : 0.f);
     // one hour of the game per real minute (faster with the whole game when fast-forwarded)
     const float rate = settings.day==0 ? 1.f/60.f : (settings.day==1 ? 1.f/120.f : 0.f);
-    if(screen==Screen::Game || screen==Screen::Main)
-      hour = std::fmod(hour + dt*rate, 24.f);
+    if(screen==Screen::Game || screen==Screen::Main) {
+      const float nh = hour + dt*rate;
+      if(nh>=24.f && screen==Screen::Game)
+        gameDay += int(nh/24.f);
+      hour = std::fmod(nh, 24.f);
+      }
     ++fpsFrames;
     fpsTime += dt;
     if(fpsTime>=0.5f) {
@@ -792,6 +805,34 @@ void Viewer::drawControls(Encoder<CommandBuffer>& enc) {
 void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
   const size_t id = size_t(std::clamp(e.mouseID,0,int(touches.size())-1));
   auto& t = touches[id];
+  if(screen==Screen::Inventory) {
+    // the list of the bag follows the finger; a drag is no tap on an item
+    const auto& r = invListRect;
+    const bool  inList = float(e.x)>=r[0] && float(e.x)<=r[0]+r[2] && float(e.y)>=r[1] && float(e.y)<=r[1]+r[3];
+    if(down) {
+      invTouch = inList;
+      invDrag  = false;
+      invDragY0 = float(e.y);
+      invScroll0 = invScroll;
+      }
+    else if(invTouch && !up) {
+      const float dy = float(e.y)-invDragY0;
+      if(invDrag || std::fabs(dy)>invCellPx*0.3f) {
+        invDrag     = true;
+        menuPressed = -1;
+        invScroll   = std::max(0.f,invScroll0-dy/std::max(1.f,invCellPx));
+        }
+      return;
+      }
+    else if(up && invDrag) {
+      invTouch = invDrag = false;
+      invScroll   = std::round(invScroll);
+      menuPressed = -1;
+      return;
+      }
+    if(up)
+      invTouch = false;
+    }
   if(screen!=Screen::Game) {
     // menus: an item acts when the finger is lifted on it
     auto at = [&](int x, int y) {
@@ -1042,10 +1083,30 @@ enum MenuAction {
 }
 
 void Viewer::menuAction(int a) {
+  if(a>=2300 && a<2400) { filesSel = a-2300; return; }
+  if(a==2400) {
+    // the button of the files screen: save into / load the selected slot
+    if(filesSel>=0)
+      menuAction((screen==Screen::Save ? 2000 : 2100)+filesSel);
+    return;
+    }
+  if(a==2401) {
+    if(filesSel>=0 && slotInfo[size_t(filesSel)].used) {
+      deleteSlot(filesSel);
+      toast = "Usunięto zapis (" + std::to_string(filesSel+1) + ")";
+      toastUntil = Application::tickCount()+1500;
+      }
+    return;
+    }
   if(a>=2000 && a<2200) {
     const int slot = a%100;
     if(a<2100) {
-      if(saveGame(slot)) { toast = "Zapisano grę (" + std::to_string(slot+1) + ")"; screen = Screen::Game; }
+      if(saveGame(slot)) {
+        saveThumbnail(slot);
+        slotInfoStale = true;
+        toast = "Zapisano grę (" + std::to_string(slot+1) + ")";
+        screen = Screen::Game;
+        }
       else               { toast = "Nie udało się zapisać"; }
       }
     else {
@@ -1059,7 +1120,7 @@ void Viewer::menuAction(int a) {
     return;
     }
   if(a>=1000) {
-    // inventory: 1000 close, 1100+ tab, 1200+ entry, 1050/1051 scroll
+    // inventory: 1000 close, 1100+ tab, 1200+ entry, 1050/1051 scroll, 1400+ page of the side bar
     if(a==1000)
       screen = Screen::Game;
     else if(a>=1100 && a<1200) { invTab = a-1100; invScroll = 0; invSel = -1; }
@@ -1097,15 +1158,19 @@ void Viewer::menuAction(int a) {
         saveSettings();
         }
       }
-    else if(a>=1200)
+    else if(a>=1400 && a<1410) {
+      // the pages of the side bar: only the inventory so far
+      if(a>1400) { toast = "Ta strona jeszcze nie działa"; toastUntil = Application::tickCount()+1500; }
+      }
+    else if(a>=1200 && a<1300)
       invSel = a-1200;
     else if(a==1050) invScroll = std::max(0.f,invScroll-1.f);
     else if(a==1051) invScroll += 1.f;
     return;
     }
   switch(a) {
-    case ActSaveMenu: saveBack = screen; screen = Screen::Save; break;
-    case ActLoadMenu: saveBack = screen; screen = Screen::Load; break;
+    case ActSaveMenu: saveBack = screen; screen = Screen::Save; filesSel = -1; slotInfoStale = true; break;
+    case ActLoadMenu: saveBack = screen; screen = Screen::Load; filesSel = -1; slotInfoStale = true; break;
     case ActNew:
       resetGame();
       heroPos = startPos; heroYaw = startYaw0; yaw = startYaw0; pitch = -0.25f;
@@ -1186,31 +1251,93 @@ void Viewer::renderThumbnails(Encoder<CommandBuffer>& enc) {
     }
   }
 
+Viewer::PageXf Viewer::page() const {
+  PageXf t;
+  const float W = float(w()), H = float(h());
+  t.s  = std::min(H/768.f,W/1024.f);
+  t.ox = (W-1024.f*t.s)*0.5f;
+  t.oy = (H-768.f*t.s)*0.5f;
+  return t;
+  }
+
+void Viewer::sprite(Painter& p, const HudSprite& sp, float x, float y, float w, float h, const Color& tint) {
+  const Texture2d* t = world!=nullptr ? world->uiTexture(sp.file) : nullptr;
+  if(t==nullptr)
+    return;
+  p.setBrush(Brush(*t,tint,PaintDevice::Alpha,ClampMode::ClampToEdge));
+  p.drawRect(x,y,w,h, sp.x,sp.y,sp.x+sp.w,sp.y+sp.h);
+  }
+
+bool Viewer::screenPicture(Painter& p, const HudSprite& sp) {
+  const Texture2d* t = world!=nullptr ? world->uiTexture(sp.file) : nullptr;
+  if(t==nullptr)
+    return false;
+  const float W = float(w()), H = float(h());
+  const float ph  = W*0.75f;
+  const float cut = std::max(0.f,(ph-H)*0.5f)/ph*768.f;
+  p.setBrush(Brush(*t,Color(0.35f,0.33f,0.32f,1.f),PaintDevice::NoBlend,ClampMode::ClampToEdge));
+  p.drawRect(0.f,0.f,W,H, 0.f,cut,1024.f,768.f-cut);
+  const auto pg = page();
+  p.setBrush(Brush(*t,PaintDevice::NoBlend,ClampMode::ClampToEdge));
+  p.drawRect(pg.ox,pg.oy,1024.f*pg.s,768.f*pg.s, 0.f,0.f,1024.f,768.f);
+  return true;
+  }
+
+std::string Viewer::text(const std::string& key, const char* fallback) const {
+  if(world!=nullptr) {
+    auto s = world->gameText(key);
+    if(!s.empty())
+      return s;
+    }
+  return fallback;
+  }
+
+namespace {
+// 36796 -> "36,796" (as the game writes gold)
+std::string thousands(int64_t v) {
+  std::string s = std::to_string(v<0 ? -v : v), out;
+  for(size_t i=0; i<s.size(); ++i) {
+    if(i>0 && (s.size()-i)%3==0) out += ',';
+    out += s[i];
+    }
+  return v<0 ? "-" + out : out;
+  }
+}
+
+// The inventory page of the game (IDD_PAGE_INVENTORY): the character on the left, the selected item in the middle,
+// the bag on the right, the pages of the side bar; places from g3.gui.res, pictures from gui.pak
 void Viewer::paintInventory(Painter& p) {
   menuItems.clear();
   if(!fontOk)
     return;
   const float W = float(w()), H = float(h());
-  fontItem.setPixelSize(H*0.05f*std::min(1.f,uiScale()+0.1f));
-  fontSmall.setPixelSize(H*0.034f*std::min(1.f,uiScale()+0.1f));
+  const auto  pg = page();
+  const float S  = pg.s;
+  auto X = [&](float v) { return pg.x(v); };
+  auto Y = [&](float v) { return pg.y(v); };
   auto textW = [&](const Font& f, const std::string& s) {
     float x = 0;
     Utf8Iterator i(s);
     while(i.hasData()) x += float(f.letterGeometry(char16_t(i.next())).advance.x);
     return x;
     };
-  const Color goldC(0.92f,0.80f,0.52f,1.f), light(0.95f,0.92f,0.85f,1.f), dim(0.62f,0.58f,0.52f,1.f);
-  auto panel = [&](float x, float y, float w, float h, Color c) {
-    p.setBrush(Brush(c));
-    p.drawRect(int(x),int(y),int(w),int(h));
-    p.setBrush(Brush(Color(0.55f,0.44f,0.28f,0.95f)));
-    p.drawRect(int(x),int(y),int(w),2);  p.drawRect(int(x),int(y+h)-2,int(w),2);
-    p.drawRect(int(x),int(y),2,int(h));  p.drawRect(int(x+w)-2,int(y),2,int(h));
-    };
-  auto text = [&](const Font& f, const std::string& s, float x, float y, Color c) {
+  const Color head(0.93f,0.87f,0.68f,1.f), light(0.88f,0.85f,0.78f,1.f), goldC(0.88f,0.74f,0.38f,1.f),
+              green(0.42f,0.82f,0.68f,1.f), dim(0.58f,0.55f,0.50f,1.f);
+  auto put = [&](Font& f, float px, const std::string& s, float x, float base, Color c) {
+    f.setPixelSize(px*S);
     p.setFont(f);
+    p.setBrush(Brush(Color(0.f,0.f,0.f,0.75f)));
+    p.drawText(int(x+S),int(base+S),s);
     p.setBrush(Brush(c));
-    p.drawText(int(x),int(y),s);
+    p.drawText(int(x),int(base),s);
+    };
+  auto centred = [&](Font& f, float px, const std::string& s, float x0, float x1, float base, Color c) {
+    f.setPixelSize(px*S);
+    put(f,px,s,(x0+x1)*0.5f-textW(f,s)*0.5f,base,c);
+    };
+  auto right = [&](Font& f, float px, const std::string& s, float xr, float base, Color c) {
+    f.setPixelSize(px*S);
+    put(f,px,s,xr-textW(f,s),base,c);
     };
   auto thumb = [&](const std::string& mesh, float x, float y, float sz) {
     auto it = thumbs.find(mesh);
@@ -1222,153 +1349,210 @@ void Viewer::paintInventory(Painter& p) {
     p.setBrush(Brush(textureCast<const Texture2d&>(it->second),PaintDevice::Alpha,ClampMode::ClampToEdge));
     p.drawRect(x,y,sz,sz, 0.f,0.f,float(kThumb),float(kThumb));
     };
+  // a square of the lists: the stone of the theme tinted, the golden frame over it
+  auto tile = [&](float x, float y, float sz, Color fill, float frame) {
+    sprite(p,hud::stoneDark,x,y,sz,sz,fill);
+    sprite(p,hud::frameGold,x,y,sz,sz,Color(frame,frame*0.86f,frame*0.66f,1.f));
+    };
 
-  // the world behind, darkened
-  p.setBrush(Brush(Color(0.f,0.f,0.f,0.45f)));
+  // the world behind stays visible, a little darker
+  p.setBrush(Brush(Color(0.f,0.f,0.f,0.25f)));
   p.drawRect(0,0,int(W),int(H));
 
-  // the categories of gEItemCategory: 0 armour, 1 weapons, 2 shields and jewellery, 3 magic, 4 alchemy and food,
-  // 6 miscellaneous, 7 writings
-  static const char*    tabs[]   = {"Wszystko","Broń","Pancerz","Biżuteria","Magia","Alchemia","Pisma","Różne"};
-  static const int      tabCat[] = {-1,1,0,2,3,4,7,6};
+  // ---- the character (IDD_VIEW_CHARACTER at 14,16): experience, attributes, protection
+  {
+    const float vx = 14, vy = 16;
+    sprite(p,hud::character,X(vx),Y(vy),312*S,638*S);
+    auto row = [&](float top, const std::string& l, const std::string& v) {
+      put(fontItem,16,l,X(vx+24),Y(vy+top+16),light);
+      right(fontItem,16,v,X(vx+290),Y(vy+top+16),light);
+      };
+    const int level = 1, xp = 0;
+    centred(fontTitle,22,text("HL_Experience","Doświadczenie"),X(vx+24),X(vx+284),Y(vy+29),head);
+    row(44, text("GO_Level","Poziom"),std::to_string(level));
+    row(68, text("GO_XP","Doświadczenie"),thousands(xp));
+    row(92, text("GO_XPNext","Kolejny poziom"),thousands(500*(level+1)*(level+2)/2));
+    row(116,text("GO_LearningPoints","Punkty nauki"),"0");
+    centred(fontTitle,22,text("HL_Attributes","Atrybuty"),X(vx+24),X(vx+284),Y(vy+185),head);
+    auto pair = [](float a, float b) { return std::to_string(int(std::lround(a))) + " / " + std::to_string(int(std::lround(b))); };
+    row(196,text("ATTRIB_STR","Siła"),std::to_string(attr.str));
+    row(219,text("ATTRIB_DEX","Zdolności łowieckie"),std::to_string(attr.dex));
+    row(242,text("ATTRIB_INT","Prastara wiedza"),std::to_string(attr.intel));
+    row(265,text("ATTRIB_SMT","Zdolności kowalskie"),std::to_string(attr.smith));
+    row(288,text("ATTRIB_THF","Zdolności złodziejskie"),std::to_string(attr.thief));
+    row(311,text("ATTRIB_ALC","Alchemia"),std::to_string(attr.alchemy));
+    row(334,text("ATTRIB_HP","Energia życiowa"),pair(stats.hp,stats.hpMax));
+    row(357,text("ATTRIB_SP","Wytrzymałość"),pair(stats.sta,stats.staMax));
+    row(380,text("ATTRIB_MP","Mana"),pair(stats.mana,stats.manaMax));
+    centred(fontTitle,22,text("HL_Armor","Ochrona pancerza"),X(vx+24),X(vx+284),Y(vy+449),head);
+    const float tops[6] = {464,488,512,532,556,580};
+    const char* keys[6] = {"ATTRIB_PROT_BLADE","ATTRIB_PROT_IMPACT","ATTRIB_PROT_MISSILE","ATTRIB_PROT_FIRE",
+                           "ATTRIB_PROT_ICE","ATTRIB_PROT_LIGHTNING"};
+    const char* fall[6] = {"Ochrona przed ostrzami","Ochrona przed uderzeniami","Ochrona przed pociskami",
+                           "Ochrona przed ogniem","Ochrona przed lodem","Ochrona przed energią"};
+    for(int i=0; i<6; ++i)
+      row(tops[i],text(keys[i],fall[i]),"0");
+  }
+
+  // ---- the bag (IDD_VIEW_INVENTORY at 634,16): the category, its five tabs, the list, the gold
+  // gEItemCategory: 0 armour, 1 weapons, 2 shields and jewellery, 3 magic, 4 alchemy and food, 5..7 other
+  static const char* tabKey[5]  = {"HL_INV_Weapons","HL_INV_Armor","HL_INV_Artefacts","HL_INV_Alchemy","HL_INV_Misc"};
+  static const char* tabFall[5] = {"Broń","Pancerz","Obiekty magiczne","Żywność i trucizny","Inne"};
+  static const HudSprite* tabIcon[5] = {&hud::tabWeapons,&hud::tabArmor,&hud::tabMagic,&hud::tabAlchemy,&hud::tabMisc};
+  invTab = std::clamp(invTab,0,4);
+  auto tabOf = [](uint32_t cat) {
+    switch(cat) {
+      case 1: return 0;
+      case 0: case 2: return 1;
+      case 3: return 2;
+      case 4: return 3;
+      default: return 4;
+      }
+    };
   std::vector<int> shown;
   for(size_t i=0; i<inventory.size(); ++i)
-    if(invTab==0 || int(inventory[i].tmpl.category)==tabCat[invTab])
+    if(tabOf(inventory[i].tmpl.category)==invTab)
       shown.push_back(int(i));
-
-  // right: the bag
-  const float rx = W*0.47f, ry = H*0.05f, rw = W*0.50f, rh = H*0.88f;
-  panel(rx,ry,rw,rh,Color(0.10f,0.12f,0.10f,0.88f));
-  const std::string title = "Ekwipunek";
-  text(fontItem,title,rx+rw*0.5f-textW(fontItem,title)*0.5f,ry+H*0.065f,goldC);
-  // close
   {
-    const float s = H*0.08f, x = rx+rw-s-H*0.01f, y = ry+H*0.01f;
-    text(fontItem,"X",x+s*0.3f,y+s*0.72f,menuPressed==1000 ? goldC : light);
-    menuItems.push_back({x,y,s,s,1000});
+    const float vx = 634, vy = 16;
+    sprite(p,hud::inventory,X(vx),Y(vy),312*S,638*S);
+    centred(fontTitle,22,text(tabKey[invTab],tabFall[invTab]),X(vx+26),X(vx+284),Y(vy+33),head);
+    for(int i=0; i<5; ++i) {
+      const float tx = vx+30+50.f*float(i), ty = vy+46, tw = 50, th = 26;
+      const bool  sel = i==invTab;
+      sprite(p,hud::stoneDark,X(tx+1),Y(ty+1),(tw-2)*S,(th-2)*S,sel ? Color(0.20f,0.52f,0.26f,1.f) : Color(0.10f,0.32f,0.15f,1.f));
+      sprite(p,hud::frameThin,X(tx+1),Y(ty+1),(tw-2)*S,(th-2)*S,sel ? Color(1.f,0.95f,0.75f,1.f) : Color(0.75f,0.65f,0.48f,1.f));
+      const HudSprite& ic = *tabIcon[i];
+      const float k = std::min((tw-14)/ic.w,(th-6)/ic.h);
+      sprite(p,ic,X(tx+tw*0.5f-ic.w*k*0.5f),Y(ty+th*0.5f-ic.h*k*0.5f),ic.w*k*S,ic.h*k*S);
+      menuItems.push_back({X(tx),Y(ty),tw*S,th*S,1100+i});
+      }
+    // the list: five columns, a scroll bar on the right
+    const float lx = vx+26, ly = vy+85, lw = 258-16, lh = 482;
+    const int   cols = 5;
+    const float cell = std::min(lw/float(cols),lh/10.f);
+    const int   rows = int(lh/cell);
+    const int   maxScroll = std::max(0,(int(shown.size())+cols-1)/cols-rows);
+    invScroll = std::clamp(invScroll,0.f,float(maxScroll));
+    invListRect = {X(lx),Y(ly),lw*S,lh*S};
+    invCellPx   = cell*S;
+    const int first = int(invScroll)*cols;
+    for(int r=0; r<rows; ++r)
+      for(int c=0; c<cols; ++c) {
+        const float x = lx+cell*float(c), y = ly+cell*float(r);
+        const int   k = first+r*cols+c;
+        const InvItem* e = k<int(shown.size()) ? &inventory[size_t(shown[size_t(k)])] : nullptr;
+        int onBar = -1;
+        if(e!=nullptr)
+          for(int q=0; q<10; ++q) if(quick[size_t(q)]==e->tmpl.name) onBar = q;
+        Color fill(0.52f,0.28f,0.21f,1.f);                       // brown, as the slots of the game
+        if(onBar>=0) fill = Color(0.22f,0.42f,0.64f,1.f);          // on the quick bar: blue
+        if(e!=nullptr && shown[size_t(k)]==invSel) fill = Color(1.f,0.90f,0.70f,1.f);
+        tile(X(x+1),Y(y+1),(cell-2)*S,fill,0.8f);
+        if(e==nullptr)
+          continue;
+        thumb(e->tmpl.mesh,X(x+5),Y(y+5),(cell-10)*S);
+        if(e->count>1)
+          right(fontSmall,14,std::to_string(e->count),X(x+cell-6),Y(y+cell-6),goldC);
+        if(onBar>=0)
+          put(fontSmall,13,std::to_string(onBar+1),X(x+5),Y(y+16),light);
+        menuItems.push_back({X(x),Y(y),cell*S,cell*S,1200+shown[size_t(k)]});
+        }
+    // the scroll bar of the theme
+    const float sx = vx+268, sw = 16;
+    sprite(p,hud::scrollTrack,X(sx+3),Y(ly+sw),(sw-6)*S,(lh-sw*2)*S,Color(0.45f,0.33f,0.25f,1.f));
+    if(maxScroll>0) {
+      const float th = std::max(24.f,(lh-sw*2)*float(rows)/float(rows+maxScroll));
+      const float ty = ly+sw+(lh-sw*2-th)*invScroll/float(maxScroll);
+      sprite(p,hud::scrollThumb,X(sx+2),Y(ty),(sw-4)*S,th*S,Color(0.62f,0.50f,0.36f,1.f));
+      }
+    sprite(p,hud::arrowUp,  X(sx),Y(ly),sw*S,sw*S);
+    sprite(p,hud::arrowDown,X(sx),Y(ly+lh-sw),sw*S,sw*S);
+    menuItems.push_back({X(sx-6),Y(ly-6),(sw+12)*S,(sw+30)*S,1050});
+    menuItems.push_back({X(sx-6),Y(ly+lh-sw-24),(sw+12)*S,(sw+30)*S,1051});
+    // the gold
+    put(fontItem,17,text("HUD_GoldAmount","Złoto"),X(vx+32),Y(vy+596),light);
+    right(fontItem,17,thousands(gold),X(vx+278),Y(vy+596),light);
   }
-  // tabs: two rows of four
-  const float tabH = H*0.06f, tabW = (rw-H*0.04f)/4.f;
-  for(int i=0; i<8; ++i) {
-    const float x = rx+H*0.02f+tabW*float(i%4), y = ry+H*0.09f+tabH*float(i/4);
-    if(i==invTab) {
-      p.setBrush(Brush(Color(0.45f,0.30f,0.15f,0.7f)));
-      p.drawRect(int(x+2),int(y+2),int(tabW-4),int(tabH-4));
-      }
-    const float tw = textW(fontSmall,tabs[i]);
-    text(fontSmall,tabs[i],x+tabW*0.5f-tw*0.5f,y+tabH*0.7f,i==invTab ? goldC : light);
-    menuItems.push_back({x,y,tabW,tabH,1100+i});
-    }
-  // the grid
-  const int   cols = 6;
-  const float gx = rx+H*0.02f, gy = ry+H*0.09f+tabH*2+H*0.02f;
-  const float cell = (rw-H*0.04f)/float(cols);
-  const int   rows = std::max(1,int((ry+rh-H*0.02f-gy)/cell));
-  const int   maxScroll = std::max(0,(int(shown.size())+cols-1)/cols-rows);
-  invScroll = std::clamp(invScroll,0.f,float(maxScroll));
-  const int   first = int(invScroll)*cols;
-  for(int r=0; r<rows; ++r)
-    for(int c=0; c<cols; ++c) {
-      const float x = gx+cell*float(c), y = gy+cell*float(r);
-      p.setBrush(Brush(Color(0.05f,0.06f,0.05f,0.75f)));
-      p.drawRect(int(x+2),int(y+2),int(cell-4),int(cell-4));
-      const int k = first+r*cols+c;
-      if(k>=int(shown.size()))
-        continue;
-      const auto& e = inventory[size_t(shown[size_t(k)])];
-      if(shown[size_t(k)]==invSel) {
-        p.setBrush(Brush(Color(0.75f,0.2f,0.12f,0.5f)));
-        p.drawRect(int(x+2),int(y+2),int(cell-4),int(cell-4));
-        }
-      thumb(e.tmpl.mesh,x+4,y+4,cell-8);
-      if(e.count>1) {
-        const std::string n = std::to_string(e.count);
-        text(fontSmall,n,x+cell-6-textW(fontSmall,n),y+cell-8,light);
-        }
-      menuItems.push_back({x,y,cell,cell,1200+shown[size_t(k)]});
-      }
-  if(maxScroll>0) {
-    // scrolling: arrows at the right edge
-    text(fontItem,"^",rx+rw-H*0.06f,gy+H*0.06f,light);
-    text(fontItem,"v",rx+rw-H*0.06f,ry+rh-H*0.03f,light);
-    menuItems.push_back({rx+rw-H*0.08f,gy,H*0.08f,H*0.1f,1050});
-    menuItems.push_back({rx+rw-H*0.08f,ry+rh-H*0.12f,H*0.08f,H*0.1f,1051});
-    }
 
-  // left: the selected item and the purse
-  const float lx = W*0.03f, ly = H*0.05f, lw = W*0.41f, lh = H*0.70f;
-  panel(lx,ly,lw,lh,Color(0.14f,0.10f,0.08f,0.88f));
+  // ---- the selected item (IDD_VIEW_ITEM at 336,16): name, picture, description, values; our buttons below it
   if(invSel>=0 && size_t(invSel)<inventory.size()) {
-    const auto& e = inventory[size_t(invSel)];
-    const float ts = H*0.22f;
-    panel(lx+H*0.03f,ly+H*0.03f,ts,ts,Color(0.05f,0.05f,0.05f,0.6f));
-    thumb(e.tmpl.mesh,lx+H*0.03f,ly+H*0.03f,ts);
-    // the name, then the description wrapped to the width of the panel
-    const float tx = lx+H*0.03f+ts+H*0.03f, tw = lx+lw-tx-H*0.02f;
+    const auto& e  = inventory[size_t(invSel)];
+    const float vx = 336, vy = 16;
+    sprite(p,hud::item,X(vx),Y(vy),287*S,350*S);
+    centred(fontBig,19,e.title,X(vx+24),X(vx+260),Y(vy+28),head);
+    thumb(e.tmpl.mesh,X(vx+18),Y(vy+42),48*S);
+    // the description in italics, wrapped to its place (90..264, 40..106)
+    std::string desc = world!=nullptr ? world->itemDescription(e.tmpl) : std::string();
+    fontTitle.setPixelSize(14*S);
     std::vector<std::string> lines;
-    auto wrap = [&](const std::string& s, const Font& f, float width) {
-      std::vector<std::string> out;
+    {
       std::string line, word;
       auto flush = [&]() {
         if(word.empty()) return;
         const std::string t = line.empty() ? word : line + " " + word;
-        if(!line.empty() && textW(f,t)>width) { out.push_back(line); line = word; }
+        if(!line.empty() && textW(fontTitle,t)>174*S) { lines.push_back(line); line = word; }
         else line = t;
         word.clear();
         };
-      for(char ch:s) {
-        if(ch==' ' || ch=='\n') { flush(); if(ch=='\n' && !line.empty()) { out.push_back(line); line.clear(); } }
+      for(char ch:desc) {
+        if(ch==' ' || ch=='\n') { flush(); if(ch=='\n' && !line.empty()) { lines.push_back(line); line.clear(); } }
         else word += ch;
         }
       flush();
-      if(!line.empty()) out.push_back(line);
-      return out;
-      };
-    float y = ly+H*0.07f;
-    for(auto& l:wrap(e.title,fontItem,tw)) { text(fontItem,l,tx,y,goldC); y += H*0.055f; }
-    if(e.count>1) { text(fontSmall,"Ilość: " + std::to_string(e.count),tx,y,light); y += H*0.045f; }
-    std::string desc = world!=nullptr ? world->itemDescription(e.tmpl) : std::string();
-    float dy = ly+H*0.03f+ts+H*0.06f;
-    for(auto& l:wrap(desc,fontSmall,lw-H*0.06f)) {
-      if(dy>ly+lh-H*0.09f) break;
-      text(fontSmall,l,lx+H*0.03f,dy,light);
-      dy += H*0.042f;
+      if(!line.empty()) lines.push_back(line);
+    }
+    float dy = vy+54;
+    for(auto& l:lines) {
+      if(dy>vy+106) break;
+      put(fontTitle,14,l,X(vx+90),Y(dy),light);
+      dy += 16;
       }
-    const std::string v = "Wartość w złocie: " + std::to_string(e.tmpl.gold);
-    text(fontSmall,v,lx+H*0.03f,ly+lh-H*0.135f,dim);
-    // one button: on the quick bar (the first free slot) or off it again
+    // the values: label on the left, number on the right
+    float sy = vy+128;
+    auto stat = [&](const std::string& l, const std::string& v, Color c) {
+      put(fontItem,16,l,X(vx+18),Y(sy),c);
+      right(fontItem,16,v,X(vx+264),Y(sy),c);
+      sy += 20;
+      };
+    if(e.count>1)
+      stat("Ilość",std::to_string(e.count),light);
+    if(weapon==e.tmpl.name)
+      stat("Założone","",green);
+    stat(text("HUD_GoldValue","Wartość w złocie"),thousands(e.tmpl.gold),goldC);
+    // buttons of the touch screen (the game uses the mouse): on the quick bar, wear
     int onBar = -1;
     for(int i=0; i<10; ++i)
       if(quick[size_t(i)]==e.tmpl.name) onBar = i;
-    const std::string q = onBar>=0 ? "Zdejmij z paska (" + std::to_string((onBar+1)%10) + ")" : "Na pasek";
-    const float qw = textW(fontItem,q)+H*0.06f, qh = H*0.085f;
-    const float qx = lx+H*0.03f, qy = ly+lh-H*0.105f;
-    p.setBrush(Brush(Color(0.35f,0.24f,0.12f,menuPressed==1310 ? 0.95f : 0.8f)));
-    p.drawRect(int(qx),int(qy),int(qw),int(qh));
-    p.setBrush(Brush(Color(0.6f,0.48f,0.3f,0.9f)));
-    p.drawRect(int(qx),int(qy),int(qw),2); p.drawRect(int(qx),int(qy+qh)-2,int(qw),2);
-    text(fontItem,q,qx+H*0.03f,qy+qh*0.7f,menuPressed==1310 ? goldC : light);
-    menuItems.push_back({qx,qy,qw,qh,1310});
-    // a one-handed weapon: worn (on the back, drawn with the weapon button) or taken off
-    if(e.tmpl.category==1 && g3::lowerName(e.tmpl.name).find("_1h_")!=std::string::npos) {
-      const bool worn = weapon==e.tmpl.name;
-      const std::string w2 = worn ? "Zdejmij" : "Załóż";
-      const float ew = textW(fontItem,w2)+H*0.06f, ex = qx+qw+H*0.03f;
-      p.setBrush(Brush(Color(0.35f,0.24f,0.12f,menuPressed==1311 ? 0.95f : 0.8f)));
-      p.drawRect(int(ex),int(qy),int(ew),int(qh));
-      p.setBrush(Brush(Color(0.6f,0.48f,0.3f,0.9f)));
-      p.drawRect(int(ex),int(qy),int(ew),2); p.drawRect(int(ex),int(qy+qh)-2,int(ew),2);
-      text(fontItem,w2,ex+H*0.03f,qy+qh*0.7f,menuPressed==1311 ? goldC : light);
-      menuItems.push_back({ex,qy,ew,qh,1311});
-      }
-    } else {
-    const std::string s = inventory.empty() ? "Ekwipunek jest pusty" : "Wybierz przedmiot";
-    text(fontSmall,s,lx+lw*0.5f-textW(fontSmall,s)*0.5f,ly+lh*0.5f,dim);
+    auto button = [&](float bx, float by, float bw, const std::string& s, int action) {
+      const bool down = menuPressed==action;
+      sprite(p,down ? hud::buttonDown : hud::button,X(bx),Y(by),bw*S,34*S);
+      centred(fontItem,16,s,X(bx),X(bx+bw),Y(by+23),down ? goldC : light);
+      menuItems.push_back({X(bx),Y(by),bw*S,34*S,action});
+      };
+    button(vx,vy+358,140,onBar>=0 ? "Zdejmij z paska" : "Na pasek",1310);
+    if(e.tmpl.category==1 && g3::lowerName(e.tmpl.name).find("_1h_")!=std::string::npos)
+      button(vx+147,vy+358,140,weapon==e.tmpl.name ? "Zdejmij" : "Załóż",1311);
     }
-  panel(lx,ly+lh+H*0.03f,lw,H*0.10f,Color(0.10f,0.12f,0.10f,0.88f));
-  text(fontItem,"Złoto",lx+H*0.03f,ly+lh+H*0.03f+H*0.07f,light);
-  const std::string g = std::to_string(gold);
-  text(fontItem,g,lx+lw-H*0.03f-textW(fontItem,g),ly+lh+H*0.03f+H*0.07f,goldC);
+
+  // ---- the side bar (IDD_VIEW_BAR_PAGES at 946,76): leave, then the pages
+  {
+    const float vx = 946, vy = 76;
+    sprite(p,hud::sidebar,X(vx),Y(vy),62*S,499*S);
+    auto pageButton = [&](float bx, float by, const HudSprite& ic, bool sel, int action) {
+      const float sz = 46;
+      tile(X(bx),Y(by),sz*S,sel ? Color(0.20f,0.42f,0.42f,1.f) : Color(0.09f,0.22f,0.22f,1.f),sel ? 1.f : 0.75f);
+      const float k = std::min((sz-12)/ic.w,(sz-12)/ic.h);
+      sprite(p,ic,X(bx+sz*0.5f-ic.w*k*0.5f),Y(by+sz*0.5f-ic.h*k*0.5f),ic.w*k*S,ic.h*k*S);
+      menuItems.push_back({X(bx),Y(by),sz*S,sz*S,action});
+      };
+    pageButton(vx+8,vy+48,hud::pageExit,menuPressed==1000,1000);
+    const HudSprite* pages[5] = {&hud::pageInventory,&hud::pageSkills,&hud::pageSpells,&hud::pageDocuments,&hud::pageQuests};
+    for(int i=0; i<5; ++i)
+      pageButton(vx+8,vy+144+60.8f*float(i),*pages[i],i==0,1400+i);
+  }
+  if(!toast.empty() && Application::tickCount()<toastUntil)
+    centred(fontItem,17,toast,0.f,W,Y(700),goldC);
   }
 
 // ---- saved games ------------------------------------------------------------------------------------------------
@@ -1418,7 +1602,7 @@ bool Viewer::saveGame(int i) {
       out << "version=1\n" << "saved=" << when << "\n";
       out << "pos=" << heroPos.x << " " << heroPos.y << " " << heroPos.z << "\n";
       out << "yaw=" << heroYaw << "\n" << "camera=" << yaw << " " << pitch << "\n";
-      out << "hour=" << hour << "\n" << "gold=" << gold << "\n";
+      out << "hour=" << hour << "\n" << "day=" << gameDay << "\n" << "gold=" << gold << "\n";
       out << "stats=" << stats.hp << " " << stats.hpMax << " " << stats.mana << " " << stats.manaMax << " "
           << stats.sta << " " << stats.staMax << "\n";
       for(auto& e:inventory)
@@ -1449,6 +1633,7 @@ bool Viewer::saveGame(int i) {
 
 void Viewer::resetGame() {
   gold = 0;
+  gameDay = 1;
   inventory.clear();
   quick = {};
   invSel = -1;
@@ -1473,7 +1658,7 @@ bool Viewer::loadGame(int i) {
   bool   complete = false;
   Float3 pos = startPos;
   float  hy = startYaw0, cy = startYaw0, cp = -0.25f, hr = 9.f;
-  int    g = 0;
+  int    g = 0, day = 1;
   std::vector<InvItem> inv;
   std::array<std::string,10> q;
   std::unordered_set<uint64_t> taken;
@@ -1488,6 +1673,7 @@ bool Viewer::loadGame(int i) {
     if(k=="camera") std::sscanf(v.c_str(),"%f %f",&cy,&cp);
     if(k=="hour")   hr = float(std::atof(v.c_str()));
     if(k=="gold")   g  = std::atoi(v.c_str());
+    if(k=="day")    day = std::max(1,std::atoi(v.c_str()));
     if(k=="taken")  taken.insert(std::strtoull(v.c_str(),nullptr,10));
     if(k=="end")    complete = true;
     if(k=="weapon") wpn = v;
@@ -1509,7 +1695,7 @@ bool Viewer::loadGame(int i) {
     }
   if(!complete)
     return false;   // cut short: not used
-  gold = g; inventory = std::move(inv); quick = q; invSel = -1; stats = st;
+  gold = g; inventory = std::move(inv); quick = q; invSel = -1; stats = st; gameDay = day;
   focus = takeWhat = World::Focus{};
   sprintOn = fastTime = false;
   heroPos = pos; heroYaw = hy; yaw = cy; pitch = cp; hour = std::fmod(std::max(0.f,hr),24.f);
@@ -1661,7 +1847,7 @@ void Viewer::paintLoading(Painter& p) {
   const float W = float(w()), H = float(h());
   const float real = world!=nullptr ? 1.f-float(world->pendingCells(loadAt))/float(loadTotal) : 1.f;
   loadShown = std::min(real,loadShown+0.04f);
-  // a picture of the game (gui.pak, slides) over the whole screen, the bar low in the middle
+  const float v = std::clamp(loadShown,0.f,1.f);
   p.setBrush(Brush(Color(0,0,0,1)));
   p.drawRect(0,0,int(W),int(H));
   const Texture2d* slide = nullptr;
@@ -1670,6 +1856,18 @@ void Viewer::paintLoading(Painter& p) {
     std::snprintf(n,sizeof(n),"g3_hud_slides_%02d.dds",loadSlide);
     slide = world->uiTexture(n);
     }
+  // the loading screen of the game (IDD_MENU_LOADING): its picture, the slide in its window (288,320 - 644,584),
+  // the red bar in its frame (254,623 - 846,643)
+  if(screenPicture(p,hud::loading)) {
+    const auto pg = page();
+    if(slide!=nullptr) {
+      p.setBrush(Brush(*slide,PaintDevice::NoBlend,ClampMode::ClampToEdge));
+      p.drawRect(pg.x(288),pg.y(320),356.f*pg.s,264.f*pg.s, 0.f,0.f,1024.f,768.f);
+      }
+    sprite(p,hud::progress,pg.x(258),pg.y(627),584.f*pg.s*v,12.f*pg.s);
+    return;
+    }
+  // without it: the slide over the whole screen, a bar of our own
   if(slide!=nullptr) {
     // the 4:3 picture fills the screen: cut at the top and the bottom
     const float vis = std::min(768.f,1024.f*H/W), cut = (768.f-vis)*0.5f;
@@ -1680,30 +1878,38 @@ void Viewer::paintLoading(Painter& p) {
   p.setBrush(Brush(Color(0.f,0.f,0.f,0.7f)));
   p.drawRect(int(bx-3),int(by-3),int(bw+6),int(bh+6));
   p.setBrush(Brush(Color(0.62f,0.08f,0.05f,1.f)));
-  p.drawRect(int(bx),int(by),int(bw*std::clamp(loadShown,0.f,1.f)),int(bh));
+  p.drawRect(int(bx),int(by),int(bw*v),int(bh));
   p.setBrush(Brush(Color(0.85f,0.25f,0.15f,0.6f)));
-  p.drawRect(int(bx),int(by),int(bw*std::clamp(loadShown,0.f,1.f)),int(bh*0.3f));
+  p.drawRect(int(bx),int(by),int(bw*v),int(bh*0.3f));
   }
 
 void Viewer::paintBars(Painter& p) {
-  // life (red), stamina (yellow), mana (blue): three bars as in the game; placed with the layout editor
+  // life (red), stamina (yellow), mana (blue) in the frames of the game (g3_hud_statusbar_back, 201 x 19: the bar
+  // fills 12..188 x 4..16, the frames stand 20 apart); placed with the layout editor
   const float H = float(h()), W = float(w());
-  const float bw = H*0.42f*uiScale()*places[kBars].scale, bh = H*0.022f*uiScale()*places[kBars].scale;
-  const float gap = bh*0.45f;
-  float x = W*0.5f-bw*0.5f, y = H*0.03f;
-  if(places[kBars].x>=0) { x = places[kBars].x*W-bw*0.5f; y = places[kBars].y*H-(bh*3+gap*2)*0.5f; }
+  const float bw = H*0.42f*uiScale()*places[kBars].scale;
+  const float k  = bw/176.f;
+  const float fw = 201.f*k, fh = 19.f*k, step = 20.f*k;
+  float x = W*0.5f-fw*0.5f, y = H*0.03f;
+  if(places[kBars].x>=0) { x = places[kBars].x*W-fw*0.5f; y = places[kBars].y*H-(step*2.f+fh)*0.5f; }
+  const bool art = world!=nullptr && world->uiTexture(hud::statusbar.file)!=nullptr;
   const std::array<std::pair<float,Color>,3> bars = {{
       {stats.hp/stats.hpMax,    Color(0.72f,0.07f,0.05f,1.f)},
       {stats.sta/stats.staMax,  Color(0.85f,0.68f,0.12f,1.f)},
       {stats.mana/stats.manaMax,Color(0.12f,0.32f,0.82f,1.f)} }};
   for(auto& [f,c]:bars) {
-    p.setBrush(Brush(Color(0.f,0.f,0.f,0.55f)));
-    p.drawRect(int(x-2),int(y-2),int(bw+4),int(bh+4));
+    if(art)
+      sprite(p,hud::statusbar,x,y,fw,fh);
+    else {
+      p.setBrush(Brush(Color(0.f,0.f,0.f,0.55f)));
+      p.drawRect(int(x+10.f*k),int(y+2.f*k),int(180.f*k),int(16.f*k));
+      }
+    const float v = std::clamp(f,0.f,1.f);
     p.setBrush(Brush(c));
-    p.drawRect(int(x),int(y),int(bw*std::clamp(f,0.f,1.f)),int(bh));
+    p.drawRect(int(x+12.f*k),int(y+4.f*k),int(176.f*k*v),int(12.f*k));
     p.setBrush(Brush(Color(1.f,1.f,1.f,0.18f)));
-    p.drawRect(int(x),int(y),int(bw*std::clamp(f,0.f,1.f)),int(bh*0.35f));
-    y += bh+gap;
+    p.drawRect(int(x+12.f*k),int(y+4.f*k),int(176.f*k*v),int(4.f*k));
+    y += step;
     }
   }
 
@@ -1774,16 +1980,26 @@ void Viewer::paintHud(Painter& p) {
       }
     }
   if(walk || editLayout) {
-    // the quick bar: 10 slots, the number of each, the picture of what lies in it
+    // the quick bar of the game (g3_hud_view_quickslots_back: ten slots of 48 between its ends): the slots, the
+    // number of each, the picture of what lies in it
     const Point o  = quickOrigin();
     const float qs = quickSlot();
-    const Texture2d* slot = icon("slot");
+    const float k  = qs/48.f;
+    const bool  art = world!=nullptr && world->uiTexture(hud::quickslots.file)!=nullptr;
+    const Texture2d* slot = art ? nullptr : icon("slot");
+    if(art)
+      sprite(p,hud::quickslots,float(o.x)-30.f*k,float(o.y)-4.f*k,540.f*k,56.f*k);
     for(int i=0; i<10; ++i) {
       const float x = float(o.x)+qs*float(i), y = float(o.y);
-      if(slot!=nullptr) {
+      if(art) {
+        sprite(p,hud::stoneDark,x+k,y+k,qs-2.f*k,qs-2.f*k,Color(0.46f,0.25f,0.19f,1.f));
+        sprite(p,hud::frameGold,x+k,y+k,qs-2.f*k,qs-2.f*k,Color(0.8f,0.69f,0.53f,1.f));
+        }
+      else if(slot!=nullptr) {
         p.setBrush(Brush(*slot,Color(1,1,1,0.85f),PaintDevice::Alpha,ClampMode::ClampToEdge));
         p.drawRect(x,y,qs,qs, 0.f,0.f,float(slot->w()),float(slot->h()));
-        } else {
+        }
+      else {
         p.setBrush(Brush(Color(0.05f,0.05f,0.05f,0.5f)));
         p.drawRect(int(x+2),int(y+2),int(qs-4),int(qs-4));
         }
@@ -1800,14 +2016,14 @@ void Viewer::paintHud(Painter& p) {
             if(e.count>1) {
               const std::string n = std::to_string(e.count);
               p.setFont(fontSmall);
-              p.setBrush(Brush(light));
-              p.drawText(int(x+qs*0.92f-textW(fontSmall,n)),int(y+qs*0.9f),n);
+              p.setBrush(Brush(goldC));
+              p.drawText(int(x+qs*0.9f-textW(fontSmall,n)),int(y+qs*0.88f),n);
               }
             break;
             }
-      const std::string n = std::to_string((i+1)%10);
+      const std::string n = std::to_string(i+1);
       p.setFont(fontSmall);
-      p.setBrush(Brush(Color(0.85f,0.8f,0.7f,0.8f)));
+      p.setBrush(Brush(Color(0.85f,0.8f,0.7f,0.85f)));
       p.drawText(int(x+qs*0.1f),int(y+qs*0.32f),n);
       }
     }
@@ -1832,6 +2048,189 @@ void Viewer::paintHud(Painter& p) {
     }
   }
 
+Viewer::SlotInfo Viewer::readSlotInfo(int i) const {
+  SlotInfo r;
+  std::ifstream in(slotFile(i));
+  if(!in)
+    return r;
+  std::string line, when;
+  bool end = false;
+  while(std::getline(in,line)) {
+    auto eq = line.find('=');
+    if(eq==std::string::npos) continue;
+    const std::string k = line.substr(0,eq), v = line.substr(eq+1);
+    if(k=="saved") when = v;
+    if(k=="hour")  r.hour = float(std::atof(v.c_str()));
+    if(k=="day")   r.day  = std::max(1,std::atoi(v.c_str()));
+    if(k=="end")   end = true;
+    }
+  r.used = end && !when.empty();
+  // "2026-12-04 12:17" -> "(04.12.2026 - 12:17)", as the game writes it
+  int Y = 0, M = 0, D = 0, h = 0, m = 0;
+  if(std::sscanf(when.c_str(),"%d-%d-%d %d:%d",&Y,&M,&D,&h,&m)==5) {
+    char buf[40];
+    std::snprintf(buf,sizeof(buf),"(%02d.%02d.%04d - %02d:%02d)",D,M,Y,h,m);
+    r.date = buf;
+    }
+  else
+    r.date = when;
+  return r;
+  }
+
+void Viewer::deleteSlot(int i) {
+  std::error_code ec;
+  std::string f = slotFile(i);
+  std::filesystem::remove(f,ec);
+  std::filesystem::remove(f.substr(0,f.size()-4)+".png",ec);
+  slotThumb[size_t(i)].reset();
+  slotThumbLooked[size_t(i)] = false;
+  slotInfoStale = true;
+  }
+
+// A small picture of the moment saved (slot<N>.png next to the save), drawn from the camera of the game
+void Viewer::saveThumbnail(int i) {
+  if(world==nullptr)
+    return;
+  try {
+    device.waitIdle();
+    constexpr uint32_t tw = 192, th = 144;
+    auto color  = device.attachment(TextureFormat::RGBA8,tw,th);
+    auto depth  = device.zbuffer(TextureFormat::Depth32F,tw,th);
+    auto depthW = device.zbuffer(TextureFormat::Depth32F,tw,th);
+    const float aspect = float(tw)/float(th);
+    Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(1.0f,aspect,20.f,kDrawDistance*1.5f);
+    CommandBuffer cmd;
+    {
+    auto enc = cmd.startEncoding(device);
+    SceneUbo scene = {};
+    shadowUbo = &sceneUbo[frame];
+    drawShadows(enc,scene);
+    world->nearLights(heroPos,1.f-lighting().day,scene);
+    sceneUbo[frame].update(&scene);
+    const Light L = lighting();
+    enc.setFramebuffer({{color,Vec4(L.horizon[0],L.horizon[1],L.horizon[2],1),Tempest::Preserve}},{depth,0.f,Tempest::Preserve});
+    drawSky(enc,aspect);
+    world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[frame],shadowMap,nullptr);
+    enc.setFramebuffer({{color,Tempest::Preserve,Tempest::Preserve}},{depthW,0.f,Tempest::Discard});
+    world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[frame],shadowMap,&depth);
+    }
+    device.submit(cmd).wait();
+    const std::string f = slotFile(i);
+    device.readPixels(color).save((f.substr(0,f.size()-4)+".png").c_str());
+    slotThumb[size_t(i)].reset();
+    slotThumbLooked[size_t(i)] = false;
+    }
+  catch(const std::exception& e) {
+    if(world->onLog)
+      world->onLog(std::string("picture of the save: ") + e.what());
+    }
+  }
+
+// The files screen of the game (IDD_MENU_FILES): its picture, the buttons on the left, the saves in a list with a
+// picture of each, the day and hour of the game and the date
+void Viewer::paintFiles(Painter& p) {
+  menuItems.clear();
+  const float W = float(w()), H = float(h());
+  const auto  pg = page();
+  const float S  = pg.s;
+  auto X = [&](float v) { return pg.x(v); };
+  auto Y = [&](float v) { return pg.y(v); };
+  if(!screenPicture(p,hud::files)) {
+    p.setBrush(Brush(Color(0.06f,0.04f,0.03f,1.f)));
+    p.drawRect(0,0,int(W),int(H));
+    }
+  if(!fontOk)
+    return;
+  auto textW = [&](const Font& f, const std::string& s) {
+    float x = 0;
+    Utf8Iterator i(s);
+    while(i.hasData()) x += float(f.letterGeometry(char16_t(i.next())).advance.x);
+    return x;
+    };
+  const Color light(0.86f,0.82f,0.74f,1.f), goldC(0.92f,0.78f,0.45f,1.f), dim(0.52f,0.48f,0.42f,1.f);
+  auto put = [&](float px, const std::string& s, float x, float base, Color c) {
+    fontItem.setPixelSize(px*S);
+    p.setFont(fontItem);
+    p.setBrush(Brush(Color(0.f,0.f,0.f,0.8f)));
+    p.drawText(int(x+S),int(base+S),s);
+    p.setBrush(Brush(c));
+    p.drawText(int(x),int(base),s);
+    };
+  if(slotInfoStale) {
+    for(int i=0; i<kSlots; ++i)
+      slotInfo[size_t(i)] = readSlotInfo(i);
+    slotInfoStale = false;
+    }
+  const bool saving = screen==Screen::Save;
+  const bool sel    = filesSel>=0 && filesSel<kSlots;
+  const bool used   = sel && slotInfo[size_t(filesSel)].used;
+
+  // the list (337,89 - 889,641): a row for each slot
+  const float lx = 337, ly = 89, lw = 552, rh = 552.f/float(kSlots);
+  for(int i=0; i<kSlots; ++i) {
+    const auto& si = slotInfo[size_t(i)];
+    const float y  = ly+rh*float(i);
+    const bool  on = i==filesSel;
+    // the picture of the moment saved
+    const float tx = lx, ty = y+5, tw = 100, th = rh-10;
+    sprite(p,hud::stoneDark,X(tx),Y(ty),tw*S,th*S,Color(0.14f,0.10f,0.08f,1.f));
+    if(si.used && !slotThumbLooked[size_t(i)]) {
+      slotThumbLooked[size_t(i)] = true;
+      const std::string f = slotFile(i);
+      std::ifstream in(f.substr(0,f.size()-4)+".png",std::ios::binary);
+      std::vector<uint8_t> data((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
+      if(!data.empty()) {
+        try {
+          MemReader rd(data.data(),data.size());
+          Pixmap    pm(rd);
+          slotThumb[size_t(i)] = std::make_unique<Texture2d>(device.texture(pm));
+          }
+        catch(...) {}
+        }
+      }
+    if(si.used && slotThumb[size_t(i)]) {
+      const auto& t = *slotThumb[size_t(i)];
+      p.setBrush(Brush(t,PaintDevice::NoBlend,ClampMode::ClampToEdge));
+      p.drawRect(X(tx+5),Y(ty+5),(tw-10)*S,(th-10)*S, 0.f,0.f,float(t.w()),float(t.h()));
+      }
+    sprite(p,hud::frameGold,X(tx),Y(ty),tw*S,th*S,Color(0.82f,0.72f,0.56f,1.f));
+    // the text: name, day, hour and date
+    const float px = lx+108, pw = lw-108;
+    sprite(p,hud::stoneDark,X(px),Y(ty),pw*S,th*S,on ? Color(0.36f,0.24f,0.18f,1.f) : Color(0.22f,0.14f,0.11f,1.f));
+    sprite(p,hud::frameThin,X(px),Y(ty),pw*S,th*S,Color(0.85f,0.75f,0.58f,1.f));
+    const std::string name = text("HUD_File_SaveGame_Format2","Zapis gry nr") + std::to_string(i+1);
+    if(si.used) {
+      char hh[16];
+      std::snprintf(hh,sizeof(hh),"%02d:%02d",int(si.hour),int((si.hour-std::floor(si.hour))*60.f));
+      put(16,name,X(px+30),Y(ty+28),on ? goldC : light);
+      put(16,std::to_string(si.day) + ". dzień",X(px+30),Y(ty+49),light);
+      put(16,hh,X(px+30),Y(ty+70),light);
+      put(16,si.date,X(px+160),Y(ty+70),light);
+      }
+    else
+      put(16,saving ? text("HUD_File_SaveGame_Empty","Nowy zapis") : "—",X(px+30),Y(ty+28),on ? goldC : dim);
+    if(saving || si.used)
+      menuItems.push_back({X(lx),Y(y),lw*S,rh*S,2300+i});
+    }
+
+  // the buttons: save or load (93,271 - 265,303), delete (93,319 - 265,351), back (462,682 - 562,714)
+  auto button = [&](float x0, float y0, float x1, float y1, const std::string& s, int action, bool enabled, bool centre) {
+    const bool down = menuPressed==action;
+    fontItem.setPixelSize(17*S);
+    const float tx = centre ? (x0+x1)*0.5f*S+pg.ox-textW(fontItem,s)*0.5f : X(x0+16);
+    put(17,s,tx,Y((y0+y1)*0.5f+6),!enabled ? dim : down ? goldC : light);
+    if(enabled)
+      menuItems.push_back({X(x0),Y(y0),(x1-x0)*S,(y1-y0)*S,action});
+    };
+  button(93,271,265,303,saving ? text("HUD_File_Save","Zapisz") : text("HUD_File_Load","Wczytaj"),2400,sel && (saving || used),false);
+  button(93,319,265,351,text("HUD_File_Delete","Usuń"),2401,used,false);
+  button(462,682,562,714,text("HUD_Menu_Back","Wróć"),ActBack,true,true);
+  if(!toast.empty() && Application::tickCount()<toastUntil) {
+    fontItem.setPixelSize(17*S);
+    put(17,toast,W*0.5f-textW(fontItem,toast)*0.5f,Y(760),goldC);
+    }
+  }
+
 void Viewer::paintMenu(Painter& p) {
   menuItems.clear();
   const float W = float(w()), H = float(h());
@@ -1846,6 +2245,10 @@ void Viewer::paintMenu(Painter& p) {
     }
   if(screen==Screen::Loading) {
     paintLoading(p);
+    return;
+    }
+  if(screen==Screen::Save || screen==Screen::Load) {
+    paintFiles(p);
     return;
     }
   if(!menuArtLooked && world!=nullptr) {

@@ -1,17 +1,19 @@
 # Changelog
 
 ## NOWE
-1. Imiona mieszkańców nad głową, przycisk akcji z ikoną rozmowy przy postaci
-2. Walka mieczem, ekran wczytywania, paski życia, wytrzymałości i many
-3. Zapis i wczytywanie gry (5 miejsc)
-4. Podnoszenie przedmiotów, ekwipunek, pasek szybkiego wyboru, edytor układu przycisków
-5. Bohater z gry: ciało, głowa z oczami, animacje stania, chodu, biegu i bezczynności
-6. Ogień i światła nocą, dźwięki świata, kroki bohatera
+1. Interfejs jak w oryginale: ekwipunek z kartą postaci i opisem przedmiotu, pasek szybkiego wyboru i paski stanu w ramkach gry, ekran wczytywania, wybór zapisu z miniaturami
+2. Imiona mieszkańców nad głową, przycisk akcji z ikoną rozmowy przy postaci
+3. Walka mieczem, ekran wczytywania, paski życia, wytrzymałości i many
+4. Zapis i wczytywanie gry (5 miejsc)
+5. Podnoszenie przedmiotów, ekwipunek, pasek szybkiego wyboru, edytor układu przycisków
+6. Bohater z gry: ciało, głowa z oczami, animacje stania, chodu, biegu i bezczynności
+7. Ogień i światła nocą, dźwięki świata, kroki bohatera
 
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 112: Interfejs z plików gry (`gui.pak`): ekran ekwipunku jak strona ekwipunku Gothic 3 – karta postaci (doświadczenie, atrybuty, ochrona pancerza; wartości startowe do czasu liczenia atrybutów), opis wybranego przedmiotu (nazwa, obrazek, opis kursywą, wartość w złocie) z przyciskami „Na pasek” i „Załóż”, ekwipunek z pięcioma kategoriami gry (Broń, Pancerz, Obiekty magiczne, Żywność i trucizny, Inne), siatką 5 kolumn (przewijaną palcem lub strzałkami), przedmiotami z paska na niebiesko i złotem, pasek boczny stron (pozostałe strony jeszcze nieczynne); układ z `g3.gui.res` na stronie 1024 × 768 w środku ekranu, napisy z tabeli napisów gry. Pasek szybkiego wyboru i paski życia, wytrzymałości i many w ramkach gry. Ekran wczytywania gry (tło z wojownikiem i mapą, slajd w oknie, czerwony pasek). Wybór zapisu jak w grze (tło ze skrzynią, lista z miniaturą chwili zapisu, dniem i godziną gry oraz datą, „Zapisz”/„Wczytaj”, „Usuń”, „Wróć”); licznik dni gry w zapisie. Bez plików `gui.pak` zostaje dotychczasowy wygląd. Opis formatów w docs/formats.md, narzędzie `tools/guires.py`.
 - Fix 111: Oczy z odległości: źrenica to kilkadziesiąt tekseli dużego obrazu (u Gorna ok. 40 px na 2048²), więc już z 2–3 m mniejsze poziomy mip rozmywały ją z białkiem i z sąsiednimi fragmentami obrazu (białe oczy, ciemne kąciki); oczy próbkowane teraz o trzy poziomy mip ostrzej. Oczy mieszkańców (`G3_Animation_Head_Eyes_01`) rozpoznawane jak oczy bohatera (przyciemnienie jak w materiale gry); gałki Gorna i innych postaci fabularnych jako osobna część twarzy. Bez przesuwania źrenic u mieszkańców (Fix 109): w danych oczy patrzą już prosto (sprawdzone na Gornie i głowach Myrtana 01, 04, 07).
 - Fix 110: Białe oczy z odległości: otwory oczu w twarzy (kanał alfa obrazu twarzy, oczy siedzą za nimi) były wycinane jak liście – z odległością podbijana alfa i rozjaśniany kolor krawędzi zamykały otwory jasnymi plamami; teraz osobny tryb wycinania twarzy (alfa z pełnego obrazu, najwyżej poziom mip niżej, bez rozjaśniania), u bohatera i mieszkańców, także w cieniu.
 - Fix 109: Oczy postaci fabularnych (Gorn, Diego, Milten…): ich głowy nie mają osobnej siatki oczu, gałki oczne to dwie małe kule w siatce twarzy (lustrzane, ten sam fragment obrazu twarzy); w pozie spoczynkowej źrenica leżała z boku, więc widać było białe oczy także z bliska. Teraz kule są wykrywane, źrenica przesuwana na przód jak u bohatera, a oczy przyciemnione jak w materiale gry.

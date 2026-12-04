@@ -24,6 +24,7 @@
 
 #include "mat.h"
 #include "world.h"
+#include "hudart.h"
 
 // Free camera over the loaded world. Touch: left half of the screen moves (virtual stick),
 // right half looks around. Desktop: the same with the mouse, plus W/A/S/D, Q/E and Shift.
@@ -71,6 +72,7 @@ class Viewer final : public Tempest::Window {
     std::array<Tempest::UniformBuffer<SceneUbo>,MaxFramesInFlight> sceneUbo;
     float                    clock = 0;   // seconds, for the waves
     float                    hour  = 9.f; // time of day (0..24): one hour of the game per minute
+    int                      gameDay = 1; // the day of the game (saved games: "6. dzień")
     float                    fps = 0, fpsTime = 0;
     int                      fpsFrames = 0;
     uint64_t                 lastFpsLog = 0;
@@ -122,6 +124,8 @@ class Viewer final : public Tempest::Window {
     void                     paintLoading(Tempest::Painter& p);
     // the hero's life, mana and stamina (stamina: sprint and blows use it)
     struct Stats { float hp = 100, hpMax = 100, mana = 50, manaMax = 50, sta = 100, staMax = 100; } stats;
+    // the attributes of the character page; start values until the attributes of the game are counted
+    struct Attributes { int str = 10, dex = 10, intel = 0, smith = 0, thief = 0, alchemy = 0; } attr;
     void                     paintBars(Tempest::Painter& p);
     Float3                   defaultButtonPos(int b) const;
     void                     editPointer(const Tempest::MouseEvent& e, bool down, bool up);
@@ -178,7 +182,30 @@ class Viewer final : public Tempest::Window {
     std::unordered_map<std::string,Tempest::Texture2d> icons;   // pictures of the buttons (assets/icons)
     const Tempest::Texture2d* icon(const std::string& name);
     bool                     buttonShown(int b) const;
-    int                      invTab  = 0;               // 0 all, then the categories
+    int                      invTab  = 0;               // the categories of the game: weapons, armour, magic, food, other
+    // the pages of the game's interface (gui.pak): 1024 x 768 in the middle of the screen, as high as it
+    struct PageXf { float s = 1, ox = 0, oy = 0; float x(float v) const { return ox+v*s; } float y(float v) const { return oy+v*s; } };
+    PageXf                   page() const;
+    void                     sprite(Tempest::Painter& p, const HudSprite& sp, float x, float y, float w, float h,
+                                    const Tempest::Color& tint = Tempest::Color(1,1,1,1));
+    // a picture of 4:3 over the whole screen: as high as the screen in the middle, enlarged and darkened at the sides
+    bool                     screenPicture(Tempest::Painter& p, const HudSprite& sp);
+    std::string              text(const std::string& key, const char* fallback) const;   // stringtable.ini
+    bool                     invDrag = false, invTouch = false;   // the grid follows the finger
+    float                    invDragY0 = 0, invScroll0 = 0;
+    std::array<float,4>      invListRect = {0,0,0,0};
+    float                    invCellPx = 1;
+    // saved games: the selected slot, small pictures of the moment saved (slot<N>.png next to the save)
+    int                      filesSel = -1;
+    std::array<std::unique_ptr<Tempest::Texture2d>,5> slotThumb;
+    std::array<bool,5>       slotThumbLooked = {};
+    void                     saveThumbnail(int i);
+    struct SlotInfo { bool used = false; int day = 1; float hour = 0; std::string date; };
+    std::array<SlotInfo,5>   slotInfo;
+    bool                     slotInfoStale = true;
+    SlotInfo                 readSlotInfo(int i) const;
+    void                     deleteSlot(int i);
+    void                     paintFiles(Tempest::Painter& p);
     int                      invSel  = -1;              // selected entry of the inventory
     float                    invScroll = 0;
     Tempest::RenderPipeline  psoThumb;
@@ -195,7 +222,7 @@ class Viewer final : public Tempest::Window {
     Tempest::TextureAtlas    atlas;
     Tempest::VectorImage     surface;
     std::array<Tempest::VectorImage::Mesh,MaxFramesInFlight> surfaceMesh;
-    Tempest::Font            fontBig, fontItem, fontSmall;
+    Tempest::Font            fontBig, fontItem, fontSmall, fontTitle;   // fontTitle: bold italic (headers)
     bool                     fontOk = false;
     const Tempest::Texture2d* menuArt[4] = {};   // pictures of the game's own menu, when found in the archives
     bool                     menuArtLooked = false;

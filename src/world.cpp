@@ -992,6 +992,10 @@ std::string World::itemTitle(const g3::ItemTemplate& t) const {
   return s.empty() ? t.name : s;
   }
 
+std::string World::gameText(const std::string& key) const {
+  return strings.get(key);
+  }
+
 std::string World::itemDescription(const g3::ItemTemplate& t) const {
   return strings.get("ITEMDESC_"+t.name);
   }

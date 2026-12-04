@@ -99,6 +99,7 @@ class World {
     // takes it out of the world; false when it is no more there
     bool  takeItem(const Focus& f, g3::ItemTemplate& out);
     std::string itemTitle(const g3::ItemTemplate& t) const;
+    std::string gameText(const std::string& key) const;   // stringtable.ini in the language of the game; empty when missing
     std::string itemDescription(const g3::ItemTemplate& t) const;
     void  setLanguage(const std::string& lang) { language = lang; }
     // saved games: the items taken out of the world; setting them reloads the cells around the point
