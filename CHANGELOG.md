@@ -14,6 +14,7 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 118: Ruch ust w rozmowach: postacie budowane z głową z kośćmi twarzy (`G3_Head_…_Animated_…`), w czasie swoich kwestii układają usta według pliku ruchu ust gry (`.xlip`: pozy z `…_LipSync.xmot`, płynnie przechodzące jedna w drugą); bez pliku – ruch ust na czas kwestii.
 - Fix 117: Muzyka po wczytaniu: koniec ekranu wczytywania sam daje znać muzyce (wcześniej liczony był czas poza grą, a klatek ekranu wczytywania jest mało), utwory dnia i nocy są dekodowane jeszcze za ekranem wczytywania (bez przycięcia w grze).
 - Fix 116: Głosy w rozmowach: wczytywane są też archiwa mowy (`Speech*.pak`; w logu liczba polskich nagrań). Muzyka eksploracji zaczyna się ok. 1,5 s po powrocie do gry z menu lub ekranu wczytywania, a nie po pierwszej przerwie ciszy.
 - Fix 115: Rozmowy: postać płynnie obraca się do bohatera; kamera jak w Gothic 3 – powoli krąży wokół obu rozmówców na wysokości głów (nie wchodzi w ściany), po rozmowie wraca za bohatera; okno rozmowy i kwestii większe (80% szerokości ekranu, większa czcionka, wiersze wyborów wygodne do dotknięcia), pięć wyborów naraz, więcej – strzałkami.

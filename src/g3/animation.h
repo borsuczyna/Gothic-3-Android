@@ -34,6 +34,9 @@ struct Motion {
   float              duration = 0;
   };
 Motion loadMotion(const std::vector<uint8_t>& data);
+// The movement of the mouth of a line (<Language>_LipSyncData/INFO_..._<Language>.xlip): GENOMFLE, u16 1, u32 count,
+// count x (f32 time in seconds, u32 pose); the pose is a frame of <head>_LipSync.xmot (25 a second)
+std::vector<std::pair<float,int>> loadLipSync(const std::vector<uint8_t>& data);
 
 // Rigid transform, column vectors: p' = r*p + t
 struct Affine {
@@ -66,6 +69,9 @@ class Skeleton {
     // the skinning matrices of a pose: motion a at time ta, blended towards motion b at time tb by weight wb
     void                  pose(const Bound& a, float ta, const Bound* b, float tb, float wb,
                                std::vector<Affine>& skin) const;
+    // over a pose: the nodes the motion 'face' moves (the face: jaw, lips, brows) as in it, at time ta blended towards
+    // tb by wb, under their posed parents; the nodes it does not move stay
+    void                  overlay(const Bound& face, float ta, float tb, float wb, std::vector<Affine>& skin) const;
 
   private:
     std::vector<ActorNode> nodes;

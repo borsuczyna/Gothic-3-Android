@@ -2197,6 +2197,8 @@ void Viewer::talkStart(const g3::Info* in) {
 
 void Viewer::talkNext() {
   talk.speaking = false;
+  if(world!=nullptr)
+    world->npcSpeak(talk.npc,{});     // silent until its next line
   if(talk.info==nullptr || world==nullptr) {
     talkChoices();
     return;
@@ -2240,6 +2242,25 @@ void Viewer::talkNext() {
             }
           break;
           }
+        }
+      // the mouth of the person (its own lines only): the movement of the line (.xlip of the game), else a made up
+      // one as long as the line
+      if(!lowerEq(l.entity1,"player") && (lowerEq(l.entity1,"npc") || l.entity1.empty() || g3::lowerName(l.entity1)==g3::lowerName(talk.owner))) {
+        std::vector<std::pair<float,int>> keys;
+        if(g3::lowerName(l.text).rfind("info_",0)==0) {
+          const std::string want = "_" + g3::lowerName(l.text.substr(5)) + "_" + g3::lowerName(world->gameLanguage()) + ".xlip";
+          for(auto& f:world->findFiles(want))
+            if(f.ends_with(want)) { keys = g3::loadLipSync(world->readFile(f)); break; }
+          }
+        if(keys.empty()) {
+          uint32_t r = uint32_t(txt.size())*2654435761u;
+          for(float t=0; t<talk.dur-0.3f; t+=0.09f) {
+            r = r*1664525u+1013904223u;
+            keys.emplace_back(t,int(2+(r>>24)%12));
+            }
+          keys.emplace_back(talk.dur-0.2f,1);
+          }
+        world->npcSpeak(talk.npc,std::move(keys));
         }
       talk.t        = 0;
       talk.speaking = true;
@@ -2319,6 +2340,8 @@ void Viewer::dialogCamera(float dt) {
   }
 
 void Viewer::talkEnd() {
+  if(world!=nullptr)
+    world->npcSpeak(talk.npc,{});
   // the camera goes back behind the hero
   yaw   = heroYaw;
   pitch = -0.15f;

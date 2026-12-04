@@ -108,6 +108,8 @@ class World {
     std::string    npcTitle(size_t i) const;
     Float3         npcPos(size_t i) const;
     void           npcFace(size_t i, const Float3& at);   // the person turns to it (smoothly)
+    // the person moves its mouth: (time, pose of the mouth) from the .xlip of the line; empty keys: silent
+    void           npcSpeak(size_t i, std::vector<std::pair<float,int>> keys);
     std::string itemDescription(const g3::ItemTemplate& t) const;
     void  setLanguage(const std::string& lang) { language = lang; }
     // saved games: the items taken out of the world; setting them reloads the cells around the point
@@ -287,6 +289,12 @@ class World {
       float                                 t = 0, wait = 6;
       int                                   drawFrame = -1;
       uint32_t                              rng = 1;
+      // talking: the poses of the mouth (<animated head>_LipSync.xmot) and the movement of the line
+      std::unique_ptr<g3::Motion>           lip;
+      g3::Skeleton::Bound                   lipBound;
+      std::vector<std::pair<float,int>>     lipKeys;
+      float                                 lipT = 0;
+      bool                                  speaking = false;
       };
     struct Npc {
       g3::NpcEntry                          e;

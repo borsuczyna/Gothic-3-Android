@@ -242,3 +242,11 @@ GENOMFLE: `u16 1, u32 liczba` (4591), potem rozmowy jedna po drugiej (`u16 0x53,
 `Type`: 1 i 2 – postać zaczyna sama, 3 (i 4) – wybór gracza (etykieta: pierwsza linia gracza), 0 i 5 – komentarze. `ConditionType` względem zadania z `Quest` (wywnioskowane z danych): 3 – bez warunku zadania, 5 i 19 – przed zadaniem, 6 – rozpoczyna zadanie, 7 i 11 – w trakcie, 8 i 9 – kończy zadanie (cel osiągnięty, oddanie przedmiotów), 10 – po wykonaniu, 2 – powitanie; inne (16 nauka, 21 arena, 24, 50–52 ...) do opracowania. Zadania zaczynają się głównie przez rozmowy z warunkiem 6 (tylko 57 poleceń RunQuest).
 
 Pliki źródłowe tych samych rozmów: `Infos/G3_World_01/<Name>_info_G3_World_01.info` (tekst INI: `InfoScript_Commands=Say;Say;Give;...`, `InfoScript_Entities1=player;npc;...`, `InfoScript_Texts=...`). Głos: `<Język>_ogg/INFO_<głos>_<postać>_<klucz bez INFO_>_<Język>.ogg` (np. `Polish_ogg/INFO_Orc_Warrior_Hard_Gunock_BPANKRATZ31089_Polish.ogg`), ruch ust: `<Język>_LipSyncData/…xlip`, okrzyki: `SVM_<głos>_<nazwa>_NN`. Narzędzie: `g3check info compiledinfos_G3_World_01.bin Hamlar`.
+
+## Ruch ust (`.xlip`, `_LipSync.xmot`)
+
+Głowy w dwóch wersjach: zwykła (`G3_Head_Fat_Myrtana_02.xact`) i z kośćmi twarzy (`G3_Head_Fat_Animated_02.xact`, w gniazdach osoby zaraz za zwykłą): te same siatki, dodatkowe węzły `Hero_Head_Jaw_A/B`, `Hero_Head_Upper_Jaw_*`, `Hero_Head_Upper_Lip_*`, `Hero_Head_Down_Lip_*`, `Hero_Head_mid_Lip_*`, `Hero_Head_UpDown_*`, `Hero_Head_Upper_EyeBrown_*`, `Slot_Hair`, `Slot_Beard`, `Slot_Helmet`. Postacie fabularne: `G3_Head_Hero_Gorn_01` / `G3_Head_Hero_Gorn_Animated_01`.
+
+`<głowa Animated>_LipSync.xmot`: ruch o 15 klatkach co 0,04 s (0,56 s); klucze mają tylko kości twarzy (ścieżki ciała bez kluczy), klatka N to poza ust N.
+
+`Speech_<Język>.pak`: `<Język>_LipSyncData/INFO_<głos>_<postać>_<klucz>_<Język>.xlip` – GENOMFLE, `u16 1`, `u32 liczba`, potem `liczba × (f32 czas w s, u32 poza 1–13)` (np. 51 zmian w 4 s kwestii); obok `<Język>_ogg/…ogg` z nagraniem.

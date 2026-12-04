@@ -1004,6 +1004,15 @@ Float3 World::npcPos(size_t i) const {
   return i<npcs.size() ? npcs[i].pos : Float3{};
   }
 
+void World::npcSpeak(size_t i, std::vector<std::pair<float,int>> keys) {
+  if(i>=npcs.size() || !npcs[i].ch)
+    return;
+  auto& c = *npcs[i].ch;
+  c.lipKeys  = std::move(keys);
+  c.lipT     = 0;
+  c.speaking = !c.lipKeys.empty() && c.lip!=nullptr;
+  }
+
 void World::npcFace(size_t i, const Float3& at) {
   if(i>=npcs.size())
     return;
@@ -1376,7 +1385,14 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
   std::string             log;
   std::map<uint16_t,float> headWeight;   // the bone that carries the head: the most weight of its vertices
   auto fileOf = [](const std::string& fxa) { return g3::lowerName(fxa.substr(0,fxa.size()-4)) + ".xact"; };
-  for(const std::string& f:{fileOf(e.body),fileOf(e.head)}) {
+  // the head with the bones of the face (the same meshes) when it is there: it can talk
+  std::string headFile = fileOf(e.head);
+  bool        animated = false;
+  if(!e.headAnim.empty() && vfs.exists(fileOf(e.headAnim))) {
+    headFile = fileOf(e.headAnim);
+    animated = true;
+    }
+  for(const std::string& f:{fileOf(e.body),headFile}) {
     auto data = vfs.read(f);
     if(data.empty()) { log += f + " missing; "; continue; }
     auto meshes = g3::loadActor(data);
@@ -1461,6 +1477,16 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
   ch->bind = vbo;
   for(auto& m:npcMotions)
     ch->bound.push_back(ch->skeleton.bind(*m));
+  if(animated) {
+    auto data = vfs.read(g3::lowerName(e.headAnim.substr(0,e.headAnim.size()-4)) + "_lipsync.xmot");
+    if(!data.empty()) {
+      ch->lip = std::make_unique<g3::Motion>(g3::loadMotion(data));
+      if(ch->lip->tracks.empty())
+        ch->lip.reset();
+      else
+        ch->lipBound = ch->skeleton.bind(*ch->lip);
+      }
+    }
   for(auto& fr:ch->frames) {
     fr = std::make_unique<GpuMesh>();
     fr->parts  = parts;
@@ -1527,6 +1553,21 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       c.t   = 0;
       }
     c.skeleton.pose(c.bound[size_t(c.cur)],std::min(c.t,dur),nullptr,0,0,c.mats);
+    if(c.speaking) {
+      // the mouth: the poses of the line one after another (frames of the lip motion, 25 a second), blended
+      c.lipT += dt;
+      const auto& k = c.lipKeys;
+      size_t i = 0;
+      while(i+1<k.size() && k[i+1].first<=c.lipT) ++i;
+      if(c.lipT>k.back().first+0.15f)
+        c.speaking = false;
+      else {
+        const size_t j = std::min(i+1,k.size()-1);
+        const float span = k[j].first-k[i].first;
+        const float w    = span>1e-4f ? std::clamp((c.lipT-k[i].first)/span,0.f,1.f) : 0.f;
+        c.skeleton.overlay(c.lipBound,float(k[i].second)*0.04f,float(k[j].second)*0.04f,w,c.mats);
+        }
+      }
     g3::skin(c.bind,c.influences,c.mats,c.out);
     auto& fr = c.frames[frame%c.frames.size()];
     fr->vbo.update(c.out);

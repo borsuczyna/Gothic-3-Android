@@ -49,6 +49,7 @@ struct NpcEntry {
   std::string name;          // the name of the entity (Hamlar, RebSmith_01): its title is FO_<name> in the string table
   std::string body;          // G3_Hero_Body_Peasant.fxa
   std::string head;          // G3_Head_Hero_Myrtana_04.fxa
+  std::string headAnim;      // G3_Head_Hero_Animated_04.fxa: the same head with the bones of the face (talking)
   std::string headVariant;   // Head_Hero_04_S16 (the face picture: G3_Animation_Head_Hero_04_S16)
   std::string motion;        // the first motion named for it
   std::string hair;          // Hair_Head_07_Myrtana_01_S06 (head 07, style 01, colour 06); empty: bald

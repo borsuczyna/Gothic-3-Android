@@ -297,6 +297,53 @@ void g3::Skeleton::pose(const Bound& a, float ta, const Bound* b, float tb, floa
       skin[size_t(i)] = skin[size_t(parent[size_t(i)])];
   }
 
+void g3::Skeleton::overlay(const Bound& face, float ta, float tb, float wb, std::vector<Affine>& skin) const {
+  if(face.motion==nullptr || skin.size()!=nodes.size())
+    return;
+  const auto& m = *face.motion;
+  std::vector<Affine> global(nodes.size());
+  std::vector<char>   done(nodes.size(),0);
+  for(int t:face.order) {
+    const auto& tr = m.tracks[size_t(t)];
+    const int n = face.node[size_t(t)];
+    if(n<0 || tr.rotKeys.empty())
+      continue;                                   // only the nodes it moves (the body tracks of it stand still)
+    Vec3 p; Quat q;
+    sampleTrack(tr,ta,p,q);
+    if(wb>0) {
+      Vec3 p2; Quat q2;
+      sampleTrack(tr,tb,p2,q2);
+      p = lerp(p,p2,wb);
+      q = nlerp(q,q2,wb);
+      }
+    // its parent as posed: a face node done already, else the transform of the pose (skin * bind)
+    const int pt = face.parentTrack[size_t(t)];
+    int pn = pt>=0 ? face.node[size_t(pt)] : parent[size_t(n)];
+    if(pn<0) pn = parent[size_t(n)];
+    Affine pg;
+    if(pn>=0)
+      pg = done[size_t(pn)] ? global[size_t(pn)] : mul(skin[size_t(pn)],bindGlobal[size_t(pn)]);
+    global[size_t(n)] = pn>=0 ? mul(pg,make(p,q)) : make(p,q);
+    skin[size_t(n)]   = mul(global[size_t(n)],bindInverse[size_t(n)]);
+    done[size_t(n)]   = 1;
+    }
+  }
+
+std::vector<std::pair<float,int>> g3::loadLipSync(const std::vector<uint8_t>& d) {
+  std::vector<std::pair<float,int>> out;
+  if(d.size()<20 || std::memcmp(d.data(),"GENOMFLE",8)!=0)
+    return out;
+  uint32_t n = 0;
+  std::memcpy(&n,d.data()+16,4);
+  for(uint32_t i=0; i<n && 20+8*size_t(i)+8<=d.size(); ++i) {
+    float t = 0; uint32_t v = 0;
+    std::memcpy(&t,d.data()+20+8*i,4);
+    std::memcpy(&v,d.data()+24+8*i,4);
+    out.emplace_back(t,int(v));
+    }
+  return out;
+  }
+
 void g3::skin(const std::vector<Vertex>& bind, const std::vector<Influence>& infl, const std::vector<Affine>& m,
               std::vector<Vertex>& out) {
   out.resize(bind.size());

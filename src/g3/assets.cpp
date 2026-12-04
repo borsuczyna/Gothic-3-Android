@@ -479,13 +479,15 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
         const std::string& t = S[x];
         if(e.head.empty() && begins(t,"G3_Head_") && ends(t,".fxa") && t.find("Animated")==std::string::npos)
           e.head = t;
+        else if(e.headAnim.empty() && begins(t,"G3_Head_") && ends(t,".fxa") && t.find("Animated")!=std::string::npos)
+          e.headAnim = t;
         else if(e.body.empty() && begins(t,"G3_Hero_Body_") && ends(t,".fxa"))
           e.body = t;
         else if(e.motion.empty() && ends(t,".xmot"))
           e.motion = t;
         }
       if(e.body.empty() || e.head.empty())
-        e.head.clear(), e.body.clear(), e.motion.clear();
+        e.head.clear(), e.headAnim.clear(), e.body.clear(), e.motion.clear();
       }
     // otherwise (records not followed by the slots): the first strings of that shape in its range
     for(size_t q=s0; q+2<=s1 && (e.body.empty() || e.head.empty()); ++q) {
