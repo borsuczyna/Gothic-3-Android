@@ -891,7 +891,7 @@ void Viewer::updateMusic() {
         music = sound->load(snd);
         music.setVolume(0.6f);
         if(world->onLog)
-          world->onLog("music of the menu: " + std::to_string(snd.timeLength()/1000) + " s");
+          world->onLog("music of the menu: " + std::to_string(data.size()/1024) + " KiB");
         }
       }
     catch(const std::exception& e) {
@@ -901,12 +901,13 @@ void Viewer::updateMusic() {
     }
   if(music.isEmpty())
     return;
-  if(want) {
-    if(music.isFinished())      // again from the start
-      music.play();
-    else
-      music.play();
-    } else {
+  // play() starts the sound over: only when it should start (or the piece ended), not in every frame
+  if(want && (!musicPlaying || music.isFinished())) {
+    music.play();
+    musicPlaying = true;
+    }
+  else if(!want && musicPlaying) {
     music.pause();
+    musicPlaying = false;
     }
   }

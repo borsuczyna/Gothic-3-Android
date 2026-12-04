@@ -105,6 +105,7 @@ class Viewer final : public Tempest::Window {
     std::unique_ptr<Tempest::SoundDevice> sound;
     Tempest::SoundEffect     music;
     bool                     musicTried = false;
+    bool                     musicPlaying = false;
     void                     updateMusic();
     std::string              settingsFile;
     void                     saveSettings() const;
