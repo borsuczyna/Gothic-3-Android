@@ -18,6 +18,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "g3/animation.h"
 #include "g3/assets.h"
 #include "g3/mesh.h"
 #include "g3/pak.h"
@@ -87,6 +88,9 @@ class World {
 
     // The hero (a stand-in figure until the character models are read): feet position and direction
     void setHero(bool visible, const Float3& feet, float yaw);
+    // Plays the motions of the hero (stand, walk, run, sprint, now and then an idle one) for his speed in cm/s
+    // and skins his meshes into the vertex buffer of this frame in flight.
+    void animateHero(float dt, float speed, bool sprint, uint8_t frame);
 
   private:
     struct Part {
@@ -127,6 +131,27 @@ class World {
     Mat4                      heroModel;
     bool                      heroVisible = false;
     std::unique_ptr<GpuMesh>  makeHero();
+    struct HeroAnim {
+      g3::Skeleton                          skeleton;
+      std::vector<g3::Vertex>               bind;
+      std::vector<g3::Influence>            influences;
+      std::vector<std::unique_ptr<g3::Motion>> motions;
+      std::vector<g3::Skeleton::Bound>      bound;
+      std::vector<float>                    speed;        // cm/s the motion was made for (0: in place)
+      int                                   stand = -1, walk = -1, run = -1, sprint = -1;
+      std::vector<int>                      idles;
+      int                                   cur = -1, prev = -1;
+      float                                 t = 0, tPrev = 0, fade = 1;
+      float                                 idleWait = 8;
+      uint32_t                              rng = 12345;
+      std::vector<g3::Affine>               mats;
+      std::vector<g3::Vertex>               out;
+      std::array<std::unique_ptr<GpuMesh>,2> frames;      // vertex buffers per frame in flight
+      int                                   drawFrame = -1;
+      };
+    std::unique_ptr<HeroAnim> heroAnim;
+    void                      loadHeroMotions();
+    const GpuMesh*            heroDraw() const;
   public:
     std::string               heroLog;      // what the loading of the hero found (written to the log by main)
   private:

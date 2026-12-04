@@ -40,6 +40,7 @@ std::vector<g3::ActorMesh> g3::loadActor(const std::vector<uint8_t>& d) {
   size_t p = size_t(it-d.begin())+6;
   struct Pending { size_t pos, size; };
   std::vector<Pending> meshes;
+  std::vector<Pending> skins;
   while(p+12<=d.size()) {
     uint32_t id=0, size=0, ver=0;
     get(d,p,id); get(d,p+4,size); get(d,p+8,ver);
@@ -59,12 +60,43 @@ std::vector<g3::ActorMesh> g3::loadActor(const std::vector<uint8_t>& d) {
       }
     if(id==3)
       meshes.push_back({b,size});
+    if(id==4)
+      skins.push_back({b,size});
     p = b+size;
     }
-  for(auto& m:meshes) {
+  for(size_t mi=0; mi<meshes.size(); ++mi) {
+    auto& m = meshes[mi];
     uint32_t h[6] = {};
     for(int i=0; i<6; ++i)
       get(d,m.pos+size_t(i)*4,h[i]);
+    // chunk 4: u32 node, then per original vertex u8 count and count x (u16 bone, u16, f32 weight)
+    std::vector<Influence> orig;
+    if(mi<skins.size()) {
+      size_t q = skins[mi].pos+4;
+      const size_t e = skins[mi].pos+skins[mi].size;
+      orig.resize(h[1]);
+      for(uint32_t v=0; v<h[1] && q<e; ++v) {
+        const uint8_t n = d[q++];
+        Influence in;
+        in.weight[0] = 0;
+        float sum = 0;
+        for(uint8_t k=0; k<n && q+8<=e; ++k, q+=8) {
+          uint16_t bone = 0; float w = 0;
+          get(d,q,bone); get(d,q+4,w);
+          // the four strongest
+          int slot = -1;
+          for(int s2=0; s2<4; ++s2)
+            if(slot<0 || in.weight[s2]<in.weight[slot]) slot = s2;
+          if(w>in.weight[slot]) { in.bone[slot] = bone; in.weight[slot] = w; }
+          }
+        for(int s2=0; s2<4; ++s2) sum += in.weight[s2];
+        if(sum>1e-6f)
+          for(int s2=0; s2<4; ++s2) in.weight[s2] /= sum;
+        else
+          in = Influence{};
+        orig[v] = in;
+        }
+      }
     const uint32_t subs = h[4];
     const size_t   end  = m.pos+m.size;
     size_t q = m.pos+24+4;                       // 4 bytes of the layer, then the submeshes one after another
@@ -79,7 +111,13 @@ std::vector<g3::ActorMesh> g3::loadActor(const std::vector<uint8_t>& d) {
         break;
       ActorMesh am;
       am.vertices.resize(nv);
+      if(!orig.empty())
+        am.influences.resize(nv);
       for(uint32_t i=0; i<nv; ++i) {
+        uint32_t ov = 0;
+        get(d,vb+size_t(i)*36,ov);
+        if(!orig.empty() && ov<orig.size())
+          am.influences[i] = orig[ov];
         float f[8];
         std::memcpy(f,d.data()+vb+size_t(i)*36+4,32);
         Vertex& v = am.vertices[i];

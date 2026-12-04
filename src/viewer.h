@@ -139,6 +139,8 @@ class Viewer final : public Tempest::Window {
     bool     placed    = false;   // the hero stands on the ground found by the collision
     Float3   heroPos;             // feet
     float    heroYaw   = 0;
+    float    heroSpeed = 0;           // cm/s over the ground, smoothed (the motions of the hero follow it)
+    bool     heroSprint = false;
     float    fallSpeed = 0;       // > 0: down
     bool     onGround  = false;
     bool     runToggle = false;   // the run button

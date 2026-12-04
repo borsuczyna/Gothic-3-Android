@@ -21,8 +21,8 @@ using namespace Tempest;
 namespace {
 constexpr float kDrawDistance = 60000.f; // game units (cm)
 constexpr float kSpeed        = 1500.f;  // units per second at full stick
-constexpr float kWalkSpeed    = 330.f;   // the hero, cm per second
-constexpr float kRunSpeed     = 700.f;
+constexpr float kWalkSpeed    = 400.f;   // the hero, cm per second: the speeds of the game's run and sprint motions
+constexpr float kRunSpeed     = 600.f;
 constexpr float kStepHeight   = 55.f;    // stairs and small stones are walked over
 constexpr float kGravity      = 2200.f;
 constexpr float kJumpSpeed    = 620.f;
@@ -238,6 +238,8 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
   Float3 dir = flat*mz + right*mx;
   float  len = dir.length();
   if(len>1.f) { dir = dir*(1.f/len); len = 1.f; }
+  const Float3 before = heroPos;
+  heroSprint = run;
   if(placed && len>0.05f) {
     heroYaw = std::atan2(dir.x,dir.z);
     Float3       n    = dir*(1.f/len);
@@ -309,6 +311,12 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       }
     }
 
+  // how fast he really went (walls stop him): the motions follow it
+  {
+    const float dx = heroPos.x-before.x, dz = heroPos.z-before.z;
+    const float v  = dt>1e-4f ? std::sqrt(dx*dx+dz*dz)/dt : 0.f;
+    heroSpeed = heroSpeed + (v-heroSpeed)*std::min(1.f,dt*12.f);
+  }
   // camera behind the hero, pulled in front of walls and rocks
   const Float3 target = heroPos + Float3{0,kEyeHeight,0};
   float dist = kCamDistance;
@@ -394,6 +402,8 @@ void Viewer::render() {
     auto& fence = fences[frame];
     auto& cmd   = commands[frame];
     fence.wait();
+    if(world!=nullptr && walk && screen==Screen::Game)
+      world->animateHero(dt,heroSpeed,heroSprint,frame);
 
     const float aspect = float(std::max(1,w()))/float(std::max(1,h()));
     Mat4 view = Mat4::lookTo(camPos,forward(),Float3{0,1,0});

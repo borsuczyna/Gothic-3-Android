@@ -1,0 +1,326 @@
+#include "animation.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <unordered_map>
+
+// Layouts: docs/formats.md, "Aktorzy .xact" and "Ruchy .xmot".
+
+namespace {
+
+template<class T> bool get(const std::vector<uint8_t>& d, size_t p, T& v) {
+  if(p+sizeof(T)>d.size()) return false;
+  std::memcpy(&v,d.data()+p,sizeof(T));
+  return true;
+  }
+
+bool str(const std::vector<uint8_t>& d, size_t& p, size_t end, std::string& s) {
+  uint32_t n = 0;
+  if(!get(d,p,n) || p+4+n>end)
+    return false;
+  s.assign(reinterpret_cast<const char*>(d.data()+p+4),n);
+  p += 4+n;
+  return true;
+  }
+
+// walks the chunks (u32 id, u32 size, u32 version) after the 4-character tag and its 2 or 3 version bytes
+template<class F> void chunks(const std::vector<uint8_t>& d, const char* tag, size_t skip, F f) {
+  auto it = std::search(d.begin(),d.end(),tag,tag+4);
+  if(it==d.end())
+    return;
+  size_t p = size_t(it-d.begin())+4+skip;
+  while(p+12<=d.size()) {
+    uint32_t id=0, size=0, ver=0;
+    get(d,p,id); get(d,p+4,size); get(d,p+8,ver);
+    if(id>1000 || size>d.size()-p-12)
+      break;
+    f(id,ver,p+12,size_t(size));
+    p += 12+size;
+    }
+  }
+
+using g3::Affine;
+using g3::Quat;
+using g3::Vec3;
+
+Quat normalize(Quat q) {
+  const float l = std::sqrt(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w);
+  if(l<1e-8f)
+    return Quat{};
+  return {q.x/l,q.y/l,q.z/l,q.w/l};
+  }
+
+Quat nlerp(Quat a, Quat b, float t) {
+  if(a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w<0)
+    b = {-b.x,-b.y,-b.z,-b.w};
+  return normalize({a.x+(b.x-a.x)*t, a.y+(b.y-a.y)*t, a.z+(b.z-a.z)*t, a.w+(b.w-a.w)*t});
+  }
+
+Vec3 lerp(const Vec3& a, const Vec3& b, float t) {
+  return {a.x+(b.x-a.x)*t, a.y+(b.y-a.y)*t, a.z+(b.z-a.z)*t};
+  }
+
+Affine make(const Vec3& p, Quat q) {
+  q = normalize(q);
+  const float x=q.x, y=q.y, z=q.z, w=q.w;
+  Affine a;
+  a.r[0][0]=1-2*(y*y+z*z); a.r[0][1]=2*(x*y-z*w);   a.r[0][2]=2*(x*z+y*w);
+  a.r[1][0]=2*(x*y+z*w);   a.r[1][1]=1-2*(x*x+z*z); a.r[1][2]=2*(y*z-x*w);
+  a.r[2][0]=2*(x*z-y*w);   a.r[2][1]=2*(y*z+x*w);   a.r[2][2]=1-2*(x*x+y*y);
+  a.t[0]=p.x; a.t[1]=p.y; a.t[2]=p.z;
+  return a;
+  }
+
+Affine mul(const Affine& a, const Affine& b) {
+  Affine c;
+  for(int i=0; i<3; ++i) {
+    for(int j=0; j<3; ++j)
+      c.r[i][j] = a.r[i][0]*b.r[0][j] + a.r[i][1]*b.r[1][j] + a.r[i][2]*b.r[2][j];
+    c.t[i] = a.r[i][0]*b.t[0] + a.r[i][1]*b.t[1] + a.r[i][2]*b.t[2] + a.t[i];
+    }
+  return c;
+  }
+
+Affine inverse(const Affine& a) {
+  // general 3x3 (the bind pose may hold a little scale)
+  const auto& m = a.r;
+  const float det = m[0][0]*(m[1][1]*m[2][2]-m[1][2]*m[2][1]) - m[0][1]*(m[1][0]*m[2][2]-m[1][2]*m[2][0])
+                  + m[0][2]*(m[1][0]*m[2][1]-m[1][1]*m[2][0]);
+  Affine r;
+  if(std::fabs(det)<1e-12f)
+    return r;
+  const float k = 1.f/det;
+  r.r[0][0] =  (m[1][1]*m[2][2]-m[1][2]*m[2][1])*k;
+  r.r[0][1] = -(m[0][1]*m[2][2]-m[0][2]*m[2][1])*k;
+  r.r[0][2] =  (m[0][1]*m[1][2]-m[0][2]*m[1][1])*k;
+  r.r[1][0] = -(m[1][0]*m[2][2]-m[1][2]*m[2][0])*k;
+  r.r[1][1] =  (m[0][0]*m[2][2]-m[0][2]*m[2][0])*k;
+  r.r[1][2] = -(m[0][0]*m[1][2]-m[0][2]*m[1][0])*k;
+  r.r[2][0] =  (m[1][0]*m[2][1]-m[1][1]*m[2][0])*k;
+  r.r[2][1] = -(m[0][0]*m[2][1]-m[0][1]*m[2][0])*k;
+  r.r[2][2] =  (m[0][0]*m[1][1]-m[0][1]*m[1][0])*k;
+  for(int i=0; i<3; ++i)
+    r.t[i] = -(r.r[i][0]*a.t[0] + r.r[i][1]*a.t[1] + r.r[i][2]*a.t[2]);
+  return r;
+  }
+
+template<class T, class L> T sampleKeys(const std::vector<std::pair<float,T>>& k, float t, const T& def, L lerpFn) {
+  if(k.empty())
+    return def;
+  if(t<=k.front().first)
+    return k.front().second;
+  if(t>=k.back().first)
+    return k.back().second;
+  auto it = std::upper_bound(k.begin(),k.end(),t,[](float v, const std::pair<float,T>& e){ return v<e.first; });
+  const auto& b = *it;
+  const auto& a = *(it-1);
+  const float span = b.first-a.first;
+  return lerpFn(a.second,b.second,span>1e-6f ? (t-a.first)/span : 0.f);
+  }
+
+void sampleTrack(const g3::Motion::Track& tr, float t, Vec3& p, Quat& q) {
+  p = sampleKeys(tr.posKeys,t,tr.pos,lerp);
+  q = sampleKeys(tr.rotKeys,t,tr.rot,nlerp);
+  }
+
+}
+
+std::vector<g3::ActorNode> g3::loadActorNodes(const std::vector<uint8_t>& d) {
+  std::vector<ActorNode> out;
+  chunks(d,"FXA ",2,[&](uint32_t id, uint32_t ver, size_t b, size_t size) {
+    if(id!=0 || ver!=3 || size<72)
+      return;
+    float f[7];
+    std::memcpy(f,d.data()+b,sizeof(f));
+    ActorNode n;
+    n.pos = {f[0],f[1],f[2]};
+    n.rot = {f[3],f[4],f[5],f[6]};
+    size_t p = b+68;
+    if(!str(d,p,b+size,n.name))
+      return;
+    str(d,p,b+size,n.parent);
+    out.push_back(std::move(n));
+    });
+  return out;
+  }
+
+g3::Motion g3::loadMotion(const std::vector<uint8_t>& d) {
+  Motion m;
+  chunks(d,"LMA ",3,[&](uint32_t id, uint32_t /*ver*/, size_t b, size_t size) {
+    if(id==1 && size>=84) {
+      // pose: position, rotation (x,y,z,w), scale; 40 bytes not used; the name of the node
+      float f[7];
+      std::memcpy(f,d.data()+b,sizeof(f));
+      Motion::Track tr;
+      tr.pos = {f[0],f[1],f[2]};
+      tr.rot = {f[3],f[4],f[5],f[6]};
+      size_t p = b+80;
+      if(str(d,p,b+size,tr.node))
+        m.tracks.push_back(std::move(tr));
+      }
+    else if(id==2 && size>=8 && !m.tracks.empty()) {
+      // keys of the last node: u32 count, 4 characters of type ("LR" rotation, "LP" position), then the keys
+      uint32_t n = 0;
+      get(d,b,n);
+      const char t0 = char(d[b+4]), t1 = char(d[b+5]);
+      auto& tr = m.tracks.back();
+      if(t0=='L' && t1=='R' && 8+size_t(n)*20<=size) {
+        tr.rotKeys.resize(n);
+        for(uint32_t i=0; i<n; ++i) {
+          float k[5];
+          std::memcpy(k,d.data()+b+8+size_t(i)*20,sizeof(k));
+          tr.rotKeys[i] = {k[0],Quat{k[1],k[2],k[3],k[4]}};
+          m.duration = std::max(m.duration,k[0]);
+          }
+        }
+      else if(t0=='L' && t1=='P' && 8+size_t(n)*16<=size) {
+        tr.posKeys.resize(n);
+        for(uint32_t i=0; i<n; ++i) {
+          float k[4];
+          std::memcpy(k,d.data()+b+8+size_t(i)*16,sizeof(k));
+          tr.posKeys[i] = {k[0],Vec3{k[1],k[2],k[3]}};
+          m.duration = std::max(m.duration,k[0]);
+          }
+        }
+      }
+    });
+  return m;
+  }
+
+std::vector<uint16_t> g3::Skeleton::addNodes(const std::vector<ActorNode>& add) {
+  std::vector<uint16_t> map(add.size(),0);
+  for(size_t i=0; i<add.size(); ++i) {
+    size_t k = 0;
+    while(k<nodes.size() && nodes[k].name!=add[i].name)
+      ++k;
+    if(k==nodes.size())
+      nodes.push_back(add[i]);
+    map[i] = uint16_t(k);
+    }
+  return map;
+  }
+
+void g3::Skeleton::finish() {
+  std::unordered_map<std::string,int> idx;
+  for(size_t i=0; i<nodes.size(); ++i)
+    idx[nodes[i].name] = int(i);
+  parent.assign(nodes.size(),-1);
+  for(size_t i=0; i<nodes.size(); ++i)
+    if(auto it=idx.find(nodes[i].parent); it!=idx.end() && it->second!=int(i))
+      parent[i] = it->second;
+  // parents first (by depth)
+  std::vector<int> depth(nodes.size(),0);
+  for(size_t i=0; i<nodes.size(); ++i) {
+    int d = 0;
+    for(int p=parent[i]; p>=0 && d<256; p=parent[size_t(p)])
+      ++d;
+    depth[i] = d;
+    }
+  order.resize(nodes.size());
+  for(size_t i=0; i<nodes.size(); ++i)
+    order[i] = int(i);
+  std::stable_sort(order.begin(),order.end(),[&](int a, int b){ return depth[size_t(a)]<depth[size_t(b)]; });
+  bindGlobal.assign(nodes.size(),Affine{});
+  bindInverse.assign(nodes.size(),Affine{});
+  for(int i:order) {
+    const Affine local = make(nodes[size_t(i)].pos,nodes[size_t(i)].rot);
+    bindGlobal[size_t(i)]  = parent[size_t(i)]>=0 ? mul(bindGlobal[size_t(parent[size_t(i)])],local) : local;
+    bindInverse[size_t(i)] = inverse(bindGlobal[size_t(i)]);
+    }
+  }
+
+g3::Skeleton::Bound g3::Skeleton::bind(const Motion& m) const {
+  Bound b;
+  b.motion = &m;
+  std::unordered_map<std::string,int> idx;
+  for(size_t i=0; i<nodes.size(); ++i)
+    idx[nodes[i].name] = int(i);
+  std::vector<int> trackOfNode(nodes.size(),-1);
+  b.node.assign(m.tracks.size(),-1);
+  for(size_t t=0; t<m.tracks.size(); ++t)
+    if(auto it=idx.find(m.tracks[t].node); it!=idx.end()) {
+      b.node[t] = it->second;
+      trackOfNode[size_t(it->second)] = int(t);
+      }
+  b.parentTrack.assign(m.tracks.size(),-1);
+  for(size_t t=0; t<m.tracks.size(); ++t) {
+    if(b.node[t]<0)
+      continue;
+    for(int p=parent[size_t(b.node[t])]; p>=0; p=parent[size_t(p)])
+      if(trackOfNode[size_t(p)]>=0) {
+        b.parentTrack[t] = trackOfNode[size_t(p)];
+        break;
+        }
+    }
+  // tracks in the order of the skeleton (parents first)
+  for(int i:order)
+    if(trackOfNode[size_t(i)]>=0)
+      b.order.push_back(trackOfNode[size_t(i)]);
+  return b;
+  }
+
+void g3::Skeleton::pose(const Bound& a, float ta, const Bound* b, float tb, float wb, std::vector<Affine>& skin) const {
+  skin.assign(nodes.size(),Affine{});
+  if(a.motion==nullptr)
+    return;
+  const auto& ma = *a.motion;
+  // the other motion by node, for blending
+  std::vector<int> bTrack;
+  if(b!=nullptr && b->motion!=nullptr && wb>0) {
+    bTrack.assign(nodes.size(),-1);
+    for(size_t t=0; t<b->node.size(); ++t)
+      if(b->node[t]>=0)
+        bTrack[size_t(b->node[t])] = int(t);
+    }
+  std::vector<Affine> global(ma.tracks.size());
+  std::vector<char>   posed(nodes.size(),0);
+  for(int t:a.order) {
+    Vec3 p; Quat q;
+    sampleTrack(ma.tracks[size_t(t)],ta,p,q);
+    const int n = a.node[size_t(t)];
+    if(!bTrack.empty() && bTrack[size_t(n)]>=0) {
+      Vec3 p2; Quat q2;
+      sampleTrack(b->motion->tracks[size_t(bTrack[size_t(n)])],tb,p2,q2);
+      p = lerp(p,p2,wb);
+      q = nlerp(q,q2,wb);
+      }
+    const Affine local = make(p,q);
+    const int pt = a.parentTrack[size_t(t)];
+    global[size_t(t)] = pt>=0 ? mul(global[size_t(pt)],local) : local;
+    skin[size_t(n)]   = mul(global[size_t(t)],bindInverse[size_t(n)]);
+    posed[size_t(n)]  = 1;
+    }
+  // nodes the motion does not move (helpers, face): they follow their nearest moved ancestor
+  for(int i:order)
+    if(!posed[size_t(i)] && parent[size_t(i)]>=0)
+      skin[size_t(i)] = skin[size_t(parent[size_t(i)])];
+  }
+
+void g3::skin(const std::vector<Vertex>& bind, const std::vector<Influence>& infl, const std::vector<Affine>& m,
+              std::vector<Vertex>& out) {
+  out.resize(bind.size());
+  for(size_t i=0; i<bind.size(); ++i) {
+    const Vertex& v = bind[i];
+    Vertex&       o = out[i];
+    o = v;
+    if(i>=infl.size())
+      continue;
+    float p[3] = {0,0,0}, n[3] = {0,0,0};
+    for(int k=0; k<4; ++k) {
+      const float w = infl[i].weight[k];
+      if(w<=0 || infl[i].bone[k]>=m.size())
+        continue;
+      const Affine& a = m[infl[i].bone[k]];
+      for(int r=0; r<3; ++r) {
+        p[r] += w*(a.r[r][0]*v.pos[0] + a.r[r][1]*v.pos[1] + a.r[r][2]*v.pos[2] + a.t[r]);
+        n[r] += w*(a.r[r][0]*v.nrm[0] + a.r[r][1]*v.nrm[1] + a.r[r][2]*v.nrm[2]);
+        }
+      }
+    const float l = std::sqrt(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]);
+    for(int r=0; r<3; ++r) {
+      o.pos[r] = p[r];
+      o.nrm[r] = l>1e-6f ? n[r]/l : v.nrm[r];
+      }
+    }
+  }

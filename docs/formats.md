@@ -185,4 +185,13 @@ obrót kwaternion, kwaternion obrotu skali, skala `float3`, 3 liczby, nazwa i na
 Ciało (`G3_Hero_Body_Player.xact`): `16` informacje, `6`/`7` materiały (nazwy tekstur), `3` siatka
 (węzeł, liczba wierzchołków pierwotnych i rozdzielonych, indeksy, podsiatki, warstwy), `4` wagi kości.
 Po nagłówku siatki 4 B, potem kolejno podsiatki: `u8` materiał (numer fragmentu `6`, od 0), `u8`, `u16`, `u32` indeksy, `u32` wierzchołki, wierzchołki (36 B: `u32` wierzchołek pierwotny, pozycja, normalna, uv) i indeksy `u32` liczone od początku podsiatki. Fragment `6` to materiał (nazwa `.xshmat` na końcu), następny `7` podaje jego teksturę. Wagi (`4`): `u32` węzeł, potem dla każdego wierzchołka pierwotnego `u8` liczba wpływów i tyle razy `u16` kość, `u16`, `float` waga. Siatki są w przestrzeni postaci (y w górę, cm, przód +z), w pozie spoczynkowej.
+Wagi (`4`) odnoszą się do węzłów tego samego pliku; głowa ma własną kopię szkieletu (te same nazwy kości), więc szkielet postaci to węzły ciała i głowy złączone po nazwie.
 Narzędzie: `tools/xact.py`.
+
+## Ruchy `.xmot` (animacje postaci)
+
+GENOMFLE, potem blok `LMA ` (EMotion FX), 3 bajty wersji, dalej fragmenty `u32 id, u32 rozmiar, u32 wersja`:
+- `1` (wersja 3): węzeł ruchu: pozycja `float3`, obrót kwaternion `x,y,z,w`, skala `float3`, 40 B nieużywanych, nazwa (`u32` długość + tekst).
+- `2` (wersja 1): klucze poprzedniego węzła: `u32` liczba, 4 znaki rodzaju, klucze. `LR` obrót: `float` czas (s) + kwaternion (20 B). `LP` pozycja: czas + `float3` (16 B).
+
+Hierarchia ruchu jest uboższa niż aktora: nie ma węzłów pomocniczych `…_ROOT` / `…_END`, więc przekształcenie węzła liczy się względem najbliższego przodka, którego ruch też ma (np. `Hero_Spine_Spine_1` względem `Hero_ROOT`). Kości skóry ciała są wszystkie w ruchu. Ruchy stoją w miejscu (bez przesunięcia postaci). Liczba na końcu nazwy to prędkość w cm/s (`Move_Walk` 160, `Move_Run` 400, `Move_Sprint` 600). Bohater: `Hero_Stand_None_None_P0_Move_Stand/Walk/Run/Sprint_N_Fwd`, bezczynne `…_Ambient_Ambient_N_Fwd_00..10`.

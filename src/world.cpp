@@ -44,6 +44,7 @@ World::World(Device& device, const g3::Vfs& vfs) : device(device), vfs(vfs) {
   cloth  = solid(device,96,74,52);
   skin   = solid(device,196,156,124);
   heroMesh = makeHero();
+  loadHeroMotions();
   }
 
 namespace {
@@ -153,7 +154,9 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
   std::vector<g3::Vertex> vbo;
   std::vector<uint32_t>   ibo;
   auto gm = std::make_unique<GpuMesh>();
-  // the hero of the game (body and head from _compiledAnimation.pak), in his bind pose for now
+  auto anim = std::make_unique<HeroAnim>();
+  bool weights = true;          // every part has its bone weights
+  // the hero of the game (body and head from _compiledAnimation.pak)
   try {
     // as the template of the hero (Humans_Master_PC_Hero.tple): Slot_Body G3_Hero_Body_Player,
     // Slot_Head G3_Head_Hero_Hero_01 (with the hair); the older G3_Hero_Head_Player only when that one is missing
@@ -171,7 +174,15 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
         continue;               // not readable yet: the next candidate
       if(isHead)
         head = true;
+      const auto map = anim->skeleton.addNodes(g3::loadActorNodes(data));
       for(auto& m:parts) {
+        if(m.influences.size()!=m.vertices.size())
+          weights = false;
+        for(auto in:m.influences) {
+          for(auto& b:in.bone)
+            b = b<map.size() ? map[b] : uint16_t(0);
+          anim->influences.push_back(in);
+          }
         Part part;
         part.first = uint32_t(ibo.size());
         part.count = uint32_t(m.indices.size());
@@ -246,6 +257,22 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
     gm->radius = 110;
     gm->vbo    = device.vbo(vbo);
     gm->ibo    = device.ibo(ibo);
+    if(weights && anim->influences.size()==vbo.size() && anim->skeleton.size()>0) {
+      anim->skeleton.finish();
+      anim->bind = vbo;
+      for(auto& f:anim->frames) {
+        f = std::make_unique<GpuMesh>();
+        f->parts  = gm->parts;
+        f->center = gm->center;
+        f->radius = gm->radius;
+        f->vbo    = device.vbo(Tempest::BufferHeap::Upload,vbo);
+        f->ibo    = device.ibo(ibo);
+        }
+      heroAnim = std::move(anim);
+      heroLog += "hero skeleton: " + std::to_string(heroAnim->skeleton.size()) + " nodes\n";
+      }
+    else
+      heroLog += "hero: no bone weights, no animation\n";
     heroLog += "hero: " + std::to_string(gm->parts.size()) + " meshes, " + std::to_string(ibo.size()/3) + " triangles";
     return gm;
     }
@@ -290,6 +317,126 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
   gm->vbo    = device.vbo(vbo);
   gm->ibo    = device.ibo(ibo);
   return gm;
+  }
+
+void World::loadHeroMotions() {
+  if(!heroAnim)
+    return;
+  auto& a = *heroAnim;
+  auto add = [&](const std::string& file, float speed) -> int {
+    auto data = vfs.read(file);
+    if(data.empty())
+      return -1;
+    auto m = std::make_unique<g3::Motion>(g3::loadMotion(data));
+    if(m->tracks.empty() || m->duration<=0) {
+      heroLog += "hero motion " + file + ": unreadable\n";
+      return -1;
+      }
+    a.bound.push_back(a.skeleton.bind(*m));
+    a.motions.push_back(std::move(m));
+    a.speed.push_back(speed);
+    return int(a.motions.size())-1;
+    };
+  const std::string base = "hero_stand_none_none_p0_";
+  a.stand  = add(base+"move_stand_n_fwd_00_%_00_p0_0.xmot",0);
+  a.walk   = add(base+"move_walk_n_fwd_00_%_00_p0_160.xmot",160);
+  a.run    = add(base+"move_run_n_fwd_00_%_00_p0_400.xmot",400);
+  a.sprint = add(base+"move_sprint_n_fwd_00_%_00_p0_600.xmot",600);
+  // the idle motions of standing (scratching, stretching...): Ambient_Ambient_N_Fwd_00.._10
+  for(auto& f:vfs.find(base+"ambient_ambient_n_fwd_"))
+    if(f.ends_with(".xmot")) {
+      const int i = add(f,0);
+      if(i>=0)
+        a.idles.push_back(i);
+      }
+  heroLog += "hero motions: stand " + std::to_string(a.stand>=0) + ", walk " + std::to_string(a.walk>=0) +
+             ", run " + std::to_string(a.run>=0) + ", sprint " + std::to_string(a.sprint>=0) +
+             ", idle " + std::to_string(a.idles.size()) + "\n";
+  if(a.stand<0 && a.walk<0)
+    heroAnim.reset();     // nothing to play: the bind pose
+  }
+
+const World::GpuMesh* World::heroDraw() const {
+  if(heroAnim && heroAnim->drawFrame>=0 && heroAnim->frames[size_t(heroAnim->drawFrame)])
+    return heroAnim->frames[size_t(heroAnim->drawFrame)].get();
+  return heroMesh.get();
+  }
+
+void World::animateHero(float dt, float speed, bool sprint, uint8_t frame) {
+  if(!heroAnim || !heroVisible)
+    return;
+  auto& a = *heroAnim;
+  dt = std::clamp(dt,0.f,0.1f);
+  auto rnd = [&]() { a.rng = a.rng*1664525u+1013904223u; return float(a.rng>>8)/float(1u<<24); };
+
+  // which motion: the one made for the speed nearest to the hero's
+  int want = a.stand;
+  if(speed>20.f) {
+    if(sprint && a.sprint>=0)
+      want = a.sprint;
+    else if(speed<250.f && a.walk>=0)
+      want = a.walk;
+    else if(a.run>=0)
+      want = a.run;
+    else
+      want = a.walk;
+    }
+  const bool idling = a.cur>=0 && std::find(a.idles.begin(),a.idles.end(),a.cur)!=a.idles.end();
+  if(want==a.stand && idling) {
+    // an idle motion plays to its end, then back to standing
+    if(a.t>=a.motions[size_t(a.cur)]->duration)
+      want = a.stand;
+    else
+      want = a.cur;
+    }
+  else if(want==a.stand && a.cur==a.stand && !a.idles.empty()) {
+    a.idleWait -= dt;
+    if(a.idleWait<=0) {
+      want       = a.idles[size_t(rnd()*float(a.idles.size()))%a.idles.size()];
+      a.idleWait = 8.f + rnd()*10.f;
+      }
+    }
+  if(want<0)
+    return;
+  if(want!=a.cur) {
+    // cross-fade from the motion playing now; walk and run keep the phase of the steps
+    const bool gait = a.cur>=0 && a.speed[size_t(a.cur)]>0 && a.speed[size_t(want)]>0;
+    a.prev  = a.cur;
+    a.tPrev = a.t;
+    a.fade  = a.cur>=0 ? 0.f : 1.f;
+    a.t     = gait ? a.t/a.motions[size_t(a.cur)]->duration*a.motions[size_t(want)]->duration : 0.f;
+    a.cur   = want;
+    if(want==a.stand)
+      a.idleWait = std::max(a.idleWait,4.f);
+    }
+
+  // the steps follow the speed: feet do not slide
+  const float ms   = a.speed[size_t(a.cur)];
+  const float rate = ms>0 ? std::clamp(speed/ms,0.5f,1.6f) : 1.f;
+  const float dur  = a.motions[size_t(a.cur)]->duration;
+  a.t += dt*rate;
+  const bool loop = !(std::find(a.idles.begin(),a.idles.end(),a.cur)!=a.idles.end());
+  if(loop && dur>0)
+    a.t = std::fmod(a.t,dur);
+  if(a.prev>=0) {
+    const float pd = a.motions[size_t(a.prev)]->duration;
+    a.tPrev += dt*rate;
+    if(pd>0)
+      a.tPrev = std::fmod(a.tPrev,pd);
+    }
+  a.fade = std::min(1.f,a.fade+dt/0.25f);
+
+  if(a.prev>=0 && a.fade<1.f)
+    a.skeleton.pose(a.bound[size_t(a.cur)],std::min(a.t,dur),&a.bound[size_t(a.prev)],a.tPrev,1.f-a.fade,a.mats);
+  else
+    a.skeleton.pose(a.bound[size_t(a.cur)],std::min(a.t,dur),nullptr,0,0,a.mats);
+  g3::skin(a.bind,a.influences,a.mats,a.out);
+
+  auto& f = a.frames[frame%a.frames.size()];
+  if(f) {
+    f->vbo.update(a.out);
+    a.drawFrame = int(frame%a.frames.size());
+    }
   }
 
 void World::setHero(bool visible, const Float3& feet, float yaw) {
@@ -1186,7 +1333,7 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
     }
   if(heroVisible && heroMesh) {
     Instance h;
-    h.mesh   = heroMesh.get();
+    h.mesh   = heroDraw();
     h.model  = heroModel;
     h.center = heroModel.transformPoint(heroMesh->center);
     h.radius = heroMesh->radius;
@@ -1265,7 +1412,7 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
     drawList(horizon,true);
     if(!waterPass && heroVisible && heroMesh) {
       Instance h;
-      h.mesh   = heroMesh.get();
+      h.mesh   = heroDraw();
       h.model  = heroModel;
       h.center = heroModel.transformPoint(heroMesh->center);
       h.radius = heroMesh->radius;

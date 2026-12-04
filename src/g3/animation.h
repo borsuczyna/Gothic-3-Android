@@ -1,0 +1,80 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "mesh.h"
+
+namespace g3 {
+
+struct Quat { float x = 0, y = 0, z = 0, w = 1; };
+struct Vec3 { float x = 0, y = 0, z = 0; };
+
+// A node (bone) of an actor (.xact chunk 0): its transform relative to the parent, in the bind pose
+struct ActorNode {
+  std::string name, parent;
+  Vec3        pos;
+  Quat        rot;
+  };
+std::vector<ActorNode> loadActorNodes(const std::vector<uint8_t>& data);
+
+// A motion (.xmot, "LMA " block of EMotion FX): per node a pose and key tracks (seconds).
+// Its nodes form their own, thinner hierarchy: the helper nodes of the actor (..._ROOT, ..._END) are left out,
+// so the transform of a node is relative to its nearest ancestor that the motion also has.
+struct Motion {
+  struct Track {
+    std::string                         node;
+    Vec3                                pos;
+    Quat                                rot;
+    std::vector<std::pair<float,Quat>>  rotKeys;
+    std::vector<std::pair<float,Vec3>>  posKeys;
+    };
+  std::vector<Track> tracks;
+  float              duration = 0;
+  };
+Motion loadMotion(const std::vector<uint8_t>& data);
+
+// Rigid transform, column vectors: p' = r*p + t
+struct Affine {
+  float r[3][3] = {{1,0,0},{0,1,0},{0,0,1}};
+  float t[3]    = {0,0,0};
+  };
+
+// The skeleton of a character (the nodes of its body and head, merged by name), the motions bound to it and the
+// skinning of its meshes on the CPU.
+class Skeleton {
+  public:
+    // adds the nodes of one actor file; returns for each of its node indices the index in the skeleton
+    std::vector<uint16_t> addNodes(const std::vector<ActorNode>& nodes);
+    void                  finish();      // after all addNodes: bind pose
+    size_t                size() const { return nodes.size(); }
+
+    struct Bound {
+      const Motion*        motion = nullptr;
+      std::vector<int>     node;          // per track: the skeleton node (-1: not in the skeleton)
+      std::vector<int>     parentTrack;   // per track: the track of its motion parent (-1: the root)
+      std::vector<int>     order;         // the tracks, parents first
+      };
+    Bound                 bind(const Motion& m) const;
+
+    // the skinning matrices of a pose: motion a at time ta, blended towards motion b at time tb by weight wb
+    void                  pose(const Bound& a, float ta, const Bound* b, float tb, float wb,
+                               std::vector<Affine>& skin) const;
+
+  private:
+    std::vector<ActorNode> nodes;
+    std::vector<int>       parent;
+    std::vector<int>       order;        // parents first
+    std::vector<Affine>    bindGlobal, bindInverse;
+  };
+
+// bone influences of one vertex (skeleton node indices), weights summing to 1
+struct Influence {
+  uint16_t bone[4]   = {0,0,0,0};
+  float    weight[4] = {1,0,0,0};
+  };
+void skin(const std::vector<Vertex>& bind, const std::vector<Influence>& infl, const std::vector<Affine>& m,
+          std::vector<Vertex>& out);
+
+}

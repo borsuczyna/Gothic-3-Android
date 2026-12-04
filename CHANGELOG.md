@@ -1,15 +1,17 @@
 # Changelog
 
 ## NOWE
-1. Menu gry z opcjami i pauzą
-2. Pora dnia: wschód, zachód, noc z gwiazdami; licznik klatek
-3. Drzewa z przepisów SpeedTree z gry
-4. Rośliny na wietrze, chmury, start w Ardei
-5. Cienie od słońca i nowa woda z odbiciem nieba
+1. Bohater z gry: ciało, głowa z oczami, animacje stania, chodu, biegu i bezczynności
+2. Menu gry z opcjami, pauzą i muzyką
+3. Pora dnia: wschód, zachód, noc z gwiazdami; licznik klatek
+4. Drzewa z przepisów SpeedTree z gry
+5. Cienie od słońca, nowa woda, rośliny na wietrze, start w Ardei
 
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 63: Bohater ma szkielet i animacje z plików gry: stanie, chód, bieg, sprint (z płynnym przejściem), a po kilku sekundach stania losowe animacje bezczynności; tempo kroków idzie za prędkością.
+- Fix 64: Prędkości bohatera jak w grze: 400 cm/s (bieg), 600 cm/s (sprint); delikatne wychylenie drążka to chód.
 - Fix 62: Tęczówki bohatera na środku oka (w pozie spoczynkowej oczy patrzyły w bok).
 - Fix 61: Oczy bohatera przyciemnione jak w materiale gry (w pełnym świetle wyglądały na puste).
 - Fix 60: Oczy bohatera widać przez otwory w twarzy (próg przezroczystości materiału twarzy, gdy głowa ma oczy).
