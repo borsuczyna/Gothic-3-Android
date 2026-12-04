@@ -1328,9 +1328,12 @@ void World::loadNpcs() {
     if(f.ends_with(".lrentdat")) files.push_back(f);
   for(auto& f:vfs.find("sysdyn_"))
     if(f.ends_with(".lrentdat")) files.push_back(f);
-  size_t fromSys = 0;
+  size_t fromSys = 0, hidden = 0;
   for(auto& f:files) {
     const bool sys = f.starts_with("sysdyn_");
+    // the sector of the file: G3_Myrtana_01_Ardea_NPC_02.lrentdat belongs to G3_Myrtana_01_Ardea_NPC_02.sec
+    const std::string sector = sys ? std::string() : f.substr(0,f.size()-9);
+    const bool on = sector.empty() || sectorOn(sector);
     for(auto& e:g3::loadNpcEntities(vfs.read(f),!sys)) {
       // kept out of the world (templates, the dead of other chapters): far below or outside
       if(e.m[13]<-30000.f || e.m[13]>60000.f || std::fabs(e.m[12])>400000.f || std::fabs(e.m[14])>400000.f)
@@ -1344,6 +1347,9 @@ void World::loadNpcs() {
       n.yawTarget = n.yaw;
       n.pos   = Float3{e.m[12],e.m[13],e.m[14]};
       n.title = strings.get("FO_"+e.name);
+      n.sector = sector;
+      n.off   = !on;
+      if(n.off) ++hidden;
       npcs.push_back(std::move(n));
       }
     }
@@ -1376,7 +1382,8 @@ void World::loadNpcs() {
   if(onLog)
     onLog("talk gestures: " + std::to_string(npcMotions.size()-npcIdleEnd) + gest);
   if(onLog)
-    onLog("people: " + std::to_string(npcs.size()) + " (" + std::to_string(fromSys) + " of the story), motions " +
+    onLog("people: " + std::to_string(npcs.size()) + " (" + std::to_string(fromSys) + " of the story, " +
+          std::to_string(hidden) + " in sectors switched off), motions " +
           std::to_string(npcMotions.size()));
   }
 
@@ -1604,9 +1611,51 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
   return ch;
   }
 
+bool World::sectorOn(const std::string& name) {
+  auto it = sectorDefault.find(name);
+  if(it!=sectorDefault.end())
+    return it->second;
+  // GENOMFLE: the offset of the string table at 10; the byte before it is the flag (gCSector, after IsPersistable)
+  bool on = true;
+  auto d = vfs.read(name + ".sec");
+  if(d.size()>14) {
+    uint32_t off = 0;
+    std::memcpy(&off,d.data()+10,4);
+    if(off>0 && off<=d.size() && off+4<=d.size() && d[off]==0xEF && d[off+1]==0xBE && d[off+2]==0xAD && d[off+3]==0xDE)
+      on = d[off-1]!=0;
+    }
+  sectorDefault[name] = on;
+  return on;
+  }
+
+void World::setSector(const std::string& name, bool on) {
+  const std::string k = g3::lowerName(name);
+  sectorChanged[k] = on;
+  size_t n = 0;
+  for(auto& p:npcs)
+    if(p.sector==k) {
+      p.off = !on;
+      if(!on) p.ch.reset();
+      ++n;
+      }
+  if(onLog)
+    onLog("sector " + k + (on ? " on" : " off") + ": " + std::to_string(n) + " people");
+  }
+
+void World::resetSectors() {
+  sectorChanged.clear();
+  for(auto& p:npcs) {
+    const bool off = !p.sector.empty() && !sectorOn(p.sector);
+    if(off && !p.off) p.ch.reset();
+    p.off = off;
+    }
+  }
+
 void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   int built = 0;
   for(auto& n:npcs) {
+    if(n.off)
+      continue;
     const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z, d = std::sqrt(dx*dx+dz*dz);
     if(!n.ch && !n.failed && d<4500.f && built<2) {
       // at most two new people a frame: no stutter while walking into a town

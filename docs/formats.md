@@ -142,6 +142,8 @@ u16 1, u32 liczba zestawów właściwości, zestawy właściwości (jak w .tple)
 Siatka obiektu jest w zestawie `eCVisualMeshStatic_PS` (`ResourceFileName`, np. `G3_Object_Torch_01.xcmsh`).
 Narzędzie `tools/g3node.py` wypisuje obiekty jako `siatka;16 wartości macierzy świata`.
 
+Sektor (`<nazwa>.sec`, `gCSector`): po właściwościach (`Marked`, `Freezed`, `Locked`, `VisualLoDFactor`, `ObjectCullFactor`, `IsPersistable`) leży `u16 0x1B` i bajt włączenia – ostatni bajt przed tablicą napisów (jej położenie: `u32` pod 10). W Ardei `…_Ardea_NPC_01` ma 1, `…_Ardea_NPC_02` (mieszkańcy po odbiciu miasta) 0; włącza go dialog poleceniem `SetSectorStatus <sektor> true`. Plik `.lrent` sektora (`gCDynamicLayer`) i `.wrl` (`gCWorld`) flagi nie mają.
+
 ## Encje dynamiczne: `.lrentdat`
 
 GENOMFLE z nagłówkiem `GENOMEDLS`. `SysDyn_{9A103CC2-…}.lrentdat` (80 MB) zawiera encje całego świata: przedmioty

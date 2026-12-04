@@ -17,6 +17,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <map>
 
 #include "g3/actor.h"
 #include "g3/animation.h"
@@ -111,6 +112,10 @@ class World {
     // the person moves its mouth: (time, pose of the mouth) from the .xlip of the line; empty keys: silent
     void           npcSpeak(size_t i, std::vector<std::pair<float,int>> keys);
     void           heroSpeak(std::vector<std::pair<float,int>> keys);
+    // sectors switched on and off by the story (SetSectorStatus): their people come and go
+    void           setSector(const std::string& name, bool on);
+    void           resetSectors();
+    const std::map<std::string,bool>& sectorChanges() const { return sectorChanged; }
     std::string itemDescription(const g3::ItemTemplate& t) const;
     void  setLanguage(const std::string& lang) { language = lang; }
     // saved games: the items taken out of the world; setting them reloads the cells around the point
@@ -315,6 +320,8 @@ class World {
       bool                                  failed = false;
       float                                 yaw = 0, yawTarget = 0, scale = 1;   // turning to someone (talks)
       bool                                  turning = false;
+      std::string                           sector;     // its sector (lower case): off with the sector
+      bool                                  off = false;
       };
     std::vector<Npc>                        npcs;
     std::vector<std::unique_ptr<g3::Motion>> npcMotions;   // 0: standing, then idle ones
@@ -378,7 +385,10 @@ class World {
       bool                             loaded = false;
       };
     std::unordered_map<int64_t, Cell> cells;
-    size_t                            npcIdleEnd = 0;   // npcMotions: standing, the idle ones, then the gestures of talks
+    size_t                            npcIdleEnd = 0;
+    std::unordered_map<std::string,bool> sectorDefault;   // as the .sec of the game says (the flag at its end)
+    std::map<std::string,bool>        sectorChanged;      // switched by the story since the beginning
+    bool                              sectorOn(const std::string& lowerName);   // npcMotions: standing, the idle ones, then the gestures of talks
     float                             worldMapArea[4] = {};
     bool                              hasWorldMap = false;
     std::vector<Instance>             horizon;      // low detail world, drawn beyond the loaded cells

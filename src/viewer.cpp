@@ -1857,6 +1857,9 @@ bool Viewer::saveGame(int i) {
       for(auto& [q,lines]:talkState.log)
         for(auto& [who,key]:lines)
           out << "qlog=" << q << "\t" << who << "\t" << key << "\n";
+      if(world!=nullptr)
+        for(auto& [sec,on]:world->sectorChanges())
+          out << "sector=" << (on ? 1 : 0) << " " << sec << "\n";
       out << "stats=" << stats.hp << " " << stats.hpMax << " " << stats.mana << " " << stats.manaMax << " "
           << stats.sta << " " << stats.staMax << "\n";
       for(auto& e:inventory)
@@ -1890,6 +1893,7 @@ void Viewer::resetGame() {
   gameDay = 1;
   attr = Attributes{};
   talkState = Dialogs::State{};
+  if(world!=nullptr) world->resetSectors();
   inventory.clear();
   quick = {};
   invSel = -1;
@@ -1920,6 +1924,7 @@ bool Viewer::loadGame(int i) {
   std::vector<InvItem> inv;
   std::array<std::string,10> q;
   std::unordered_set<uint64_t> taken;
+  std::vector<std::pair<std::string,bool>> secs;   // sectors switched by the story
   std::string wpn;
   Stats st;
   while(std::getline(in,line)) {
@@ -1950,6 +1955,7 @@ bool Viewer::loadGame(int i) {
       if(b!=std::string::npos)
         ts.log[v.substr(0,a)].emplace_back(v.substr(a+1,b-a-1),v.substr(b+1));
       }
+    if(k=="sector" && v.size()>2) secs.emplace_back(v.substr(2),v[0]=='1');
     if(k=="taken")  taken.insert(std::strtoull(v.c_str(),nullptr,10));
     if(k=="end")    complete = true;
     if(k=="weapon") wpn = v;
@@ -1973,6 +1979,9 @@ bool Viewer::loadGame(int i) {
     return false;   // cut short: not used
   gold = g; inventory = std::move(inv); quick = q; invSel = -1; stats = st; gameDay = day;
   attr = at; talkState = std::move(ts);
+  world->resetSectors();
+  for(auto& [sec,on]:secs)
+    world->setSector(sec,on);
   focus = takeWhat = World::Focus{};
   sprintOn = fastTime = false;
   heroPos = pos; heroYaw = hy; yaw = cy; pitch = cp; hour = std::fmod(std::max(0.f,hr),24.f);
@@ -2545,6 +2554,8 @@ void Viewer::talkNext() {
       talkState.known.insert(l.id1);
     else if(c=="cleargameevent")
       talkState.known.erase(l.id1);
+    else if(c=="setsectorstatus" && !l.id1.empty())
+      world->setSector(l.id1,!lowerEq(l.id2,"false") && l.id2!="0");
     else if(c=="runquest" && talkState.quest(l.id1)==Dialogs::NotStarted) {
       talkState.quests[l.id1] = Dialogs::Running;
       questChanged(l.id1,Dialogs::Running);

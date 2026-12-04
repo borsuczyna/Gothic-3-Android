@@ -15,6 +15,7 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 126: Osoby tylko z włączonych sektorów (bajt włączenia w `.sec`); dialogi włączają i wyłączają sektory (`SetSectorStatus`), stan trafia do zapisu. W Ardei na starcie nie ma już mieszkańców z czasu po odbiciu miasta.
 - Fix 125: Rozmowy: bezimienny porusza ustami przy swoich kwestiach (animowana głowa `G3_Head_Hero_Hero_Animated_01`, gdy ma wszystkie siatki zwykłej, i jej `_LipSync.xmot`). Mówiące osoby gestykulują: ruchy postaci stojącej z nazwą rozmowy (dialog, talk, gesture), puszczane na przemian przez całą kwestię; lista znalezionych w logu (`talk gestures:`).
 - Fix 124: Zadania: wczytywane są paczki `Infos` i `Quests` (bez nich zadania nie miały nazw ani wpisów w dzienniku i nie dało się ich oddać, np. Hamlara u Javiera). Strzałka bohatera na mapie rysowana w obu kierunkach trójkątów i z kropką w środku.
 - Fix 123: Dziennik: strzałka bohatera na mapie świata (miejsce i kierunek patrzenia); rogi świata na mapie z szablonu `It_Map_World` (`gCMap_PS`).
