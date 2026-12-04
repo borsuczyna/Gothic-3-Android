@@ -1104,6 +1104,13 @@ const Tempest::Texture2d* World::actorTexture(const g3::ActorMesh& m, const std:
     if(eyes && !md.empty())
       cutoff = g3::loadMaterial(md).alphaCutoff;
     }
+  // hair and lashes inside a head (Gorn, Diego, ...): strands on cards, cut out by the alpha of the picture
+  {
+    const auto ln = g3::lowerName(m.material) + " " + g3::lowerName(m.texture);
+    if(ln.find("hair")!=std::string::npos || ln.find("beard")!=std::string::npos ||
+       ln.find("eyelash")!=std::string::npos)
+      cutoff = 0.5f;
+  }
   if(tex==&white)
     for(std::string mn:{g3::lowerName(m.material)+".xshmat",g3::lowerName(m.texture)+"_a.xshmat",
                         g3::lowerName(m.texture)+"_b.xshmat",g3::lowerName(m.texture)+".xshmat"}) {

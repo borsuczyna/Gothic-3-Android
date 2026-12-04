@@ -11,6 +11,7 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 103: Włosy zapisane wewnątrz głowy postaci fabularnych (Gorn, Diego, Milten, Lee) i rzęsy wycinane kanałem alfa obrazu (materiały nie mają progu, a obraz włosów to DXT3) – zamiast szarej bryły za głową.
 - Fix 102: Włosy i brody mieszkańców: napisy `Hair_Head_<nr>_<grupa>_<styl>_S<kolor>` i `Beard_Head_…` z zakresu postaci (zakres sięga przez jej części zapisane w 0,0,0); siatka z szablonu `HumanBodyParts_FacialStuff_*.tple` albo z nazwy (`G3_Animation_Head_Hair_<grupa>_<nr>_<styl>.xcmsh`), przypięta do kości głowy; kolor z obrazu `…_S<kolor+1>`, kosmyki wycinane kanałem alfa.
 - Fix 101: Mieszkańcy: postacie z plików NPC lokacji (*_NPC_*.lrentdat) i z encji całego świata (sysdyn: postacie fabularne) – położenie, model ciała i głowy, odmiana twarzy; budowane do 45 m od bohatera (najwyżej dwie na klatkę), zwalniane od 70 m; stoją i oddychają, co jakiś czas wykonują losową animację bezczynności; do 35 m animowane w każdej klatce. Bohater nie przechodzi przez nich.
 - Fix 100: Po ciosie bez dalszej kombinacji bohater płynnie wraca do postawy (0,4 s) zamiast animacji Recover_L, która zaczyna się po lewej stronie, gdzie żaden z ciosów się nie kończy (stąd urwany, dziwny koniec); między ciosami kombinacji przejście 0,18 s.
