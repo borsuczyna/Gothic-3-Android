@@ -27,6 +27,7 @@ constexpr float kStepHeight   = 55.f;    // stairs and small stones are walked o
 constexpr float kGravity      = 2200.f;
 constexpr float kJumpSpeed    = 620.f;
 constexpr float kRadius       = 35.f;
+constexpr int   kThumb        = 128;     // size of the picture of an item (pixels)
 constexpr float kEyeHeight    = 165.f;
 constexpr float kCamDistance  = 330.f;
 constexpr uint32_t kShadowRes  = 2048;
@@ -93,6 +94,14 @@ Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw
   auto fvs = device.shader(AppShader::fire_vert_sprv.data,AppShader::fire_vert_sprv.len);
   auto ffs = device.shader(AppShader::fire_frag_sprv.data,AppShader::fire_frag_sprv.len);
   psoFire = device.pipeline(Topology::Triangles,sf,fvs,ffs);
+
+  // pictures of the items in the inventory: their models drawn into small textures
+  {
+    auto tvs = device.shader(AppShader::thumb_vert_sprv.data,AppShader::thumb_vert_sprv.len);
+    auto tfs = device.shader(AppShader::thumb_frag_sprv.data,AppShader::thumb_frag_sprv.len);
+    psoThumb = device.pipeline(Topology::Triangles,st,tvs,tfs);
+    thumbZ   = device.zbuffer(TextureFormat::Depth32F,kThumb,kThumb);
+  }
 
   // shadow map: ordinary depth (less is closer), no colour
   RenderState sd;
@@ -473,6 +482,7 @@ void Viewer::render() {
     auto enc = cmd.startEncoding(device);
     SceneUbo scene = {};
     shadowUbo = &sceneUbo[frame];
+    renderThumbnails(enc);
     drawShadows(enc,scene);
     if(world!=nullptr)
       world->nearLights(walk ? heroPos : camPos,1.f-lighting().day,scene);
@@ -665,6 +675,15 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
     for(auto& tt:touches) tt = Touch{};
     return;
     }
+  if(screen==Screen::Game && walk && bagRect[2]>0 && e.x>=bagRect[0] && e.x<=bagRect[0]+bagRect[2] &&
+     e.y>=bagRect[1] && e.y<=bagRect[1]+bagRect[3]) {
+    if(up) {
+      screen = Screen::Inventory;
+      invSel = inventory.empty() ? -1 : 0;
+      for(auto& tt:touches) tt = Touch{};
+      }
+    return;
+    }
   if(walk && focus.valid && takeRect[2]>0 && e.x>=takeRect[0] && e.x<=takeRect[0]+takeRect[2] &&
      e.y>=takeRect[1] && e.y<=takeRect[1]+takeRect[3]) {
     // the button of taking the item in front of the hero
@@ -825,6 +844,17 @@ enum MenuAction {
 }
 
 void Viewer::menuAction(int a) {
+  if(a>=1000) {
+    // inventory: 1000 close, 1100+ tab, 1200+ entry, 1050/1051 scroll
+    if(a==1000)
+      screen = Screen::Game;
+    else if(a>=1100 && a<1200) { invTab = a-1100; invScroll = 0; invSel = -1; }
+    else if(a>=1200)
+      invSel = a-1200;
+    else if(a==1050) invScroll = std::max(0.f,invScroll-1.f);
+    else if(a==1051) invScroll += 1.f;
+    return;
+    }
   switch(a) {
     case ActNew:
       heroPos = startPos; heroYaw = startYaw0; yaw = startYaw0; pitch = -0.25f;
@@ -876,6 +906,184 @@ void Viewer::takeFocused() {
     world->onLog("taken " + it.name + " x" + std::to_string(it.amount) + ", gold " + std::to_string(gold));
   }
 
+void Viewer::renderThumbnails(Encoder<CommandBuffer>& enc) {
+  if(world==nullptr || thumbWanted.empty())
+    return;
+  // a few per frame: each is one small pass
+  int n = 0;
+  while(!thumbWanted.empty() && n<4) {
+    const std::string m = thumbWanted.back();
+    thumbWanted.pop_back();
+    if(thumbs.count(m))
+      continue;
+    auto att = device.attachment(TextureFormat::RGBA8,kThumb,kThumb);
+    enc.setFramebuffer({{att,Vec4(0,0,0,0),Tempest::Preserve}},{thumbZ,0.f,Tempest::Discard});
+    world->drawThumbnail(enc,psoThumb,m,1.f);
+    thumbs.emplace(m,std::move(att));
+    ++n;
+    }
+  }
+
+void Viewer::paintInventory(Painter& p) {
+  menuItems.clear();
+  if(!fontOk)
+    return;
+  const float W = float(w()), H = float(h());
+  fontItem.setPixelSize(H*0.05f);
+  fontSmall.setPixelSize(H*0.034f);
+  auto textW = [&](const Font& f, const std::string& s) {
+    float x = 0;
+    Utf8Iterator i(s);
+    while(i.hasData()) x += float(f.letterGeometry(char16_t(i.next())).advance.x);
+    return x;
+    };
+  const Color goldC(0.92f,0.80f,0.52f,1.f), light(0.95f,0.92f,0.85f,1.f), dim(0.62f,0.58f,0.52f,1.f);
+  auto panel = [&](float x, float y, float w, float h, Color c) {
+    p.setBrush(Brush(c));
+    p.drawRect(int(x),int(y),int(w),int(h));
+    p.setBrush(Brush(Color(0.55f,0.44f,0.28f,0.95f)));
+    p.drawRect(int(x),int(y),int(w),2);  p.drawRect(int(x),int(y+h)-2,int(w),2);
+    p.drawRect(int(x),int(y),2,int(h));  p.drawRect(int(x+w)-2,int(y),2,int(h));
+    };
+  auto text = [&](const Font& f, const std::string& s, float x, float y, Color c) {
+    p.setFont(f);
+    p.setBrush(Brush(c));
+    p.drawText(int(x),int(y),s);
+    };
+  auto thumb = [&](const std::string& mesh, float x, float y, float sz) {
+    auto it = thumbs.find(mesh);
+    if(it==thumbs.end()) {
+      if(std::find(thumbWanted.begin(),thumbWanted.end(),mesh)==thumbWanted.end())
+        thumbWanted.push_back(mesh);
+      return;
+      }
+    p.setBrush(Brush(textureCast<const Texture2d&>(it->second),PaintDevice::Alpha,ClampMode::ClampToEdge));
+    p.drawRect(x,y,sz,sz, 0.f,0.f,float(kThumb),float(kThumb));
+    };
+
+  // the world behind, darkened
+  p.setBrush(Brush(Color(0.f,0.f,0.f,0.45f)));
+  p.drawRect(0,0,int(W),int(H));
+
+  // the categories of gEItemCategory: 0 armour, 1 weapons, 2 shields and jewellery, 3 magic, 4 alchemy and food,
+  // 6 miscellaneous, 7 writings
+  static const char*    tabs[]   = {"Wszystko","Broń","Pancerz","Biżuteria","Magia","Alchemia","Pisma","Różne"};
+  static const int      tabCat[] = {-1,1,0,2,3,4,7,6};
+  std::vector<int> shown;
+  for(size_t i=0; i<inventory.size(); ++i)
+    if(invTab==0 || int(inventory[i].tmpl.category)==tabCat[invTab])
+      shown.push_back(int(i));
+
+  // right: the bag
+  const float rx = W*0.47f, ry = H*0.05f, rw = W*0.50f, rh = H*0.88f;
+  panel(rx,ry,rw,rh,Color(0.10f,0.12f,0.10f,0.88f));
+  const std::string title = "Ekwipunek";
+  text(fontItem,title,rx+rw*0.5f-textW(fontItem,title)*0.5f,ry+H*0.065f,goldC);
+  // close
+  {
+    const float s = H*0.08f, x = rx+rw-s-H*0.01f, y = ry+H*0.01f;
+    text(fontItem,"X",x+s*0.3f,y+s*0.72f,menuPressed==1000 ? goldC : light);
+    menuItems.push_back({x,y,s,s,1000});
+  }
+  // tabs: two rows of four
+  const float tabH = H*0.06f, tabW = (rw-H*0.04f)/4.f;
+  for(int i=0; i<8; ++i) {
+    const float x = rx+H*0.02f+tabW*float(i%4), y = ry+H*0.09f+tabH*float(i/4);
+    if(i==invTab) {
+      p.setBrush(Brush(Color(0.45f,0.30f,0.15f,0.7f)));
+      p.drawRect(int(x+2),int(y+2),int(tabW-4),int(tabH-4));
+      }
+    const float tw = textW(fontSmall,tabs[i]);
+    text(fontSmall,tabs[i],x+tabW*0.5f-tw*0.5f,y+tabH*0.7f,i==invTab ? goldC : light);
+    menuItems.push_back({x,y,tabW,tabH,1100+i});
+    }
+  // the grid
+  const int   cols = 6;
+  const float gx = rx+H*0.02f, gy = ry+H*0.09f+tabH*2+H*0.02f;
+  const float cell = (rw-H*0.04f)/float(cols);
+  const int   rows = std::max(1,int((ry+rh-H*0.02f-gy)/cell));
+  const int   maxScroll = std::max(0,(int(shown.size())+cols-1)/cols-rows);
+  invScroll = std::clamp(invScroll,0.f,float(maxScroll));
+  const int   first = int(invScroll)*cols;
+  for(int r=0; r<rows; ++r)
+    for(int c=0; c<cols; ++c) {
+      const float x = gx+cell*float(c), y = gy+cell*float(r);
+      p.setBrush(Brush(Color(0.05f,0.06f,0.05f,0.75f)));
+      p.drawRect(int(x+2),int(y+2),int(cell-4),int(cell-4));
+      const int k = first+r*cols+c;
+      if(k>=int(shown.size()))
+        continue;
+      const auto& e = inventory[size_t(shown[size_t(k)])];
+      if(shown[size_t(k)]==invSel) {
+        p.setBrush(Brush(Color(0.75f,0.2f,0.12f,0.5f)));
+        p.drawRect(int(x+2),int(y+2),int(cell-4),int(cell-4));
+        }
+      thumb(e.tmpl.mesh,x+4,y+4,cell-8);
+      if(e.count>1) {
+        const std::string n = std::to_string(e.count);
+        text(fontSmall,n,x+cell-6-textW(fontSmall,n),y+cell-8,light);
+        }
+      menuItems.push_back({x,y,cell,cell,1200+shown[size_t(k)]});
+      }
+  if(maxScroll>0) {
+    // scrolling: arrows at the right edge
+    text(fontItem,"^",rx+rw-H*0.06f,gy+H*0.06f,light);
+    text(fontItem,"v",rx+rw-H*0.06f,ry+rh-H*0.03f,light);
+    menuItems.push_back({rx+rw-H*0.08f,gy,H*0.08f,H*0.1f,1050});
+    menuItems.push_back({rx+rw-H*0.08f,ry+rh-H*0.12f,H*0.08f,H*0.1f,1051});
+    }
+
+  // left: the selected item and the purse
+  const float lx = W*0.03f, ly = H*0.05f, lw = W*0.41f, lh = H*0.70f;
+  panel(lx,ly,lw,lh,Color(0.14f,0.10f,0.08f,0.88f));
+  if(invSel>=0 && size_t(invSel)<inventory.size()) {
+    const auto& e = inventory[size_t(invSel)];
+    const float ts = H*0.22f;
+    panel(lx+H*0.03f,ly+H*0.03f,ts,ts,Color(0.05f,0.05f,0.05f,0.6f));
+    thumb(e.tmpl.mesh,lx+H*0.03f,ly+H*0.03f,ts);
+    // the name, then the description wrapped to the width of the panel
+    const float tx = lx+H*0.03f+ts+H*0.03f, tw = lx+lw-tx-H*0.02f;
+    std::vector<std::string> lines;
+    auto wrap = [&](const std::string& s, const Font& f, float width) {
+      std::vector<std::string> out;
+      std::string line, word;
+      auto flush = [&]() {
+        if(word.empty()) return;
+        const std::string t = line.empty() ? word : line + " " + word;
+        if(!line.empty() && textW(f,t)>width) { out.push_back(line); line = word; }
+        else line = t;
+        word.clear();
+        };
+      for(char ch:s) {
+        if(ch==' ' || ch=='\n') { flush(); if(ch=='\n' && !line.empty()) { out.push_back(line); line.clear(); } }
+        else word += ch;
+        }
+      flush();
+      if(!line.empty()) out.push_back(line);
+      return out;
+      };
+    float y = ly+H*0.07f;
+    for(auto& l:wrap(e.title,fontItem,tw)) { text(fontItem,l,tx,y,goldC); y += H*0.055f; }
+    if(e.count>1) { text(fontSmall,"Ilość: " + std::to_string(e.count),tx,y,light); y += H*0.045f; }
+    std::string desc = world!=nullptr ? world->itemDescription(e.tmpl) : std::string();
+    float dy = ly+H*0.03f+ts+H*0.06f;
+    for(auto& l:wrap(desc,fontSmall,lw-H*0.06f)) {
+      if(dy>ly+lh-H*0.09f) break;
+      text(fontSmall,l,lx+H*0.03f,dy,light);
+      dy += H*0.042f;
+      }
+    const std::string v = "Wartość w złocie: " + std::to_string(e.tmpl.gold);
+    text(fontSmall,v,lx+H*0.03f,ly+lh-H*0.03f,dim);
+    } else {
+    const std::string s = inventory.empty() ? "Ekwipunek jest pusty" : "Wybierz przedmiot";
+    text(fontSmall,s,lx+lw*0.5f-textW(fontSmall,s)*0.5f,ly+lh*0.5f,dim);
+    }
+  panel(lx,ly+lh+H*0.03f,lw,H*0.10f,Color(0.10f,0.12f,0.10f,0.88f));
+  text(fontItem,"Złoto",lx+H*0.03f,ly+lh+H*0.03f+H*0.07f,light);
+  const std::string g = std::to_string(gold);
+  text(fontItem,g,lx+lw-H*0.03f-textW(fontItem,g),ly+lh+H*0.03f+H*0.07f,goldC);
+  }
+
 void Viewer::paintHud(Painter& p) {
   takeRect = {0,0,0,0};
   if(!fontOk)
@@ -889,7 +1097,7 @@ void Viewer::paintHud(Painter& p) {
     while(i.hasData()) x += float(f.letterGeometry(char16_t(i.next())).advance.x);
     return x;
     };
-  const Color gold(0.92f,0.80f,0.52f,1.f), light(0.95f,0.92f,0.85f,1.f);
+  const Color goldC(0.92f,0.80f,0.52f,1.f), light(0.95f,0.92f,0.85f,1.f);
   if(walk && focus.valid) {
     // the name of the item and the button to take it, low in the middle of the screen
     const std::string s = "Weź: " + focus.title;
@@ -902,13 +1110,31 @@ void Viewer::paintHud(Painter& p) {
     p.drawRect(int(x),int(y),int(tw+pad*2),2);
     p.drawRect(int(x),int(y+th)-2,int(tw+pad*2),2);
     p.setFont(fontItem);
-    p.setBrush(Brush(takePressed ? gold : light));
+    p.setBrush(Brush(takePressed ? goldC : light));
     p.drawText(int(W*0.5f-tw*0.5f),int(y+th*0.72f),s);
     }
+  if(walk) {
+    // the button of the inventory, at the top left under the clock
+    const std::string s = "Ekwipunek";
+    const float tw = textW(fontSmall,s), pad = H*0.02f, bh = H*0.07f;
+    const float x = H*0.03f, y = H*0.17f;
+    bagRect = {x,y,tw+pad*2,bh};
+    p.setBrush(Brush(Color(0.08f,0.06f,0.05f,0.6f)));
+    p.drawRect(int(x),int(y),int(tw+pad*2),int(bh));
+    p.setBrush(Brush(Color(0.6f,0.48f,0.3f,0.9f)));
+    p.drawRect(int(x),int(y+bh)-2,int(tw+pad*2),2);
+    p.setFont(fontSmall);
+    p.setBrush(Brush(light));
+    p.drawText(int(x+pad),int(y+bh*0.68f),s);
+    p.setBrush(Brush(goldC));
+    const std::string g = std::to_string(gold) + " zł";
+    p.drawText(int(x+pad),int(y+bh+H*0.045f),g);
+    } else
+    bagRect = {0,0,0,0};
   if(!toast.empty() && Application::tickCount()<toastUntil) {
     const float tw = textW(fontSmall,toast);
     p.setFont(fontSmall);
-    p.setBrush(Brush(gold));
+    p.setBrush(Brush(goldC));
     p.drawText(int(W*0.5f-tw*0.5f),int(H*0.62f),toast);
     }
   }
@@ -919,6 +1145,10 @@ void Viewer::paintMenu(Painter& p) {
   if(screen==Screen::Game) {
     // in the game: the item in front of the hero and what was just taken (the rest: drawControls)
     paintHud(p);
+    return;
+    }
+  if(screen==Screen::Inventory) {
+    paintInventory(p);
     return;
     }
   if(!menuArtLooked && world!=nullptr) {

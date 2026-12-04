@@ -1,15 +1,17 @@
 # Changelog
 
 ## NOWE
-1. Bohater z gry: ciało, głowa z oczami, animacje stania, chodu, biegu i bezczynności
-2. Menu gry z opcjami, pauzą i muzyką
-3. Pora dnia: wschód, zachód, noc z gwiazdami; licznik klatek
-4. Drzewa z przepisów SpeedTree z gry
+1. Podnoszenie przedmiotów i ekwipunek z obrazkami przedmiotów
+2. Bohater z gry: ciało, głowa z oczami, animacje stania, chodu, biegu i bezczynności
+3. Menu gry z opcjami, pauzą i muzyką
+4. Pora dnia: wschód, zachód, noc z gwiazdami; licznik klatek
 5. Ogień i światła nocą, dźwięki świata, kroki bohatera
 
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 77: Ekran ekwipunku: zakładki (wszystko, broń, pancerz, biżuteria, magia, alchemia, pisma, różne), siatka z obrazkami przedmiotów, opis, ilość, wartość w złocie, sakiewka; przycisk „Ekwipunek” w grze.
+- Fix 78: Obrazki przedmiotów rysowane z ich modeli 3D (indeksu ikon z arkuszy gry nie ma w plikach).
 - Fix 75: Przedmioty w świecie rozpoznawane po modelu z szablonów gry (Templates.pak); nazwy i opisy po polsku ze Strings.pak.
 - Fix 76: Przycisk „Weź” przy przedmiocie przed bohaterem: przedmiot znika ze świata i trafia do ekwipunku, monety do sakiewki.
 - Fix 72: Ogniska, kominki, pochodnie i świece z danych lokacji (efekt gCEffect_PS i światło eCStaticPointLight_PS z kolorem z gry).

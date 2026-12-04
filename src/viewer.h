@@ -91,7 +91,7 @@ class Viewer final : public Tempest::Window {
     enum Button { BtnNone=-1, BtnJump=0, BtnRun=1, BtnMode=2, BtnTime=3, BtnPause=4, BtnCount=5 };
 
     // menus: the main menu at the start (the world turns slowly behind it), the pause menu, the options
-    enum class Screen { Main, Game, Pause, Options, About };
+    enum class Screen { Main, Game, Pause, Options, About, Inventory };
     Screen   screen    = Screen::Main;
     Screen   optionsBack = Screen::Main;
     bool     started   = false;            // a game was begun: "continue" instead of "new game" only
@@ -123,6 +123,16 @@ class Viewer final : public Tempest::Window {
     uint64_t                 toastUntil = 0;
     void                     takeFocused();
     void                     paintHud(Tempest::Painter& p);
+    void                     paintInventory(Tempest::Painter& p);
+    void                     renderThumbnails(Tempest::Encoder<Tempest::CommandBuffer>& enc);
+    std::array<float,4>      bagRect = {0,0,0,0};       // the button of the inventory in the game
+    int                      invTab  = 0;               // 0 all, then the categories
+    int                      invSel  = -1;              // selected entry of the inventory
+    float                    invScroll = 0;
+    Tempest::RenderPipeline  psoThumb;
+    Tempest::ZBuffer         thumbZ;
+    std::unordered_map<std::string,Tempest::Attachment> thumbs;   // picture of an item by its model
+    std::vector<std::string> thumbWanted;
     void                     updateMusic();
     std::string              settingsFile;
     void                     saveSettings() const;

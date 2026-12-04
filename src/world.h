@@ -95,6 +95,9 @@ class World {
     std::string itemTitle(const g3::ItemTemplate& t) const;
     std::string itemDescription(const g3::ItemTemplate& t) const;
     void  setLanguage(const std::string& lang) { language = lang; }
+    // draws the model of an item filling a square target (its picture in the inventory), turned by yaw
+    void  drawThumbnail(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& pso,
+                        const std::string& meshName, float aspect);
 
     // the lights of fires near the point into the scene constants (the nearest 8), strength by day/night
     void nearLights(const Float3& p, float night, SceneUbo& ubo) const;

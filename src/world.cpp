@@ -679,6 +679,34 @@ bool World::takeItem(const Focus& f, g3::ItemTemplate& out) {
   return true;
   }
 
+void World::drawThumbnail(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const std::string& meshName,
+                          float aspect) {
+  const GpuMesh* gm = mesh(meshName);
+  if(gm==nullptr || gm->radius<=0)
+    return;
+  // from the front, a little from above and turned: the whole bounding sphere in view
+  const float  r    = gm->radius;
+  const Float3 dir  = normalize(Float3{0.55f,-0.45f,0.7f});
+  const float  fov  = 0.5f;
+  const float  dist = r/std::sin(fov*0.5f)*1.02f;
+  const Float3 eye  = gm->center - dir*dist;
+  Mat4 view = Mat4::lookTo(eye,dir,Float3{0,1,0});
+  Mat4 proj = Mat4::perspective(fov,aspect,std::max(1.f,dist-r*1.5f),dist+r*1.5f);
+  Mat4 model;
+  Mat4 mvp  = model*view*proj;
+  struct { float mvp[16]; float model[16]; } push = {};
+  std::memcpy(push.mvp,mvp.m,64);
+  std::memcpy(push.model,model.m,64);
+  enc.setPipeline(pso);
+  for(auto& part:gm->parts) {
+    if(part.water || part.tex==nullptr || part.count==0)
+      continue;
+    enc.setBinding(0,*part.tex);
+    enc.setPushData(push);
+    enc.draw(gm->vbo,gm->ibo,part.first,part.count);
+    }
+  }
+
 void World::setHero(bool visible, const Float3& feet, float yaw) {
   heroVisible = visible;
   const float c = std::cos(yaw), s = std::sin(yaw);
