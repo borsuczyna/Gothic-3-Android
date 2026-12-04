@@ -353,8 +353,13 @@ void World::loadHeroMotions() {
   a.jump    = add(base+"jump_stand_n_fwd_00_%_00_p0_0.xmot",0,true);
   a.fall    = add(base+"fall_loop_n_fwd_00_%_00_p0_0.xmot",0,false);
   a.land    = add(base+"fall_end_n_fwd_00_%_00_p0_0.xmot",0,true);
-  a.takeBegin = add(base+"take_begin_n_fwd_00_%_00_p0_0.xmot",0,true);
-  a.takeEnd   = add(base+"take_end_n_fwd_00_%_00_p0_0.xmot",0,true);
+  // taking an item: the reach of the right hand, as the game does (the whole body bends only when it is missing)
+  a.takeBegin = add(base+"reach_begin_n_fwd_00_%_00_p0_0.xmot",0,true);
+  a.takeEnd   = add(base+"reach_end_n_fwd_00_%_00_p0_0.xmot",0,true);
+  if(a.takeBegin<0 || a.takeEnd<0) {
+    a.takeBegin = add(base+"take_begin_n_fwd_00_%_00_p0_0.xmot",0,true);
+    a.takeEnd   = add(base+"take_end_n_fwd_00_%_00_p0_0.xmot",0,true);
+    }
   // the moments a foot is set down in the gaits (for the steps): where a foot is lowest, once per foot and cycle
   {
     const int feet[2] = {a.skeleton.find("Hero_Left_Foot_Foot_1"),a.skeleton.find("Hero_Right_Foot_Foot_1")};
