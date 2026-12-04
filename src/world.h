@@ -92,7 +92,8 @@ class World {
       size_t      item  = 0;
       std::string title;          // its name in the language of the game
       Float3      pos;
-      bool        talk = false;   // a person (talking), not an item
+      bool        talk = false;   // a person (talking), not an item: pos is over its head
+      size_t      npc  = 0;
       };
     Focus focusItem(const Float3& feet, const Float3& dir) const;
     // takes it out of the world; false when it is no more there
@@ -282,6 +283,7 @@ class World {
       g3::NpcEntry                          e;
       Mat4                                  model;
       Float3                                pos;
+      std::string                           title;      // its name in the language of the game (FO_<entity>)
       std::unique_ptr<NpcChar>              ch;
       bool                                  failed = false;
       };

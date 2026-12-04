@@ -5,6 +5,7 @@
 //   g3check img  file.ximg     size, format, mip levels
 //   g3check node file.node     placed objects
 //   g3check lod  file.xlmsh    meshes of the levels of detail
+//   g3check npc  file.lrentdat people: entity name, body, head, hair, beard
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -21,7 +22,7 @@ static std::vector<uint8_t> readFile(const char* f) {
 
 int main(int argc, char** argv) {
   if(argc<3) {
-    std::printf("usage: g3check pak|mesh|mat|img|node file...\n");
+    std::printf("usage: g3check pak|mesh|mat|img|node|npc file...\n");
     return 1;
     }
   std::string mode = argv[1];
@@ -62,6 +63,13 @@ int main(int argc, char** argv) {
         for(auto& s:l)
           std::printf(" %s",s.c_str());
         std::printf("\n");
+        }
+      else if(mode=="npc") {
+        auto ps = g3::loadNpcEntities(readFile(argv[i]));
+        std::printf("%s: %zu people\n",argv[i],ps.size());
+        for(auto& e:ps)
+          std::printf("  %-28s %s %s %s %s at %.0f %.0f %.0f\n",e.name.c_str(),e.body.c_str(),e.head.c_str(),
+                      e.hair.c_str(),e.beard.c_str(),e.m[12],e.m[13],e.m[14]);
         }
       else if(mode=="node") {
         auto objs = g3::loadSectorObjects(readFile(argv[i]));

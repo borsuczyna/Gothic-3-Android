@@ -544,6 +544,7 @@ void Viewer::render() {
     Mat4 view = Mat4::lookTo(camPos,forward(),Float3{0,1,0});
     Mat4 proj = Mat4::perspective(1.0f,aspect,20.f,kDrawDistance*1.5f);
     Mat4 vp   = view*proj;
+    lastVp    = vp;
 
     {
     auto enc = cmd.startEncoding(device);
@@ -861,7 +862,11 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       } else if(t.button==BtnTime) {
       fastTime = !fastTime;   // the game runs faster until tapped again (see render)
       } else if(t.button==BtnAction) {
-      if(walk && focus.valid && !world->heroBusy()) {
+      if(walk && focus.valid && focus.talk && !world->heroBusy()) {
+        // a person: he turns to it (the dialogues come next)
+        heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
+        }
+      else if(walk && focus.valid && !world->heroBusy()) {
         // turns to it and bends down; it leaves the world when his hand reaches it
         heroYaw  = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
         takeWhat = focus;
@@ -1718,7 +1723,27 @@ void Viewer::paintHud(Painter& p) {
   const Color goldC(0.92f,0.80f,0.52f,1.f), light(0.95f,0.92f,0.85f,1.f);
   fontItem.setPixelSize(H*0.042f*uiScale());
   fontSmall.setPixelSize(H*0.030f*uiScale());
-  if(walk && focus.valid) {
+  if(walk && focus.valid && focus.talk) {
+    // the name of the person over its head (FocusNameBone of the game), with a dark shadow
+    const Float3 q = focus.pos;
+    const float* m = lastVp.m;
+    const float cx = q.x*m[0]+q.y*m[4]+q.z*m[8]+m[12];
+    const float cy = q.x*m[1]+q.y*m[5]+q.z*m[9]+m[13];
+    const float cw = q.x*m[3]+q.y*m[7]+q.z*m[11]+m[15];
+    if(cw>1.f) {
+      const float sx = (cx/cw*0.5f+0.5f)*W, sy = (cy/cw*0.5f+0.5f)*H;
+      const std::string s = focus.title;
+      const float tw = textW(fontItem,s);
+      if(sx>-tw && sx<W+tw && sy>0 && sy<H) {
+        p.setFont(fontItem);
+        p.setBrush(Brush(Color(0,0,0,0.8f)));
+        p.drawText(int(sx-tw*0.5f)+2,int(sy)+2,s);
+        p.setBrush(Brush(light));
+        p.drawText(int(sx-tw*0.5f),int(sy),s);
+        }
+      }
+    }
+  else if(walk && focus.valid) {
     // the name of the item in front of him (taken with the action button, as in OpenGothic)
     const std::string s = focus.title;
     const float tw = textW(fontItem,s), th = H*0.08f, pad = H*0.03f;

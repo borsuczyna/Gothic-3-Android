@@ -158,6 +158,7 @@ class Viewer final : public Tempest::Window {
     void                     updateSounds(float dt);
     // items: the one in front of the hero, the inventory
     World::Focus             focus;
+    Mat4                     lastVp;            // the view and projection of the last frame: names over the heads
     std::array<float,4>      takeRect = {0,0,0,0};
     bool                     takePressed = false;
     struct InvItem { g3::ItemTemplate tmpl; std::string title; int count = 0; };

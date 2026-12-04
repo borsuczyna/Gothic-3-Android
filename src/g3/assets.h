@@ -46,6 +46,7 @@ std::vector<PlacedObject> loadSectorObjects(const std::vector<uint8_t>& data);
 // is made of (actor files of the body and the head, the variant of the face picture)
 struct NpcEntry {
   float       m[16];
+  std::string name;          // the name of the entity (Hamlar, RebSmith_01): its title is FO_<name> in the string table
   std::string body;          // G3_Hero_Body_Peasant.fxa
   std::string head;          // G3_Head_Hero_Myrtana_04.fxa
   std::string headVariant;   // Head_Hero_04_S16 (the face picture: G3_Animation_Head_Hero_04_S16)

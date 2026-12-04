@@ -967,11 +967,38 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
         }
       }
     }
+  // the people (gCFocus_PS of the game: characters up to 5 m ahead); their name floats over the head
+  // (FocusNameBone Head_Head_End). An item right before him still comes first.
+  for(size_t i=0; i<npcs.size(); ++i) {
+    const auto& n = npcs[i];
+    if(!n.ch || n.title.empty())
+      continue;
+    Float3 d = n.pos-feet;
+    if(std::fabs(d.y)>200.f)
+      continue;
+    d.y = 0;
+    const float dist = d.length();
+    if(dist>500.f || dist<1.f)
+      continue;
+    const float ahead = dot(d*(1.f/dist),dir);
+    if(ahead<0.6f)
+      continue;
+    const float score = dist*(1.6f-ahead)*1.3f;
+    if(score<best) {
+      best    = score;
+      f       = Focus{};
+      f.valid = true;
+      f.talk  = true;
+      f.npc   = i;
+      f.title = n.title;
+      f.pos   = n.pos+Float3{0,205.f,0};
+      }
+    }
   return f;
   }
 
 bool World::takeItem(const Focus& f, g3::ItemTemplate& out) {
-  if(!f.valid)
+  if(!f.valid || f.talk)
     return false;
   auto ci = cells.find(f.cell);
   if(ci==cells.end() || !ci->second.loaded || f.item>=ci->second.items.size())
@@ -1151,6 +1178,7 @@ void World::loadNpcs() {
       n.e     = e;
       n.model = Mat4::fromRaw(e.m);
       n.pos   = Float3{e.m[12],e.m[13],e.m[14]};
+      n.title = strings.get("FO_"+e.name);
       npcs.push_back(std::move(n));
       }
     }

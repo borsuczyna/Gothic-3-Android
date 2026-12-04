@@ -1,16 +1,18 @@
 # Changelog
 
 ## NOWE
-1. Walka mieczem, ekran wczytywania, paski życia, wytrzymałości i many
-2. Zapis i wczytywanie gry (5 miejsc)
-3. Podnoszenie przedmiotów, ekwipunek, pasek szybkiego wyboru, edytor układu przycisków
-4. Bohater z gry: ciało, głowa z oczami, animacje stania, chodu, biegu i bezczynności
-5. Ogień i światła nocą, dźwięki świata, kroki bohatera
+1. Imiona mieszkańców nad głową, przycisk akcji z ikoną rozmowy przy postaci
+2. Walka mieczem, ekran wczytywania, paski życia, wytrzymałości i many
+3. Zapis i wczytywanie gry (5 miejsc)
+4. Podnoszenie przedmiotów, ekwipunek, pasek szybkiego wyboru, edytor układu przycisków
+5. Bohater z gry: ciało, głowa z oczami, animacje stania, chodu, biegu i bezczynności
+6. Ogień i światła nocą, dźwięki świata, kroki bohatera
 
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 108: Imiona mieszkańców: nazwa encji (u16 przed jej macierzami) i tekst `FO_<nazwa>` z tabeli napisów (np. „Kowal”, „Buntownik”, „Hamlar”), wyświetlane nad głową postaci przed bohaterem (do 5 m); przycisk akcji pokazuje wtedy ikonę rozmowy, a dotknięcie obraca bohatera do postaci (rozmowy w przygotowaniu). Części postaci rozpoznawane także w punkcie −100,0,100 (wcześniej były brane za osobne osoby, a ich włosy trafiały do sąsiadów); włosy, broda i odmiana twarzy z nazw części, głowa, ciało i ruch z gniazd zapisanych za szkieletem – koniec z męskimi głowami u kobiet i głowami niepasującymi do włosów i brody. `g3check npc` wypisuje postacie z pliku.
 - Fix 107: Skórowanie: do 8 kości na wierzchołek zamiast 4 – ciała mają ich do 17, a przy 4 grube ciało (`FatSmith`, Hamlar) traciło przy ramionach do 35% wagi i barki odstawały od rąk jak płaty; teraz najwyżej 6% przy 3 wierzchołkach.
 - Fix 106: Włosy, brody i rzęsy z daleka: przezroczyste teksele ich obrazów są jasne, a cieniowanie liści (podbijanie alfy na mniejszych mipmapach, odwracanie czarnej obwódki) zamieniało rzęsy w białe plamy na oczach; teraz osobny tryb wycinania dla kosmyków (próg + 1).
 - Fix 105: Aktorzy z dwiema warstwami UV (np. ciało `G3_Hero_Body_NrdWarrior` Gorna): wierzchołek ma 28 bajtów + 8 na warstwę, a nie stałe 36 – zamiast rozsypanych czarnych odłamków; z kilku obrazów materiału (diffuse, normal, specular) wybierany obraz koloru.

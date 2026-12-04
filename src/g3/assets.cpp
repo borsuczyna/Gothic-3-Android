@@ -427,37 +427,79 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
     }
   auto ends = [](const std::string& s, const char* e) { return s.size()>=std::strlen(e) && s.compare(s.size()-std::strlen(e),std::strlen(e),e)==0; };
   auto begins = [](const std::string& s, const char* e) { return s.rfind(e,0)==0; };
+  // the parts of a person (head, hair, beard, items) are entities kept near the origin: at 0,0,0 or -100,0,100
+  auto isPart = [](const std::array<float,16>& m) {
+    return std::fabs(m[12])<300.f && std::fabs(m[13])<300.f && std::fabs(m[14])<300.f;
+    };
   for(size_t i=0; i<ents.size(); ++i) {
     const auto& m = ents[i].second;
-    if(std::fabs(m[12])<1.f && std::fabs(m[13])<1.f && std::fabs(m[14])<1.f)
-      continue;                // copies kept at 0,0,0 (templates of the parts)
-    // the range of the person reaches over its parts (hair, beard, the items: entities kept at 0,0,0) up to the next one
+    if(isPart(m))
+      continue;
+    // the range of the person reaches over its parts up to the next one
     size_t nx = i+1;
-    while(parts && nx<ents.size() && std::fabs(ents[nx].second[12])<1.f && std::fabs(ents[nx].second[13])<1.f &&
-          std::fabs(ents[nx].second[14])<1.f)
+    while(parts && nx<ents.size() && isPart(ents[nx].second))
       ++nx;
     const size_t s0 = ents[i].first, s1 = nx<ents.size() ? ents[nx].first : end;
     NpcEntry e;
+    {
+      // the name of the entity: a string index right before its matrices
+      uint16_t x = 0;
+      if(s0>=2) std::memcpy(&x,d.data()+s0-2,2);
+      if(x<S.size()) e.name = S[x];
+    }
     std::vector<std::string> variants;
-    for(size_t q=s0; q+2<=s1; ++q) {
+    auto nameOf = [&](size_t at) {
+      uint16_t x = 0;
+      if(at>=2) std::memcpy(&x,d.data()+at-2,2);
+      return x<S.size() ? S[x] : std::string();
+      };
+    // the parts behind it are named after what they are: Hair_Head_07_Myrtana_01_S06, Beard_Head_02_Fat_01_S05,
+    // Head_Fat_02_S02 (the face picture)
+    for(size_t k=i+1; k<nx; ++k) {
+      const std::string pn = nameOf(ents[k].first);
+      if(e.hair.empty() && begins(pn,"Hair_Head_") && pn.find("_S")!=std::string::npos)
+        e.hair = pn;
+      else if(e.beard.empty() && begins(pn,"Beard_Head_") && pn.find("_S")!=std::string::npos)
+        e.beard = pn;
+      else if(begins(pn,"Head_") && pn.find("_S")!=std::string::npos)
+        variants.push_back(pn);
+      }
+    // its slots: right after the skeleton (G3_Hero_Skeleton.fxa) the head, the animated head, the body, the motion;
+    // the files are named with a lower case ".fxa" (upper case: references of the templates)
+    const size_t own = i+1<nx ? ents[i+1].first : s1;   // its own record, before the parts
+    for(size_t q=s0; q+2<=own && e.body.empty(); ++q) {
+      uint16_t x = 0;
+      std::memcpy(&x,d.data()+q,2);
+      if(x>=S.size() || S[x]!="G3_Hero_Skeleton.fxa")
+        continue;
+      for(size_t r=q+1; r+2<=std::min(own,q+96); ++r) {
+        std::memcpy(&x,d.data()+r,2);
+        if(x<3 || x>=S.size())
+          continue;
+        const std::string& t = S[x];
+        if(e.head.empty() && begins(t,"G3_Head_") && ends(t,".fxa") && t.find("Animated")==std::string::npos)
+          e.head = t;
+        else if(e.body.empty() && begins(t,"G3_Hero_Body_") && ends(t,".fxa"))
+          e.body = t;
+        else if(e.motion.empty() && ends(t,".xmot"))
+          e.motion = t;
+        }
+      if(e.body.empty() || e.head.empty())
+        e.head.clear(), e.body.clear(), e.motion.clear();
+      }
+    // otherwise (records not followed by the slots): the first strings of that shape in its range
+    for(size_t q=s0; q+2<=s1 && (e.body.empty() || e.head.empty()); ++q) {
       uint16_t x = 0;
       std::memcpy(&x,d.data()+q,2);
       if(x<3 || x>=S.size())
         continue;
-      const std::string& s = S[x];
-      // the files are named with a lower case ".fxa" (upper case: references of the templates)
-      if(e.body.empty() && begins(s,"G3_Hero_Body_") && ends(s,".fxa"))
-        e.body = s;
-      else if(e.head.empty() && begins(s,"G3_Head_") && ends(s,".fxa") && s.find("Animated")==std::string::npos)
-        e.head = s;
-      else if(e.motion.empty() && ends(s,".xmot"))
-        e.motion = s;
-      else if(begins(s,"Head_") && s.find("_S")!=std::string::npos)
-        variants.push_back(s);
-      else if(e.hair.empty() && begins(s,"Hair_Head_") && s.find("_S")!=std::string::npos)
-        e.hair = s;
-      else if(e.beard.empty() && begins(s,"Beard_Head_") && s.find("_S")!=std::string::npos)
-        e.beard = s;
+      const std::string& t = S[x];
+      if(e.body.empty() && begins(t,"G3_Hero_Body_") && ends(t,".fxa"))
+        e.body = t;
+      else if(e.head.empty() && begins(t,"G3_Head_") && ends(t,".fxa") && t.find("Animated")==std::string::npos)
+        e.head = t;
+      else if(e.motion.empty() && ends(t,".xmot"))
+        e.motion = t;
       }
     if(e.body.empty() || e.head.empty())
       continue;
