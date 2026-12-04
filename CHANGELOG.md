@@ -1,18 +1,20 @@
 # Changelog
 
 ## NOWE
-1. Interfejs jak w oryginale: ekwipunek z kartą postaci i opisem przedmiotu, pasek szybkiego wyboru i paski stanu w ramkach gry, ekran wczytywania, wybór zapisu z miniaturami
-2. Imiona mieszkańców nad głową, przycisk akcji z ikoną rozmowy przy postaci
-3. Walka mieczem, ekran wczytywania, paski życia, wytrzymałości i many
-4. Zapis i wczytywanie gry (5 miejsc)
-5. Podnoszenie przedmiotów, ekwipunek, pasek szybkiego wyboru, edytor układu przycisków
-6. Bohater z gry: ciało, głowa z oczami, animacje stania, chodu, biegu i bezczynności
-7. Ogień i światła nocą, dźwięki świata, kroki bohatera
+1. Rozmowy z postaciami z dialogów gry, z polskim dubbingiem
+2. Interfejs jak w oryginale: ekwipunek z kartą postaci i opisem przedmiotu, pasek szybkiego wyboru i paski stanu w ramkach gry, ekran wczytywania, wybór zapisu z miniaturami
+3. Imiona mieszkańców nad głową, przycisk akcji z ikoną rozmowy przy postaci
+4. Walka mieczem, ekran wczytywania, paski życia, wytrzymałości i many
+5. Zapis i wczytywanie gry (5 miejsc)
+6. Podnoszenie przedmiotów, ekwipunek, pasek szybkiego wyboru, edytor układu przycisków
+7. Bohater z gry: ciało, głowa z oczami, animacje stania, chodu, biegu i bezczynności
+8. Ogień i światła nocą, dźwięki świata, kroki bohatera
 
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 114: Rozmowy: przycisk akcji przy postaci otwiera rozmowę z dialogów gry (`compiledinfos_G3_World_01.bin`, 4591 rozmów): postać najpierw mówi to, co ma do powiedzenia sama, potem wybory gracza w oknie rozmowy gry (na dole ekranu), kwestie w ramce u góry z imieniem mówiącego, z głosem z plików gry (polski dubbing), dotknięcie przechodzi do następnej kwestii. Warunki rozmów: kolejność i wcześniejsze rozmowy, zdarzenia gry, przedmioty, złoto, etap zadania (przed, rozpoczęcie, w trakcie, oddanie przedmiotów, po wykonaniu). Polecenia: przekazanie przedmiotów i złota, doświadczenie (poziomy i punkty nauki na karcie postaci), zdarzenia gry, zadania, koniec rozmowy. Stan rozmów, zadań i doświadczenia w zapisie gry. Pozostałe polecenia (handel, nauka, plany dnia, walka) czekają na swoje części gry; postać jeszcze nie odwraca się do bohatera. `g3check info` wypisuje rozmowy postaci.
 - Fix 113: Ekwipunek większy o ok. 18%: na ekran dopasowane same okna (bez pustego pasa na dole strony, gdzie w grze jest pasek szybkiego wyboru), wyśrodkowane.
 - Fix 112: Interfejs z plików gry (`gui.pak`): ekran ekwipunku jak strona ekwipunku Gothic 3 – karta postaci (doświadczenie, atrybuty, ochrona pancerza; wartości startowe do czasu liczenia atrybutów), opis wybranego przedmiotu (nazwa, obrazek, opis kursywą, wartość w złocie) z przyciskami „Na pasek” i „Załóż”, ekwipunek z pięcioma kategoriami gry (Broń, Pancerz, Obiekty magiczne, Żywność i trucizny, Inne), siatką 5 kolumn (przewijaną palcem lub strzałkami), przedmiotami z paska na niebiesko i złotem, pasek boczny stron (pozostałe strony jeszcze nieczynne); układ z `g3.gui.res` na stronie 1024 × 768 w środku ekranu, napisy z tabeli napisów gry. Pasek szybkiego wyboru i paski życia, wytrzymałości i many w ramkach gry. Ekran wczytywania gry (tło z wojownikiem i mapą, slajd w oknie, czerwony pasek). Wybór zapisu jak w grze (tło ze skrzynią, lista z miniaturą chwili zapisu, dniem i godziną gry oraz datą, „Zapisz”/„Wczytaj”, „Usuń”, „Wróć”); licznik dni gry w zapisie. Bez plików `gui.pak` zostaje dotychczasowy wygląd. Opis formatów w docs/formats.md, narzędzie `tools/guires.py`.
 - Fix 111: Oczy z odległości: źrenica to kilkadziesiąt tekseli dużego obrazu (u Gorna ok. 40 px na 2048²), więc już z 2–3 m mniejsze poziomy mip rozmywały ją z białkiem i z sąsiednimi fragmentami obrazu (białe oczy, ciemne kąciki); oczy próbkowane teraz o trzy poziomy mip ostrzej. Oczy mieszkańców (`G3_Animation_Head_Eyes_01`) rozpoznawane jak oczy bohatera (przyciemnienie jak w materiale gry); gałki Gorna i innych postaci fabularnych jako osobna część twarzy. Bez przesuwania źrenic u mieszkańców (Fix 109): w danych oczy patrzą już prosto (sprawdzone na Gornie i głowach Myrtana 01, 04, 07).

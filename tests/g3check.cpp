@@ -6,6 +6,7 @@
 //   g3check node file.node     placed objects
 //   g3check lod  file.xlmsh    meshes of the levels of detail
 //   g3check npc  file.lrentdat people: entity name, body, head, hair, beard
+//   g3check info file.bin [owner]  dialogues (compiledinfos_*.bin), those of one person with their lines
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -14,6 +15,7 @@
 #include "g3/assets.h"
 #include "g3/mesh.h"
 #include "g3/pak.h"
+#include "g3/infos.h"
 
 static std::vector<uint8_t> readFile(const char* f) {
   std::ifstream in(f,std::ios::binary);
@@ -63,6 +65,20 @@ int main(int argc, char** argv) {
         for(auto& s:l)
           std::printf(" %s",s.c_str());
         std::printf("\n");
+        }
+      else if(mode=="info") {
+        auto all = g3::loadInfos(readFile(argv[i]));
+        std::printf("%s: %zu dialogues\n",argv[i],all.size());
+        const std::string who = i+1<argc ? argv[i+1] : "";
+        for(auto& in:all) {
+          if(in.owner!=who) continue;
+          std::printf("  %s type %u cond %u quest %s parent %s permanent %d\n",in.name.c_str(),in.type,in.cond,
+                      in.quest.c_str(),in.parent.c_str(),int(in.permanent));
+          for(auto& l:in.lines)
+            std::printf("    %s %s %s %s %s %s\n",l.command.c_str(),l.entity1.c_str(),l.entity2.c_str(),l.id1.c_str(),
+                        l.id2.c_str(),l.text.c_str());
+          }
+        break;
         }
       else if(mode=="npc") {
         auto ps = g3::loadNpcEntities(readFile(argv[i]));

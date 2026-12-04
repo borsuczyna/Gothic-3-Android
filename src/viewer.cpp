@@ -500,12 +500,14 @@ void Viewer::render() {
       orbitCamera(dt);
     clock += dt;
     updateMusic();
-    updateSounds(screen==Screen::Game ? dt : 0.f);
+    updateSounds((screen==Screen::Game || screen==Screen::Dialog) ? dt : 0.f);
+    if(screen==Screen::Dialog)
+      talkUpdate(dt);
     // one hour of the game per real minute (faster with the whole game when fast-forwarded)
     const float rate = settings.day==0 ? 1.f/60.f : (settings.day==1 ? 1.f/120.f : 0.f);
-    if(screen==Screen::Game || screen==Screen::Main) {
+    if(screen==Screen::Game || screen==Screen::Main || screen==Screen::Dialog) {
       const float nh = hour + dt*rate;
-      if(nh>=24.f && screen==Screen::Game)
+      if(nh>=24.f && screen!=Screen::Main)
         gameDay += int(nh/24.f);
       hour = std::fmod(nh, 24.f);
       }
@@ -539,11 +541,11 @@ void Viewer::render() {
     fence.wait();
     // the people near the hero (or the camera): built, standing, breathing
     if(world!=nullptr && screen!=Screen::Loading)
-      world->updateNpcs(walk ? heroPos : camPos,screen==Screen::Game ? dt : 0.f,frame);
-    if(world!=nullptr && walk && screen==Screen::Game)
+      world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog) ? dt : 0.f,frame);
+    if(world!=nullptr && walk && (screen==Screen::Game || screen==Screen::Dialog))
       {
       World::HeroState st;
-      st.speed  = heroSpeed;
+      st.speed  = screen==Screen::Dialog ? 0.f : heroSpeed;
       st.dir    = heroDir;
       st.sprint = heroSprint;
       st.air    = !onGround;
@@ -904,8 +906,11 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       fastTime = !fastTime;   // the game runs faster until tapped again (see render)
       } else if(t.button==BtnAction) {
       if(walk && focus.valid && focus.talk && !world->heroBusy()) {
-        // a person: he turns to it (the dialogues come next)
+        // a person: he turns to it and they talk
         heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
+        talkBegin(focus.npc,focus.title);
+        for(auto& tt:touches) tt = Touch{};
+        return;
         }
       else if(walk && focus.valid && !world->heroBusy()) {
         // turns to it and bends down; it leaves the world when his hand reaches it
@@ -1083,6 +1088,23 @@ enum MenuAction {
 }
 
 void Viewer::menuAction(int a) {
+  if(a==2500) {
+    // a tap during a line: the next one
+    talk.voice = SoundEffect();
+    talkNext();
+    return;
+    }
+  if(a>=2600 && a<2700) {
+    const size_t i = size_t(a-2600);
+    if(i<talk.choices.size()) {
+      const g3::Info* in = talk.choices[i];
+      if(in==nullptr || (world!=nullptr && in==world->dialogs().endChoice()))
+        talkEnd();
+      else
+        talkStart(in);
+      }
+    return;
+    }
   if(a>=2300 && a<2400) { filesSel = a-2300; return; }
   if(a==2400) {
     // the button of the files screen: save into / load the selected slot
@@ -1378,12 +1400,12 @@ void Viewer::paintInventory(Painter& p) {
       put(fontItem,16,l,X(vx+24),Y(vy+top+16),light);
       right(fontItem,16,v,X(vx+290),Y(vy+top+16),light);
       };
-    const int level = 1, xp = 0;
+    const int level = attr.level, xp = attr.xp;
     centred(fontTitle,22,text("HL_Experience","Doświadczenie"),X(vx+24),X(vx+284),Y(vy+29),head);
     row(44, text("GO_Level","Poziom"),std::to_string(level));
     row(68, text("GO_XP","Doświadczenie"),thousands(xp));
     row(92, text("GO_XPNext","Kolejny poziom"),thousands(500*(level+1)*(level+2)/2));
-    row(116,text("GO_LearningPoints","Punkty nauki"),"0");
+    row(116,text("GO_LearningPoints","Punkty nauki"),std::to_string(attr.lp));
     centred(fontTitle,22,text("HL_Attributes","Atrybuty"),X(vx+24),X(vx+284),Y(vy+185),head);
     auto pair = [](float a, float b) { return std::to_string(int(std::lround(a))) + " / " + std::to_string(int(std::lround(b))); };
     row(196,text("ATTRIB_STR","Siła"),std::to_string(attr.str));
@@ -1614,6 +1636,11 @@ bool Viewer::saveGame(int i) {
       out << "pos=" << heroPos.x << " " << heroPos.y << " " << heroPos.z << "\n";
       out << "yaw=" << heroYaw << "\n" << "camera=" << yaw << " " << pitch << "\n";
       out << "hour=" << hour << "\n" << "day=" << gameDay << "\n" << "gold=" << gold << "\n";
+      out << "xp=" << attr.level << " " << attr.xp << " " << attr.lp << "\n";
+      for(auto& k:talkState.known)
+        out << "known=" << k << "\n";
+      for(auto& [q,v]:talkState.quests)
+        out << "quest=" << v << " " << q << "\n";
       out << "stats=" << stats.hp << " " << stats.hpMax << " " << stats.mana << " " << stats.manaMax << " "
           << stats.sta << " " << stats.staMax << "\n";
       for(auto& e:inventory)
@@ -1645,6 +1672,8 @@ bool Viewer::saveGame(int i) {
 void Viewer::resetGame() {
   gold = 0;
   gameDay = 1;
+  attr = Attributes{};
+  talkState = Dialogs::State{};
   inventory.clear();
   quick = {};
   invSel = -1;
@@ -1670,6 +1699,8 @@ bool Viewer::loadGame(int i) {
   Float3 pos = startPos;
   float  hy = startYaw0, cy = startYaw0, cp = -0.25f, hr = 9.f;
   int    g = 0, day = 1;
+  Attributes      at;
+  Dialogs::State  ts;
   std::vector<InvItem> inv;
   std::array<std::string,10> q;
   std::unordered_set<uint64_t> taken;
@@ -1685,6 +1716,12 @@ bool Viewer::loadGame(int i) {
     if(k=="hour")   hr = float(std::atof(v.c_str()));
     if(k=="gold")   g  = std::atoi(v.c_str());
     if(k=="day")    day = std::max(1,std::atoi(v.c_str()));
+    if(k=="xp")     std::sscanf(v.c_str(),"%d %d %d",&at.level,&at.xp,&at.lp);
+    if(k=="known")  ts.known.insert(v);
+    if(k=="quest") {
+      auto sp = v.find(' ');
+      if(sp!=std::string::npos) ts.quests[v.substr(sp+1)] = std::atoi(v.c_str());
+      }
     if(k=="taken")  taken.insert(std::strtoull(v.c_str(),nullptr,10));
     if(k=="end")    complete = true;
     if(k=="weapon") wpn = v;
@@ -1707,6 +1744,7 @@ bool Viewer::loadGame(int i) {
   if(!complete)
     return false;   // cut short: not used
   gold = g; inventory = std::move(inv); quick = q; invSel = -1; stats = st; gameDay = day;
+  attr = at; talkState = std::move(ts);
   focus = takeWhat = World::Focus{};
   sprintOn = fastTime = false;
   heroPos = pos; heroYaw = hy; yaw = cy; pitch = cp; hour = std::fmod(std::max(0.f,hr),24.f);
@@ -2059,6 +2097,306 @@ void Viewer::paintHud(Painter& p) {
     }
   }
 
+// ---- talking --------------------------------------------------------------------------------------------------
+// The dialogues of the game (src/dialog.h): the person begins with what it has to say by itself, then the choices of
+// the player; the lines are shown (and heard: the voice of the game, <language>_ogg/INFO_..._<key>_<Language>.ogg)
+// one after another, the commands between them change what the player has and knows.
+
+int Viewer::itemCount(const std::string& name) const {
+  if(g3::lowerName(name)=="it_gold")
+    return gold;
+  for(auto& e:inventory)
+    if(g3::lowerName(e.tmpl.name)==g3::lowerName(name))
+      return e.count;
+  return 0;
+  }
+
+void Viewer::giveItem(const std::string& name, int n) {
+  if(n==0 || world==nullptr)
+    return;
+  if(g3::lowerName(name)=="it_gold") {
+    gold = std::max(0,gold+n);
+    return;
+    }
+  for(size_t i=0; i<inventory.size(); ++i)
+    if(g3::lowerName(inventory[i].tmpl.name)==g3::lowerName(name)) {
+      inventory[i].count += n;
+      if(inventory[i].count<=0) {
+        for(auto& q:quick) if(q==inventory[i].tmpl.name) q.clear();
+        if(weapon==inventory[i].tmpl.name) equipWeapon(std::string());
+        inventory.erase(inventory.begin()+std::ptrdiff_t(i));
+        if(invSel>=int(inventory.size())) invSel = -1;
+        }
+      return;
+      }
+  if(n>0)
+    if(auto* t = world->itemByName(name))
+      inventory.push_back({*t,world->itemTitle(*t),n});
+  }
+
+void Viewer::giveXp(int amount) {
+  attr.xp += std::max(0,amount);
+  // the threshold of the next level: 500 (L+1)(L+2)/2; ten learning points a level
+  while(attr.xp>=500*(attr.level+1)*(attr.level+2)/2) {
+    ++attr.level;
+    attr.lp += 10;
+    toast = text("GO_LevelUp","AWANS NA NASTĘPNY POZIOM");
+    toastUntil = Application::tickCount()+3000;
+    }
+  }
+
+void Viewer::talkBegin(size_t npc, const std::string& title) {
+  if(world==nullptr)
+    return;
+  talk       = Talk{};
+  talk.npc   = npc;
+  talk.owner = world->npcEntity(npc);
+  talk.title = title;
+  auto items = [this](const std::string& n) { return itemCount(n); };
+  const auto& D = world->dialogs();
+  const g3::Info* first = D.important(talk.owner,talkState,items);
+  if(first==nullptr && D.choices(talk.owner,talkState,items).empty()) {
+    toast = title + ": nie ma nic do powiedzenia";
+    toastUntil = Application::tickCount()+1800;
+    return;
+    }
+  heroSpeed = 0;
+  sprintOn  = false;
+  screen    = Screen::Dialog;
+  if(world->onLog)
+    world->onLog("talk with " + talk.owner + (first!=nullptr ? " (" + first->name + ")" : std::string()));
+  if(first!=nullptr)
+    talkStart(first);
+  else
+    talkChoices();
+  }
+
+void Viewer::talkStart(const g3::Info* in) {
+  talk.info     = in;
+  talk.line     = 0;
+  talk.endAfter = false;
+  talk.choices.clear();
+  if(in!=nullptr && in->gold>0)
+    giveItem("It_Gold",-in->gold);
+  talkNext();
+  }
+
+void Viewer::talkNext() {
+  talk.speaking = false;
+  if(talk.info==nullptr || world==nullptr) {
+    talkChoices();
+    return;
+    }
+  const auto& in = *talk.info;
+  auto lowerEq = [](const std::string& a, const char* b) { return g3::lowerName(a)==b; };
+  while(talk.line<in.lines.size()) {
+    const auto& l = in.lines[talk.line++];
+    const std::string c = g3::lowerName(l.command);
+    if(c=="say" || c=="saykeepitup" || c=="saysvm" || c=="showsubtitle") {
+      const std::string txt = l.text.empty() ? std::string() : world->gameText(l.text);
+      if(txt.empty())
+        continue;
+      talk.text = txt;
+      if(lowerEq(l.entity1,"player"))
+        talk.speaker = "Ja";
+      else if(lowerEq(l.entity1,"npc") || l.entity1.empty())
+        talk.speaker = talk.title;
+      else {
+        const std::string n = world->gameText("FO_"+l.entity1);
+        talk.speaker = n.empty() ? l.entity1 : n;
+        }
+      // the voice: INFO_<voice>_<speaker>_<key without INFO_>_<Language>.ogg
+      talk.voice = SoundEffect();
+      talk.dur   = std::clamp(float(txt.size())*0.065f,1.8f,9.f);
+      if(sound && g3::lowerName(l.text).rfind("info_",0)==0) {
+        const std::string want = "_" + g3::lowerName(l.text.substr(5)) + "_" + g3::lowerName(world->gameLanguage()) + ".ogg";
+        for(auto& f:world->findFiles(want)) {
+          if(!f.ends_with(want))
+            continue;
+          try {
+            auto data = world->readFile(f);
+            if(data.empty()) break;
+            MemReader rd(data.data(),data.size());
+            Sound snd(rd);
+            talk.voice = sound->load(snd);
+            talk.voice.play();
+            }
+          catch(const std::exception& e) {
+            if(world->onLog) world->onLog("voice " + f + ": " + e.what());
+            }
+          break;
+          }
+        }
+      talk.t        = 0;
+      talk.speaking = true;
+      return;
+      }
+    if(c=="give" || c=="giveall") {
+      // Entity1 gives ID1 (ID2 pieces) to Entity2
+      const int n = std::max(1,std::atoi(l.id2.c_str()));
+      if(lowerEq(l.entity2,"player") || lowerEq(l.entity2,"pc_hero")) {
+        giveItem(l.id1,n);
+        const auto* t = world->itemByName(l.id1);
+        const std::string name = g3::lowerName(l.id1)=="it_gold" ? text("HUD_GoldAmount","Złoto") : t!=nullptr ? world->itemTitle(*t) : l.id1;
+        toast = "Otrzymano " + std::to_string(n) + " x " + name;
+        toastUntil = Application::tickCount()+2500;
+        }
+      else if(lowerEq(l.entity1,"player") || lowerEq(l.entity1,"pc_hero"))
+        giveItem(l.id1,-n);
+      }
+    else if(c=="givexp")
+      giveXp(std::atoi(l.id1.c_str()));
+    else if(c=="setgameevent" && !l.id1.empty())
+      talkState.known.insert(l.id1);
+    else if(c=="cleargameevent")
+      talkState.known.erase(l.id1);
+    else if(c=="runquest")
+      talkState.quests[l.id1] = Dialogs::Running;
+    else if(c=="succeedquest")
+      talkState.quests[l.id1] = Dialogs::Success;
+    else if(c=="closequest")
+      talkState.quests[l.id1] = Dialogs::Closed;
+    else if(c=="end")
+      talk.endAfter = true;
+    // the other commands (trade, teaching, routines, fights, ...) wait for their parts of the game
+    }
+  Dialogs::told(in,talkState);
+  talk.info = nullptr;
+  if(talk.endAfter)
+    talkEnd();
+  else
+    talkChoices();
+  }
+
+void Viewer::talkChoices() {
+  talk.speaking = false;
+  talk.info     = nullptr;
+  if(world==nullptr) { talkEnd(); return; }
+  auto items = [this](const std::string& n) { return itemCount(n); };
+  const auto& D = world->dialogs();
+  // something more the person says by itself
+  if(const g3::Info* in = D.important(talk.owner,talkState,items)) {
+    talkStart(in);
+    return;
+    }
+  talk.choices = D.choices(talk.owner,talkState,items);
+  talk.choices.push_back(D.endChoice());   // nullptr: our own "Koniec"
+  }
+
+void Viewer::talkEnd() {
+  talk.voice    = SoundEffect();
+  talk.speaking = false;
+  talk.choices.clear();
+  talk.info     = nullptr;
+  screen        = Screen::Game;
+  focus         = World::Focus{};
+  }
+
+void Viewer::talkUpdate(float dt) {
+  if(!talk.speaking)
+    return;
+  talk.t += dt;
+  const bool voiced = !talk.voice.isEmpty();
+  if((voiced && talk.voice.isFinished() && talk.t>0.4f) || (!voiced && talk.t>talk.dur))
+    talkNext();
+  }
+
+// The talk on the screen as in the game: the line in the view of the talk at the top (IDD_VIEW_TALK, 227,100), the
+// choices in the view of the dialogue at the bottom (IDD_VIEW_DIALOG, 22,534; its list 60,22 - 918,191)
+void Viewer::paintDialog(Painter& p) {
+  menuItems.clear();
+  if(!fontOk)
+    return;
+  const float W = float(w());
+  const auto  pg = page();
+  const float S  = pg.s;
+  auto X = [&](float v) { return pg.x(v); };
+  auto Y = [&](float v) { return pg.y(v); };
+  auto textW = [&](const Font& f, const std::string& s) {
+    float x = 0;
+    Utf8Iterator i(s);
+    while(i.hasData()) x += float(f.letterGeometry(char16_t(i.next())).advance.x);
+    return x;
+    };
+  auto put = [&](Font& f, float px, const std::string& s, float x, float base, Color c) {
+    f.setPixelSize(px*S);
+    p.setFont(f);
+    p.setBrush(Brush(Color(0.f,0.f,0.f,0.8f)));
+    p.drawText(int(x+S),int(base+S),s);
+    p.setBrush(Brush(c));
+    p.drawText(int(x),int(base),s);
+    };
+  auto wrap = [&](const Font& f, const std::string& s, float width) {
+    std::vector<std::string> out;
+    std::string line, word;
+    auto flush = [&]() {
+      if(word.empty()) return;
+      const std::string t = line.empty() ? word : line + " " + word;
+      if(!line.empty() && textW(f,t)>width) { out.push_back(line); line = word; }
+      else line = t;
+      word.clear();
+      };
+    for(char ch:s) {
+      if(ch==' ' || ch=='\n') flush();
+      else word += ch;
+      }
+    flush();
+    if(!line.empty()) out.push_back(line);
+    return out;
+    };
+  const Color light(0.90f,0.87f,0.80f,1.f), goldC(0.92f,0.78f,0.42f,1.f), name(0.86f,0.30f,0.24f,1.f);
+
+  if(talk.speaking) {
+    // the line: the speaker in red (as in the log of the game), the text below, as many lines as it needs
+    fontItem.setPixelSize(16*S);
+    auto lines = wrap(fontItem,talk.text,526*S);
+    const float h = std::max(81.f,30.f+18.f*float(lines.size())+10.f);
+    sprite(p,HudSprite{"g3_hud_backgrounds_17.dds",1,606,570,81},X(227),Y(100),570*S,h*S);
+    const std::string& sp = talk.speaker;
+    fontItem.setPixelSize(16*S);
+    put(fontItem,16,sp,X(227+285)-textW(fontItem,sp)*0.5f,Y(100+24),name);
+    float y = 100+44;
+    for(auto& l:lines) {
+      fontItem.setPixelSize(16*S);
+      put(fontItem,16,l,X(227+285)-textW(fontItem,l)*0.5f,Y(y),light);
+      y += 18;
+      }
+    // a tap anywhere: the next line
+    menuItems.push_back({0.f,0.f,W,float(this->h()),2500});
+    return;
+    }
+
+  // the choices
+  sprite(p,HudSprite{"g3_hud_backgrounds_17.dds",1,1,980,213},X(22),Y(534),980*S,213*S);
+  const float lx = 22+60, ly = 534+22, lw = 858, rowH = 169.f/6.f;
+  const size_t n = std::min<size_t>(talk.choices.size(),6);
+  // with more than six: the first five and the end
+  for(size_t i=0; i<n; ++i) {
+    const size_t k = (talk.choices.size()>6 && i==5) ? talk.choices.size()-1 : i;
+    const g3::Info* in = talk.choices[k];
+    std::string s;
+    if(in!=nullptr && world!=nullptr)
+      s = world->gameText(Dialogs::label(*in));
+    if(s.empty())
+      s = "Koniec";
+    const int action = 2600+int(k);
+    const bool down  = menuPressed==action;
+    fontItem.setPixelSize(17*S);
+    while(s.size()>4 && textW(fontItem,s)>lw*S) s = s.substr(0,s.size()-4) + "…";
+    const float y = ly+rowH*float(i);
+    if(down) {
+      p.setBrush(Brush(Color(0.55f,0.42f,0.20f,0.45f)));
+      p.drawRect(int(X(lx-6)),int(Y(y+1)),int((lw+12)*S),int((rowH-2)*S));
+      }
+    put(fontItem,17,s,X(lx),Y(y+rowH*0.72f),down ? goldC : light);
+    menuItems.push_back({X(lx-6),Y(y),(lw+12)*S,rowH*S,action});
+    }
+  if(!toast.empty() && Application::tickCount()<toastUntil) {
+    fontItem.setPixelSize(17*S);
+    put(fontItem,17,toast,W*0.5f-textW(fontItem,toast)*0.5f,Y(500),goldC);
+    }
+  }
+
 Viewer::SlotInfo Viewer::readSlotInfo(int i) const {
   SlotInfo r;
   std::ifstream in(slotFile(i));
@@ -2254,6 +2592,10 @@ void Viewer::paintMenu(Painter& p) {
     paintInventory(p);
     return;
     }
+  if(screen==Screen::Dialog) {
+    paintDialog(p);
+    return;
+    }
   if(screen==Screen::Loading) {
     paintLoading(p);
     return;
@@ -2384,7 +2726,8 @@ void Viewer::paintMenu(Painter& p) {
       break;
       }
     case Screen::Game:
-    case Screen::Inventory:   // drawn by paintHud / paintInventory / paintLoading
+    case Screen::Inventory:   // drawn by paintHud / paintInventory / paintLoading / paintDialog
+    case Screen::Dialog:
     case Screen::Loading:
       break;
     }
@@ -2419,7 +2762,7 @@ void Viewer::updateSounds(float dt) {
     const float p[3] = {at.x,at.y,at.z};
     ambience->fire(has,p,d);
   }
-  ambience->update(dt,hour,lis,fw,screen==Screen::Game,settings.music!=0);
+  ambience->update(dt,hour,lis,fw,screen==Screen::Game || screen==Screen::Dialog,settings.music!=0);
   // the steps of the hero, on what he walks on
   const uint32_t s = world->heroSteps();
   if(s!=lastStep) {
@@ -2432,7 +2775,7 @@ void Viewer::updateSounds(float dt) {
   }
 
 void Viewer::updateMusic() {
-  const bool want = settings.music && screen!=Screen::Game && world!=nullptr;
+  const bool want = settings.music && screen!=Screen::Game && screen!=Screen::Dialog && world!=nullptr;
   if(want && !musicTried) {
     musicTried = true;
     try {

@@ -992,6 +992,14 @@ std::string World::itemTitle(const g3::ItemTemplate& t) const {
   return s.empty() ? t.name : s;
   }
 
+std::string World::npcEntity(size_t i) const {
+  return i<npcs.size() ? npcs[i].e.name : std::string();
+  }
+
+std::string World::npcTitle(size_t i) const {
+  return i<npcs.size() ? npcs[i].title : std::string();
+  }
+
 std::string World::gameText(const std::string& key) const {
   return strings.get(key);
   }
@@ -2286,6 +2294,13 @@ void World::addObject(Cell& cell, const std::string& name, const float* m, float
 void World::init() {
   loadItems();
   loadNpcs();
+  {
+    auto data = vfs.read("compiledinfos_g3_world_01.bin");
+    if(!data.empty())
+      talks.load(g3::loadInfos(data));
+    if(onLog)
+      onLog("dialogues: " + std::to_string(talks.size()));
+  }
   // static cells: the whole content of the file belongs to the cell (terrain pieces too, whose pivot is at 0,0,0)
   static const std::regex cellName(R"(g3_world_01_x(-?\d+)y-?\d+z(-?\d+)_cstat\.node)");
   for(auto& f:vfs.find("_cstat.node")) {

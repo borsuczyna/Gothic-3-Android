@@ -125,14 +125,39 @@ class Viewer final : public Tempest::Window {
     // the hero's life, mana and stamina (stamina: sprint and blows use it)
     struct Stats { float hp = 100, hpMax = 100, mana = 50, manaMax = 50, sta = 100, staMax = 100; } stats;
     // the attributes of the character page; start values until the attributes of the game are counted
-    struct Attributes { int str = 10, dex = 10, intel = 0, smith = 0, thief = 0, alchemy = 0; } attr;
+    struct Attributes { int str = 10, dex = 10, intel = 0, smith = 0, thief = 0, alchemy = 0;
+                        int level = 1, xp = 0, lp = 0; } attr;
+    void                     giveXp(int amount);
+    // talking (the dialogues of the game): what the player knows, the quests; the talk going on
+    Dialogs::State           talkState;
+    struct Talk {
+      size_t                 npc = 0;
+      std::string            owner, title;            // Hamlar, its name in the game
+      const g3::Info*        info = nullptr;          // being told
+      size_t                 line = 0;                // next line of it
+      bool                   speaking = false;        // a line is shown (and heard)
+      std::string            speaker, text;
+      float                  t = 0, dur = 0;
+      bool                   endAfter = false;
+      std::vector<const g3::Info*> choices;          // shown when nothing is told
+      Tempest::SoundEffect   voice;
+      } talk;
+    void                     talkBegin(size_t npc, const std::string& title);
+    void                     talkStart(const g3::Info* in);
+    void                     talkNext();                 // the next line of the info, its commands; then the choices
+    void                     talkChoices();
+    void                     talkEnd();
+    void                     talkUpdate(float dt);
+    void                     paintDialog(Tempest::Painter& p);
+    int                      itemCount(const std::string& name) const;
+    void                     giveItem(const std::string& name, int n);   // n < 0: takes
     void                     paintBars(Tempest::Painter& p);
     Float3                   defaultButtonPos(int b) const;
     void                     editPointer(const Tempest::MouseEvent& e, bool down, bool up);
     void                     paintEditor(Tempest::Painter& p);
 
     // menus: the main menu at the start (the world turns slowly behind it), the pause menu, the options
-    enum class Screen { Main, Game, Pause, Options, About, Inventory, Save, Load, Loading };
+    enum class Screen { Main, Game, Pause, Options, About, Inventory, Save, Load, Loading, Dialog };
     Screen   screen    = Screen::Main;
     Screen   optionsBack = Screen::Main;
     Screen   saveBack    = Screen::Main;

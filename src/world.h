@@ -21,6 +21,7 @@
 #include "g3/actor.h"
 #include "g3/animation.h"
 #include "g3/assets.h"
+#include "dialog.h"
 #include "g3/items.h"
 #include "g3/mesh.h"
 #include "g3/pak.h"
@@ -100,6 +101,11 @@ class World {
     bool  takeItem(const Focus& f, g3::ItemTemplate& out);
     std::string itemTitle(const g3::ItemTemplate& t) const;
     std::string gameText(const std::string& key) const;   // stringtable.ini in the language of the game; empty when missing
+    const std::string& gameLanguage() const { return language; }
+    // the dialogues of the game (compiledinfos_g3_world_01.bin) and the entity name of a person (Hamlar)
+    const Dialogs& dialogs() const { return talks; }
+    std::string    npcEntity(size_t i) const;
+    std::string    npcTitle(size_t i) const;
     std::string itemDescription(const g3::ItemTemplate& t) const;
     void  setLanguage(const std::string& lang) { language = lang; }
     // saved games: the items taken out of the world; setting them reloads the cells around the point
@@ -356,6 +362,7 @@ class World {
     std::unordered_map<std::string, g3::ItemTemplate> itemsByMesh;   // lower case model name -> item
     g3::StringTable                   strings;
     std::string                       language = "Polish";
+    Dialogs                           talks;
     std::unordered_set<uint64_t>      taken;        // items taken out of the world (by place and model)
     void                              loadItems();
     float                             loadRadius = 20000.f;
