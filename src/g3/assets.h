@@ -53,6 +53,7 @@ struct NpcEntry {
   std::string hair;          // Hair_Head_07_Myrtana_01_S06 (head 07, style 01, colour 06); empty: bald
   std::string beard;         // Beard_Head_02_Fat_01_S03
   };
-std::vector<NpcEntry> loadNpcEntities(const std::vector<uint8_t>& data);
+// parts: the range of a person reaches over the parts kept at 0,0,0 behind it (files of the locations, not sysdyn)
+std::vector<NpcEntry> loadNpcEntities(const std::vector<uint8_t>& data, bool parts = true);
 
 }

@@ -402,7 +402,7 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d) {
 // The slots of an NPC (skeleton, head, body, motion) are written after its animation property block in a form
 // not decoded; the strings it uses are found by their indices into the string table inside the range of the
 // entity, chosen by their shape (see docs/formats.md, "Postacie")
-std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d) {
+std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, bool parts) {
   std::vector<NpcEntry> out;
   std::vector<std::string> S;
   size_t end = 0;
@@ -433,7 +433,7 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d) {
       continue;                // copies kept at 0,0,0 (templates of the parts)
     // the range of the person reaches over its parts (hair, beard, the items: entities kept at 0,0,0) up to the next one
     size_t nx = i+1;
-    while(nx<ents.size() && std::fabs(ents[nx].second[12])<1.f && std::fabs(ents[nx].second[13])<1.f &&
+    while(parts && nx<ents.size() && std::fabs(ents[nx].second[12])<1.f && std::fabs(ents[nx].second[13])<1.f &&
           std::fabs(ents[nx].second[14])<1.f)
       ++nx;
     const size_t s0 = ents[i].first, s1 = nx<ents.size() ? ents[nx].first : end;
@@ -461,15 +461,27 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d) {
       }
     if(e.body.empty() || e.head.empty())
       continue;
-    // the face picture: its number must be the head's (Head_Hero_04_S16 for G3_Head_Hero_Myrtana_04)
-    std::string num;
+    if(e.body=="G3_Hero_Body_Player.fxa")
+      continue;              // the hero himself, kept among the entities of the world
+    // G3_Head_<type>_<group>_<nr>.fxa: the face picture of the same type and number (Head_Fat_02_S14 for
+    // G3_Head_Fat_Myrtana_02); the heads of the story (G3_Head_Hero_Gorn_01) have their own face and hair
+    std::vector<std::string> tok;
     {
-      const std::string h = e.head.substr(0,e.head.size()-4);
-      auto u = h.rfind('_');
-      if(u!=std::string::npos) num = "_" + h.substr(u+1) + "_S";
+      const std::string h = e.head.substr(8,e.head.size()-12);   // without G3_Head_ and .fxa
+      size_t a = 0;
+      for(size_t b; (b = h.find('_',a))!=std::string::npos; a = b+1) tok.push_back(h.substr(a,b-a));
+      tok.push_back(h.substr(a));
     }
-    for(auto it=variants.rbegin(); it!=variants.rend(); ++it)
-      if(!num.empty() && it->find(num)!=std::string::npos) { e.headVariant = *it; break; }
+    const bool common = tok.size()==3 && (tok[1]=="Myrtana" || tok[1]=="Nordmar" || tok[1]=="Varant" || tok[1]=="Babe");
+    if(!common) {
+      e.hair.clear();
+      e.beard.clear();
+      }
+    else {
+      const std::string want = "Head_" + tok[0] + "_" + tok[2] + "_S";
+      for(auto it=variants.rbegin(); it!=variants.rend(); ++it)
+        if(it->rfind(want,0)==0) { e.headVariant = *it; break; }
+      }
     std::memcpy(e.m,m.data(),64);
     out.push_back(std::move(e));
     }

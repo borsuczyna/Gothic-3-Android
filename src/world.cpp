@@ -1142,7 +1142,7 @@ void World::loadNpcs() {
   size_t fromSys = 0;
   for(auto& f:files) {
     const bool sys = f.starts_with("sysdyn_");
-    for(auto& e:g3::loadNpcEntities(vfs.read(f))) {
+    for(auto& e:g3::loadNpcEntities(vfs.read(f),!sys)) {
       // kept out of the world (templates, the dead of other chapters): far below or outside
       if(e.m[13]<-30000.f || e.m[13]>60000.f || std::fabs(e.m[12])>400000.f || std::fabs(e.m[14])>400000.f)
         continue;
@@ -1291,8 +1291,9 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
         for(size_t i=base; i<vbo.size(); ++i) vbo[i].ao = 0.55f;
       for(auto i:m.indices) ibo.push_back(base+i);
       part.tex = actorTexture(m,meshes,part.cutoff,log);
-      // the face of this person: the picture of its variant (Head_Hero_04_S16 -> G3_Animation_Head_Hero_04_S16)
-      if(head && !e.headVariant.empty() && !eyes) {
+      // the face of this person: the picture of its variant (Head_Hero_04_S16 -> G3_Animation_Head_Hero_04_S16), only
+      // on the face itself (..._Main_01), not on the eyes or the mouth
+      if(head && !e.headVariant.empty() && !eyes && g3::lowerName(m.material).find("main")!=std::string::npos) {
         auto* v = texture("G3_Animation_" + e.headVariant);
         if(v!=&white) part.tex = v;
         }
