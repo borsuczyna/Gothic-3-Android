@@ -184,4 +184,5 @@ GENOMFLE, potem blok `FXA ` (EMotion FX): `u8` wersja główna, `u8` poboczna, d
 obrót kwaternion, kwaternion obrotu skali, skala `float3`, 3 liczby, nazwa i nazwa rodzica jako `u32` długość + tekst).
 Ciało (`G3_Hero_Body_Player.xact`): `16` informacje, `6`/`7` materiały (nazwy tekstur), `3` siatka
 (węzeł, liczba wierzchołków pierwotnych i rozdzielonych, indeksy, podsiatki, warstwy), `4` wagi kości.
+Wierzchołki siatki (36 B): `u32` wierzchołek pierwotny, pozycja, normalna, uv; po nich indeksy `u32`. Przed wierzchołkami 16 B na podsiatkę. Wagi (`4`): `u32` węzeł, potem dla każdego wierzchołka pierwotnego `u8` liczba wpływów i tyle razy `u16` kość, `u16`, `float` waga. Siatki są w przestrzeni postaci (y w górę, cm, przód +z), w pozie spoczynkowej.
 Narzędzie: `tools/xact.py`.

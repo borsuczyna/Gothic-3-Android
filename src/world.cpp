@@ -10,6 +10,7 @@
 #include <regex>
 
 #include "g3/assets.h"
+#include "g3/actor.h"
 
 using namespace Tempest;
 
@@ -50,6 +51,38 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
   std::vector<g3::Vertex> vbo;
   std::vector<uint32_t>   ibo;
   auto gm = std::make_unique<GpuMesh>();
+  // the hero of the game (body and head from _compiledAnimation.pak), in his bind pose for now
+  try {
+    for(const char* f:{"g3_hero_body_player.xact","g3_hero_head_player.xact"}) {
+      auto data = vfs.read(f);
+      if(data.empty())
+        continue;
+      for(auto& m:g3::loadActor(data)) {
+        Part part;
+        part.first = uint32_t(ibo.size());
+        part.count = uint32_t(m.indices.size());
+        const uint32_t base = uint32_t(vbo.size());
+        vbo.insert(vbo.end(),m.vertices.begin(),m.vertices.end());
+        for(auto i:m.indices)
+          ibo.push_back(base+i);
+        part.tex = texture(m.texture);
+        gm->parts.push_back(part);
+        }
+      }
+    }
+  catch(const std::exception& e) {
+    Log::e("hero: ",e.what());
+    }
+  if(!vbo.empty() && !ibo.empty()) {
+    gm->center = {0,90,0};
+    gm->radius = 110;
+    gm->vbo    = device.vbo(vbo);
+    gm->ibo    = device.ibo(ibo);
+    if(onLog)
+      onLog("hero: " + std::to_string(gm->parts.size()) + " meshes, " + std::to_string(ibo.size()/3) + " triangles");
+    return gm;
+    }
+  gm->parts.clear();
   auto box = [&](float cx, float y0, float cz, float sx, float sy, float sz) {
     const float x0 = cx-sx*0.5f, x1 = cx+sx*0.5f, y1 = y0+sy, z0 = cz-sz*0.5f, z1 = cz+sz*0.5f;
     const float n[6][3] = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};

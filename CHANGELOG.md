@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 53: Bohater z plików gry zamiast manekina: ciało i głowa (`G3_Hero_Body_Player`, `G3_Hero_Head_Player` z `_compiledAnimation.pak`) z teksturami; na razie w pozie spoczynkowej (bez animacji). Czytnik siatek aktorów `src/g3/actor.cpp`.
 - Fix 52: Muzyka menu milczała: odtwarzanie było uruchamiane od nowa w każdej klatce; teraz tylko przy wejściu do menu i po końcu utworu.
 - Fix 51: Menu: cały obraz tytułowy widoczny (po bokach ten sam obraz przyciemniony), większe napisy; muzyka ekranu tytułowego z `Music.pak` w menu (opcja „Muzyka menu”).
 - Fix 50: Menu na obrazie tytułowym gry z `gui.pak` (`g3_hud_backgrounds_02.dds`, starsze wydanie: `_01`), dopasowanym do ekranu; pozycje menu na sztandarze. Bez tych plików zostaje zastępczy wygląd.

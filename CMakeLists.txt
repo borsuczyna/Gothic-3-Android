@@ -28,6 +28,7 @@ add_library(g3formats STATIC
   src/g3/genome.cpp
   src/g3/mesh.cpp
   src/g3/assets.cpp
+  src/g3/actor.cpp
   lib/miniz/miniz.c)
 target_include_directories(g3formats PUBLIC src lib/miniz)
 
