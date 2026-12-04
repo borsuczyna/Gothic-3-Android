@@ -1,19 +1,21 @@
 # Changelog
 
 ## NOWE
-1. Rozmowy z postaciami z dialogów gry, z polskim dubbingiem
-2. Interfejs jak w oryginale: ekwipunek z kartą postaci i opisem przedmiotu, pasek szybkiego wyboru i paski stanu w ramkach gry, ekran wczytywania, wybór zapisu z miniaturami
-3. Imiona mieszkańców nad głową, przycisk akcji z ikoną rozmowy przy postaci
-4. Walka mieczem, ekran wczytywania, paski życia, wytrzymałości i many
-5. Zapis i wczytywanie gry (5 miejsc)
-6. Podnoszenie przedmiotów, ekwipunek, pasek szybkiego wyboru, edytor układu przycisków
-7. Bohater z gry: ciało, głowa z oczami, animacje stania, chodu, biegu i bezczynności
-8. Ogień i światła nocą, dźwięki świata, kroki bohatera
+1. Zadania i dziennik: zadania z plików gry, strona dziennika jak w oryginale
+2. Rozmowy z postaciami z dialogów gry, z polskim dubbingiem
+3. Interfejs jak w oryginale: ekwipunek z kartą postaci i opisem przedmiotu, pasek szybkiego wyboru i paski stanu w ramkach gry, ekran wczytywania, wybór zapisu z miniaturami
+4. Imiona mieszkańców nad głową, przycisk akcji z ikoną rozmowy przy postaci
+5. Walka mieczem, ekran wczytywania, paski życia, wytrzymałości i many
+6. Zapis i wczytywanie gry (5 miejsc)
+7. Podnoszenie przedmiotów, ekwipunek, pasek szybkiego wyboru, edytor układu przycisków
+8. Bohater z gry: ciało, głowa z oczami, animacje stania, chodu, biegu i bezczynności
+9. Ogień i światła nocą, dźwięki świata, kroki bohatera
 
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 121: Zadania: wczytywane z plików gry (`*_quest_G3_World_01.quest`: tytuł, rodzaj, cel, nagroda); zaczynają się i kończą rozmowami (komunikaty gry „Nowe zadanie”, „Zadanie wypełnione” z doświadczeniem, „Zadanie nieudane”); zaniesienie wiadomości kończy rozmowa z adresatem (np. Hamlar → Javier), przyniesienie przedmiotów – ich posiadanie. Dziennik na pasku bocznym ekwipunku (pióro): strona zadań gry z zakładkami Bieżące / Udane / Nieudane, listą zadań, zapisem rozmów danego zadania (kto mówił, dzień i godzina rozpoczęcia), dniem i godziną gry z obrazkiem pory dnia, reputacją (jeszcze nie liczoną); mapa świata dojdzie z mapami gry. Stan zadań i dziennik w zapisie gry.
 - Fix 120: Kamera rozmowy jak w Gothic 3: przy kwestii płynnie podjeżdża do twarzy mówiącego (ok. 1,6 m, z jego przodu, nad ramieniem słuchacza) – ruch ust (ok. 1 cm) był niewidoczny z 2,5–3 m; przy wyborach wraca do obu postaci i dalej powoli krąży.
 - Fix 119: Ruch ust: głowa z kośćmi twarzy znajdowana także po nazwie zwykłej głowy (`G3_Head_Fat_Myrtana_02` → `G3_Head_Fat_Animated_02`, `G3_Head_Hero_Gorn_01` → `G3_Head_Hero_Gorn_Animated_01`), gdy nie ma jej w gniazdach postaci; w logu przy każdej postaci jej głowa i czy rusza ustami, przy kwestii liczba póz ust.
 - Fix 118: Ruch ust w rozmowach: postacie budowane z głową z kośćmi twarzy (`G3_Head_…_Animated_…`), w czasie swoich kwestii układają usta według pliku ruchu ust gry (`.xlip`: pozy z `…_LipSync.xmot`, płynnie przechodzące jedna w drugą); bez pliku – ruch ust na czas kwestii.

@@ -113,6 +113,7 @@ std::vector<g3::Info> g3::loadInfos(const std::vector<uint8_t>& d) {
       else if(p.name=="ConditionType")         in.cond   = p.enumValue();
       else if(p.name=="Permanent" && p.size==1)     in.permanent     = p.data[0]!=0;
       else if(p.name=="ClearChildren" && p.size==1) in.clearChildren = p.data[0]!=0;
+      else if(p.name=="SuppressLog" && p.size==1)   in.suppressLog   = p.data[0]!=0;
       else if(p.name=="ConditionPlayerKnows")       in.knows       = rd.strings(p);
       else if(p.name=="ConditionPlayerKnowsNot")    in.knowsNot    = rd.strings(p);
       else if(p.name=="CondItems")                  in.items       = rd.strings(p);

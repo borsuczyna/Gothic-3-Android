@@ -57,8 +57,26 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
       return itemsOk && (q<0 || q==NotStarted);
     case 7: case 11:            // while the quest runs
       return itemsOk && (q<0 || q==Running);
-    case 8: case 9:             // finishes the quest: only deliveries of items can be checked so far
-      return !in.items.empty() && itemsOk && (q<0 || q==Running);
+    case 8: case 9: {           // finishes the quest: when its goal can be checked
+      if(q>=0 && q!=Running)
+        return false;
+      if(!in.items.empty())
+        return itemsOk;
+      const QuestDef* d = quest(in.quest);
+      if(d==nullptr)
+        return false;
+      if(d->type==1) {          // a report: told to the one it is for
+        for(auto& e:d->delivery)
+          if(lower(e)==lower(in.owner)) return true;
+        return false;
+        }
+      if(d->type==0 && items) { // bring items: the player has them all
+        for(size_t i=0; i<d->delivery.size(); ++i)
+          if(items(d->delivery[i])<(i<d->amounts.size() ? std::max(1,d->amounts[i]) : 1)) return false;
+        return !d->delivery.empty();
+        }
+      return false;             // kill, follow, reach a place, ...: not checked yet
+      }
     case 10:                    // after the quest succeeded
       return itemsOk && q==Success;
     default:
@@ -91,14 +109,60 @@ std::vector<const g3::Info*> Dialogs::choices(const std::string& owner, const St
   return out;
   }
 
-void Dialogs::told(const g3::Info& in, State& st) {
+int Dialogs::told(const g3::Info& in, State& st) {
   st.known.insert(in.name);
   if(in.quest.empty())
-    return;
-  if(in.cond==6 && st.quest(in.quest)==NotStarted)
+    return -1;
+  if(in.cond==6 && st.quest(in.quest)==NotStarted) {
     st.quests[in.quest] = Running;
-  if((in.cond==8 || in.cond==9) && st.quest(in.quest)==Running)
+    return Running;
+    }
+  if((in.cond==8 || in.cond==9) && st.quest(in.quest)==Running) {
     st.quests[in.quest] = Success;
+    return Success;
+    }
+  return -1;
+  }
+
+void Dialogs::loadQuest(const std::string& ini) {
+  QuestDef d;
+  auto list = [](const std::string& v) {
+    std::vector<std::string> out;
+    size_t a = 0;
+    while(a<=v.size()) {
+      size_t b = v.find(';',a);
+      if(b==std::string::npos) b = v.size();
+      if(b>a) out.push_back(v.substr(a,b-a));
+      a = b+1;
+      }
+    return out;
+    };
+  size_t a = 0;
+  while(a<ini.size()) {
+    size_t b = ini.find('\n',a);
+    if(b==std::string::npos) b = ini.size();
+    std::string line = ini.substr(a,b-a);
+    a = b+1;
+    while(!line.empty() && (line.back()=='\r' || line.back()==' ')) line.pop_back();
+    const auto eq = line.find('=');
+    if(eq==std::string::npos) continue;
+    const std::string k = line.substr(0,eq), v = line.substr(eq+1);
+    if(k=="Name")                   d.name = v;
+    else if(k=="Type")              d.type = std::atoi(v.c_str());
+    else if(k=="LogTopic")          d.logTopic = v;
+    else if(k=="ExperiencePoints")  d.xp = std::atoi(v.c_str());
+    else if(k=="Folder")            d.folder = v;
+    else if(k=="DestinationEntity") d.destination = v;
+    else if(k=="DeliveryEntities")  d.delivery = list(v);
+    else if(k=="DeliveryAmounts")   for(auto& x:list(v)) d.amounts.push_back(std::atoi(x.c_str()));
+    }
+  if(!d.name.empty())
+    quests[lower(d.name)] = std::move(d);
+  }
+
+const Dialogs::QuestDef* Dialogs::quest(const std::string& name) const {
+  auto it = quests.find(lower(name));
+  return it==quests.end() ? nullptr : &it->second;
   }
 
 std::string Dialogs::label(const g3::Info& in) {

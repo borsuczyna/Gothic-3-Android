@@ -20,9 +20,26 @@ class Dialogs {
     struct State {
       std::set<std::string>      known;    // told infos (by name) and game events (SetGameEvent)
       std::map<std::string,int>  quests;   // Quest by name
+      // the log of the quests: when each began (day, hour), the lines said about it (speaker, text key), in order
+      std::map<std::string,std::pair<int,float>>                          began;
+      std::map<std::string,std::vector<std::pair<std::string,std::string>>> log;
+      std::vector<std::string>                                            order;   // quests by the time they began
       int quest(const std::string& q) const { auto i = quests.find(q); return i==quests.end() ? NotStarted : i->second; }
       };
     using ItemCount = std::function<int(const std::string&)>;   // how many of an item the player has (It_Gold: gold)
+
+    // a quest of the game (Quests/<world>/<Name>_quest_<world>.quest, INI text)
+    struct QuestDef {
+      std::string              name, logTopic, folder, destination;
+      int                      type = 0;     // 0 bring items, 1 report, 2 kill, 3 defeat, 4 drive away, 6 bring a person,
+                                             // 7 follow a person, 8 reach a place, 10 free a town
+      int                      xp = 0;
+      std::vector<std::string> delivery;     // DeliveryEntities (items, persons, the place)
+      std::vector<int>         amounts;      // DeliveryAmounts
+      };
+    void            loadQuest(const std::string& ini);
+    size_t          questCount() const { return quests.size(); }
+    const QuestDef* quest(const std::string& name) const;
 
     void   load(std::vector<g3::Info> all);
     size_t size() const { return infos.size(); }
@@ -35,13 +52,14 @@ class Dialogs {
     // the choice that ends a talk (PC_Hero, "Koniec")
     const g3::Info*              endChoice() const { return end; }
     bool                         open(const g3::Info& in, const State& st, const ItemCount& items) const;
-    // after the info was told: known, its quest
-    static void                  told(const g3::Info& in, State& st);
+    // after the info was told: known; its quest begins (cond 6) or succeeds (cond 8, 9): the new state of it, else -1
+    static int                   told(const g3::Info& in, State& st);
     // the label of a choice: the first line of the player (its text key)
     static std::string           label(const g3::Info& in);
 
   private:
     std::vector<g3::Info>                               infos;
+    std::unordered_map<std::string,QuestDef>            quests;    // by lower case name
     std::unordered_map<std::string,std::vector<size_t>> byOwner;   // lower case owner -> infos, by SortID
     const g3::Info*                                     end = nullptr;
   };

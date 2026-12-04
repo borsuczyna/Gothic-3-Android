@@ -154,6 +154,13 @@ class Viewer final : public Tempest::Window {
     void                     talkChoices();
     void                     talkEnd();
     void                     talkUpdate(float dt);
+    void                     questChanged(const std::string& quest, int state);   // toast, experience, the log
+    std::string              questTitle(const std::string& quest) const;
+    // the pages of the side bar: 0 inventory, 4 quests (the others later)
+    int                      invPage = 0;
+    int                      questTab = 0;           // 0 running, 1 succeeded, 2 failed
+    int                      questSel = -1;
+    float                    questScroll = 0, questLogScroll = 0;
     void                     paintDialog(Tempest::Painter& p);
     int                      itemCount(const std::string& name) const;
     void                     giveItem(const std::string& name, int n);   // n < 0: takes
@@ -217,6 +224,7 @@ class Viewer final : public Tempest::Window {
     // the pages of the game's interface (gui.pak): 1024 x 768 in the middle of the screen, as high as it
     struct PageXf { float s = 1, ox = 0, oy = 0; float x(float v) const { return ox+v*s; } float y(float v) const { return oy+v*s; } };
     PageXf                   page() const;
+    void                     paintQuests(Tempest::Painter& p, const PageXf& pg);
     PageXf                   pageFit(float x0, float y0, float x1, float y1) const;   // that part of the page as large as it fits
     void                     sprite(Tempest::Painter& p, const HudSprite& sp, float x, float y, float w, float h,
                                     const Tempest::Color& tint = Tempest::Color(1,1,1,1));

@@ -2388,8 +2388,13 @@ void World::init() {
     auto data = vfs.read("compiledinfos_g3_world_01.bin");
     if(!data.empty())
       talks.load(g3::loadInfos(data));
+    // the quests: one INI file each
+    for(auto& f:vfs.find("_quest_g3_world_01.quest")) {
+      auto q = vfs.read(f);
+      talks.loadQuest(std::string(q.begin(),q.end()));
+      }
     if(onLog)
-      onLog("dialogues: " + std::to_string(talks.size()));
+      onLog("dialogues: " + std::to_string(talks.size()) + ", quests: " + std::to_string(talks.questCount()));
   }
   // static cells: the whole content of the file belongs to the cell (terrain pieces too, whose pivot is at 0,0,0)
   static const std::regex cellName(R"(g3_world_01_x(-?\d+)y-?\d+z(-?\d+)_cstat\.node)");

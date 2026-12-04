@@ -250,3 +250,9 @@ Głowy w dwóch wersjach: zwykła (`G3_Head_Fat_Myrtana_02.xact`) i z kośćmi t
 `<głowa Animated>_LipSync.xmot`: ruch o 15 klatkach co 0,04 s (0,56 s); klucze mają tylko kości twarzy (ścieżki ciała bez kluczy), klatka N to poza ust N.
 
 `Speech_<Język>.pak`: `<Język>_LipSyncData/INFO_<głos>_<postać>_<klucz>_<Język>.xlip` – GENOMFLE, `u16 1`, `u32 liczba`, potem `liczba × (f32 czas w s, u32 poza 1–13)` (np. 51 zmian w 4 s kwestii); obok `<Język>_ogg/…ogg` z nagraniem.
+
+## Zadania (`*_quest_G3_World_01.quest`)
+
+Pliki źródłowe `Quests/G3_World_01/<Name>_quest_G3_World_01.quest` (ok. 590, bez wersji skompilowanej), tekst INI z sekcją `[Quest]`: `Name`, `Type` (`gEQuestType`, z nazw zadań testowych: 0 przynieś przedmioty, 1 zanieś wiadomość, 2 zabij, 3 pokonaj, 4 przegoń, 6 przyprowadź postać, 7 idź za postacią, 8 dojdź na miejsce, 10 wyzwól miasto), `LogTopic` (tytuł w dzienniku: klucz `stringtable.ini`, np. `QUEST_FILLER5` „Znajdź Xardasa!”), `ExperiencePoints` (nagroda), `PoliticalSuccess` + `PoliticalSuccessAmount` (reputacja), `EnclaveSuccess`, `AttribSuccess`, `Folder` (np. `Myrtana/Ardea_City/`), `DeliveryEntities` + `DeliveryAmounts` (przedmioty, postacie, cel), `DestinationEntity` (komu oddać / dokąd), `RunningTimeDays` (limit czasu), `FinishedQuests`.
+
+Zadanie zaczyna się rozmową z warunkiem 6 (albo poleceniem `RunQuest`), kończy rozmową z warunkiem 8/9 – dla typu 1 rozmową z postacią z `DeliveryEntities` (Hamlar_gotoReddock: Javier „Hamlar przysłał mnie”), dla typu 0 gdy gracz ma przedmioty. Dziennik gry pokazuje przy zadaniu kwestie rozmów z tym zadaniem (`Quest`, bez `SuppressLog`). Teksty: `HUD_Quests`, `HUD_Quest_Running/Success/Failed`, `HUD_NoQuestSelected`, `GO_QuestRunning` („Nowe zadanie”), `GO_QuestSuccess`, `GO_QuestFailure`, `GO_PoliticalFame_PAL_*` (reputacja). Strona: `IDD_VIEW_QUESTS` (tło: atlas 09), obrazki pory dnia w atlasie 17 (158 × 34: 573,606 dzień, 733,606 świt, 774,501 zmierzch, 774,537 noc).

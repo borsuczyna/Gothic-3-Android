@@ -27,6 +27,7 @@ struct Info {
   int         gold = 0;
   bool        permanent = false;
   bool        clearChildren = false;
+  bool        suppressLog = false;    // its lines stay out of the log of the quest
   std::vector<std::string> knows, knowsNot;          // game events / dialogues the player must (not) know
   std::vector<std::string> items;                    // items the player must have
   std::vector<uint32_t>    itemAmounts;

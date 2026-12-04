@@ -1113,6 +1113,12 @@ void Viewer::menuAction(int a) {
       }
     return;
     }
+  if(a>=3000 && a<3003) { questTab = a-3000; questSel = -1; questScroll = 0; return; }
+  if(a>=3100 && a<3600) { questSel = a-3100; questLogScroll = 0; return; }
+  if(a==3050) { questScroll = std::max(0.f,questScroll-3.f); return; }
+  if(a==3051) { questScroll += 3.f; return; }
+  if(a==3060) { questLogScroll = std::max(0.f,questLogScroll-3.f); return; }
+  if(a==3061) { questLogScroll += 3.f; return; }
   if(a>=2300 && a<2400) { filesSel = a-2300; return; }
   if(a==2400) {
     // the button of the files screen: save into / load the selected slot
@@ -1190,7 +1196,8 @@ void Viewer::menuAction(int a) {
       }
     else if(a>=1400 && a<1410) {
       // the pages of the side bar: only the inventory so far
-      if(a>1400) { toast = "Ta strona jeszcze nie działa"; toastUntil = Application::tickCount()+1500; }
+      if(a==1400 || a==1404) { invPage = a-1400; questSel = -1; }
+      else { toast = "Ta strona jeszcze nie działa"; toastUntil = Application::tickCount()+1500; }
       }
     else if(a>=1200 && a<1300)
       invSel = a-1200;
@@ -1343,6 +1350,169 @@ std::string thousands(int64_t v) {
   }
 }
 
+// The quests page of the game (IDD_VIEW_QUESTS at 14,16): the title, the map of the world (later), the reputation,
+// the day and hour of the game, the tabs running / succeeded / failed, the list of the quests and the lines said
+// about the selected one (the speaker in red, the text below)
+void Viewer::paintQuests(Painter& p, const PageXf& pg) {
+  const float S = pg.s;
+  invListRect = {0,0,0,0};    // no dragging of the bag here
+  auto X = [&](float v) { return pg.x(14+v); };
+  auto Y = [&](float v) { return pg.y(16+v); };
+  auto textW = [&](const Font& f, const std::string& s) {
+    float x = 0;
+    Utf8Iterator i(s);
+    while(i.hasData()) x += float(f.letterGeometry(char16_t(i.next())).advance.x);
+    return x;
+    };
+  auto put = [&](Font& f, float px, const std::string& s, float x, float base, Color c) {
+    f.setPixelSize(px*S);
+    p.setFont(f);
+    p.setBrush(Brush(Color(0.f,0.f,0.f,0.75f)));
+    p.drawText(int(x+S),int(base+S),s);
+    p.setBrush(Brush(c));
+    p.drawText(int(x),int(base),s);
+    };
+  auto centred = [&](Font& f, float px, const std::string& s, float x0, float x1, float base, Color c) {
+    f.setPixelSize(px*S);
+    put(f,px,s,(x0+x1)*0.5f-textW(f,s)*0.5f,base,c);
+    };
+  auto wrap = [&](Font& f, float px, const std::string& s, float width) {
+    f.setPixelSize(px*S);
+    std::vector<std::string> out;
+    std::string line, word;
+    auto flush = [&]() {
+      if(word.empty()) return;
+      const std::string t = line.empty() ? word : line + " " + word;
+      if(!line.empty() && textW(f,t)>width) { out.push_back(line); line = word; }
+      else line = t;
+      word.clear();
+      };
+    for(char ch:s) { if(ch==' ' || ch=='\n') flush(); else word += ch; }
+    flush();
+    if(!line.empty()) out.push_back(line);
+    return out;
+    };
+  const Color head(0.93f,0.87f,0.68f,1.f), light(0.88f,0.85f,0.78f,1.f), goldC(0.92f,0.78f,0.42f,1.f),
+              red(0.86f,0.30f,0.24f,1.f), dim(0.60f,0.57f,0.52f,1.f);
+
+  sprite(p,HudSprite{"g3_hud_backgrounds_09.dds",1,1,937,638},X(0),Y(0),937*S,638*S);
+  centred(fontTitle,22,text("HUD_Quests","Zadania"),X(32),X(904),Y(33),head);
+
+  // the reputation (42..242 the name, 206..306 the value): not counted yet
+  static const char* rep[6]  = {"GO_PoliticalFame_PAL_Nrd","GO_PoliticalFame_PAL_Orc","GO_PoliticalFame_PAL_Reb",
+                                "GO_PoliticalFame_PAL_Mid","GO_PoliticalFame_PAL_Ass","GO_PoliticalFame_PAL_Nom"};
+  static const char* repF[6] = {"Reputacja w Nordmarze","Reputacja u Orków","Reputacja u Buntowników",
+                                "Reputacja u Gońców Leśn.","Reputacja u Asasynów","Reputacja u Koczowników"};
+  for(int i=0; i<6; ++i) {
+    const float y = 464+22.f*float(i);
+    put(fontItem,15,text(rep[i],repF[i]),X(42),Y(y+17),light);
+    fontItem.setPixelSize(15*S);
+    put(fontItem,15,"0",X(300)-textW(fontItem,"0"),Y(y+17),light);
+    }
+  // the day and hour: the sky of the hour (dawn, day, dusk, night), "6. dzień, 13:14" below it
+  {
+    const HudSprite sky = hour>=9.f && hour<17.f ? HudSprite{"g3_hud_backgrounds_17.dds",573,606,158,34} :
+                          hour>=6.f && hour<9.f  ? HudSprite{"g3_hud_backgrounds_17.dds",733,606,158,34} :
+                          hour>=17.f && hour<20.5f ? HudSprite{"g3_hud_backgrounds_17.dds",774,501,158,34} :
+                                                 HudSprite{"g3_hud_backgrounds_17.dds",774,537,158,34};
+    sprite(p,sky,X(330),Y(460),158*S,34*S);
+    sprite(p,hud::button,X(330),Y(493),158*S,34*S);
+    char t[48];
+    std::snprintf(t,sizeof(t),"%d. dzień, %02d:%02d",gameDay,int(hour),int((hour-std::floor(hour))*60.f));
+    centred(fontItem,15,t,X(330),X(488),Y(515),light);
+  }
+  // the map of the world (38,46 - 480,438): its pictures come with the maps of the game, later
+
+  // the tabs (503,44 - 918,88)
+  const char* tabKey[3]  = {"HUD_Quest_Running","HUD_Quest_Success","HUD_Quest_Failed"};
+  const char* tabFall[3] = {"Bieżące","Udane","Nieudane"};
+  for(int i=0; i<3; ++i) {
+    const float tx = 508+136.7f*float(i), tw = 134;
+    const bool  sel = i==questTab;
+    sprite(p,hud::stoneDark,X(tx),Y(48),tw*S,36*S,sel ? Color(0.20f,0.50f,0.26f,1.f) : Color(0.10f,0.30f,0.15f,1.f));
+    sprite(p,hud::frameThin,X(tx),Y(48),tw*S,36*S,sel ? Color(1.f,0.95f,0.75f,1.f) : Color(0.75f,0.65f,0.48f,1.f));
+    centred(fontItem,16,text(tabKey[i],tabFall[i]),X(tx),X(tx+tw),Y(72),sel ? goldC : light);
+    menuItems.push_back({X(tx),Y(48),tw*S,36*S,3000+i});
+    }
+  // the list (508,98 - 918,274): the quests of the tab, the newest first
+  std::vector<std::string> shown;
+  const int want = questTab==0 ? Dialogs::Running : questTab==1 ? Dialogs::Success : Dialogs::Closed;
+  for(auto it=talkState.order.rbegin(); it!=talkState.order.rend(); ++it)
+    if(talkState.quest(*it)==want)
+      shown.push_back(*it);
+  const float rowH = 22, lx = 512, ly = 100, lw = 380;
+  const int   rows = int(170/rowH);
+  const int   maxScroll = std::max(0,int(shown.size())-rows);
+  questScroll = std::clamp(questScroll,0.f,float(maxScroll));
+  if(questSel>=int(shown.size())) questSel = -1;
+  for(int r=0; r<rows; ++r) {
+    const int k = int(questScroll)+r;
+    if(k>=int(shown.size())) break;
+    const float y = ly+rowH*float(r);
+    std::string t = questTitle(shown[size_t(k)]);
+    fontItem.setPixelSize(15*S);
+    while(t.size()>4 && textW(fontItem,t)>lw*S) t = t.substr(0,t.size()-4) + "…";
+    if(k==questSel) {
+      p.setBrush(Brush(Color(0.55f,0.42f,0.20f,0.40f)));
+      p.drawRect(int(X(lx-4)),int(Y(y+1)),int((lw+8)*S),int((rowH-1)*S));
+      }
+    put(fontItem,15,t,X(lx),Y(y+16),k==questSel ? goldC : light);
+    menuItems.push_back({X(lx-4),Y(y),(lw+8)*S,rowH*S,3100+k});
+    }
+  if(maxScroll>0) {
+    sprite(p,hud::arrowUp,  X(896),Y(100),18*S,18*S);
+    sprite(p,hud::arrowDown,X(896),Y(254),18*S,18*S);
+    menuItems.push_back({X(886),Y(96),36*S,40*S,3050});
+    menuItems.push_back({X(886),Y(236),36*S,40*S,3051});
+    }
+  // the lines about the selected quest (508,300 - 918,602)
+  if(questSel<0) {
+    centred(fontItem,16,text("HUD_NoQuestSelected","Nie wybrano zadania"),X(508),X(918),Y(456),light);
+    return;
+    }
+  const std::string& q = shown[size_t(questSel)];
+  struct Row { std::string s; bool name; };
+  std::vector<Row> rowsOut;
+  {
+    auto b = talkState.began.find(q);
+    if(b!=talkState.began.end()) {
+      char t[48];
+      std::snprintf(t,sizeof(t),"%d. dzień, %02d:%02d",b->second.first,int(b->second.second),
+                    int((b->second.second-std::floor(b->second.second))*60.f));
+      rowsOut.push_back({t,false});
+      }
+    auto lg = talkState.log.find(q);
+    if(lg!=talkState.log.end())
+      for(auto& [who,key]:lg->second) {
+        std::string n = who=="player" ? std::string("Ja") : world!=nullptr ? world->gameText("FO_"+who) : who;
+        if(n.empty()) n = who;
+        rowsOut.push_back({n,true});
+        const std::string txt = world!=nullptr ? world->gameText(key) : key;
+        for(auto& l:wrap(fontItem,15,txt,390*S))
+          rowsOut.push_back({l,false});
+        }
+  }
+  const float tRow = 19;
+  const int   tRows = int(292/tRow);
+  const int   tMax = std::max(0,int(rowsOut.size())-tRows);
+  questLogScroll = std::clamp(questLogScroll,0.f,float(tMax));
+  for(int r=0; r<tRows; ++r) {
+    const int k = int(questLogScroll)+r;
+    if(k>=int(rowsOut.size())) break;
+    const float y = 306+tRow*float(r);
+    if(rowsOut[size_t(k)].name)
+      centred(fontItem,15,rowsOut[size_t(k)].s,X(508),X(898),Y(y+15),red);
+    else
+      put(fontItem,15,rowsOut[size_t(k)].s,X(516),Y(y+15),k==0 ? dim : light);
+    }
+  if(tMax>0) {
+    sprite(p,hud::arrowUp,  X(896),Y(304),18*S,18*S);
+    sprite(p,hud::arrowDown,X(896),Y(580),18*S,18*S);
+    menuItems.push_back({X(886),Y(300),36*S,50*S,3060});
+    menuItems.push_back({X(886),Y(552),36*S,50*S,3061});
+    }
+  }
+
 // The inventory page of the game (IDD_PAGE_INVENTORY): the character on the left, the selected item in the middle,
 // the bag on the right, the pages of the side bar; places from g3.gui.res, pictures from gui.pak
 void Viewer::paintInventory(Painter& p) {
@@ -1400,6 +1570,9 @@ void Viewer::paintInventory(Painter& p) {
   p.setBrush(Brush(Color(0.f,0.f,0.f,0.25f)));
   p.drawRect(0,0,int(W),int(H));
 
+  if(invPage==4)
+    paintQuests(p,pg);
+  else {
   // ---- the character (IDD_VIEW_CHARACTER at 14,16): experience, attributes, protection
   {
     const float vx = 14, vy = 16;
@@ -1576,6 +1749,8 @@ void Viewer::paintInventory(Painter& p) {
       button(vx+147,vy+358,140,weapon==e.tmpl.name ? "Zdejmij" : "Załóż",1311);
     }
 
+  }   // the inventory page
+
   // ---- the side bar (IDD_VIEW_BAR_PAGES at 946,76): leave, then the pages
   {
     const float vx = 946, vy = 76;
@@ -1590,7 +1765,7 @@ void Viewer::paintInventory(Painter& p) {
     pageButton(vx+8,vy+48,hud::pageExit,menuPressed==1000,1000);
     const HudSprite* pages[5] = {&hud::pageInventory,&hud::pageSkills,&hud::pageSpells,&hud::pageDocuments,&hud::pageQuests};
     for(int i=0; i<5; ++i)
-      pageButton(vx+8,vy+144+60.8f*float(i),*pages[i],i==0,1400+i);
+      pageButton(vx+8,vy+144+60.8f*float(i),*pages[i],i==invPage,1400+i);
   }
   if(!toast.empty() && Application::tickCount()<toastUntil)
     centred(fontItem,17,toast,X(336),X(623),Y(440),goldC);
@@ -1649,6 +1824,14 @@ bool Viewer::saveGame(int i) {
         out << "known=" << k << "\n";
       for(auto& [q,v]:talkState.quests)
         out << "quest=" << v << " " << q << "\n";
+      for(auto& q:talkState.order) {
+        auto b = talkState.began.find(q);
+        if(b!=talkState.began.end())
+          out << "qbegan=" << b->second.first << " " << b->second.second << " " << q << "\n";
+        }
+      for(auto& [q,lines]:talkState.log)
+        for(auto& [who,key]:lines)
+          out << "qlog=" << q << "\t" << who << "\t" << key << "\n";
       out << "stats=" << stats.hp << " " << stats.hpMax << " " << stats.mana << " " << stats.manaMax << " "
           << stats.sta << " " << stats.staMax << "\n";
       for(auto& e:inventory)
@@ -1729,6 +1912,18 @@ bool Viewer::loadGame(int i) {
     if(k=="quest") {
       auto sp = v.find(' ');
       if(sp!=std::string::npos) ts.quests[v.substr(sp+1)] = std::atoi(v.c_str());
+      }
+    if(k=="qbegan") {
+      int d = 1; float h = 0; char name[256] = {};
+      if(std::sscanf(v.c_str(),"%d %f %255s",&d,&h,name)==3) {
+        ts.began[name] = {d,h};
+        ts.order.push_back(name);
+        }
+      }
+    if(k=="qlog") {
+      auto a = v.find('\t'), b = a==std::string::npos ? a : v.find('\t',a+1);
+      if(b!=std::string::npos)
+        ts.log[v.substr(0,a)].emplace_back(v.substr(a+1,b-a-1),v.substr(b+1));
       }
     if(k=="taken")  taken.insert(std::strtoull(v.c_str(),nullptr,10));
     if(k=="end")    complete = true;
@@ -2153,6 +2348,37 @@ void Viewer::giveXp(int amount) {
     }
   }
 
+std::string Viewer::questTitle(const std::string& quest) const {
+  const auto* d = world!=nullptr ? world->dialogs().quest(quest) : nullptr;
+  std::string t = d!=nullptr && world!=nullptr ? world->gameText(d->logTopic) : std::string();
+  return t.empty() ? quest : t;
+  }
+
+void Viewer::questChanged(const std::string& quest, int state) {
+  if(world==nullptr)
+    return;
+  const auto* d = world->dialogs().quest(quest);
+  if(state==Dialogs::Running) {
+    if(!talkState.began.count(quest)) {
+      talkState.began[quest] = {gameDay,hour};
+      talkState.order.push_back(quest);
+      }
+    toast = text("GO_QuestRunning","Nowe zadanie") + ": " + questTitle(quest);
+    }
+  else if(state==Dialogs::Success) {
+    toast = text("GO_QuestSuccess","Zadanie wypełnione") + ": " + questTitle(quest);
+    if(d!=nullptr && d->xp>0) {
+      giveXp(d->xp);
+      toast += "  (" + text("GO_QuestXP","Doświadczenie") + " +" + std::to_string(d->xp) + ")";
+      }
+    }
+  else if(state==Dialogs::Closed)
+    toast = text("GO_QuestFailure","Zadanie nieudane") + ": " + questTitle(quest);
+  toastUntil = Application::tickCount()+3500;
+  if(world->onLog)
+    world->onLog("quest " + quest + ": " + std::to_string(state));
+  }
+
 void Viewer::talkBegin(size_t npc, const std::string& title) {
   if(world==nullptr)
     return;
@@ -2262,6 +2488,10 @@ void Viewer::talkNext() {
           }
         world->npcSpeak(talk.npc,std::move(keys));
         }
+      // the log of its quest: who said what
+      if(!in.quest.empty() && !in.suppressLog && world->dialogs().quest(in.quest)!=nullptr)
+        talkState.log[in.quest].emplace_back(lowerEq(l.entity1,"player") ? std::string("player") :
+                                             (lowerEq(l.entity1,"npc") || l.entity1.empty()) ? talk.owner : l.entity1,l.text);
       talk.focus    = lowerEq(l.entity1,"player") ? -1 : 1;
       talk.t        = 0;
       talk.speaking = true;
@@ -2286,17 +2516,27 @@ void Viewer::talkNext() {
       talkState.known.insert(l.id1);
     else if(c=="cleargameevent")
       talkState.known.erase(l.id1);
-    else if(c=="runquest")
+    else if(c=="runquest" && talkState.quest(l.id1)==Dialogs::NotStarted) {
       talkState.quests[l.id1] = Dialogs::Running;
-    else if(c=="succeedquest")
+      questChanged(l.id1,Dialogs::Running);
+      }
+    else if(c=="succeedquest" && talkState.quest(l.id1)!=Dialogs::Success) {
       talkState.quests[l.id1] = Dialogs::Success;
-    else if(c=="closequest")
+      questChanged(l.id1,Dialogs::Success);
+      }
+    else if((c=="closequest" || c=="failquest" || c=="cancelquest") && talkState.quest(l.id1)==Dialogs::Running) {
       talkState.quests[l.id1] = Dialogs::Closed;
+      questChanged(l.id1,Dialogs::Closed);
+      }
     else if(c=="end")
       talk.endAfter = true;
     // the other commands (trade, teaching, routines, fights, ...) wait for their parts of the game
     }
-  Dialogs::told(in,talkState);
+  {
+    const int qs = Dialogs::told(in,talkState);
+    if(qs>=0)
+      questChanged(in.quest,qs);
+  }
   talk.info = nullptr;
   if(talk.endAfter)
     talkEnd();
