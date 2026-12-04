@@ -122,7 +122,8 @@ void Ambience::fighting(bool on) {
     fightLooked = true;
     std::string best;
     for(auto& f:find("fight")) {
-      if(!f.ends_with(".ogg") || f.starts_with("svm_") || f.starts_with("info_")) continue;
+      if(!f.ends_with(".ogg") || f.starts_with("svm_") || f.starts_with("info_") || f.starts_with("sfx_") ||
+         f.find("rejected")!=std::string::npos) continue;
       if(best.empty() || (f.find("myrtana")!=std::string::npos && best.find("myrtana")==std::string::npos)) best = f;
       }
     musicFight.file = best;

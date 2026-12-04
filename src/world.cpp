@@ -1846,6 +1846,12 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   if(!heroAnim || heroAnim->attack!=2)
     heroStrikeDone = false;
   staggerCool = std::max(0.f,staggerCool-dt);
+  // the sword of the hero swishing at the beginning of each blow
+  if(heroAnim) {
+    if(heroAnim->attack==2 && heroAttackPrev!=2)
+      sfx.push_back({"sfx_ani_fight_whoosh_",hero});
+    heroAttackPrev = heroAnim->attack;
+    }
   for(auto& n:npcs) {
     if(n.off)
       continue;
@@ -1895,6 +1901,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         if((ax*fwdHero.x+az*fwdHero.z)>0.4f*d) {
           heroStrikeDone = true;
           n.hp -= heroBlow;
+          sfx.push_back({"sfx_col_fight_wh_me_fl_",n.pos});
           if(n.hp<=0) {
             n.fight = 5; n.fightT = 0;
             if(!n.voice.empty()) shouts.push_back({n.voice,"dead",n.pos});
@@ -1960,6 +1967,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           if(!n.struck && c.t>=mdur(c.cur)*0.45f) {
             n.struck = true;
             const bool parried = heroAnim && heroAnim->parrying;
+            if(combatEnabled && d<230.f)
+              sfx.push_back({parried ? "sfx_col_fight_wh_me_me_" : (n.weapon ? "sfx_col_fight_wh_me_fl_" : "sfx_col_fight_hit_staff_"),n.pos});
+            else
+              sfx.push_back({n.weapon ? "sfx_ani_fight_whoosh_axe_" : "sfx_ani_fight_whoosh_light_",n.pos});
             if(combatEnabled && d<230.f && !parried) {
               heroDamage += 8.f+float(std::max(1,n.level))+float(n.weaponDamage)/10.f;
               lastHitByBeast = n.e.kind!="orc" && n.e.kind!="goblin";

@@ -200,6 +200,9 @@ class Viewer final : public Tempest::Window {
     std::vector<Tempest::SoundEffect> shoutsPlaying;
     Tempest::SoundEffect     deathMusic;
     void                     playShout(const std::string& voice, const std::string& key, const Float3& at);
+    void                     playSfx(const std::string& prefix, const Float3& at);
+    void                     playFrom(const std::string& pre, const std::string& tail, const Float3& at, float loud);
+    uint32_t                 shoutPick = 12345;
     void                     playDeathMusic();
     std::unique_ptr<Tempest::SoundDevice> sound;
     Tempest::SoundEffect     music;

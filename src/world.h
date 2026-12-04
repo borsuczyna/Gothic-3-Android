@@ -137,6 +137,9 @@ class World {
     // shouts of the fight (SVM of the game): the voice of the one shouting, what, where
     struct Shout { std::string voice, key; Float3 pos; };
     std::vector<Shout> takeShouts() { return std::move(shouts); }
+    // sounds of the fight (Sound pak, foley): the beginning of the file names (one of them at random), where
+    struct Sfx { std::string prefix; Float3 pos; };
+    std::vector<Sfx> takeSfx() { return std::move(sfx); }
     bool           lastHitByBeast = false;   // the last blow taken came from a beast (they kill; orcs knock down)
     void           heroDown() {
       bool said = false;
@@ -457,6 +460,8 @@ class World {
     float                             heroDamage = 0;     // taken since the viewer last asked
     std::vector<Shout>                shouts;
     float                             staggerCool = 0;
+    std::vector<Sfx>                  sfx;
+    int                               heroAttackPrev = 0;
     std::unordered_map<std::string,g3::ItemTemplate> itemsByGuid;
     void                              armNpc(Npc& n);
     int                               killXp = 0;

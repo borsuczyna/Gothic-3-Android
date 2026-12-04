@@ -564,7 +564,7 @@ void Viewer::render() {
         if(stats.hp>0.f) {
           world->heroStagger();
           if((Application::tickCount()/7)%2==0)
-            playShout("PC_Hero","aargh",heroPos);
+            playShout("Player","aargh",heroPos);
           }
         else if(world->lastHitByBeast) {
           // killed (beasts kill): he falls dead, the music of death, then the saved games
@@ -601,6 +601,8 @@ void Viewer::render() {
         }
       for(auto& sh:world->takeShouts())
         playShout(sh.voice,sh.key,sh.pos);
+      for(auto& fx:world->takeSfx())
+        playSfx(fx.prefix,fx.pos);
       if(const int xp = world->takeKillXp(); xp>0)
         giveXp(xp);
       }
@@ -948,14 +950,17 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
           if(stats.sta>=8.f && world->heroAttack())
             stats.sta -= 8.f;
           }
-        else
-          world->heroToggleWeapon();
+        else if(world->heroToggleWeapon())
+          playSfx("sfx_ani_fight_draw_sword_",heroPos);
         }
       } else if(t.button==BtnParry) {
       // held: see tick
       } else if(t.button==BtnWeapon) {
-      if(walk && world!=nullptr)
-        world->heroToggleWeapon();
+      if(walk && world!=nullptr) {
+        const bool armed = world->heroArmed();
+        if(world->heroToggleWeapon())
+          playSfx(armed ? "sfx_ani_fight_undraw_sword_" : "sfx_ani_fight_draw_sword_",heroPos);
+        }
       } else if(t.button==BtnSprint) {
       sprintOn = !sprintOn;
       } else if(t.button==BtnGear) {
@@ -3287,24 +3292,34 @@ void Viewer::updateMusic() {
     }
   }
 
+// A sound of the fight (sfx_..., the Sound pak): one of the files beginning so, at random
+void Viewer::playSfx(const std::string& prefix, const Float3& at) {
+  playFrom(prefix,".ogg",at,0.8f);
+  }
+
 // A shout of the fight: SVM_<voice>_<key>[_NN]_<Language>.ogg, one of them at random, quieter far away
 void Viewer::playShout(const std::string& voice, const std::string& key, const Float3& at) {
-  if(!sound || world==nullptr || voice.empty())
+  if(world==nullptr || voice.empty())
     return;
-  const std::string pre  = "svm_" + g3::lowerName(voice) + "_" + key;
-  const std::string tail = "_" + g3::lowerName(world->gameLanguage()) + ".ogg";
+  playFrom("svm_" + g3::lowerName(voice) + "_" + key,"_" + g3::lowerName(world->gameLanguage()) + ".ogg",at,1.f);
+  }
+
+void Viewer::playFrom(const std::string& pre, const std::string& tail, const Float3& at, float loud) {
+  if(!sound || world==nullptr)
+    return;
   auto& list = shoutFiles[pre];
   if(list.empty()) {
     for(auto& f:world->findFiles(pre))
       if(f.starts_with(pre) && f.ends_with(tail)) list.push_back(f);
-    if(world->onLog) world->onLog("shouts " + pre + ": " + std::to_string(list.size()) + " files");
+    if(world->onLog) world->onLog("sounds " + pre + ": " + std::to_string(list.size()) + " files");
     if(list.empty()) list.push_back("");          // none: not looked for again
     }
   if(list.size()==1 && list[0].empty())
     return;
-  const auto& f = list[size_t(Application::tickCount()/13)%list.size()];
+  shoutPick = shoutPick*1664525u+1013904223u;
+  const auto& f = list[size_t(shoutPick>>8)%list.size()];
   const float dx = at.x-heroPos.x, dz = at.z-heroPos.z;
-  const float vol = std::clamp(1.f-std::sqrt(dx*dx+dz*dz)/2500.f,0.f,1.f);
+  const float vol = loud*std::clamp(1.f-std::sqrt(dx*dx+dz*dz)/2500.f,0.f,1.f);
   if(vol<=0.02f)
     return;
   try {
@@ -3314,13 +3329,13 @@ void Viewer::playShout(const std::string& voice, const std::string& key, const F
     Sound snd(rd);
     shoutsPlaying.erase(std::remove_if(shoutsPlaying.begin(),shoutsPlaying.end(),
                                        [](const SoundEffect& e){ return e.isFinished(); }),shoutsPlaying.end());
-    if(shoutsPlaying.size()>=4) return;
+    if(shoutsPlaying.size()>=8) return;
     shoutsPlaying.push_back(sound->load(snd));
     shoutsPlaying.back().setVolume(vol);
     shoutsPlaying.back().play();
     }
   catch(const std::exception& e) {
-    if(world->onLog) world->onLog("shout " + f + ": " + e.what());
+    if(world->onLog) world->onLog("sound " + f + ": " + e.what());
     }
   }
 
