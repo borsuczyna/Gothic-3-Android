@@ -718,7 +718,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         // turns to it and bends down; it leaves the world when his hand reaches it
         heroYaw  = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
         takeWhat = focus;
-        if(world->startHeroTake())
+        if(world->startHeroTake(focus.pos.y-heroPos.y))
           takeGrab = world->heroGrabs();
         else
           takeFocused();

@@ -10,7 +10,7 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
-- Fix 81: Animacja podnoszenia: bohater obraca się do przedmiotu i sięga po niego prawą ręką (Reach_Begin / Reach_End, jak w grze; schylanie całym ciałem tylko, gdy ich brak); przedmiot znika w chwili chwytu; w tym czasie stoi w miejscu.
+- Fix 81: Podnoszenie: bohater obraca się do przedmiotu; z ziemi i nisko (poniżej 60 cm) schyla się całym ciałem (Take), wyżej (stoły, półki) sięga prawą ręką (Reach); przedmiot znika w chwili chwytu; w tym czasie stoi w miejscu.
 - Fix 79: Opcja „Przyciski” (małe, średnie, duże, bardzo duże): rozmiar drążka, przycisków, liczników i napisów; domyślnie średnie (mniejsze niż dotąd).
 - Fix 80: Przycisk akcji (dłoń) nad przyciskiem biegu, jak w OpenGothic: podnosi przedmiot przed bohaterem, świeci, gdy jest co wziąć; nad przedmiotem tylko jego nazwa.
 - Fix 77: Ekran ekwipunku: zakładki (wszystko, broń, pancerz, biżuteria, magia, alchemia, pisma, różne), siatka z obrazkami przedmiotów, opis, ilość, wartość w złocie, sakiewka; przycisk „Ekwipunek” w grze.

@@ -353,14 +353,12 @@ void World::loadHeroMotions() {
   a.jump    = add(base+"jump_stand_n_fwd_00_%_00_p0_0.xmot",0,true);
   a.fall    = add(base+"fall_loop_n_fwd_00_%_00_p0_0.xmot",0,false);
   a.land    = add(base+"fall_end_n_fwd_00_%_00_p0_0.xmot",0,true);
-  // taking an item: the reach of the right hand, as the game does (the whole body bends only when it is missing)
-  a.takeBegin = add(base+"reach_begin_n_fwd_00_%_00_p0_0.xmot",0,true);
-  a.takeEnd   = add(base+"reach_end_n_fwd_00_%_00_p0_0.xmot",0,true);
-  if(a.takeBegin<0 || a.takeEnd<0) {
-    a.takeBegin = add(base+"take_begin_n_fwd_00_%_00_p0_0.xmot",0,true);
-    a.takeEnd   = add(base+"take_end_n_fwd_00_%_00_p0_0.xmot",0,true);
-    }
-  // the moments a foot is set down in the gaits (for the steps): where a foot is lowest, once per foot and cycle
+  // taking an item: from the ground and low places bending down, higher (tables, shelves) reaching with the
+  // right hand
+  a.bendBegin  = add(base+"take_begin_n_fwd_00_%_00_p0_0.xmot",0,true);
+  a.bendEnd    = add(base+"take_end_n_fwd_00_%_00_p0_0.xmot",0,true);
+  a.reachBegin = add(base+"reach_begin_n_fwd_00_%_00_p0_0.xmot",0,true);
+  a.reachEnd   = add(base+"reach_end_n_fwd_00_%_00_p0_0.xmot",0,true);  // the moments a foot is set down in the gaits (for the steps): where a foot is lowest, once per foot and cycle
   {
     const int feet[2] = {a.skeleton.find("Hero_Left_Foot_Foot_1"),a.skeleton.find("Hero_Right_Foot_Foot_1")};
     auto gaitOf = [&](int m, int g) {
@@ -398,16 +396,33 @@ void World::loadHeroMotions() {
   heroLog += "hero motions: stand " + has(a.stand) + ", walk " + has(a.walk[0]) + has(a.walk[1]) + has(a.walk[2]) +
              has(a.walk[3]) + ", run " + has(a.run[0]) + has(a.run[1]) + has(a.run[2]) + has(a.run[3]) +
              ", sprint " + has(a.sprint) + ", turn " + has(a.turn[0]) + has(a.turn[1]) + ", jump " + has(a.jump) +
-             ", fall " + has(a.fall) + ", land " + has(a.land) + ", take " + has(a.takeBegin) + has(a.takeEnd) + ", idle " + std::to_string(a.idles.size()) + "\n";
+             ", fall " + has(a.fall) + ", land " + has(a.land) + ", take " + has(a.bendBegin) + has(a.bendEnd) + has(a.reachBegin) + has(a.reachEnd) + ", idle " + std::to_string(a.idles.size()) + "\n";
   if(a.stand<0 && a.walk[0]<0)
     heroAnim.reset();     // nothing to play: the bind pose
   }
 
-bool World::startHeroTake() {
-  if(!heroAnim || heroAnim->takeBegin<0 || heroAnim->takeEnd<0)
+bool World::startHeroTake(float height) {
+  if(!heroAnim)
     return false;
-  if(heroAnim->taking==0)
-    heroAnim->taking = 1;
+  auto& a = *heroAnim;
+  if(a.taking!=0)
+    return true;
+  // the hand of the bending motion goes down to ~30 cm, the reach is at the height of the chest (~1.4 m):
+  // below 60 cm he bends down
+  const bool low   = height<60.f;
+  const bool bend  = a.bendBegin>=0 && a.bendEnd>=0;
+  const bool reach = a.reachBegin>=0 && a.reachEnd>=0;
+  if((low && bend) || (!reach && bend)) {
+    a.takeBegin = a.bendBegin;
+    a.takeEnd   = a.bendEnd;
+    }
+  else if(reach) {
+    a.takeBegin = a.reachBegin;
+    a.takeEnd   = a.reachEnd;
+    }
+  else
+    return false;
+  a.taking = 1;
   return true;
   }
 

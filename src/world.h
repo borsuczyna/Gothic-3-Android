@@ -137,7 +137,8 @@ class World {
     // and skins his meshes into the vertex buffer of this frame in flight.
     void animateHero(float dt, const HeroState& st, uint8_t frame);
     // the hero bends down and takes something: false when the motions are missing (take at once then)
-    bool startHeroTake();
+    // height: of the item above his feet (cm): low ones he bends down for, higher ones he reaches with his hand
+    bool startHeroTake(float height);
     bool heroBusy() const { return heroAnim && heroAnim->taking!=0; }
     // grows by one when his hand reaches the item (the moment it leaves the world)
     uint32_t heroGrabs() const { return heroAnim ? heroAnim->grabs : 0; }
@@ -199,7 +200,9 @@ class World {
       uint32_t                              steps = 0;
       int                                   stepGait = 0;
       float                                 airTime = 0;
-      int                                   takeBegin = -1, takeEnd = -1;
+      int                                   takeBegin = -1, takeEnd = -1;     // the current way of taking
+      int                                   bendBegin = -1, bendEnd = -1;     // down to the ground (whole body)
+      int                                   reachBegin = -1, reachEnd = -1;   // the right hand reaches out
       int                                   taking = 0;      // 1 reaching down, 2 rising with it
       uint32_t                              grabs = 0;
       std::vector<int>                      idles;
