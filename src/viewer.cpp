@@ -769,19 +769,28 @@ void Viewer::paintMenu(Painter& p) {
     }
   if(!menuArtLooked && world!=nullptr) {
     menuArtLooked = true;
-    // the game's own menu pictures (names to be confirmed from the archives): used when present
-    const char* names[4] = {"G3_Menu_Background","G3_Menu_Banner","G3_Menu_Logo","G3_Menu_Frame"};
-    for(int i=0; i<4; ++i)
-      menuArt[i] = world->uiTexture(names[i]);
+    // the title picture of the game's own menu (gui.pak, the upper 1024 x 768 of the texture); the newest
+    // edition first, the older ones when it is missing
+    for(const char* n:{"g3_hud_backgrounds_02.dds","g3_hud_backgrounds_01.dds"})
+      if((menuArt[0] = world->uiTexture(n))!=nullptr)
+        break;
     }
-  // darken the world behind, a banner in the middle
-  p.setBrush(Brush(Color(0.f,0.f,0.f,0.35f)));
-  p.drawRect(0,0,int(W),int(H));
   const float bw = std::min(W*0.34f,H*0.9f), bx = (W-bw)*0.5f;
-  if(menuArt[1]!=nullptr) {
-    p.setBrush(Brush(*menuArt[1]));
-    p.drawRect(int(bx),0,int(bw),int(H*0.92f));
+  if(menuArt[0]!=nullptr) {
+    // fills the screen: 4:3 picture scaled to the width, the top and bottom cut evenly
+    const float ph = W*0.75f;
+    const float cut = std::max(0.f,(ph-H)*0.5f)/ph*768.f;
+    p.setBrush(Brush(*menuArt[0],PaintDevice::NoBlend,ClampMode::ClampToEdge));
+    if(ph>=H)
+      p.drawRect(0.f,0.f,W,H, 0.f,cut,1024.f,768.f-cut);
+    else {
+      const float pw = H/0.75f;
+      p.drawRect((W-pw)*0.5f,0.f,pw,H, 0.f,0.f,1024.f,768.f);
+      }
     } else {
+    // no game picture: darken the world behind, a banner of our own in the middle
+    p.setBrush(Brush(Color(0.f,0.f,0.f,0.35f)));
+    p.drawRect(0,0,int(W),int(H));
     p.setBrush(Brush(Color(0.28f,0.05f,0.04f,0.88f)));
     p.drawRect(int(bx),0,int(bw),int(H*0.86f));
     // pointed lower end of the banner
@@ -793,7 +802,7 @@ void Viewer::paintMenu(Painter& p) {
   if(!fontOk)
     return;
   fontBig.setPixelSize(H*0.085f);
-  fontItem.setPixelSize(H*0.052f);
+  fontItem.setPixelSize(menuArt[0]!=nullptr ? H*0.046f : H*0.052f);
   fontSmall.setPixelSize(H*0.034f);
 
   auto textW = [&](const Font& f, const std::string& s) {
@@ -816,11 +825,12 @@ void Viewer::paintMenu(Painter& p) {
       menuItems.push_back({W*0.5f-std::max(tw,bw*0.6f)*0.5f, y-th*0.8f, std::max(tw,bw*0.6f), th, action});
     };
 
-  if(menuArt[2]==nullptr) {
+  if(menuArt[0]==nullptr) {
     centred(fontBig,"Gothic 3",H*0.17f,gold);
     centred(fontSmall,"Android",H*0.24f,light);
     }
-  float y = H*0.40f, dy = H*0.085f;
+  // with the game's picture the items stand on its banner, below the title
+  float y = menuArt[0]!=nullptr ? H*0.52f : H*0.40f, dy = menuArt[0]!=nullptr ? H*0.068f : H*0.085f;
   switch(screen) {
     case Screen::Main:
       if(started) { item("Kontynuuj",y,ActContinue); y += dy; }
@@ -841,8 +851,8 @@ void Viewer::paintMenu(Painter& p) {
       const char* day[]     = {"1 godz. / min","1 godz. / 2 min","zatrzymana"};
       const char* onoff[]   = {"wyłączony","włączony"};
       const char* look[]    = {"niska","średnia","wysoka","bardzo wysoka"};
-      dy = H*0.075f;
-      y  = H*0.36f;
+      dy = menuArt[0]!=nullptr ? H*0.064f : H*0.075f;
+      y  = menuArt[0]!=nullptr ? H*0.50f : H*0.36f;
       item(std::string("Trawa: ")+grass[settings.grass],y,ActGrass); y += dy;
       item(std::string("Cienie: ")+shadows[settings.shadows],y,ActShadows); y += dy;
       item(std::string("Doba: ")+day[settings.day],y,ActDay); y += dy;
