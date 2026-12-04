@@ -13,6 +13,20 @@
 
 namespace {
 
+// chunk 16 (the info of the file: 8 bytes, then the exporter, the source file and the date, each a u32 length and
+// its text) sometimes declares a size shorter than its texts (G3_Head_Hero_Diego_01: 128 for 152 bytes)
+inline size_t infoChunkEnd(const std::vector<uint8_t>& d, size_t b, size_t declared) {
+  size_t q = b+8;
+  for(int i=0; i<3; ++i) {
+    uint32_t n = 0;
+    if(q+4>d.size()) return b+declared;
+    std::memcpy(&n,d.data()+q,4);
+    if(n>4096 || q+4+n>d.size()) return b+declared;
+    q += 4+n;
+    }
+  return std::max(q,b+declared);
+  }
+
 template<class T> bool get(const std::vector<uint8_t>& d, size_t p, T& v) {
   if(p+sizeof(T)>d.size()) return false;
   std::memcpy(&v,d.data()+p,sizeof(T));
@@ -69,7 +83,7 @@ std::vector<g3::ActorMesh> g3::loadActor(const std::vector<uint8_t>& d) {
       meshes.push_back({b,size});
     if(id==4)
       skins.push_back({b,size});
-    p = b+size;
+    p = id==16 ? infoChunkEnd(d,b,size) : b+size;
     }
   for(size_t mi=0; mi<meshes.size(); ++mi) {
     auto& m = meshes[mi];

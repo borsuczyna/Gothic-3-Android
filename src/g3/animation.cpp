@@ -24,6 +24,20 @@ bool str(const std::vector<uint8_t>& d, size_t& p, size_t end, std::string& s) {
   return true;
   }
 
+// chunk 16 (the info of the file: 8 bytes, then the exporter, the source file and the date, each a u32 length and
+// its text) sometimes declares a size shorter than its texts (G3_Head_Hero_Diego_01: 128 for 152 bytes)
+inline size_t infoChunkEnd(const std::vector<uint8_t>& d, size_t b, size_t declared) {
+  size_t q = b+8;
+  for(int i=0; i<3; ++i) {
+    uint32_t n = 0;
+    if(q+4>d.size()) return b+declared;
+    std::memcpy(&n,d.data()+q,4);
+    if(n>4096 || q+4+n>d.size()) return b+declared;
+    q += 4+n;
+    }
+  return std::max(q,b+declared);
+  }
+
 // walks the chunks (u32 id, u32 size, u32 version) after the 4-character tag and its 2 or 3 version bytes
 template<class F> void chunks(const std::vector<uint8_t>& d, const char* tag, size_t skip, F f) {
   auto it = std::search(d.begin(),d.end(),tag,tag+4);
@@ -36,7 +50,7 @@ template<class F> void chunks(const std::vector<uint8_t>& d, const char* tag, si
     if(id>1000 || size>d.size()-p-12)
       break;
     f(id,ver,p+12,size_t(size));
-    p += 12+size;
+    p = id==16 && std::strncmp(tag,"FXA ",4)==0 ? infoChunkEnd(d,p+12,size) : p+12+size;
     }
   }
 
