@@ -266,7 +266,7 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
           auto md = vfs.read(g3::lowerName(m.material)+".xshmat");
           if(eyes && !md.empty()) {
             auto info = g3::loadMaterial(md);
-            part.cutoff = info.alphaCutoff;
+            part.cutoff = info.alphaCutoff>0 ? 2.f+info.alphaCutoff : 0.f;   // eye openings (mesh.frag)
             if(part.cutoff>0)
               heroLog += "hero material " + m.material + ": cutoff " + std::to_string(part.cutoff) + "\n";
             }
@@ -1179,8 +1179,10 @@ const Tempest::Texture2d* World::actorTexture(const g3::ActorMesh& m, const std:
       if(&o!=&m && !o.material.empty() && g3::lowerName(o.material).ends_with("_b"))
         eyes = true;
     auto md = vfs.read(g3::lowerName(m.material)+".xshmat");
-    if(eyes && !md.empty())
-      cutoff = g3::loadMaterial(md).alphaCutoff;
+    if(eyes && !md.empty()) {
+      const float c = g3::loadMaterial(md).alphaCutoff;
+      cutoff = c>0 ? 2.f+c : 0.f;    // the eye openings of the face: own mode of cutting (mesh.frag)
+      }
     }
   // hair and lashes inside a head (Gorn, Diego, ...): strands on cards, cut out by the alpha of the picture
   {

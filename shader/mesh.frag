@@ -21,7 +21,15 @@ void main() {
   vec4 tex = texture(diffuse, inUV);
   if(inWater > 1.5 && inWater < 2.5)   // terrain transition: the second texture by the weight of the vertex
     tex.rgb = mix(tex.rgb, texture(diffuse2, inUV).rgb, clamp(inBlend, 0.0, 1.0));
-  if(inCutoff > 1.0) {
+  if(inCutoff > 2.0) {
+    // the eye openings of a face (cutoff + 2): the alpha of the full picture (at most one mip level down). Smaller
+    // levels average the light, transparent texels of the openings into the skin around them, and the lift of the
+    // leaves closed the openings with light patches: white eyes from a few metres on
+    float lod = textureQueryLod(diffuse, inUV).x;
+    if(textureLod(diffuse, inUV, min(lod, 1.0)).a < inCutoff - 2.0)
+      discard;
+    }
+  else if(inCutoff > 1.0) {
     // hair, beards, lashes (cutoff + 1): the transparent texels are light, not black, so no lift of the alpha in
     // the distance and no undoing of a black fringe (both turned the lashes into white patches over the eyes)
     if(tex.a < inCutoff - 1.0)

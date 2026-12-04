@@ -7,6 +7,6 @@ layout(location = 1) in vec2  inUV;
 layout(location = 2) in float inCutoff;
 
 void main() {
-  if(inCutoff > 0.0 && texture(diffuse, inUV).a < (inCutoff > 1.0 ? inCutoff - 1.0 : inCutoff))
+  if(inCutoff > 0.0 && texture(diffuse, inUV).a < (inCutoff > 2.0 ? inCutoff - 2.0 : inCutoff > 1.0 ? inCutoff - 1.0 : inCutoff))
     discard;
   }
