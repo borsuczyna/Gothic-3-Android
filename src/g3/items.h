@@ -15,6 +15,9 @@ struct ItemTemplate {
   int32_t     gold     = 0;   // value in gold
   int32_t     amount   = 1;   // how many lie there (gold stacks)
   uint32_t    category = 0;   // gEItemCategory
+  // a map (gCMap_PS): the corners of the world its picture shows, x and z (cm) of the top left and bottom right
+  bool        map      = false;
+  float       mapArea[4] = {};
   };
 // false when the template is not an item
 bool loadItemTemplate(const std::vector<uint8_t>& data, const std::string& fileName, ItemTemplate& out);

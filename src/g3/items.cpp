@@ -29,6 +29,14 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         std::memcpy(&out.amount,pr.data,4);
       else if(pr.name=="Category" && pr.size==6)
         out.category = pr.enumValue();
+      else if((pr.name=="WorldTopLeft" || pr.name=="WorldBottomRight") && pr.type=="bCVector" && pr.size==12) {
+        float v[3];
+        std::memcpy(v,pr.data,12);
+        const int k = pr.name=="WorldTopLeft" ? 0 : 2;
+        out.mapArea[k] = v[0];
+        out.mapArea[k+1] = v[2];
+        out.map = true;
+        }
       }
     });
   if(!item || out.mesh.empty())

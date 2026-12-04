@@ -1423,6 +1423,25 @@ void Viewer::paintQuests(Painter& p, const PageXf& pg) {
   }
   // the map of the world (38,46 - 480,438): g3_hud_maps_03, the map with the signs of the towns
   sprite(p,HudSprite{"g3_hud_maps_03.dds",1,1,510,510},X(40),Y(48),438*S,388*S);
+  {
+    // the hero: an arrow where he stands, pointing where he looks; the corners come from the template of the map,
+    // or those of the game when it is missing
+    float a[4] = {-236416.f,171128.f,121239.f,-186527.f};
+    world->worldMap(a);
+    const float u = (heroPos.x-a[0])/(a[2]-a[0]), v = (heroPos.z-a[1])/(a[3]-a[1]);
+    if(u>0.f && u<1.f && v>0.f && v<1.f) {
+      const float cx = X(40)+u*438*S, cy = Y(48)+v*388*S;
+      const float dx = std::sin(heroYaw), dy = -std::cos(heroYaw);   // +x to the right, +z up
+      auto arrow = [&](float r, Color c) {
+        p.setBrush(Brush(c));
+        p.drawTriangle(cx+dx*r*1.4f,       cy+dy*r*1.4f,       0,0,
+                       cx-dx*r*0.8f+dy*r,  cy-dy*r*0.8f-dx*r,  0,0,
+                       cx-dx*r*0.8f-dy*r,  cy-dy*r*0.8f+dx*r,  0,0);
+        };
+      arrow(9.f*S,Color(0.f,0.f,0.f,0.8f));
+      arrow(6.f*S,Color(0.85f,0.12f,0.08f,1.f));
+      }
+  }
 
   // the tabs (503,44 - 918,88)
   const char* tabKey[3]  = {"HUD_Quest_Running","HUD_Quest_Success","HUD_Quest_Failed"};

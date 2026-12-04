@@ -15,6 +15,7 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 123: Dziennik: strzałka bohatera na mapie świata (miejsce i kierunek patrzenia); rogi świata na mapie z szablonu `It_Map_World` (`gCMap_PS`).
 - Fix 122: Dziennik: mapa świata gry ze znakami miast (`g3_hud_maps_03`) w ramce po lewej.
 - Fix 121: Zadania: wczytywane z plików gry (`*_quest_G3_World_01.quest`: tytuł, rodzaj, cel, nagroda); zaczynają się i kończą rozmowami (komunikaty gry „Nowe zadanie”, „Zadanie wypełnione” z doświadczeniem, „Zadanie nieudane”); zaniesienie wiadomości kończy rozmowa z adresatem (np. Hamlar → Javier), przyniesienie przedmiotów – ich posiadanie. Dziennik na pasku bocznym ekwipunku (pióro): strona zadań gry z zakładkami Bieżące / Udane / Nieudane, listą zadań, zapisem rozmów danego zadania (kto mówił, dzień i godzina rozpoczęcia), dniem i godziną gry z obrazkiem pory dnia, reputacją (jeszcze nie liczoną); mapa świata dojdzie z mapami gry. Stan zadań i dziennik w zapisie gry.
 - Fix 120: Kamera rozmowy jak w Gothic 3: przy kwestii płynnie podjeżdża do twarzy mówiącego (ok. 1,6 m, z jego przodu, nad ramieniem słuchacza) – ruch ust (ok. 1 cm) był niewidoczny z 2,5–3 m; przy wyborach wraca do obu postaci i dalej powoli krąży.

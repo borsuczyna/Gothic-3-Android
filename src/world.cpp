@@ -966,6 +966,10 @@ void World::loadItems() {
     g3::ItemTemplate t;
     if(!g3::loadItemTemplate(data,f,t))
       continue;
+    if(t.map && g3::lowerName(t.name)=="it_map_world" && t.mapArea[0]!=t.mapArea[2] && t.mapArea[1]!=t.mapArea[3]) {
+      std::memcpy(worldMapArea,t.mapArea,sizeof(worldMapArea));
+      hasWorldMap = true;
+      }
     const std::string key = g3::lowerName(t.mesh);
     auto rank = [](const std::string& file) {
       if(file.find("fake")!=std::string::npos)  return 0;
@@ -984,7 +988,16 @@ void World::loadItems() {
     strings.load(data,language);
   if(onLog)
     onLog("items: " + std::to_string(n) + " templates, " + std::to_string(itemsByMesh.size()) + " models, " +
-          std::to_string(strings.size()) + " texts (" + language + ")");
+          std::to_string(strings.size()) + " texts (" + language + ")" +
+          (hasWorldMap ? ", world map " + std::to_string(int(worldMapArea[0])) + "," + std::to_string(int(worldMapArea[1])) +
+                         " - " + std::to_string(int(worldMapArea[2])) + "," + std::to_string(int(worldMapArea[3])) : std::string()));
+  }
+
+bool World::worldMap(float area[4]) const {
+  if(!hasWorldMap)
+    return false;
+  std::memcpy(area,worldMapArea,sizeof(worldMapArea));
+  return true;
   }
 
 std::string World::itemTitle(const g3::ItemTemplate& t) const {
