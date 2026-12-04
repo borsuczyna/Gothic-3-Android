@@ -92,13 +92,13 @@ std::vector<g3::ActorMesh> g3::loadActor(const std::vector<uint8_t>& d) {
           get(d,q,bone); get(d,q+4,w);
           // the four strongest
           int slot = -1;
-          for(int s2=0; s2<4; ++s2)
+          for(int s2=0; s2<Influence::kMax; ++s2)
             if(slot<0 || in.weight[s2]<in.weight[slot]) slot = s2;
           if(w>in.weight[slot]) { in.bone[slot] = bone; in.weight[slot] = w; }
           }
-        for(int s2=0; s2<4; ++s2) sum += in.weight[s2];
+        for(int s2=0; s2<Influence::kMax; ++s2) sum += in.weight[s2];
         if(sum>1e-6f)
-          for(int s2=0; s2<4; ++s2) in.weight[s2] /= sum;
+          for(int s2=0; s2<Influence::kMax; ++s2) in.weight[s2] /= sum;
         else
           in = Influence{};
         orig[v] = in;

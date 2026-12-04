@@ -76,8 +76,9 @@ class Skeleton {
 
 // bone influences of one vertex (skeleton node indices), weights summing to 1
 struct Influence {
-  uint16_t bone[4]   = {0,0,0,0};
-  float    weight[4] = {1,0,0,0};
+  static constexpr int kMax = 8;    // the bodies have up to 17; 4 lost up to a third of the weight at the shoulders
+  uint16_t bone[kMax]   = {};
+  float    weight[kMax] = {1};
   };
 void skin(const std::vector<Vertex>& bind, const std::vector<Influence>& infl, const std::vector<Affine>& m,
           std::vector<Vertex>& out);

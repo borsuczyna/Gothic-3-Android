@@ -1272,7 +1272,7 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
       for(auto in:m.influences) {
         for(auto& b:in.bone) b = b<map.size() ? map[b] : uint16_t(0);
         if(head)
-          for(int k=0; k<4; ++k) headWeight[in.bone[k]] += in.weight[k];
+          for(int k=0; k<g3::Influence::kMax; ++k) headWeight[in.bone[k]] += in.weight[k];
         ch->influences.push_back(in);
         }
       Part part;

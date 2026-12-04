@@ -11,6 +11,7 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 107: Skórowanie: do 8 kości na wierzchołek zamiast 4 – ciała mają ich do 17, a przy 4 grube ciało (`FatSmith`, Hamlar) traciło przy ramionach do 35% wagi i barki odstawały od rąk jak płaty; teraz najwyżej 6% przy 3 wierzchołkach.
 - Fix 106: Włosy, brody i rzęsy z daleka: przezroczyste teksele ich obrazów są jasne, a cieniowanie liści (podbijanie alfy na mniejszych mipmapach, odwracanie czarnej obwódki) zamieniało rzęsy w białe plamy na oczach; teraz osobny tryb wycinania dla kosmyków (próg + 1).
 - Fix 105: Aktorzy z dwiema warstwami UV (np. ciało `G3_Hero_Body_NrdWarrior` Gorna): wierzchołek ma 28 bajtów + 8 na warstwę, a nie stałe 36 – zamiast rozsypanych czarnych odłamków; z kilku obrazów materiału (diffuse, normal, specular) wybierany obraz koloru.
 - Fix 104: Postacie: obraz odmiany twarzy tylko na samej twarzy (siatka `…_Main_01`), nie na oczach i ustach – koniec z białymi oczami; odmiana dobierana po typie i numerze głowy (`Head_Fat_02_S…` dla `G3_Head_Fat_Myrtana_02`, wcześniej trafiała się odmiana głowy Hero); głowy postaci fabularnych (Gorn, Diego, Milten) bez dodatkowych włosów, brody i odmiany; w encjach świata (sysdyn) zakres postaci bez sięgania po części (cudze włosy i brody); pominięta kopia bohatera zapisana wśród encji świata.
