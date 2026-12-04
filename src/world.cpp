@@ -1009,6 +1009,8 @@ void World::loadItems() {
       std::memcpy(worldMapArea,t.mapArea,sizeof(worldMapArea));
       hasWorldMap = true;
       }
+    for(auto& g:t.guids)
+      itemsByGuid.emplace(g,t);
     const std::string key = g3::lowerName(t.mesh);
     auto rank = [](const std::string& file) {
       if(file.find("fake")!=std::string::npos)  return 0;
@@ -1520,6 +1522,10 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
                            k+"_stand_none_2h_p0_attack_hit_n_fwd_"});
     set.stumble[0] = role({pre+"stumblel_hit_n_fwd_"});
     set.stumble[1] = role({pre+"stumbler_hit_n_fwd_"});
+    set.stand2     = role({k+"_stand_none_2h_p0_move_stand_n_fwd_"});
+    set.run2       = role({k+"_stand_none_2h_p0_move_run_n_fwd_"});
+    set.raise2     = role({k+"_stand_none_2h_p0_attack_raise_n_fwd_"});
+    set.hit2       = role({k+"_stand_none_2h_p0_attack_hit_n_fwd_"});
     set.die        = role({k+"_lieknockdown_none_none_p0_die_begin_n_fwd_"});
     set.dead       = role({k+"_lieknockdown_none_none_p0_ambient_loop_n_fwd_",k+"_liedead_none_none_p0_ambient_loop_"});
     }
@@ -1649,6 +1655,13 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
     return nullptr;
     }
   ch->skeleton.finish();
+  ch->handSlot = ch->skeleton.find("Slot_RightHand_Weapon");
+  if(ch->handSlot<0)
+    for(int i=0; size_t(i)<ch->skeleton.size() && ch->handSlot<0; ++i) {
+      const auto nm = g3::lowerName(ch->skeleton.nodeName(i));
+      if(nm.find("slot")!=std::string::npos && nm.find("right")!=std::string::npos && nm.find("hand")!=std::string::npos)
+        ch->handSlot = i;
+      }
   // hair and beard: rigid meshes on the head
   uint16_t headBone = 0;
   {
@@ -1684,7 +1697,7 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
   ch->t    = float(ch->rng%1000)/1000.f;
   ch->wait = 4.f+float(ch->rng%900)/100.f;
   if(onLog)
-    onLog((e.kind.empty() ? "person " : e.kind + " ") + e.name + ": " + (e.kind.empty() ? "head " + (animated ? headAnim : e.head) : e.body) +
+    onLog((e.kind.empty() ? "person " : e.kind + " ") + e.name + ": " + (e.kind.empty() ? "head " + (animated ? headAnim : e.head) : e.body) + (ch->handSlot<0 ? ", no hand slot" : "") +
           (ch->lip ? ", mouth moves" : ", no mouth") +
           (log.empty() ? std::string() : "; " + log));
   return ch;
@@ -1694,6 +1707,37 @@ const World::MotionSet* World::setOf(const NpcChar& c) const {
   for(auto& [k,set]:kindMotions)
     if(&set.list==c.motions) return &set;
   return nullptr;
+  }
+
+// The weapon of a character: the first item of its weapon treasure sets (TS_Weaponry_*) that has a model and damage
+void World::armNpc(Npc& n) {
+  n.armed = true;
+  const std::string me = "_" + g3::lowerName(n.e.name) + ".tple";
+  std::vector<uint8_t> tdata;
+  for(auto& f:vfs.find(me))
+    if(f.ends_with(me)) { tdata = vfs.read(f); break; }
+  if(tdata.empty())
+    return;
+  if(n.level<0) n.level = g3::npcTemplateLevel(tdata);
+  for(auto& ts:g3::npcTemplateTreasure(tdata)) {
+    const std::string lts = g3::lowerName(ts);
+    if(lts.find("weaponry")==std::string::npos)
+      continue;
+    const std::string want = "_" + lts + ".tple";
+    for(auto& f:vfs.find(want)) {
+      if(!f.ends_with(want)) continue;
+      auto d = vfs.read(f);
+      for(auto& g:g3::treasureGuids(d)) {
+        auto it = itemsByGuid.find(g);
+        if(it==itemsByGuid.end() || it->second.mesh.empty() || it->second.damage<=0) continue;
+        n.weapon       = mesh(it->second.mesh);
+        n.weaponDamage = it->second.damage;
+        if(onLog) onLog(n.e.name + ": weapon " + it->second.name + " (" + std::to_string(n.weaponDamage) + ")" +
+                        (n.weapon ? "" : ", no model"));
+        if(n.weapon) return;
+        }
+      }
+    }
   }
 
 void World::placeNpc(Npc& n) {
@@ -1784,14 +1828,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     const MotionSet* fs = c.person ? nullptr : setOf(c);
     if(fs && n.hostile && dt>0) {
       if(n.hpMax<=0) {
-        if(n.level<0) {
-          for(auto& f:vfs.find("_" + g3::lowerName(n.e.name) + ".tple")) {
-            if(!f.ends_with("_" + g3::lowerName(n.e.name) + ".tple")) continue;
-            n.level = g3::npcTemplateLevel(vfs.read(f));
-            break;
-            }
-          if(n.level<0) n.level = n.e.kind=="orc" ? 10 : 5;
-          }
+        if(!n.armed)
+          armNpc(n);
+        if(n.level<0) n.level = n.e.kind=="orc" ? 10 : 5;
         n.hpMax = n.hp = 40.f+12.f*float(n.level);
         }
       auto setMotion = [&](int m) { if(m>=0 && c.cur!=m) { c.cur = m; c.t = 0; } };
@@ -1818,9 +1857,16 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           }
         }
       n.fightT += dt;
+      // with a weapon in the hands: the two-handed motions where the kind has them
+      const bool two = n.weapon!=nullptr && fs->hit2>=0;
+      const int mStand = two && fs->stand2>=0 ? fs->stand2 : 0;
+      const int mRun   = two && fs->run2>=0 ? fs->run2 : fs->run;
+      const int mRaise = two ? fs->raise2 : fs->raise;
+      const int mHit   = two ? fs->hit2 : fs->hit;
       const float runSpeed = n.e.kind=="lurker" ? 220.f : 330.f;
       switch(n.fight) {
         case 0:
+          if(c.cur==0 && n.weapon && mStand!=0) setMotion(mStand);
           if(combatEnabled && d<1400.f && std::fabs(n.pos.y-hero.y)<400.f) n.fight = 1;
           break;
         case 1: case 7: {
@@ -1828,13 +1874,13 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           n.turning = true;
           if(n.fight==7) {
             n.cool -= dt;
-            setMotion(0);
+            setMotion(mStand);
             if(n.cool<=0) n.fight = 1;
             break;
             }
-          if(!combatEnabled || d>3000.f) { n.fight = 0; setMotion(0); break; }
+          if(!combatEnabled || d>3000.f) { n.fight = 0; setMotion(mStand); break; }
           if(d>150.f) {
-            setMotion(fs->run>=0 ? fs->run : 0);
+            setMotion(mRun>=0 ? mRun : mStand);
             const float step = std::min(runSpeed*dt,d-140.f);
             n.pos.x -= dx/d*step;
             n.pos.z -= dz/d*step;
@@ -1845,25 +1891,25 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           else {
             n.fight = 2; n.fightT = 0;
             c.cur = -1;
-            setMotion(fs->raise>=0 ? fs->raise : (fs->hit>=0 ? fs->hit : 0));
-            if(fs->raise<0) { n.fight = 3; n.struck = false; }
+            setMotion(mRaise>=0 ? mRaise : (mHit>=0 ? mHit : mStand));
+            if(mRaise<0) { n.fight = 3; n.struck = false; }
             }
           break;
           }
         case 2:
-          if(c.t>=mdur(c.cur)) { n.fight = 3; n.struck = false; setMotion(fs->hit>=0 ? fs->hit : 0); }
+          if(c.t>=mdur(c.cur)) { n.fight = 3; n.struck = false; setMotion(mHit>=0 ? mHit : mStand); }
           break;
         case 3:
           if(!n.struck && c.t>=mdur(c.cur)*0.45f) {
             n.struck = true;
             const bool parried = heroAnim && heroAnim->parrying;
             if(combatEnabled && d<230.f && !parried)
-              heroDamage += 8.f+float(std::max(1,n.level));
+              heroDamage += 8.f+float(std::max(1,n.level))+float(n.weaponDamage)/10.f;
             }
-          if(c.t>=mdur(c.cur)) { n.fight = 7; n.cool = 0.5f+rnd()*1.0f; setMotion(0); }
+          if(c.t>=mdur(c.cur)) { n.fight = 7; n.cool = 0.5f+rnd()*1.0f; setMotion(mStand); }
           break;
         case 4:
-          if(c.t>=mdur(c.cur)) { n.fight = 1; setMotion(0); }
+          if(c.t>=mdur(c.cur)) { n.fight = 1; setMotion(mStand); }
           break;
         case 5:
           if(fs->die>=0) { if(c.cur!=fs->die) { c.cur = fs->die; c.t = 0; } if(c.t>=mdur(fs->die)) n.fight = 6; }
@@ -1920,6 +1966,15 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         }
       }
     g3::skin(c.bind,c.influences,c.mats,c.out);
+    if(n.weapon && c.handSlot>=0) {
+      const g3::Affine g = c.skeleton.global(c.mats,c.handSlot);
+      Mat4 m;
+      for(int r=0; r<3; ++r)
+        for(int k=0; k<3; ++k)
+          m.m[r*4+k] = g.r[k][r];
+      m.m[12] = g.t[0]; m.m[13] = g.t[1]; m.m[14] = g.t[2];
+      n.weaponLocal = m;
+      }
     auto& fr = c.frames[frame%c.frames.size()];
     fr->vbo.update(c.out);
     c.drawFrame = int(frame%c.frames.size());
@@ -2960,6 +3015,12 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
       in.center = n.model.transformPoint(in.mesh->center);
       in.radius = in.mesh->radius;
       one(in);
+      if(n.weapon && n.ch->handSlot>=0) {
+        Instance w;
+        w.mesh = n.weapon; w.model = n.weaponLocal*n.model;
+        w.center = w.model.transformPoint(n.weapon->center); w.radius = n.weapon->radius;
+        one(w);
+        }
       }
   }
 
@@ -3052,6 +3113,12 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
           in.center = n.model.transformPoint(in.mesh->center);
           in.radius = in.mesh->radius;
           people.push_back(in);
+          if(n.weapon && n.ch->handSlot>=0) {
+            Instance w;
+            w.mesh = n.weapon; w.model = n.weaponLocal*n.model;
+            w.center = w.model.transformPoint(n.weapon->center); w.radius = n.weapon->radius;
+            people.push_back(w);
+            }
           }
       if(!people.empty())
         drawList(people,false);

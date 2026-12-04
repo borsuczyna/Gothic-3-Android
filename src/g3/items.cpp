@@ -12,6 +12,7 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
     return false;
   bool item = false;
   out = ItemTemplate{};
+  out.guids = templateGuids(d,14,std::min<size_t>(end,1200));
   scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
     for(auto& pr:props) {
       uint16_t id = 0;
@@ -160,4 +161,54 @@ int g3::npcTemplateLevel(const std::vector<uint8_t>& d) {
         }
     });
   return level;
+  }
+
+std::vector<std::string> g3::templateGuids(const std::vector<uint8_t>& d, size_t from, size_t to) {
+  std::vector<std::string> out;
+  to = std::min(to,d.size());
+  static const char* hx = "0123456789abcdef";
+  for(size_t q=from; q+20<=to; ++q) {
+    if(d[q]!=0x3E || d[q+1]!=0 || d[q+2]!=0 || d[q+3]!=0)
+      continue;
+    int zero = 0;
+    for(int k=0; k<16; ++k) zero += d[q+4+k]==0 ? 1 : 0;
+    if(zero>4)
+      continue;                 // not a GUID
+    std::string g;
+    for(int k=0; k<16; ++k) { g += hx[d[q+4+k]>>4]; g += hx[d[q+4+k]&15]; }
+    out.push_back(g);
+    q += 19;
+    }
+  return out;
+  }
+
+std::vector<std::string> g3::npcTemplateTreasure(const std::vector<uint8_t>& d) {
+  std::vector<std::string> out;
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return out;
+  scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
+    for(auto& pr:props) {
+      uint16_t id = 0;
+      if(pr.name.rfind("TreasureSet",0)==0 && pr.type=="bCString" && pr.u16(id) && id<S.size() && !S[id].empty())
+        out.push_back(S[id]);
+      }
+    });
+  return out;
+  }
+
+std::vector<std::string> g3::treasureGuids(const std::vector<uint8_t>& d) {
+  std::vector<std::string> out;
+  static const uint8_t pre[7] = {0x17,0,0,0,1,0,1};
+  static const char* hx = "0123456789abcdef";
+  for(size_t q=0; q+7+16<=d.size(); ++q) {
+    if(std::memcmp(d.data()+q,pre,7)!=0)
+      continue;
+    std::string g;
+    for(int k=0; k<16; ++k) { g += hx[d[q+7+k]>>4]; g += hx[d[q+7+k]&15]; }
+    out.push_back(g);
+    q += 22;
+    }
+  return out;
   }

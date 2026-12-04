@@ -16,7 +16,8 @@ struct ItemTemplate {
   int32_t     amount   = 1;   // how many lie there (gold stacks)
   uint32_t    category = 0;   // gEItemCategory
   // a map (gCMap_PS): the corners of the world its picture shows, x and z (cm) of the top left and bottom right
-  int         damage   = 0;     // gCDamage_PS DamageAmount (the largest of its blocks)
+  int         damage   = 0;
+  std::vector<std::string> guids; // GUIDs near the beginning (hex): the template is referred to by one (treasure sets)     // gCDamage_PS DamageAmount (the largest of its blocks)
   bool        map      = false;
   float       mapArea[4] = {};
   };
@@ -37,5 +38,11 @@ class StringTable {
 
 // the level of a character template (gCNPC_PS Level); -1 when it has none
 int npcTemplateLevel(const std::vector<uint8_t>& data);
+// its treasure sets (TreasureSet1..5: TS_Weaponry_Orc_Axe, ...)
+std::vector<std::string> npcTemplateTreasure(const std::vector<uint8_t>& data);
+// the GUIDs after u32 62 (0x3E): the own GUID of a template is among those of its beginning
+std::vector<std::string> templateGuids(const std::vector<uint8_t>& data, size_t from = 0, size_t to = size_t(-1));
+// the items of a treasure set: GUIDs after the bytes 17 00 00 00 01 00 01
+std::vector<std::string> treasureGuids(const std::vector<uint8_t>& data);
 
 }

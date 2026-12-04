@@ -320,6 +320,7 @@ class World {
       float                                 lipT = 0;
       bool                                  speaking = false;
       float                                 talkLeft = 0;   // seconds of its line left: gestures meanwhile
+      int                                   handSlot = -1;  // Slot_RightHand_Weapon
       // its motions: those of the people (npcMotions) or of its kind of creature
       const std::vector<std::unique_ptr<g3::Motion>>* motions = nullptr;
       size_t                                idleEnd = 0;
@@ -344,6 +345,10 @@ class World {
       int                                   fight = 0;
       float                                 fightT = 0, cool = 0;
       bool                                  struck = false;
+      const GpuMesh*                        weapon = nullptr;   // in its right hand (from its treasure sets)
+      int                                   weaponDamage = 0;
+      Mat4                                  weaponLocal;
+      bool                                  armed = false;      // weapon looked for
       };
     std::vector<Npc>                        npcs;
     std::vector<std::unique_ptr<g3::Motion>> npcMotions;   // 0: standing, then idle ones
@@ -417,9 +422,12 @@ class World {
       size_t                                   idleEnd = 0;
       // the motions of fighting (indices into list, -1: none)
       int run = -1, raise = -1, hit = -1, stumble[2] = {-1,-1}, die = -1, dead = -1;
+      int stand2 = -1, run2 = -1, raise2 = -1, hit2 = -1;   // with a two-handed weapon (orcs)
       };
     std::map<std::string,MotionSet>   kindMotions;
     float                             heroDamage = 0;     // taken since the viewer last asked
+    std::unordered_map<std::string,g3::ItemTemplate> itemsByGuid;
+    void                              armNpc(Npc& n);
     int                               killXp = 0;
     bool                              heroStrikeDone = false;
     const MotionSet*                  setOf(const NpcChar& c) const;
