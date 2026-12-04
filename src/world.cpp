@@ -393,13 +393,13 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
       }
     else if(a.cur==a.jump && !done())
       want = a.jump;
-    else if(a.airTime>0.25f)
-      want = pick(a.fall,a.cur);
+    else if(a.airTime>0.6f)
+      want = pick(a.fall,a.cur);   // falling, not the short flight of a jump
     else
       want = a.cur;
     }
   else {
-    const bool landed = a.airTime>0.5f;
+    const bool landed = a.airTime>0.8f;   // a real fall, not a jump
     a.airTime = 0;
     if(st.speed>20.f) {
       // moving: the motion made for his way and speed
@@ -450,7 +450,9 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
 
   // the steps follow the speed: feet do not slide
   const float ms   = a.speed[size_t(a.cur)];
-  const float rate = ms>0 ? std::clamp(st.speed/ms,0.5f,1.6f) : 1.f;
+  float rate = ms>0 ? std::clamp(st.speed/ms,0.5f,1.6f) : 1.f;
+  if(a.cur==a.jump)
+    rate = 0.65f;     // the flight of a jump lasts ~0.55 s: the motion past its crouch fills it
   a.t += dt*rate;
   if(!a.once[size_t(a.cur)] && dur(a.cur)>0)
     a.t = std::fmod(a.t,dur(a.cur));

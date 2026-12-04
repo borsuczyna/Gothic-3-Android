@@ -10,6 +10,8 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 67: Kolizja ze stołami, ławami i skrzyniami: promienie na kilku wysokościach i po bokach postaci oraz sprawdzanie blatu przed bohaterem.
+- Fix 68: Skok: animacja wypełnia cały lot; spadanie i lądowanie tylko przy prawdziwym upadku.
 - Fix 65: Bohater patrzy tam, gdzie kamera: drążek w tył to cofanie się, w bok to krok w bok (animacje chodu i biegu w tył i na boki); stojąc obraca się za kamerą z animacją obrotu.
 - Fix 66: Skok, spadanie i lądowanie z animacjami gry.
 - Fix 63: Bohater ma szkielet i animacje z plików gry: stanie, chód, bieg, sprint (z płynnym przejściem), a po kilku sekundach stania losowe animacje bezczynności; tempo kroków idzie za prędkością.

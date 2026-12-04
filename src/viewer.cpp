@@ -253,15 +253,30 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     const float  step = top*len*dt;
     // walls: rays at the height of the knees and of the chest; only steep surfaces stop the hero (slopes and
     // stairs are walked on), and he slides along them. Surfaces he already stands in (t ~ 0) do not hold him.
+    // Several heights (a table top sits between knees and chest) and the two sides of the body (thin legs of
+    // tables and benches between the rays of the middle)
     auto wall = [&](const Float3& d, Float3& wn) {
-      for(float hgt:{kStepHeight+10.f, 120.f}) {
-        float  t = 0;
+      const Float3 side = Float3{d.z,0,-d.x}*(kRadius*0.7f);
+      for(float hgt:{kStepHeight+10.f, 80.f, 100.f, 130.f, 165.f})
+        for(int k=-1; k<=1; ++k) {
+          float  t = 0;
+          Float3 nn;
+          const Float3 o = heroPos + Float3{0,hgt,0} + side*float(k);
+          if(world->raycast(o,d,step+kRadius,t,&nn) && t>2.f && std::fabs(nn.y)<0.6f) {
+            wn = nn;
+            return true;
+            }
+          }
+      // a flat top (table, crate) at the height of the hips: a ray down just ahead finds it
+      {
+        float t = 0;
         Float3 nn;
-        if(world->raycast(heroPos+Float3{0,hgt,0},d,step+kRadius,t,&nn) && t>2.f && std::fabs(nn.y)<0.6f) {
-          wn = nn;
+        const Float3 ahead = heroPos + d*(step+kRadius) + Float3{0,150.f,0};
+        if(world->raycast(ahead,Float3{0,-1,0},150.f-kStepHeight,t,&nn) && nn.y>0.6f) {
+          wn = d*-1.f;
           return true;
           }
-        }
+      }
       return false;
       };
     Float3 wn;
