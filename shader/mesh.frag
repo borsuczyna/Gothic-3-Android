@@ -21,7 +21,13 @@ void main() {
   vec4 tex = texture(diffuse, inUV);
   if(inWater > 1.5 && inWater < 2.5)   // terrain transition: the second texture by the weight of the vertex
     tex.rgb = mix(tex.rgb, texture(diffuse2, inUV).rgb, clamp(inBlend, 0.0, 1.0));
-  if(inCutoff > 0.0) {
+  if(inCutoff > 1.0) {
+    // hair, beards, lashes (cutoff + 1): the transparent texels are light, not black, so no lift of the alpha in
+    // the distance and no undoing of a black fringe (both turned the lashes into white patches over the eyes)
+    if(tex.a < inCutoff - 1.0)
+      discard;
+    }
+  else if(inCutoff > 0.0) {
     // smaller mip levels average the alpha away: leaves and fences would thin out in the distance
     float lod = textureQueryLod(diffuse, inUV).x;
     // (a mild lift only: too much turns the dark fringes of grass blades into black strokes)

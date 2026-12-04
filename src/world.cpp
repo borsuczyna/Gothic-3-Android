@@ -1109,7 +1109,7 @@ const Tempest::Texture2d* World::actorTexture(const g3::ActorMesh& m, const std:
     const auto ln = g3::lowerName(m.material) + " " + g3::lowerName(m.texture);
     if(ln.find("hair")!=std::string::npos || ln.find("beard")!=std::string::npos ||
        ln.find("eyelash")!=std::string::npos)
-      cutoff = 0.5f;
+      cutoff = 1.5f;     // 1 + the threshold: strands (mesh.frag)
   }
   if(tex==&white)
     for(std::string mn:{g3::lowerName(m.material)+".xshmat",g3::lowerName(m.texture)+"_a.xshmat",
@@ -1242,7 +1242,7 @@ void World::addHeadPart(NpcChar& ch, const std::string& name, uint16_t headBone,
     auto md = vfs.read(g3::lowerName(sm.material));
     if(!md.empty()) info = g3::loadMaterial(md);
     part.tex    = colourTex!=nullptr ? colourTex : texture(info.diffuse);
-    part.cutoff = info.alphaCutoff>0 ? info.alphaCutoff : 0.5f;   // strands: cards cut out by the alpha
+    part.cutoff = 1.f + (info.alphaCutoff>0 ? info.alphaCutoff : 0.5f);   // strands: cut out by the alpha (mesh.frag)
     parts.push_back(part);
     }
   if(onLog)
