@@ -219,6 +219,9 @@ class World {
       bool                                  inHand = false;   // the weapon in the right hand (else on the back)
       int                                   handSlot = -1, backSlot = -1;   // skeleton nodes of the slots
       Mat4                                  weaponLocal;      // the weapon in the model space of the hero
+      bool                                  takeMirror = false;  // taking with the left hand (the right holds the weapon)
+      std::vector<int>                      mirrorOf;         // per node: its node of the other side (Left <-> Right)
+      std::vector<g3::Affine>               mats2;
       std::vector<char>                     once;         // per motion: played once, not looped
       std::vector<std::vector<float>>       contacts;     // per motion: times a foot is set down (gaits)
       std::vector<int>                      gait;         // per motion: -1, or 0 walk, 1 run, 2 sprint

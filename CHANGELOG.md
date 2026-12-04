@@ -11,6 +11,7 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 95: Z bronią w prawej dłoni bohater podnosi przedmioty lewą ręką: ruch sięgania i schylania odbity lustrzanie (cała poza, pary kości Left/Right), płynne przejścia; miecz zostaje w dłoni.
 - Fix 93: Broń jednoręczna: „Załóż” / „Zdejmij” w ekwipunku; miecz wisi na plecach (Slot_MeleeBack…), przycisk broni dobywa go i chowa animacjami gry (HoldRight_Begin/End), dłoń chwyta rękojeść w chwili wyliczonej z animacji; z mieczem w dłoni bohater chodzi, biega, skacze i stoi animacjami z bronią (Hero_Stand_None_1H). Zapisywane w grze.
 - Fix 94: Nowa gra zaczyna z prostym mieczem w ekwipunku (do czasu odtworzenia początku fabuły).
 - Fix 90: Zapis i wczytywanie gry: 5 miejsc (pauza: „Zapisz grę”, „Wczytaj grę”; menu główne: „Wczytaj grę”). Zapisuje położenie bohatera i kamery, godzinę, złoto, ekwipunek, pasek szybkiego wyboru i przedmioty zabrane ze świata (nie wracają po wczytaniu). Plik zapisywany w całości albo wcale; opis miejsca: data, godzina w grze, złoto.

@@ -502,6 +502,8 @@ bool World::startHeroTake(float height) {
     }
   else
     return false;
+  // the weapon in the right hand: he takes it with the left one (the motion mirrored)
+  a.takeMirror = a.stance==1 || a.inHand;
   a.taking = 1;
   return true;
   }
@@ -654,7 +656,56 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   a.fade = std::min(1.f,a.fade+dt/0.2f);
 
   const float tc = std::min(a.t,dur(a.cur));
-  if(a.prev>=0 && a.fade<1.f)
+  // taking with the left hand: the motion of the right hand mirrored (whole pose: M' = S * M(other side) * S,
+  // S the mirror across the middle plane x = 0 of the body)
+  auto isTake  = [&](int m) { return m>=0 && (m==a.bendBegin || m==a.bendEnd || m==a.reachBegin || m==a.reachEnd); };
+  const bool mirCur  = a.takeMirror && isTake(a.cur);
+  const bool mirPrev = a.takeMirror && isTake(a.prev);
+  auto mirror = [&](std::vector<g3::Affine>& m) {
+    if(a.mirrorOf.size()!=m.size()) {
+      // the pairs of nodes: names with Left and Right exchanged
+      a.mirrorOf.assign(m.size(),-1);
+      for(size_t i=0; i<m.size(); ++i) {
+        std::string n = a.skeleton.nodeName(int(i));
+        auto swap = [&](const char* x, const char* y) {
+          auto p = n.find(x);
+          if(p!=std::string::npos) { n.replace(p,std::strlen(x),y); return true; }
+          return false;
+          };
+        if(!swap("_Left_","_Right_") && !swap("_Right_","_Left_") && !swap("LeftHand","RightHand"))
+          swap("RightHand","LeftHand");
+        const int k = a.skeleton.find(n);
+        a.mirrorOf[i] = k>=0 ? k : int(i);
+        }
+      }
+    std::vector<g3::Affine> src = m;
+    for(size_t i=0; i<m.size(); ++i) {
+      const g3::Affine& o = src[size_t(a.mirrorOf[i])];
+      g3::Affine& r = m[i];
+      r = o;
+      r.r[0][1] = -o.r[0][1]; r.r[0][2] = -o.r[0][2];
+      r.r[1][0] = -o.r[1][0]; r.r[2][0] = -o.r[2][0];
+      r.t[0]    = -o.t[0];
+      }
+    };
+  if(mirCur || mirPrev) {
+    // each pose on its own, mirrored where needed; the fade between them on the matrices
+    a.skeleton.pose(a.bound[size_t(a.cur)],tc,nullptr,0,0,a.mats);
+    if(mirCur) mirror(a.mats);
+    if(a.prev>=0 && a.fade<1.f) {
+      a.skeleton.pose(a.bound[size_t(a.prev)],a.tPrev,nullptr,0,0,a.mats2);
+      if(mirPrev) mirror(a.mats2);
+      const float k = 1.f-a.fade;
+      for(size_t i=0; i<a.mats.size() && i<a.mats2.size(); ++i) {
+        for(int r=0; r<3; ++r) {
+          for(int c=0; c<3; ++c)
+            a.mats[i].r[r][c] += (a.mats2[i].r[r][c]-a.mats[i].r[r][c])*k;
+          a.mats[i].t[r] += (a.mats2[i].t[r]-a.mats[i].t[r])*k;
+          }
+        }
+      }
+    }
+  else if(a.prev>=0 && a.fade<1.f)
     a.skeleton.pose(a.bound[size_t(a.cur)],tc,&a.bound[size_t(a.prev)],a.tPrev,1.f-a.fade,a.mats);
   else
     a.skeleton.pose(a.bound[size_t(a.cur)],tc,nullptr,0,0,a.mats);
