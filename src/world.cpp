@@ -568,8 +568,9 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     else if(a.attack==2) {
       if(a.cur!=hit) { want = hit; restart = true; }
       else if(done()) {
+        // the next blow when asked for; else back into the stance. (The game's Recover_L begins on the left
+        // side, where none of these blows ends: played after them it jumped, so the stance is faded to)
         if(a.queued) { a.queued = false; ++a.combo; a.attack = 1; want = a.cur; }
-        else if(a.atkRecover>=0) { a.attack = 3; want = a.atkRecover; restart = true; }
         else { a.attack = 0; a.combo = 0; want = a.stand; }
         }
       else {
@@ -735,7 +736,16 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     }
   // the phases of a blow and of the parade follow each other directly (each begins where the last ended);
   // other changes fade
-  const float fadeTime = (combat(a.cur) && combat(a.prev)) ? 0.08f : (combat(a.cur) ? 0.12f : 0.2f);
+  // raise -> blow continue each other (short); a blow -> the next raise or back to the stance: longer, the
+  // sword comes round
+  auto isHit = [&](int m) { for(int k=0; k<3; ++k) if(m>=0 && m==a.atkHit[k]) return true; return false; };
+  float fadeTime = 0.2f;
+  if(combat(a.cur) && combat(a.prev))
+    fadeTime = isHit(a.prev) ? 0.18f : 0.06f;
+  else if(combat(a.cur))
+    fadeTime = 0.12f;
+  else if(isHit(a.prev))
+    fadeTime = 0.4f;
   a.fade = std::min(1.f,a.fade+dt/fadeTime);
 
   const float tc = std::min(a.t,dur(a.cur));

@@ -11,6 +11,7 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 100: Po ciosie bez dalszej kombinacji bohater płynnie wraca do postawy (0,4 s) zamiast animacji Recover_L, która zaczyna się po lewej stronie, gdzie żaden z ciosów się nie kończy (stąd urwany, dziwny koniec); między ciosami kombinacji przejście 0,18 s.
 - Fix 97: Ciosy wyraźniejsze i cięższe: fazy (zamach, uderzenie, powrót, blok) przechodzą jedna w drugą krótko (0,08 s), grane w tempie 0,8 kluczy; kolejny cios kombinacji przerywa powrót dopiero po jego 40%.
 - Fix 98: Ekran wczytywania przy nowej grze i wczytaniu zapisu: obraz z gry (slajd z gui.pak) na cały ekran i czerwony pasek postępu; świat wczytuje się za nim (zamiast zatrzymanej klatki). Start aplikacji od razu do menu, świat dociąga się za nim.
 - Fix 99: Paski życia, wytrzymałości i many u góry ekranu (do przesunięcia zębatką). Sprint zużywa wytrzymałość (przy zerze się kończy), cios kosztuje 8, odpoczynek ją odnawia; stan pasków w zapisie gry.
