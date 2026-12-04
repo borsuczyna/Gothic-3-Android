@@ -450,7 +450,8 @@ void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
 void Viewer::render() {
   try {
     const uint64_t now = Application::tickCount();
-    const float    dt  = std::clamp(float(now-lastTick)/1000.f,0.f,0.1f);
+    // the fast-forward button: the whole game runs 3 times faster (movement, motions, the day), sounds as they are
+    const float    dt  = std::clamp(float(now-lastTick)/1000.f,0.f,0.1f)*(fastTime && screen==Screen::Game ? 3.f : 1.f);
     lastTick = now;
     if(screen==Screen::Game)
       tick(dt);
@@ -459,13 +460,10 @@ void Viewer::render() {
     clock += dt;
     updateMusic();
     updateSounds(screen==Screen::Game ? dt : 0.f);
-    // one hour of the game per real minute; the clock button runs it 60 times faster while held
-    bool fast = false;
-    for(auto& t:touches) fast |= (t.active && t.button==BtnTime);
-    fast |= fastTime;
+    // one hour of the game per real minute (faster with the whole game when fast-forwarded)
     const float rate = settings.day==0 ? 1.f/60.f : (settings.day==1 ? 1.f/120.f : 0.f);
     if(screen==Screen::Game || screen==Screen::Main)
-      hour = std::fmod(hour + dt*(fast ? 1.f : rate), 24.f);
+      hour = std::fmod(hour + dt*rate, 24.f);
     ++fpsFrames;
     fpsTime += dt;
     if(fpsTime>=0.5f) {
@@ -720,7 +718,7 @@ void Viewer::drawControls(Encoder<CommandBuffer>& enc) {
     const bool on = pressed || (b==BtnRun && runToggle) || (b==BtnMode && !walk) || (b==BtnAction && focus.valid) ||
                     (b==BtnSprint && sprintOn) || (b==BtnTime && fastTime) || (editLayout && b==editSel);
     // the camera mode keeps its own symbol; the others get their picture over the ring (paintHud)
-    const int kind = b==BtnMode ? 4 : (b==BtnTime ? 5 : 8);
+    const int kind = b==BtnMode ? 4 : 8;
     item(p.x,p.y,p.z,kind,on,b==BtnAction && !focus.valid ? 0.4f : 0.9f);
     }
   // frames per second, top left, and the hour
@@ -795,7 +793,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       for(auto& tt:touches) tt = Touch{};
       return;
       } else if(t.button==BtnTime) {
-      fastTime = !fastTime;   // the time runs fast until tapped again (see render)
+      fastTime = !fastTime;   // the game runs 3 times faster until tapped again (see render)
       } else if(t.button==BtnAction) {
       if(walk && focus.valid && !world->heroBusy()) {
         // turns to it and bends down; it leaves the world when his hand reaches it
@@ -1543,7 +1541,7 @@ void Viewer::paintHud(Painter& p) {
     }
   // the pictures of the buttons over their rings (drawControls), the gold under the bag
   for(int b=0; b<BtnCount; ++b) {
-    static const char* names[BtnCount] = {"jump","walk",nullptr,nullptr,"pause","interact","sprint","inventory",
+    static const char* names[BtnCount] = {"jump","walk",nullptr,"fast_forward","pause","interact","sprint","inventory",
                                           "settings"};
     if(names[b]==nullptr || !buttonShown(b))
       continue;

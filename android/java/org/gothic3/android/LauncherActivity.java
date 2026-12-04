@@ -2,7 +2,6 @@ package org.gothic3.android;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.NativeActivity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -159,7 +158,7 @@ public final class LauncherActivity extends Activity {
     private void onPrimary() {
         if (!hasAccess()) { requestAccess(); return; }
         if (currentData() == null) { showPicker(startFolder()); return; }
-        startActivity(new Intent(this, NativeActivity.class));
+        startActivity(new Intent(this, GameActivity.class));
     }
 
     private void showMenu(View anchor) {

@@ -20,7 +20,7 @@
             </intent-filter>
         </activity>
         <!-- The engine; a process of its own, so that it can be started again after it was closed -->
-        <activity android:name="android.app.NativeActivity" android:exported="false" android:process=":game"
+        <activity android:name="org.gothic3.android.GameActivity" android:exported="false" android:process=":game"
             android:screenOrientation="userLandscape"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode">
             <meta-data android:name="android.app.lib_name" android:value="gothic3" />
