@@ -579,7 +579,9 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
         }
       }
     else {
-      if(a.queued) { a.queued = false; ++a.combo; a.attack = 1; want = a.cur; }   // the recovery cut short
+      if(a.queued && a.cur==a.atkRecover && a.t>=dur(a.cur)*0.4f) {
+        a.queued = false; ++a.combo; a.attack = 1; want = a.cur;     // the recovery cut short, past its start
+        }
       else if(a.cur!=a.atkRecover) { want = a.atkRecover; restart = true; }
       else if(done()) { a.attack = 0; a.combo = 0; want = a.stand; }
       else want = a.cur;
@@ -703,9 +705,16 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
 
   // the steps follow the speed: feet do not slide
   const float ms   = a.speed[size_t(a.cur)];
+  auto combat = [&](int m) {
+    if(m<0) return false;
+    for(int k=0; k<3; ++k) if(m==a.atkRaise[k] || m==a.atkHit[k]) return true;
+    return m==a.atkRecover || m==a.paradeBegin || m==a.paradeStand || m==a.paradeEnd;
+    };
   float rate = ms>0 ? std::clamp(st.speed/ms,0.5f,1.6f) : 1.f;
   if(a.cur==a.jump)
     rate = 0.65f;     // the flight of a jump lasts ~0.55 s: the motion past its crouch fills it
+  if(combat(a.cur))
+    rate = 0.8f;      // the blows a little slower than their keys: as heavy as in the game
   const float tOld = a.t;
   a.t += dt*rate;
   for(float c:a.contacts[size_t(a.cur)]) {
@@ -726,12 +735,7 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     }
   // the phases of a blow and of the parade follow each other directly (each begins where the last ended);
   // other changes fade
-  auto combat = [&](int m) {
-    if(m<0) return false;
-    for(int k=0; k<3; ++k) if(m==a.atkRaise[k] || m==a.atkHit[k]) return true;
-    return m==a.atkRecover || m==a.paradeBegin || m==a.paradeStand || m==a.paradeEnd;
-    };
-  const float fadeTime = (combat(a.cur) && combat(a.prev)) ? 0.04f : (combat(a.cur) ? 0.1f : 0.2f);
+  const float fadeTime = (combat(a.cur) && combat(a.prev)) ? 0.08f : (combat(a.cur) ? 0.12f : 0.2f);
   a.fade = std::min(1.f,a.fade+dt/fadeTime);
 
   const float tc = std::min(a.t,dur(a.cur));

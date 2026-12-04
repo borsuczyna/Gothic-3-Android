@@ -11,8 +11,8 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
-- Fix 97: Fazy ciosu (zamach, uderzenie, powrót) i bloku przechodzą jedna w drugą prawie bez przenikania (0,04 s), wejście w walkę 0,1 s – ciosy wyraźniejsze, jak w grze.
-- Fix 98: Ekran wczytywania: obraz z gry (slajd z gui.pak) w ramce na tle menu i czerwony pasek postępu; świat wczytuje się za nim przy starcie, nowej grze i wczytaniu zapisu (zamiast zatrzymanej klatki).
+- Fix 97: Ciosy wyraźniejsze i cięższe: fazy (zamach, uderzenie, powrót, blok) przechodzą jedna w drugą krótko (0,08 s), grane w tempie 0,8 kluczy; kolejny cios kombinacji przerywa powrót dopiero po jego 40%.
+- Fix 98: Ekran wczytywania przy nowej grze i wczytaniu zapisu: obraz z gry (slajd z gui.pak) na cały ekran i czerwony pasek postępu; świat wczytuje się za nim (zamiast zatrzymanej klatki). Start aplikacji od razu do menu, świat dociąga się za nim.
 - Fix 99: Paski życia, wytrzymałości i many u góry ekranu (do przesunięcia zębatką). Sprint zużywa wytrzymałość (przy zerze się kończy), cios kosztuje 8, odpoczynek ją odnawia; stan pasków w zapisie gry.
 - Fix 96: Walka mieczem: przycisk ataku (cios z animacjami gry: zamach, uderzenie z krokiem do przodu o długość z nazwy animacji, powrót; kolejne dotknięcie w trakcie – następny cios kombinacji: z przodu, z lewej, z prawej); gdy miecz jest na plecach, pierwszy dotyk go dobywa. Przycisk parowania: wejście w blok (Parade_Begin), trzymanie pozy, dopóki przycisk jest wciśnięty, i wyjście z bloku (animacje gry; pozy z jednym kluczem są teraz przyjmowane). Ikony z projektu borsuczyna.
 - Fix 95: Z bronią w prawej dłoni bohater podnosi przedmioty lewą ręką: ruch sięgania i schylania odbity lustrzanie (cała poza, pary kości Left/Right), płynne przejścia; miecz zostaje w dłoni.

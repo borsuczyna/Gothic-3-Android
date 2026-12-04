@@ -46,8 +46,7 @@ Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw
   heroYaw   = startYaw;
   startPos  = start;
   startYaw0 = startYaw;
-  if(world!=nullptr)
-    startLoading(Vec3(start.x,start.y,start.z),Screen::Main);
+  // the start goes straight to the menu: the world loads behind it, cell by cell
   // text of the menus: a serif font of the system (Android), else one of the desktop
   for(const char* f:{"/system/fonts/NotoSerif-Bold.ttf","/system/fonts/NotoSerif-Regular.ttf",
                      "/system/fonts/Roboto-Regular.ttf","/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
@@ -1652,36 +1651,24 @@ void Viewer::paintLoading(Painter& p) {
   const float W = float(w()), H = float(h());
   const float real = world!=nullptr ? 1.f-float(world->pendingCells(loadAt))/float(loadTotal) : 1.f;
   loadShown = std::min(real,loadShown+0.04f);
-  // the title picture behind, darkened; in the middle a picture of the game (gui.pak, slides), the bar below
+  // a picture of the game (gui.pak, slides) over the whole screen, the bar low in the middle
   p.setBrush(Brush(Color(0,0,0,1)));
   p.drawRect(0,0,int(W),int(H));
-  if(menuArt[0]==nullptr && world!=nullptr)
-    for(const char* n:{"g3_hud_backgrounds_02.dds","g3_hud_backgrounds_01.dds"})
-      if((menuArt[0] = world->uiTexture(n))!=nullptr)
-        break;
-  if(menuArt[0]!=nullptr) {
-    const float pw = std::min(W,H/0.75f), ph = pw*0.75f;
-    p.setBrush(Brush(*menuArt[0],Color(0.35f,0.33f,0.32f,1.f),PaintDevice::NoBlend,ClampMode::ClampToEdge));
-    p.drawRect((W-pw)*0.5f,(H-ph)*0.5f,pw,ph, 0.f,0.f,1024.f,768.f);
-    }
   const Texture2d* slide = nullptr;
   if(world!=nullptr) {
     char n[48];
     std::snprintf(n,sizeof(n),"g3_hud_slides_%02d.dds",loadSlide);
     slide = world->uiTexture(n);
     }
-  const float sw = std::min(W*0.5f,H*0.6f/0.75f), sh = sw*0.75f;
-  const float sx = (W-sw)*0.5f, sy = H*0.12f;
   if(slide!=nullptr) {
-    p.setBrush(Brush(Color(0.55f,0.44f,0.28f,1.f)));
-    p.drawRect(int(sx-3),int(sy-3),int(sw+6),int(sh+6));
+    // the 4:3 picture fills the screen: cut at the top and the bottom
+    const float vis = std::min(768.f,1024.f*H/W), cut = (768.f-vis)*0.5f;
     p.setBrush(Brush(*slide,PaintDevice::NoBlend,ClampMode::ClampToEdge));
-    p.drawRect(sx,sy,sw,sh, 0.f,0.f,1024.f,768.f);
+    p.drawRect(0.f,0.f,W,H, 0.f,cut,1024.f,768.f-cut);
     }
-  // the bar
-  const float bw = sw, bh = H*0.03f, bx = sx, by = sy+sh+H*0.07f;
-  p.setBrush(Brush(Color(0.08f,0.05f,0.04f,0.9f)));
-  p.drawRect(int(bx-2),int(by-2),int(bw+4),int(bh+4));
+  const float bw = W*0.5f, bh = H*0.022f, bx = (W-bw)*0.5f, by = H*0.9f;
+  p.setBrush(Brush(Color(0.f,0.f,0.f,0.7f)));
+  p.drawRect(int(bx-3),int(by-3),int(bw+6),int(bh+6));
   p.setBrush(Brush(Color(0.62f,0.08f,0.05f,1.f)));
   p.drawRect(int(bx),int(by),int(bw*std::clamp(loadShown,0.f,1.f)),int(bh));
   p.setBrush(Brush(Color(0.85f,0.25f,0.15f,0.6f)));
