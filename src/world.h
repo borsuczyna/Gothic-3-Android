@@ -144,7 +144,13 @@ class World {
     // the hero bends down and takes something: false when the motions are missing (take at once then)
     // height: of the item above his feet (cm): low ones he bends down for, higher ones he reaches with his hand
     bool startHeroTake(float height);
-    bool heroBusy() const { return heroAnim && (heroAnim->taking!=0 || heroAnim->drawing!=0); }
+    bool heroBusy() const { return heroAnim && (heroAnim->taking!=0 || heroAnim->drawing!=0 || heroAnim->attack!=0 ||
+                                                heroAnim->parrying); }
+    // fighting with the weapon drawn: a blow (tapped again during it: the next one of the combo), the parade
+    // while held; the step of a blow forward (cm/s, the viewer moves him)
+    bool  heroAttack();
+    void  heroParry(bool held);
+    float heroLunge() const { return heroAnim ? heroAnim->lunge : 0.f; }
     // the weapon of the hero (an .xcmsh; empty: none): on his back, drawn into the right hand
     void setHeroWeapon(const std::string& mesh);
     bool heroHasWeapon() const { return heroWeapon!=nullptr; }
@@ -222,6 +228,14 @@ class World {
       bool                                  takeMirror = false;  // taking with the left hand (the right holds the weapon)
       std::vector<int>                      mirrorOf;         // per node: its node of the other side (Left <-> Right)
       std::vector<g3::Affine>               mats2;
+      int                                   atkRaise[3] = {-1,-1,-1}, atkHit[3] = {-1,-1,-1};  // fwd, left, right
+      float                                 atkDist[3]  = {0,0,0};    // how far a blow steps forward (cm)
+      int                                   atkRecover = -1, paradeBegin = -1, paradeStand = -1;
+      int                                   attack = 0;      // 1 raising, 2 striking, 3 recovering
+      int                                   combo  = 0;
+      bool                                  queued = false;  // the next blow was asked for
+      bool                                  parryHeld = false, parrying = false;
+      float                                 lunge  = 0;
       std::vector<char>                     once;         // per motion: played once, not looped
       std::vector<std::vector<float>>       contacts;     // per motion: times a foot is set down (gaits)
       std::vector<int>                      gait;         // per motion: -1, or 0 walk, 1 run, 2 sprint

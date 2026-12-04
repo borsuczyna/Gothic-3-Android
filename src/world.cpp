@@ -386,6 +386,27 @@ void World::loadHeroMotions() {
     for(int d=0; d<4; ++d) { fill(s1.walk[d],s0.walk[d]); fill(s1.run[d],s0.run[d]); }
     for(int d=0; d<2; ++d) fill(s1.turn[d],s0.turn[d]);
   }
+  // fighting: the blows of the combo (forward, from the left, from the right), recovering, the parade.
+  // The number after _P<phase>_ in the names of the blows is how far the blow steps forward (cm).
+  {
+    const char* sides[3] = {"fwd","left","right"};
+    for(int k=0; k<3; ++k) {
+      a.atkRaise[k] = motion(sword+"attack_raise_n_"+sides[k]+"_",true);
+      const std::string hp = sword+"attack_hit_n_"+sides[k]+"_";
+      for(auto& f:vfs.find(hp))
+        if(f.starts_with(hp) && f.ends_with(".xmot")) {
+          a.atkHit[k] = add(f,0,true);
+          static const std::regex dist(R"(_p\d_(\d+))");
+          std::smatch m;
+          if(std::regex_search(f,m,dist))
+            a.atkDist[k] = float(std::stoi(m[1].str()));
+          break;
+          }
+      }
+    a.atkRecover  = motion(sword+"attack_recover_n_fwd_",true);
+    a.paradeBegin = motion("hero_parade_none_1h_p0_stand_begin_n_fwd_",true);
+    a.paradeStand = motion("hero_parade_none_1h_p0_move_stand_n_fwd_",false);
+  }
   a.drawBegin = motion(sword+"holdright_begin_n_fwd_",true);
   a.drawEnd   = motion(sword+"holdright_end_n_fwd_",true);
   // taking an item: from the ground and low places bending down, higher (tables, shelves) reaching with the
@@ -466,7 +487,10 @@ void World::loadHeroMotions() {
                ", idle " + std::to_string(set.idles.size()) + "\n";
     }
   heroLog += "hero motions: take " + has(a.bendBegin) + has(a.bendEnd) + has(a.reachBegin) + has(a.reachEnd) +
-             ", draw " + has(a.drawBegin) + has(a.drawEnd) + "\n";
+             ", draw " + has(a.drawBegin) + has(a.drawEnd) + ", blows " + has(a.atkRaise[0]) + has(a.atkHit[0]) +
+             has(a.atkRaise[1]) + has(a.atkHit[1]) + has(a.atkRaise[2]) + has(a.atkHit[2]) + has(a.atkRecover) +
+             " (" + std::to_string(int(a.atkDist[0])) + "/" + std::to_string(int(a.atkDist[1])) + "/" +
+             std::to_string(int(a.atkDist[2])) + " cm), parade " + has(a.paradeBegin) + has(a.paradeStand) + "\n";
   useSet(a,0);
   if(a.stand<0 && a.walk[0]<0)
     heroAnim.reset();     // nothing to play: the bind pose
@@ -526,7 +550,45 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
 
   int  want    = -1;
   bool restart = false;
-  if(a.drawing!=0) {
+  a.lunge = 0;
+  if(a.attack!=0 && a.stance==1 && !st.air) {
+    // a blow: raise, strike (stepping forward), then the next blow of the combo when asked for, else recover
+    const int k = a.combo%3;
+    const int raise = a.atkRaise[k]>=0 ? a.atkRaise[k] : a.atkRaise[0];
+    const int hit   = a.atkHit[k]>=0 ? a.atkHit[k] : a.atkHit[0];
+    if(a.attack==1) {
+      if(a.cur!=raise || raise<0) { want = raise>=0 ? raise : hit; restart = true; if(raise<0) a.attack = 2; }
+      else if(done()) { a.attack = 2; want = hit; restart = true; }
+      else want = a.cur;
+      }
+    else if(a.attack==2) {
+      if(a.cur!=hit) { want = hit; restart = true; }
+      else if(done()) {
+        if(a.queued) { a.queued = false; ++a.combo; a.attack = 1; want = a.cur; }
+        else if(a.atkRecover>=0) { a.attack = 3; want = a.atkRecover; restart = true; }
+        else { a.attack = 0; a.combo = 0; want = a.stand; }
+        }
+      else {
+        want = a.cur;
+        const float d = dur(hit);
+        a.lunge = d>0 ? a.atkDist[a.atkHit[k]>=0 ? k : 0]/d : 0.f;
+        }
+      }
+    else {
+      if(a.queued) { a.queued = false; ++a.combo; a.attack = 1; want = a.cur; }   // the recovery cut short
+      else if(a.cur!=a.atkRecover) { want = a.atkRecover; restart = true; }
+      else if(done()) { a.attack = 0; a.combo = 0; want = a.stand; }
+      else want = a.cur;
+      }
+    }
+  else if(a.stance==1 && a.attack==0 && (a.parryHeld || a.parrying) && !st.air && a.paradeStand>=0) {
+    // the parade: raise the weapon, hold it while the button is held
+    if(!a.parryHeld) { a.parrying = false; want = a.stand; }
+    else if(!a.parrying) { a.parrying = true; want = a.paradeBegin>=0 ? a.paradeBegin : a.paradeStand; restart = true; }
+    else if(a.cur==a.paradeBegin && !done()) want = a.cur;
+    else want = a.paradeStand;
+    }
+  else if(a.drawing!=0) {
     // drawing the weapon from the back or putting it away: the hand takes the hilt at its moment
     const int m = a.drawing==1 ? a.drawBegin : a.drawEnd;
     if(a.cur!=m) {
@@ -948,6 +1010,21 @@ const g3::ItemTemplate* World::itemByName(const std::string& name) const {
   return nullptr;
   }
 
+bool World::heroAttack() {
+  if(!heroAnim || heroAnim->stance!=1 || heroAnim->atkHit[0]<0 || heroAnim->drawing!=0 || heroAnim->taking!=0)
+    return false;
+  auto& a = *heroAnim;
+  a.parrying = false;
+  if(a.attack==0) { a.attack = 1; a.combo = 0; a.queued = false; }
+  else            a.queued = true;     // the next blow follows this one
+  return true;
+  }
+
+void World::heroParry(bool held) {
+  if(heroAnim)
+    heroAnim->parryHeld = held && heroAnim->stance==1;
+  }
+
 void World::setHeroWeapon(const std::string& meshName) {
   heroWeapon = meshName.empty() ? nullptr : mesh(meshName);
   if(heroWeapon==nullptr && heroAnim) {
@@ -955,6 +1032,8 @@ void World::setHeroWeapon(const std::string& meshName) {
     useSet(*heroAnim,0);
     heroAnim->inHand  = false;
     heroAnim->drawing = 0;
+    heroAnim->attack  = 0;
+    heroAnim->parrying = heroAnim->parryHeld = false;
     }
   }
 
@@ -962,6 +1041,8 @@ bool World::heroToggleWeapon() {
   if(heroWeapon==nullptr || !heroAnim || heroAnim->drawBegin<0 || heroAnim->drawEnd<0 || heroAnim->backSlot<0 ||
      heroAnim->taking!=0 || heroAnim->drawing!=0)
     return false;
+  heroAnim->attack   = 0;
+  heroAnim->parrying = false;
   heroAnim->drawing = heroAnim->stance==1 ? 2 : 1;
   return true;
   }

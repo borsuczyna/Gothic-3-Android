@@ -209,6 +209,10 @@ void Viewer::tick(float dt) {
 
   if(walk) {
     (void)overshoot;   // the stick past its edge does not sprint: the sprint button does
+    bool parry = false;
+    for(auto& t:touches)
+      parry |= (t.active && t.button==BtnParry);
+    world->heroParry(parry);
     tickWalk(dt,mx,mz,sprintOn || keys[6]);
     return;
     }
@@ -383,6 +387,21 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     turning = false;
   if(len<=0.05f && heroSpeed<30.f)
     sprintOn = false;          // stopped: the sprint ends, as in the game
+  // a blow steps forward (the step of the motion), stopped by walls
+  if(placed && world->heroLunge()>0.f) {
+    const Float3 fwd{std::sin(heroYaw),0,std::cos(heroYaw)};
+    const float  step = world->heroLunge()*dt;
+    float t = 0;
+    Float3 nn;
+    bool wall = false;
+    for(float hgt:{kStepHeight+10.f, 100.f, 150.f})
+      if(world->raycast(heroPos+Float3{0,hgt,0},fwd,step+kRadius,t,&nn) && t>2.f && std::fabs(nn.y)<0.6f)
+        wall = true;
+    float g = 0;
+    const Float3 next = heroPos+fwd*step;
+    if(!wall && world->groundHeight(next.x,next.z,next.y+kStepHeight,g))
+      heroPos = next;
+    }
   // how fast he really went (walls stop him): the motions follow it
   {
     const float dx = heroPos.x-before.x, dz = heroPos.z-before.z;
@@ -620,6 +639,8 @@ Float3 Viewer::defaultButtonPos(int b) const {
     case BtnGear:   return { W-r*7.7f, r*1.5f, r*0.75f };
     case BtnBag:    return { r*1.5f, r*4.2f, r*0.8f };
     case BtnWeapon: return { W-r*7.1f, H-r*1.7f, r };   // draw / put away the weapon, left of the action
+    case BtnAttack: return { W-r*7.1f, H-r*4.4f, r*1.1f };   // a blow (again: the next of the combo)
+    case BtnParry:  return { W-r*9.8f, H-r*1.7f, r };        // the parade while held
     }
   return {};
   }
@@ -651,7 +672,7 @@ Point Viewer::quickOrigin() const {
 bool Viewer::buttonShown(int b) const {
   if(b==BtnJump || b==BtnAction || b==BtnSprint || b==BtnBag || b==BtnRun)
     return walk || editLayout;
-  if(b==BtnWeapon)
+  if(b==BtnWeapon || b==BtnAttack || b==BtnParry)
     return (walk && world!=nullptr && world->heroHasWeapon()) || editLayout;
   return true;
   }
@@ -789,6 +810,12 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       runToggle = !runToggle;
       } else if(t.button==BtnMode) {
       setWalk(!walk);
+      } else if(t.button==BtnAttack) {
+      // a blow; the weapon still on his back: drawn first
+      if(walk && world!=nullptr && !world->heroAttack() && !world->heroArmed())
+        world->heroToggleWeapon();
+      } else if(t.button==BtnParry) {
+      // held: see tick
       } else if(t.button==BtnWeapon) {
       if(walk && world!=nullptr)
         world->heroToggleWeapon();
@@ -1597,7 +1624,7 @@ void Viewer::paintHud(Painter& p) {
   // the pictures of the buttons over their rings (drawControls), the gold under the bag
   for(int b=0; b<BtnCount; ++b) {
     static const char* names[BtnCount] = {"jump","walk",nullptr,"fast_forward","pause","interact","sprint","inventory",
-                                          "settings","weapon"};
+                                          "settings","weapon","attack","block"};
     if(names[b]==nullptr || !buttonShown(b))
       continue;
     const char* n = (b==BtnAction && focus.valid && focus.talk) ? "talk" : names[b];

@@ -89,7 +89,7 @@ class Viewer final : public Tempest::Window {
 
     // touch controls (as in OpenGothic): a stick at the bottom left, buttons at the bottom right
     enum Button { BtnNone=-1, BtnJump=0, BtnRun=1, BtnMode=2, BtnTime=3, BtnPause=4, BtnAction=5, BtnSprint=6, BtnBag=7,
-                  BtnGear=8, BtnWeapon=9, BtnCount=10 };   // BtnRun: walk slowly, BtnSprint, BtnTime: toggles; BtnGear: layout
+                  BtnGear=8, BtnWeapon=9, BtnAttack=10, BtnParry=11, BtnCount=12 };   // BtnRun: walk slowly, BtnSprint, BtnTime: toggles; BtnGear: layout
     // where the player put a control (fractions of the screen, -1: the default place) and its size
     struct Place { float x = -1, y = -1, scale = 1; };
     // places of the stick and the quick bar: fixed numbers (saved in settings.ini), after room for more buttons
