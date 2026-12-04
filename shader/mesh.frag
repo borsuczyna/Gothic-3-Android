@@ -18,7 +18,9 @@ layout(location = 0) out vec4 outColor;
 #include "common.glsl"
 
 void main() {
-  vec4 tex = texture(diffuse, inUV);
+  // the eyes (cutoff -1): three mip levels sharper. The iris is a few dozen texels of a large picture; from a few
+  // metres on the smaller levels melt it into the white of the eye and the picture around it
+  vec4 tex = inCutoff < 0.0 ? texture(diffuse, inUV, -3.0) : texture(diffuse, inUV);
   if(inWater > 1.5 && inWater < 2.5)   // terrain transition: the second texture by the weight of the vertex
     tex.rgb = mix(tex.rgb, texture(diffuse2, inUV).rgb, clamp(inBlend, 0.0, 1.0));
   if(inCutoff > 2.0) {

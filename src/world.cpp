@@ -149,6 +149,12 @@ std::string centerEyes(std::vector<g3::Vertex>& v, const g3::Image& img) {
   return "iris at " + std::to_string(iu) + "," + std::to_string(iv) + log;
   }
 
+// The eyes of a head: their own mesh (G3_Animation_Head_Eyes_01 of the people, ..._B of the hero)
+bool isEyeMaterial(const std::string& material) {
+  const auto l = g3::lowerName(material);
+  return l.ends_with("_b") || l.find("_eyes")!=std::string::npos;
+  }
+
 // Heads without their own eye mesh (Gorn, Diego...: only face and hair): the eyeballs are two small balls inside
 // the face mesh, mirrored left and right, mapping the same rectangle of the face picture. Their vertices, else empty.
 std::vector<uint32_t> eyeBalls(const g3::ActorMesh& m) {
@@ -271,6 +277,8 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
               heroLog += "hero material " + m.material + ": cutoff " + std::to_string(part.cutoff) + "\n";
             }
           }
+        if(g3::lowerName(m.material).ends_with("_b"))
+          part.cutoff = -1.f;        // the eyes: sharper mip levels (mesh.frag)
         if(part.tex==&white) {
           // the name is a material (G3_..._A.xshmat / _B): its diffuse picture
           for(std::string mn:{g3::lowerName(m.material)+".xshmat",g3::lowerName(m.texture)+"_a.xshmat",
@@ -1176,10 +1184,10 @@ const Tempest::Texture2d* World::actorTexture(const g3::ActorMesh& m, const std:
   if(!m.material.empty()) {
     bool eyes = false;
     for(auto& o:all)
-      if(&o!=&m && !o.material.empty() && g3::lowerName(o.material).ends_with("_b"))
+      if(&o!=&m && !o.material.empty() && isEyeMaterial(o.material))
         eyes = true;
     auto md = vfs.read(g3::lowerName(m.material)+".xshmat");
-    if(eyes && !md.empty()) {
+    if(eyes && !isEyeMaterial(m.material) && !md.empty()) {
       const float c = g3::loadMaterial(md).alphaCutoff;
       cutoff = c>0 ? 2.f+c : 0.f;    // the eye openings of the face: own mode of cutting (mesh.frag)
       }
@@ -1349,7 +1357,7 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
     const bool head = f.find("_head_")!=std::string::npos;
     bool hasEyeMesh = false;
     for(auto& m:meshes)
-      if(g3::lowerName(m.material).ends_with("_b")) hasEyeMesh = true;
+      if(isEyeMaterial(m.material)) hasEyeMesh = true;
     for(auto& m:meshes) {
       if(m.influences.size()!=m.vertices.size())
         return nullptr;
@@ -1363,32 +1371,42 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
       part.first = uint32_t(ibo.size());
       part.count = uint32_t(m.indices.size());
       const uint32_t base = uint32_t(vbo.size());
-      const bool eyes = g3::lowerName(m.material).ends_with("_b");
-      if(eyes) {
-        g3::Image img;
-        auto td = vfs.read(g3::lowerName(m.texture)+".ximg");
-        if(!td.empty() && g3::loadImage(td,img))
-          centerEyes(m.vertices,img);
-        }
-      // a head without an eye mesh: the eyeballs inside the face, turned to look ahead as well
+      // the eyes of the people look ahead in the bind pose already (the front of the ball on the iris)
+      const bool eyes = isEyeMaterial(m.material);
+      // a head without an eye mesh (Gorn): the eyeballs inside the face get a part of their own
       std::vector<uint32_t> balls;
       if(head && !eyes && !hasEyeMesh)
         balls = eyeBalls(m);
-      if(!balls.empty()) {
-        std::vector<g3::Vertex> ev;
-        for(auto i:balls) ev.push_back(m.vertices[i]);
-        g3::Image img;
-        auto td = vfs.read(g3::lowerName(m.texture)+".ximg");
-        if(!td.empty() && g3::loadImage(td,img))
-          log += "eyes in the face: " + centerEyes(ev,img) + "; ";
-        for(size_t k=0; k<balls.size(); ++k) m.vertices[balls[k]] = ev[k];
-        }
       vbo.insert(vbo.end(),m.vertices.begin(),m.vertices.end());
+      // the material of the eyes darkens the picture (a constant of 0.7) and the sockets shade them
       if(eyes)
         for(size_t i=base; i<vbo.size(); ++i) vbo[i].ao = 0.55f;
-      for(auto i:balls) vbo[base+i].ao = 0.55f;
-      for(auto i:m.indices) ibo.push_back(base+i);
+      Part ballPart;
+      if(!balls.empty()) {
+        std::vector<uint8_t> inBall(m.vertices.size(),0);
+        for(auto i:balls) { inBall[i] = 1; vbo[base+i].ao = 0.55f; }
+        std::vector<uint32_t> face, ball;
+        for(size_t t=0; t+2<m.indices.size(); t+=3) {
+          auto& to = inBall[m.indices[t]] ? ball : face;
+          to.insert(to.end(),{m.indices[t],m.indices[t+1],m.indices[t+2]});
+          }
+        for(auto i:face) ibo.push_back(base+i);
+        part.count     = uint32_t(face.size());
+        ballPart.first = uint32_t(ibo.size());
+        ballPart.count = uint32_t(ball.size());
+        for(auto i:ball) ibo.push_back(base+i);
+        }
+      else {
+        for(auto i:m.indices) ibo.push_back(base+i);
+        }
       part.tex = actorTexture(m,meshes,part.cutoff,log);
+      if(eyes)
+        part.cutoff = -1.f;          // the eyes: sharper mip levels (mesh.frag)
+      if(ballPart.count>0) {
+        ballPart.tex    = part.tex;
+        ballPart.cutoff = -1.f;
+        parts.push_back(ballPart);
+        }
       // the face of this person: the picture of its variant (Head_Hero_04_S16 -> G3_Animation_Head_Hero_04_S16), only
       // on the face itself (..._Main_01), not on the eyes or the mouth
       if(head && !e.headVariant.empty() && !eyes && g3::lowerName(m.material).find("main")!=std::string::npos) {
