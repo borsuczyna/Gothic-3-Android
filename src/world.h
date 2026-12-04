@@ -82,6 +82,8 @@ class World {
     void setVegetationScale(float s) { vegScale = s; }
     // a picture of the game for the menus (by its name without .ximg); nullptr: not in the archives
     const Tempest::Texture2d* uiTexture(const std::string& name);
+    // any file of the archives (music of the menu); empty: not found
+    std::vector<uint8_t> readFile(const std::string& name) const { return vfs.read(g3::lowerName(name)); }
 
     // The hero (a stand-in figure until the character models are read): feet position and direction
     void setHero(bool visible, const Float3& feet, float yaw);

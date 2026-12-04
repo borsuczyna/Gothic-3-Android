@@ -12,6 +12,9 @@
 #include <Tempest/TextureAtlas>
 #include <Tempest/VectorImage>
 #include <Tempest/Painter>
+#include <Tempest/SoundDevice>
+#include <Tempest/SoundEffect>
+#include <Tempest/Sound>
 
 #include <array>
 #include <memory>
@@ -97,7 +100,12 @@ class Viewer final : public Tempest::Window {
       int day     = 0;   // 0: an hour per minute, 1: an hour per 2 minutes, 2: the time stands
       int fps     = 1;   // counter on/off
       int look    = 1;   // camera sensitivity 0..3
+      int music   = 1;   // music of the menu on/off
       } settings;
+    std::unique_ptr<Tempest::SoundDevice> sound;
+    Tempest::SoundEffect     music;
+    bool                     musicTried = false;
+    void                     updateMusic();
     std::string              settingsFile;
     void                     saveSettings() const;
     void                     applySettings();

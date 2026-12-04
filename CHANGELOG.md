@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 51: Menu: cały obraz tytułowy widoczny (po bokach ten sam obraz przyciemniony), większe napisy; muzyka ekranu tytułowego z `Music.pak` w menu (opcja „Muzyka menu”).
 - Fix 50: Menu na obrazie tytułowym gry z `gui.pak` (`g3_hud_backgrounds_02.dds`, starsze wydanie: `_01`), dopasowanym do ekranu; pozycje menu na sztandarze. Bez tych plików zostaje zastępczy wygląd.
 - Fix 49: Menu gry: menu główne przy starcie (świat powoli obraca się za nim), pauza w grze (przycisk w prawym górnym rogu), opcje zapisywane w settings.ini (zasięg trawy, jakość cieni, długość doby, licznik klatek, czułość kamery), ekran „O projekcie”. Obrazy menu z archiwów gry, gdy zostaną znalezione.
 - Fix 48: Pora dnia: słońce wędruje (1 godzina gry na minutę, przycisk zegara przyspiesza), wschód i zachód w ciepłych barwach, noc z księżycem, gwiazdami i ciemniejszymi chmurami; licznik klatek i godzina w lewym górnym rogu. Drzewa: rzadsze, mniejsze karty liści – widać konary i niebo między nimi.

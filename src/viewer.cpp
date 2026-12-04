@@ -12,6 +12,7 @@
 #include <fstream>
 #include <Tempest/SystemApi>
 #include <Tempest/Utf8Iterator>
+#include <Tempest/MemReader>
 
 #include "shader.h"
 
@@ -368,6 +369,7 @@ void Viewer::render() {
     else if(screen==Screen::Main || (!started && screen!=Screen::Pause))
       orbitCamera(dt);
     clock += dt;
+    updateMusic();
     // one hour of the game per real minute; the clock button runs it 60 times faster while held
     bool fast = false;
     for(auto& t:touches) fast |= (t.active && t.button==BtnTime);
@@ -687,6 +689,7 @@ void Viewer::setSettingsFile(const std::string& file) {
     if(k=="day")     settings.day     = std::clamp(v,0,2);
     if(k=="fps")     settings.fps     = std::clamp(v,0,1);
     if(k=="look")    settings.look    = std::clamp(v,0,3);
+    if(k=="music")   settings.music   = std::clamp(v,0,1);
     }
   applySettings();
   }
@@ -699,7 +702,8 @@ void Viewer::saveSettings() const {
       << "shadows=" << settings.shadows << "\n"
       << "day="     << settings.day     << "\n"
       << "fps="     << settings.fps     << "\n"
-      << "look="    << settings.look    << "\n";
+      << "look="    << settings.look    << "\n"
+      << "music="   << settings.music   << "\n";
   }
 
 void Viewer::applySettings() {
@@ -728,7 +732,7 @@ void Viewer::orbitCamera(float dt) {
 namespace {
 enum MenuAction {
   ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack,
-  ActGrass, ActShadows, ActDay, ActFps, ActLook
+  ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic
   };
 }
 
@@ -757,6 +761,7 @@ void Viewer::menuAction(int a) {
     case ActDay:      settings.day     = (settings.day+1)%3;     saveSettings(); break;
     case ActFps:      settings.fps     = (settings.fps+1)%2;     saveSettings(); break;
     case ActLook:     settings.look    = (settings.look+1)%4;    saveSettings(); break;
+    case ActMusic:    settings.music   = (settings.music+1)%2;   saveSettings(); break;
     }
   }
 
@@ -777,16 +782,14 @@ void Viewer::paintMenu(Painter& p) {
     }
   const float bw = std::min(W*0.34f,H*0.9f), bx = (W-bw)*0.5f;
   if(menuArt[0]!=nullptr) {
-    // fills the screen: 4:3 picture scaled to the width, the top and bottom cut evenly
+    // the whole 4:3 picture in the middle; at the sides the same picture enlarged and darkened
     const float ph = W*0.75f;
     const float cut = std::max(0.f,(ph-H)*0.5f)/ph*768.f;
+    p.setBrush(Brush(*menuArt[0],Color(0.35f,0.33f,0.32f,1.f),PaintDevice::NoBlend,ClampMode::ClampToEdge));
+    p.drawRect(0.f,0.f,W,H, 0.f,cut,1024.f,768.f-cut);
+    const float pw = std::min(W,H/0.75f), phh = pw*0.75f;
     p.setBrush(Brush(*menuArt[0],PaintDevice::NoBlend,ClampMode::ClampToEdge));
-    if(ph>=H)
-      p.drawRect(0.f,0.f,W,H, 0.f,cut,1024.f,768.f-cut);
-    else {
-      const float pw = H/0.75f;
-      p.drawRect((W-pw)*0.5f,0.f,pw,H, 0.f,0.f,1024.f,768.f);
-      }
+    p.drawRect((W-pw)*0.5f,(H-phh)*0.5f,pw,phh, 0.f,0.f,1024.f,768.f);
     } else {
     // no game picture: darken the world behind, a banner of our own in the middle
     p.setBrush(Brush(Color(0.f,0.f,0.f,0.35f)));
@@ -802,7 +805,7 @@ void Viewer::paintMenu(Painter& p) {
   if(!fontOk)
     return;
   fontBig.setPixelSize(H*0.085f);
-  fontItem.setPixelSize(menuArt[0]!=nullptr ? H*0.046f : H*0.052f);
+  fontItem.setPixelSize(H*0.062f);
   fontSmall.setPixelSize(H*0.034f);
 
   auto textW = [&](const Font& f, const std::string& s) {
@@ -830,7 +833,7 @@ void Viewer::paintMenu(Painter& p) {
     centred(fontSmall,"Android",H*0.24f,light);
     }
   // with the game's picture the items stand on its banner, below the title
-  float y = menuArt[0]!=nullptr ? H*0.52f : H*0.40f, dy = menuArt[0]!=nullptr ? H*0.068f : H*0.085f;
+  float y = menuArt[0]!=nullptr ? H*0.55f : H*0.40f, dy = H*0.082f;
   switch(screen) {
     case Screen::Main:
       if(started) { item("Kontynuuj",y,ActContinue); y += dy; }
@@ -851,13 +854,14 @@ void Viewer::paintMenu(Painter& p) {
       const char* day[]     = {"1 godz. / min","1 godz. / 2 min","zatrzymana"};
       const char* onoff[]   = {"wyłączony","włączony"};
       const char* look[]    = {"niska","średnia","wysoka","bardzo wysoka"};
-      dy = menuArt[0]!=nullptr ? H*0.064f : H*0.075f;
-      y  = menuArt[0]!=nullptr ? H*0.50f : H*0.36f;
+      dy = H*0.072f;
+      y  = menuArt[0]!=nullptr ? H*0.46f : H*0.33f;
       item(std::string("Trawa: ")+grass[settings.grass],y,ActGrass); y += dy;
       item(std::string("Cienie: ")+shadows[settings.shadows],y,ActShadows); y += dy;
       item(std::string("Doba: ")+day[settings.day],y,ActDay); y += dy;
       item(std::string("Licznik klatek: ")+onoff[settings.fps],y,ActFps); y += dy;
-      item(std::string("Czułość kamery: ")+look[settings.look],y,ActLook); y += dy*1.3f;
+      item(std::string("Czułość kamery: ")+look[settings.look],y,ActLook); y += dy;
+      item(std::string("Muzyka menu: ")+(settings.music ? "włączona" : "wyłączona"),y,ActMusic); y += dy*1.3f;
       item("Wróć",y,ActBack);
       break;
       }
@@ -870,5 +874,39 @@ void Viewer::paintMenu(Painter& p) {
       break;
     case Screen::Game:
       break;
+    }
+  }
+
+// The music of the title screen of the game (Music.pak), while a menu is open
+void Viewer::updateMusic() {
+  const bool want = settings.music && screen!=Screen::Game && world!=nullptr;
+  if(want && !musicTried) {
+    musicTried = true;
+    try {
+      auto data = world->readFile("myrtana_title_day_01.ogg");
+      if(!data.empty()) {
+        sound = std::make_unique<SoundDevice>();
+        MemReader rd(data.data(),data.size());
+        Sound snd(rd);
+        music = sound->load(snd);
+        music.setVolume(0.6f);
+        if(world->onLog)
+          world->onLog("music of the menu: " + std::to_string(snd.timeLength()/1000) + " s");
+        }
+      }
+    catch(const std::exception& e) {
+      if(world->onLog)
+        world->onLog(std::string("music: ") + e.what());
+      }
+    }
+  if(music.isEmpty())
+    return;
+  if(want) {
+    if(music.isFinished())      // again from the start
+      music.play();
+    else
+      music.play();
+    } else {
+    music.pause();
     }
   }

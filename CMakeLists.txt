@@ -15,7 +15,7 @@ if(NOT EXISTS "${G3_TEMPEST_DIR}/Engine/CMakeLists.txt")
 endif()
 include(cmake/tempestpatch.cmake)
 set(TEMPEST_BUILD_SHARED OFF CACHE BOOL "" FORCE)
-set(TEMPEST_BUILD_AUDIO  OFF CACHE BOOL "" FORCE)
+set(TEMPEST_BUILD_AUDIO  ON  CACHE BOOL "" FORCE)   # music of the menu (OpenAL)
 set(TEMPEST_BUILD_VULKAN ON  CACHE BOOL "" FORCE)
 add_subdirectory("${G3_TEMPEST_DIR}/Engine" Tempest)
 
