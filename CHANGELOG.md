@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 61: Oczy bohatera przyciemnione jak w materiale gry (w pełnym świetle wyglądały na puste).
 - Fix 60: Oczy bohatera widać przez otwory w twarzy (próg przezroczystości materiału twarzy, gdy głowa ma oczy).
 - Fix 59: Czytnik aktorów obsługuje siatki z wieloma podsiatkami (głowa bohatera z szablonu: twarz i oczy).
 - Fix 58: Gdy głowy z szablonu nie da się odczytać, wraca poprzednia (bohater bez głowy).

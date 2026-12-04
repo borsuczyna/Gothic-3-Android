@@ -75,6 +75,12 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
         part.count = uint32_t(m.indices.size());
         const uint32_t base = uint32_t(vbo.size());
         vbo.insert(vbo.end(),m.vertices.begin(),m.vertices.end());
+        if(g3::lowerName(m.material).ends_with("_b")) {
+          // the eyes: their material darkens the picture (a constant of 0.7) and the sockets shade them;
+          // lit like the skin they read as white blanks
+          for(size_t i=base; i<vbo.size(); ++i)
+            vbo[i].ao = 0.55f;
+          }
         for(auto i:m.indices)
           ibo.push_back(base+i);
         part.tex = texture(m.texture);
