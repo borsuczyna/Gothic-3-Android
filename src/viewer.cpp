@@ -2262,6 +2262,7 @@ void Viewer::talkNext() {
           }
         world->npcSpeak(talk.npc,std::move(keys));
         }
+      talk.focus    = lowerEq(l.entity1,"player") ? -1 : 1;
       talk.t        = 0;
       talk.speaking = true;
       return;
@@ -2305,6 +2306,7 @@ void Viewer::talkNext() {
 
 void Viewer::talkChoices() {
   talk.speaking = false;
+  talk.focus    = 0;
   talk.info     = nullptr;
   if(world==nullptr) { talkEnd(); return; }
   auto items = [this](const std::string& n) { return itemCount(n); };
@@ -2324,11 +2326,32 @@ void Viewer::dialogCamera(float dt) {
     return;
   // as in Gothic 3: round the middle of the two at the height of their heads, slowly, kept out of walls
   const Float3 np = world->npcPos(talk.npc);
-  const Float3 mid{(heroPos.x+np.x)*0.5f,std::max(heroPos.y,np.y)+150.f,(heroPos.z+np.z)*0.5f};
+  Float3 mid{(heroPos.x+np.x)*0.5f,std::max(heroPos.y,np.y)+150.f,(heroPos.z+np.z)*0.5f};
   const float  dx = np.x-heroPos.x, dz = np.z-heroPos.z;
-  const float  r  = std::max(230.f,std::sqrt(dx*dx+dz*dz)*0.5f+190.f);
+  float        r  = std::max(230.f,std::sqrt(dx*dx+dz*dz)*0.5f+190.f);
+  // the one who speaks: the camera comes closer to his face (the mouth can be seen), back to both for the choices
+  const float goal = talk.focus!=0 ? 1.f : 0.f;
+  talk.focusW += (goal-talk.focusW)*std::min(1.f,dt*1.8f);
+  if(talk.focus!=0) {
+    const Float3 who = talk.focus>0 ? np : heroPos;
+    const Float3 face{who.x,who.y+168.f,who.z};
+    mid = mid + (face-mid)*(0.8f*talk.focusW);
+    r   = r + (160.f-r)*talk.focusW;
+    }
+  else
+    r = r + (160.f-r)*talk.focusW;
   talk.camA += dt*0.06f;
-  Float3 dir = normalize(Float3{std::sin(talk.camA),0.22f,std::cos(talk.camA)});
+  if(talk.camR<=0) talk.camR = r;
+  talk.camR += (r-talk.camR)*std::min(1.f,dt*2.f);
+  r = talk.camR;
+  float a = talk.camA;
+  if(talk.focus!=0) {
+    // in front of the speaker, beside the one who listens (over his shoulder)
+    const Float3 sp = talk.focus>0 ? np : heroPos, li = talk.focus>0 ? heroPos : np;
+    const float  af = std::atan2(li.x-sp.x,li.z-sp.z)+0.55f;
+    a = talk.camA + std::remainder(af-talk.camA,6.2831853f)*talk.focusW;
+    }
+  Float3 dir = normalize(Float3{std::sin(a),0.22f,std::cos(a)});
   float dist = r, t = 0;
   if(world->raycast(mid,dir,r+20.f,t))
     dist = std::max(60.f,t-20.f);

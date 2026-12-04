@@ -142,6 +142,9 @@ class Viewer final : public Tempest::Window {
       std::vector<const g3::Info*> choices;          // shown when nothing is told
       Tempest::SoundEffect   voice;
       float                  camA = 0;                // the camera going slowly round the two
+      int                    focus = 0;               // who speaks: 1 the person, -1 the hero, 0 nobody (the choices)
+      float                  focusW = 0;              // how close the camera is to the speaker (0..1, smooth)
+      float                  camR = 0;                // the distance of the camera (smooth)
       size_t                 scroll = 0;              // first choice shown
       } talk;
     void                     dialogCamera(float dt);
