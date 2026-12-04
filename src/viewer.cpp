@@ -570,7 +570,7 @@ void Viewer::resizeEvent(SizeEvent& e) {
   }
 
 float Viewer::stickRadius() const {
-  return float(std::min(w(),h()))*0.13f;
+  return float(std::min(w(),h()))*0.13f*uiScale();
   }
 
 Float3 Viewer::stickHome() const {
@@ -579,7 +579,7 @@ Float3 Viewer::stickHome() const {
   }
 
 Float3 Viewer::buttonPos(int b) const {
-  const float r = float(std::min(w(),h()))*0.075f;
+  const float r = float(std::min(w(),h()))*0.075f*uiScale();
   const float W = float(w()), H = float(h());
   switch(b) {
     case BtnJump: return { W-r*1.7f, H-r*1.7f, r };
@@ -587,6 +587,7 @@ Float3 Viewer::buttonPos(int b) const {
     case BtnMode: return { W-r*4.4f, H-r*1.7f, r };
     case BtnTime: return { W-r*4.4f, H-r*4.4f, r };
     case BtnPause: return { W-r*3.2f, r*1.7f, r*0.8f };
+    case BtnAction: return { W-r*1.7f, H-r*7.1f, r };   // take, talk (as in OpenGothic): above the run
     }
   return {};
   }
@@ -634,12 +635,14 @@ void Viewer::drawControls(Encoder<CommandBuffer>& enc) {
     bool pressed = false;
     for(auto& t:touches)
       pressed |= (t.active && t.button==b);
-    const bool on = pressed || (b==BtnRun && runToggle) || (b==BtnMode && !walk);
-    item(p.x,p.y,p.z,2+b,on,0.9f);
+    if(b==BtnAction && !walk)
+      continue;
+    const bool on = pressed || (b==BtnRun && runToggle) || (b==BtnMode && !walk) || (b==BtnAction && focus.valid);
+    item(p.x,p.y,p.z,2+b,on,b==BtnAction && !focus.valid ? 0.4f : 0.9f);
     }
   // frames per second, top left, and the hour
   {
-    const float ds = float(std::min(w(),h()))*0.022f;
+    const float ds = float(std::min(w(),h()))*0.022f*uiScale();
     auto number = [&](int v, int digits, float x, float y) {
       for(int k=digits-1; k>=0; --k) {
         item(x+float(k)*ds*1.3f,y,ds,20+v%10,false,0.9f);
@@ -684,17 +687,6 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       }
     return;
     }
-  if(walk && focus.valid && takeRect[2]>0 && e.x>=takeRect[0] && e.x<=takeRect[0]+takeRect[2] &&
-     e.y>=takeRect[1] && e.y<=takeRect[1]+takeRect[3]) {
-    // the button of taking the item in front of the hero
-    if(down)
-      takePressed = true;
-    if(up && takePressed) {
-      takePressed = false;
-      takeFocused();
-      }
-    return;
-    }
   if(up)
     takePressed = false;
   if(down) {
@@ -709,6 +701,9 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       setWalk(!walk);
       } else if(t.button==BtnTime) {
       // held: the time runs fast (see render)
+      } else if(t.button==BtnAction) {
+      if(walk && focus.valid)
+        takeFocused();
       } else if(t.button==BtnPause) {
       screen = Screen::Pause;
       for(auto& tt:touches) tt = Touch{};
@@ -797,6 +792,7 @@ void Viewer::setSettingsFile(const std::string& file) {
     if(k=="fps")     settings.fps     = std::clamp(v,0,1);
     if(k=="look")    settings.look    = std::clamp(v,0,3);
     if(k=="music")   settings.music   = std::clamp(v,0,1);
+    if(k=="ui")      settings.ui      = std::clamp(v,0,3);
     }
   applySettings();
   }
@@ -810,7 +806,8 @@ void Viewer::saveSettings() const {
       << "day="     << settings.day     << "\n"
       << "fps="     << settings.fps     << "\n"
       << "look="    << settings.look    << "\n"
-      << "music="   << settings.music   << "\n";
+      << "music="   << settings.music   << "\n"
+      << "ui="      << settings.ui      << "\n";
   }
 
 void Viewer::applySettings() {
@@ -839,7 +836,7 @@ void Viewer::orbitCamera(float dt) {
 namespace {
 enum MenuAction {
   ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack,
-  ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic
+  ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi
   };
 }
 
@@ -880,6 +877,7 @@ void Viewer::menuAction(int a) {
     case ActFps:      settings.fps     = (settings.fps+1)%2;     saveSettings(); break;
     case ActLook:     settings.look    = (settings.look+1)%4;    saveSettings(); break;
     case ActMusic:    settings.music   = (settings.music+1)%2;   saveSettings(); break;
+    case ActUi:       settings.ui      = (settings.ui+1)%4;      saveSettings(); break;
     }
   }
 
@@ -929,8 +927,8 @@ void Viewer::paintInventory(Painter& p) {
   if(!fontOk)
     return;
   const float W = float(w()), H = float(h());
-  fontItem.setPixelSize(H*0.05f);
-  fontSmall.setPixelSize(H*0.034f);
+  fontItem.setPixelSize(H*0.05f*std::min(1.f,uiScale()+0.1f));
+  fontSmall.setPixelSize(H*0.034f*std::min(1.f,uiScale()+0.1f));
   auto textW = [&](const Font& f, const std::string& s) {
     float x = 0;
     Utf8Iterator i(s);
@@ -1098,11 +1096,13 @@ void Viewer::paintHud(Painter& p) {
     return x;
     };
   const Color goldC(0.92f,0.80f,0.52f,1.f), light(0.95f,0.92f,0.85f,1.f);
+  fontItem.setPixelSize(H*0.042f*uiScale());
+  fontSmall.setPixelSize(H*0.030f*uiScale());
   if(walk && focus.valid) {
-    // the name of the item and the button to take it, low in the middle of the screen
-    const std::string s = "Weź: " + focus.title;
+    // the name of the item in front of him (taken with the action button, as in OpenGothic)
+    const std::string s = focus.title;
     const float tw = textW(fontItem,s), th = H*0.08f, pad = H*0.03f;
-    const float x = W*0.5f-tw*0.5f-pad, y = H*0.70f;
+    const float x = W*0.5f-tw*0.5f-pad, y = H*0.74f;
     takeRect = {x,y,tw+pad*2,th};
     p.setBrush(Brush(Color(0.08f,0.06f,0.05f,takePressed ? 0.85f : 0.65f)));
     p.drawRect(int(x),int(y),int(tw+pad*2),int(th));
@@ -1117,7 +1117,7 @@ void Viewer::paintHud(Painter& p) {
     // the button of the inventory, at the top left under the clock
     const std::string s = "Ekwipunek";
     const float tw = textW(fontSmall,s), pad = H*0.02f, bh = H*0.07f;
-    const float x = H*0.03f, y = H*0.17f;
+    const float x = H*0.03f, y = H*0.17f*uiScale();
     bagRect = {x,y,tw+pad*2,bh};
     p.setBrush(Brush(Color(0.08f,0.06f,0.05f,0.6f)));
     p.drawRect(int(x),int(y),int(tw+pad*2),int(bh));
@@ -1233,14 +1233,16 @@ void Viewer::paintMenu(Painter& p) {
       const char* day[]     = {"1 godz. / min","1 godz. / 2 min","zatrzymana"};
       const char* onoff[]   = {"wyłączony","włączony"};
       const char* look[]    = {"niska","średnia","wysoka","bardzo wysoka"};
-      dy = H*0.072f;
+      const char* uiSize[]  = {"małe","średnie","duże","bardzo duże"};
+      dy = H*0.064f;
       y  = menuArt[0]!=nullptr ? H*0.46f : H*0.33f;
       item(std::string("Trawa: ")+grass[settings.grass],y,ActGrass); y += dy;
       item(std::string("Cienie: ")+shadows[settings.shadows],y,ActShadows); y += dy;
       item(std::string("Doba: ")+day[settings.day],y,ActDay); y += dy;
       item(std::string("Licznik klatek: ")+onoff[settings.fps],y,ActFps); y += dy;
       item(std::string("Czułość kamery: ")+look[settings.look],y,ActLook); y += dy;
-      item(std::string("Muzyka menu: ")+(settings.music ? "włączona" : "wyłączona"),y,ActMusic); y += dy*1.3f;
+      item(std::string("Muzyka: ")+(settings.music ? "włączona" : "wyłączona"),y,ActMusic); y += dy;
+      item(std::string("Przyciski: ")+uiSize[settings.ui],y,ActUi); y += dy*1.3f;
       item("Wróć",y,ActBack);
       break;
       }

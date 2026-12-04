@@ -88,7 +88,7 @@ class Viewer final : public Tempest::Window {
     void drawControls(Tempest::Encoder<Tempest::CommandBuffer>& enc);
 
     // touch controls (as in OpenGothic): a stick at the bottom left, buttons at the bottom right
-    enum Button { BtnNone=-1, BtnJump=0, BtnRun=1, BtnMode=2, BtnTime=3, BtnPause=4, BtnCount=5 };
+    enum Button { BtnNone=-1, BtnJump=0, BtnRun=1, BtnMode=2, BtnTime=3, BtnPause=4, BtnAction=5, BtnCount=6 };
 
     // menus: the main menu at the start (the world turns slowly behind it), the pause menu, the options
     enum class Screen { Main, Game, Pause, Options, About, Inventory };
@@ -104,6 +104,7 @@ class Viewer final : public Tempest::Window {
       int fps     = 1;   // counter on/off
       int look    = 1;   // camera sensitivity 0..3
       int music   = 1;   // music of the menu on/off
+      int ui      = 1;   // size of the controls: 0 small, 1 medium, 2 large, 3 very large
       } settings;
     std::unique_ptr<Tempest::SoundDevice> sound;
     Tempest::SoundEffect     music;
@@ -122,6 +123,7 @@ class Viewer final : public Tempest::Window {
     std::string              toast;
     uint64_t                 toastUntil = 0;
     void                     takeFocused();
+    float                    uiScale() const { return 0.7f+0.15f*float(settings.ui); }
     void                     paintHud(Tempest::Painter& p);
     void                     paintInventory(Tempest::Painter& p);
     void                     renderThumbnails(Tempest::Encoder<Tempest::CommandBuffer>& enc);

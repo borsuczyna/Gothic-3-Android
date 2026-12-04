@@ -15,7 +15,7 @@ float segment(vec2 p, vec2 a, vec2 b) {
   return length(pa - ba * h);
   }
 
-// kinds: 0 stick base, 1 stick knob, 2 jump, 3 run, 4 walk/fly, 5 time, 20..29 digits
+// kinds: 0 stick base, 1 stick knob, 2 jump, 3 run, 4 walk/fly, 5 time, 6 pause, 7 action, 20..29 digits
 void main() {
   vec2  p    = inP;
   float r    = length(p);
@@ -68,6 +68,14 @@ void main() {
       }
     else if(kind == 6) {     // pause: two bars
       d = min(segment(q, vec2(-0.17, -0.32), vec2(-0.17, 0.32)), segment(q, vec2(0.17, -0.32), vec2(0.17, 0.32)));
+      }
+    else if(kind == 7) {     // action (take, talk): a hand reaching out
+      d = min(abs(length(q - vec2(0.0, -0.12)) - 0.24), 1e3);
+      for(int i = 0; i < 4; ++i) {
+        float x = -0.2 + float(i) * 0.13;
+        d = min(d, segment(q, vec2(x, 0.08), vec2(x, 0.45)));
+        }
+      d = min(d, segment(q, vec2(-0.24, -0.08), vec2(-0.42, 0.18)));
       }
     else if(kind == 5) {     // time: a clock
       d = min(abs(length(q) - 0.45), min(segment(q, vec2(0.0), vec2(0.0, 0.32)), segment(q, vec2(0.0), vec2(0.22, -0.1))));

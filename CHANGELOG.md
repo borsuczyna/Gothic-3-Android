@@ -10,6 +10,8 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 79: Opcja „Przyciski” (małe, średnie, duże, bardzo duże): rozmiar drążka, przycisków, liczników i napisów; domyślnie średnie (mniejsze niż dotąd).
+- Fix 80: Przycisk akcji (dłoń) nad przyciskiem biegu, jak w OpenGothic: podnosi przedmiot przed bohaterem, świeci, gdy jest co wziąć; nad przedmiotem tylko jego nazwa.
 - Fix 77: Ekran ekwipunku: zakładki (wszystko, broń, pancerz, biżuteria, magia, alchemia, pisma, różne), siatka z obrazkami przedmiotów, opis, ilość, wartość w złocie, sakiewka; przycisk „Ekwipunek” w grze.
 - Fix 78: Obrazki przedmiotów rysowane z ich modeli 3D (indeksu ikon z arkuszy gry nie ma w plikach).
 - Fix 75: Przedmioty w świecie rozpoznawane po modelu z szablonów gry (Templates.pak); nazwy i opisy po polsku ze Strings.pak.
