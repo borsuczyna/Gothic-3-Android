@@ -206,15 +206,12 @@ void Viewer::tick(float dt) {
     }
 
   if(walk) {
-    bool sprintHeld = false;
-    for(auto& t:touches)
-      sprintHeld |= (t.active && t.button==BtnSprint);
-    tickWalk(dt,mx,mz,sprintHeld || keys[6] || overshoot);
+    (void)overshoot;   // the stick past its edge does not sprint: the sprint button does
+    tickWalk(dt,mx,mz,sprintOn || keys[6]);
     return;
     }
-  for(auto& t:touches)
-    if(t.active && t.button==BtnSprint)
-      speed *= 4.f;
+  if(sprintOn)
+    speed *= 4.f;
   Float3 move = f*mz + right*mx + Float3{0,1,0}*my;
   camPos = camPos + move*(speed*dt);
   }
@@ -382,6 +379,8 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     }
   else
     turning = false;
+  if(len<=0.05f && heroSpeed<30.f)
+    sprintOn = false;          // stopped: the sprint ends, as in the game
   // how fast he really went (walls stop him): the motions follow it
   {
     const float dx = heroPos.x-before.x, dz = heroPos.z-before.z;
@@ -461,6 +460,7 @@ void Viewer::render() {
     // one hour of the game per real minute; the clock button runs it 60 times faster while held
     bool fast = false;
     for(auto& t:touches) fast |= (t.active && t.button==BtnTime);
+    fast |= fastTime;
     const float rate = settings.day==0 ? 1.f/60.f : (settings.day==1 ? 1.f/120.f : 0.f);
     if(screen==Screen::Game || screen==Screen::Main)
       hour = std::fmod(hour + dt*(fast ? 1.f : rate), 24.f);
@@ -592,35 +592,63 @@ void Viewer::resizeEvent(SizeEvent& e) {
   }
 
 float Viewer::stickRadius() const {
-  return float(std::min(w(),h()))*0.13f*uiScale();
+  return float(std::min(w(),h()))*0.13f*uiScale()*places[kStick].scale;
   }
 
 Float3 Viewer::stickHome() const {
   const float r = stickRadius();
+  const auto& pl = places[kStick];
+  if(pl.x>=0)
+    return { pl.x*float(w()), pl.y*float(h()), 0 };
   return { r*1.9f, float(h())-r*1.9f, 0 };
   }
 
-Float3 Viewer::buttonPos(int b) const {
+Float3 Viewer::defaultButtonPos(int b) const {
   const float r = float(std::min(w(),h()))*0.075f*uiScale();
   const float W = float(w()), H = float(h());
   switch(b) {
-    // at the thumb: jump, action (take, talk), sprint (held), walk slowly (toggle)
+    // at the thumb: jump, action (take, talk), sprint, walk slowly
     case BtnJump:   return { W-r*1.7f, H-r*1.7f, r };
     case BtnAction: return { W-r*4.4f, H-r*1.7f, r };
     case BtnSprint: return { W-r*1.7f, H-r*4.4f, r };
     case BtnRun:    return { W-r*4.4f, H-r*4.4f, r*0.85f };
-    // along the top: the time running fast, camera mode, pause; the bag under the clock at the left
+    // along the top: the layout, camera mode, the time running fast, pause; the bag under the clock
     case BtnPause:  return { W-r*1.7f, r*1.5f, r*0.75f };
     case BtnTime:   return { W-r*3.7f, r*1.5f, r*0.75f };
     case BtnMode:   return { W-r*5.7f, r*1.5f, r*0.75f };
+    case BtnGear:   return { W-r*7.7f, r*1.5f, r*0.75f };
     case BtnBag:    return { r*1.5f, r*4.2f, r*0.8f };
     }
   return {};
   }
 
+Float3 Viewer::buttonPos(int b) const {
+  Float3 p = defaultButtonPos(b);
+  const auto& pl = places[size_t(b)];
+  if(pl.x>=0) {
+    p.x = pl.x*float(w());
+    p.y = pl.y*float(h());
+    }
+  p.z *= pl.scale;
+  return p;
+  }
+
+float Viewer::quickSlot() const {
+  return float(std::min(w(),h()))*0.085f*uiScale()*places[kQuick].scale;
+  }
+
+Point Viewer::quickOrigin() const {
+  const float s = quickSlot();
+  const auto& pl = places[kQuick];
+  // the centre of the bar where the player put it, else low in the middle
+  const float cx = pl.x>=0 ? pl.x*float(w()) : float(w())*0.5f;
+  const float cy = pl.y>=0 ? pl.y*float(h()) : float(h())-s*0.65f;
+  return Point(int(cx-s*5.f),int(cy-s*0.5f));
+  }
+
 bool Viewer::buttonShown(int b) const {
   if(b==BtnJump || b==BtnAction || b==BtnSprint || b==BtnBag || b==BtnRun)
-    return walk;
+    return walk || editLayout;
   return true;
   }
 
@@ -687,7 +715,8 @@ void Viewer::drawControls(Encoder<CommandBuffer>& enc) {
     bool pressed = false;
     for(auto& t:touches)
       pressed |= (t.active && t.button==b);
-    const bool on = pressed || (b==BtnRun && runToggle) || (b==BtnMode && !walk) || (b==BtnAction && focus.valid);
+    const bool on = pressed || (b==BtnRun && runToggle) || (b==BtnMode && !walk) || (b==BtnAction && focus.valid) ||
+                    (b==BtnSprint && sprintOn) || (b==BtnTime && fastTime) || (editLayout && b==editSel);
     // the camera mode keeps its own symbol; the others get their picture over the ring (paintHud)
     const int kind = b==BtnMode ? 4 : 8;
     item(p.x,p.y,p.z,kind,on,b==BtnAction && !focus.valid ? 0.4f : 0.9f);
@@ -732,6 +761,19 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
     }
   if(up)
     takePressed = false;
+  if(editLayout) {
+    editPointer(e,down,up);
+    return;
+    }
+  if(down && walk) {
+    // the quick bar: a slot uses what lies in it
+    const Point o = quickOrigin();
+    const float qs = quickSlot();
+    if(float(e.y)>=float(o.y) && float(e.y)<=float(o.y)+qs && float(e.x)>=float(o.x) && float(e.x)<=float(o.x)+qs*10.f) {
+      useQuick(std::clamp(int((float(e.x)-float(o.x))/qs),0,9));
+      return;
+      }
+    }
   if(down) {
     t.active = true;
     t.button = buttonAt(e.x,e.y);
@@ -742,8 +784,16 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       runToggle = !runToggle;
       } else if(t.button==BtnMode) {
       setWalk(!walk);
+      } else if(t.button==BtnSprint) {
+      sprintOn = !sprintOn;
+      } else if(t.button==BtnGear) {
+      editLayout = true;
+      editSel    = -1;
+      editDrag   = -1;
+      for(auto& tt:touches) tt = Touch{};
+      return;
       } else if(t.button==BtnTime) {
-      // held: the time runs fast (see render)
+      fastTime = !fastTime;   // the time runs fast until tapped again (see render)
       } else if(t.button==BtnAction) {
       if(walk && focus.valid && !world->heroBusy()) {
         // turns to it and bends down; it leaves the world when his hand reaches it
@@ -848,6 +898,18 @@ void Viewer::setSettingsFile(const std::string& file) {
     if(k=="look")    settings.look    = std::clamp(v,0,3);
     if(k=="music")   settings.music   = std::clamp(v,0,1);
     if(k=="ui")      settings.ui      = std::clamp(v,0,3);
+    // place<i>=x y scale (layout of the controls), quick<i>=template (the quick bar)
+    if(k.rfind("place",0)==0) {
+      const int i = std::atoi(k.c_str()+5);
+      float x = -1, y = -1, sc = 1;
+      if(i>=0 && i<kPlaces && std::sscanf(line.c_str()+eq+1,"%f %f %f",&x,&y,&sc)==3)
+        places[size_t(i)] = {x,y,std::clamp(sc,0.5f,2.f)};
+      }
+    if(k.rfind("quick",0)==0) {
+      const int i = std::atoi(k.c_str()+5);
+      if(i>=0 && i<10)
+        quick[size_t(i)] = line.substr(eq+1);
+      }
     }
   applySettings();
   }
@@ -863,6 +925,12 @@ void Viewer::saveSettings() const {
       << "look="    << settings.look    << "\n"
       << "music="   << settings.music   << "\n"
       << "ui="      << settings.ui      << "\n";
+  for(int i=0; i<kPlaces; ++i)
+    if(places[size_t(i)].x>=0 || places[size_t(i)].scale!=1.f)
+      out << "place" << i << "=" << places[size_t(i)].x << " " << places[size_t(i)].y << " " << places[size_t(i)].scale << "\n";
+  for(int i=0; i<10; ++i)
+    if(!quick[size_t(i)].empty())
+      out << "quick" << i << "=" << quick[size_t(i)] << "\n";
   }
 
 void Viewer::applySettings() {
@@ -901,6 +969,20 @@ void Viewer::menuAction(int a) {
     if(a==1000)
       screen = Screen::Game;
     else if(a>=1100 && a<1200) { invTab = a-1100; invScroll = 0; invSel = -1; }
+    else if(a>=1300 && a<1310) {
+      // the selected entry on the quick bar (again on the same slot: off)
+      if(invSel>=0 && size_t(invSel)<inventory.size()) {
+        const std::string& n = inventory[size_t(invSel)].tmpl.name;
+        const size_t i = size_t(a-1300);
+        if(quick[i]==n)
+          quick[i].clear();
+        else {
+          for(auto& q:quick) if(q==n) q.clear();
+          quick[i] = n;
+          }
+        saveSettings();
+        }
+      }
     else if(a>=1200)
       invSel = a-1200;
     else if(a==1050) invScroll = std::max(0.f,invScroll-1.f);
@@ -1130,7 +1212,20 @@ void Viewer::paintInventory(Painter& p) {
       dy += H*0.042f;
       }
     const std::string v = "Wartość w złocie: " + std::to_string(e.tmpl.gold);
-    text(fontSmall,v,lx+H*0.03f,ly+lh-H*0.03f,dim);
+    text(fontSmall,v,lx+H*0.03f,ly+lh-H*0.12f,dim);
+    // put it on the quick bar: the 10 slots, the one holding it lit
+    const std::string q = "Na pasek:";
+    text(fontSmall,q,lx+H*0.03f,ly+lh-H*0.035f,light);
+    const float qx = lx+H*0.05f+textW(fontSmall,q), qw = (lx+lw-H*0.02f-qx)/10.f;
+    for(int i=0; i<10; ++i) {
+      const float x = qx+qw*float(i), y = ly+lh-H*0.085f;
+      const bool  here = quick[size_t(i)]==e.tmpl.name;
+      p.setBrush(Brush(here ? Color(0.75f,0.2f,0.12f,0.7f) : Color(0.05f,0.05f,0.05f,0.7f)));
+      p.drawRect(int(x+2),int(y),int(qw-4),int(H*0.065f));
+      const std::string n = std::to_string((i+1)%10);
+      text(fontSmall,n,x+qw*0.5f-textW(fontSmall,n)*0.5f,y+H*0.048f,here ? goldC : light);
+      menuItems.push_back({x,y,qw,H*0.065f,1300+i});
+      }
     } else {
     const std::string s = inventory.empty() ? "Ekwipunek jest pusty" : "Wybierz przedmiot";
     text(fontSmall,s,lx+lw*0.5f-textW(fontSmall,s)*0.5f,ly+lh*0.5f,dim);
@@ -1139,6 +1234,110 @@ void Viewer::paintInventory(Painter& p) {
   text(fontItem,"Złoto",lx+H*0.03f,ly+lh+H*0.03f+H*0.07f,light);
   const std::string g = std::to_string(gold);
   text(fontItem,g,lx+lw-H*0.03f-textW(fontItem,g),ly+lh+H*0.03f+H*0.07f,goldC);
+  }
+
+void Viewer::useQuick(int i) {
+  if(i<0 || i>=10 || quick[size_t(i)].empty())
+    return;
+  for(auto& e:inventory)
+    if(e.tmpl.name==quick[size_t(i)]) {
+      // using items comes with the attributes of the hero; for now it is named
+      toast      = e.title + (e.count>1 ? " (" + std::to_string(e.count) + ")" : "");
+      toastUntil = Application::tickCount()+1500;
+      return;
+      }
+  quick[size_t(i)].clear();   // no more in the bag
+  }
+
+void Viewer::editPointer(const MouseEvent& e, bool down, bool up) {
+  const float x = float(e.x), y = float(e.y);
+  if(down) {
+    // the buttons of the editor's panel
+    for(auto& [r,act]:editButtons)
+      if(x>=r[0] && x<=r[0]+r[2] && y>=r[1] && y<=r[1]+r[3]) {
+        if(act==0) { editLayout = false; editSel = -1; saveSettings(); }
+        else if(act==1) { places = {}; editSel = -1; saveSettings(); }
+        else if(act==2 && editSel>=0) places[size_t(editSel)].scale = std::max(0.5f,places[size_t(editSel)].scale-0.1f);
+        else if(act==3 && editSel>=0) places[size_t(editSel)].scale = std::min(2.0f,places[size_t(editSel)].scale+0.1f);
+        return;
+        }
+    // what is under the finger: a button, the stick, the quick bar
+    editSel = -1;
+    for(int b=0; b<BtnCount; ++b) {
+      const Float3 p = buttonPos(b);
+      if((x-p.x)*(x-p.x)+(y-p.y)*(y-p.y)<=p.z*p.z*1.3f) { editSel = b; editDx = p.x-x; editDy = p.y-y; break; }
+      }
+    if(editSel<0) {
+      const Float3 h = stickHome();
+      const float  r = stickRadius();
+      if((x-h.x)*(x-h.x)+(y-h.y)*(y-h.y)<=r*r) { editSel = kStick; editDx = h.x-x; editDy = h.y-y; }
+      }
+    if(editSel<0) {
+      const Point o  = quickOrigin();
+      const float qs = quickSlot();
+      if(y>=float(o.y) && y<=float(o.y)+qs && x>=float(o.x) && x<=float(o.x)+qs*10.f) {
+        editSel = kQuick;
+        editDx  = float(o.x)+qs*5.f-x;
+        editDy  = float(o.y)+qs*0.5f-y;
+        }
+      }
+    editDrag = editSel>=0 ? e.mouseID : -1;
+    return;
+    }
+  if(editDrag==e.mouseID && editSel>=0) {
+    auto& pl = places[size_t(editSel)];
+    pl.x = std::clamp((x+editDx)/float(std::max(1,w())),0.02f,0.98f);
+    pl.y = std::clamp((y+editDy)/float(std::max(1,h())),0.02f,0.98f);
+    }
+  if(up)
+    editDrag = -1;
+  }
+
+void Viewer::paintEditor(Painter& p) {
+  editButtons.clear();
+  const float W = float(w()), H = float(h());
+  auto textW = [&](const Font& f, const std::string& s) {
+    float x = 0;
+    Utf8Iterator i(s);
+    while(i.hasData()) x += float(f.letterGeometry(char16_t(i.next())).advance.x);
+    return x;
+    };
+  const Color goldC(0.92f,0.80f,0.52f,1.f), light(0.95f,0.92f,0.85f,1.f);
+  // the selected control: a frame
+  if(editSel>=0) {
+    float x = 0, y = 0, sz = 0, sw = 0;
+    if(editSel<BtnCount) { auto b = buttonPos(editSel); x = b.x-b.z; y = b.y-b.z; sz = b.z*2; sw = sz; }
+    else if(editSel==kStick) { auto h = stickHome(); const float r = stickRadius(); x = h.x-r; y = h.y-r; sz = r*2; sw = sz; }
+    else { auto o = quickOrigin(); const float qs = quickSlot(); x = float(o.x); y = float(o.y); sz = qs; sw = qs*10; }
+    p.setBrush(Brush(Color(0.95f,0.78f,0.38f,0.9f)));
+    p.drawRect(int(x),int(y),int(sw),2); p.drawRect(int(x),int(y+sz)-2,int(sw),2);
+    p.drawRect(int(x),int(y),2,int(sz)); p.drawRect(int(x+sw)-2,int(y),2,int(sz));
+    }
+  // the panel: a hint, smaller, larger, default, done
+  fontSmall.setPixelSize(H*0.034f);
+  const char* labels[] = {"Gotowe","Domyślne","Mniejszy","Większy"};
+  const float bh = H*0.075f, pad = H*0.02f;
+  float total = 0;
+  for(auto l:labels) total += textW(fontSmall,l)+pad*2+pad;
+  float x = W*0.5f-total*0.5f;
+  const float y = H*0.22f;
+  p.setBrush(Brush(Color(0.f,0.f,0.f,0.55f)));
+  p.drawRect(int(x-pad),int(y-H*0.07f),int(total+pad),int(bh+H*0.08f));
+  p.setFont(fontSmall);
+  p.setBrush(Brush(light));
+  const std::string hint = "Przeciągnij przycisk, drążek albo pasek";
+  p.drawText(int(W*0.5f-textW(fontSmall,hint)*0.5f),int(y-H*0.02f),hint);
+  const int acts[] = {0,1,2,3};
+  for(int i=0; i<4; ++i) {
+    const float tw = textW(fontSmall,labels[i]);
+    const bool  en = i<2 || editSel>=0;
+    p.setBrush(Brush(Color(0.3f,0.22f,0.12f,en ? 0.9f : 0.4f)));
+    p.drawRect(int(x),int(y),int(tw+pad*2),int(bh));
+    p.setBrush(Brush(en ? (i==0 ? goldC : light) : Color(0.5f,0.5f,0.5f,1.f)));
+    p.drawText(int(x+pad),int(y+bh*0.68f),labels[i]);
+    editButtons.push_back({{x,y,tw+pad*2,bh},acts[i]});
+    x += tw+pad*3;
+    }
   }
 
 void Viewer::paintHud(Painter& p) {
@@ -1174,7 +1373,8 @@ void Viewer::paintHud(Painter& p) {
     }
   // the pictures of the buttons over their rings (drawControls), the gold under the bag
   for(int b=0; b<BtnCount; ++b) {
-    static const char* names[BtnCount] = {"jump","walk",nullptr,"fast_forward","pause","interact","sprint","inventory"};
+    static const char* names[BtnCount] = {"jump","walk",nullptr,"fast_forward","pause","interact","sprint","inventory",
+                                          "settings"};
     if(names[b]==nullptr || !buttonShown(b))
       continue;
     const char* n = (b==BtnAction && focus.valid && focus.talk) ? "talk" : names[b];
@@ -1185,6 +1385,48 @@ void Viewer::paintHud(Painter& p) {
       p.setBrush(Brush(*tex,Color(1,1,1,a),PaintDevice::Alpha,ClampMode::ClampToEdge));
       p.drawRect(bp.x-s*0.5f,bp.y-s*0.5f,s,s, 0.f,0.f,float(tex->w()),float(tex->h()));
       }
+    }
+  if(walk || editLayout) {
+    // the quick bar: 10 slots, the number of each, the picture of what lies in it
+    const Point o  = quickOrigin();
+    const float qs = quickSlot();
+    const Texture2d* slot = icon("slot");
+    for(int i=0; i<10; ++i) {
+      const float x = float(o.x)+qs*float(i), y = float(o.y);
+      if(slot!=nullptr) {
+        p.setBrush(Brush(*slot,Color(1,1,1,0.85f),PaintDevice::Alpha,ClampMode::ClampToEdge));
+        p.drawRect(x,y,qs,qs, 0.f,0.f,float(slot->w()),float(slot->h()));
+        } else {
+        p.setBrush(Brush(Color(0.05f,0.05f,0.05f,0.5f)));
+        p.drawRect(int(x+2),int(y+2),int(qs-4),int(qs-4));
+        }
+      if(!quick[size_t(i)].empty())
+        for(auto& e:inventory)
+          if(e.tmpl.name==quick[size_t(i)]) {
+            auto it = thumbs.find(e.tmpl.mesh);
+            if(it==thumbs.end())
+              thumbWanted.push_back(e.tmpl.mesh);
+            else {
+              p.setBrush(Brush(textureCast<const Texture2d&>(it->second),PaintDevice::Alpha,ClampMode::ClampToEdge));
+              p.drawRect(x+qs*0.12f,y+qs*0.12f,qs*0.76f,qs*0.76f, 0.f,0.f,128.f,128.f);
+              }
+            if(e.count>1) {
+              const std::string n = std::to_string(e.count);
+              p.setFont(fontSmall);
+              p.setBrush(Brush(light));
+              p.drawText(int(x+qs*0.92f-textW(fontSmall,n)),int(y+qs*0.9f),n);
+              }
+            break;
+            }
+      const std::string n = std::to_string((i+1)%10);
+      p.setFont(fontSmall);
+      p.setBrush(Brush(Color(0.85f,0.8f,0.7f,0.8f)));
+      p.drawText(int(x+qs*0.1f),int(y+qs*0.32f),n);
+      }
+    }
+  if(editLayout) {
+    paintEditor(p);
+    return;
     }
   if(walk) {
     const Float3 bp = buttonPos(BtnBag);

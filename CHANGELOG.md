@@ -10,6 +10,9 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 85: Sprint i przyspieszenie czasu włączane i wyłączane dotknięciem (sprint kończy się, gdy bohater stanie); drążek wychylony za krawędź już nie włącza sprintu.
+- Fix 86: Pasek szybkiego wyboru na 10 miejsc (1–0) z obrazkami przedmiotów i ich liczbą; w ekwipunku „Na pasek” przypisuje wybrany przedmiot do miejsca (ponowne dotknięcie zdejmuje). Użycie przedmiotów przyjdzie z atrybutami bohatera.
+- Fix 87: Zębatka w górnym pasku: edytor układu – każdy przycisk, drążek i pasek można przeciągnąć oraz zmniejszyć lub powiększyć; „Domyślne” przywraca układ, „Gotowe” zapisuje (settings.ini).
 - Fix 83: Przyciski z obrazkami (ikony z projektu opengothic-android autorstwa borsuczyna, sprint z forka touch-ui; `assets/icons`, wbudowane w program; źródła w `assets/icons/CREDITS.md`).
 - Fix 84: Osobny przycisk sprintu (trzymany), przycisk powolnego chodu (przełącznik, 160 cm/s), przycisk ekwipunku pod zegarem ze złotem pod spodem; czas, tryb kamery i pauza w górnym pasku; akcja przy kciuku obok skoku.
 - Fix 82: Podczas podnoszenia bohater naprawdę stoi: drążek i obrót za kamerą czekają do końca ruchu (wcześniej mógł się ślizgać).
