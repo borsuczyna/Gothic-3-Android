@@ -54,8 +54,16 @@ public final class LauncherActivity extends Activity {
     private Button   primary;
 
     @Override
+    public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if(focus)
+            GameActivity.hideBars(getWindow());   // back from a dialog or the settings: full screen again
+    }
+
+    @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        GameActivity.fullScreen(getWindow());
         installCrashLog();
 
         LinearLayout page = new LinearLayout(this);

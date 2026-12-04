@@ -133,6 +133,7 @@ class Viewer final : public Tempest::Window {
       int look    = 1;   // camera sensitivity 0..3
       int music   = 1;   // music of the menu on/off
       int ui      = 1;   // size of the controls: 0 small, 1 medium, 2 large, 3 very large
+      int speed   = 1;   // fast-forward: 0 x1.5, 1 x2, 2 x2.5, 3 x3
       } settings;
     std::unique_ptr<Tempest::SoundDevice> sound;
     Tempest::SoundEffect     music;
@@ -155,6 +156,7 @@ class Viewer final : public Tempest::Window {
     World::Focus             takeWhat;          // being taken: leaves the world when his hand reaches it
     uint32_t                 takeGrab = 0;
     float                    uiScale() const { return 0.7f+0.15f*float(settings.ui); }
+    float                    fastFactor() const { return 1.5f+0.5f*float(settings.speed); }
     void                     paintHud(Tempest::Painter& p);
     void                     paintInventory(Tempest::Painter& p);
     void                     renderThumbnails(Tempest::Encoder<Tempest::CommandBuffer>& enc);

@@ -450,8 +450,9 @@ void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
 void Viewer::render() {
   try {
     const uint64_t now = Application::tickCount();
-    // the fast-forward button: the whole game runs 3 times faster (movement, motions, the day), sounds as they are
-    const float    dt  = std::clamp(float(now-lastTick)/1000.f,0.f,0.1f)*(fastTime && screen==Screen::Game ? 3.f : 1.f);
+    // the fast-forward button: the whole game runs faster (movement, motions, the day; option "Przewijanie"),
+    // sounds as they are
+    const float    dt  = std::clamp(float(now-lastTick)/1000.f,0.f,0.1f)*(fastTime && screen==Screen::Game ? fastFactor() : 1.f);
     lastTick = now;
     if(screen==Screen::Game)
       tick(dt);
@@ -793,7 +794,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       for(auto& tt:touches) tt = Touch{};
       return;
       } else if(t.button==BtnTime) {
-      fastTime = !fastTime;   // the game runs 3 times faster until tapped again (see render)
+      fastTime = !fastTime;   // the game runs faster until tapped again (see render)
       } else if(t.button==BtnAction) {
       if(walk && focus.valid && !world->heroBusy()) {
         // turns to it and bends down; it leaves the world when his hand reaches it
@@ -898,6 +899,7 @@ void Viewer::setSettingsFile(const std::string& file) {
     if(k=="look")    settings.look    = std::clamp(v,0,3);
     if(k=="music")   settings.music   = std::clamp(v,0,1);
     if(k=="ui")      settings.ui      = std::clamp(v,0,3);
+    if(k=="speed")   settings.speed   = std::clamp(v,0,3);
     // place<i>=x y scale (layout of the controls), quick<i>=template (the quick bar)
     if(k.rfind("place",0)==0) {
       const int i = std::atoi(k.c_str()+5);
@@ -924,7 +926,8 @@ void Viewer::saveSettings() const {
       << "fps="     << settings.fps     << "\n"
       << "look="    << settings.look    << "\n"
       << "music="   << settings.music   << "\n"
-      << "ui="      << settings.ui      << "\n";
+      << "ui="      << settings.ui      << "\n"
+      << "speed="   << settings.speed   << "\n";
   for(int i=0; i<kPlaces; ++i)
     if(places[size_t(i)].x>=0 || places[size_t(i)].scale!=1.f)
       out << "place" << i << "=" << places[size_t(i)].x << " " << places[size_t(i)].y << " " << places[size_t(i)].scale << "\n";
@@ -959,7 +962,7 @@ void Viewer::orbitCamera(float dt) {
 namespace {
 enum MenuAction {
   ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack, ActSaveMenu, ActLoadMenu,
-  ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi
+  ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi, ActSpeed
   };
 }
 
@@ -1048,6 +1051,7 @@ void Viewer::menuAction(int a) {
     case ActLook:     settings.look    = (settings.look+1)%4;    saveSettings(); break;
     case ActMusic:    settings.music   = (settings.music+1)%2;   saveSettings(); break;
     case ActUi:       settings.ui      = (settings.ui+1)%4;      saveSettings(); break;
+    case ActSpeed:    settings.speed   = (settings.speed+1)%4;   saveSettings(); break;
     }
   }
 
@@ -1708,7 +1712,8 @@ void Viewer::paintMenu(Painter& p) {
       const char* onoff[]   = {"wyłączony","włączony"};
       const char* look[]    = {"niska","średnia","wysoka","bardzo wysoka"};
       const char* uiSize[]  = {"małe","średnie","duże","bardzo duże"};
-      dy = H*0.064f;
+      const char* speeds[]  = {"1,5×","2×","2,5×","3×"};
+      dy = H*0.058f;
       y  = menuArt[0]!=nullptr ? H*0.46f : H*0.33f;
       item(std::string("Trawa: ")+grass[settings.grass],y,ActGrass); y += dy;
       item(std::string("Cienie: ")+shadows[settings.shadows],y,ActShadows); y += dy;
@@ -1716,7 +1721,8 @@ void Viewer::paintMenu(Painter& p) {
       item(std::string("Licznik klatek: ")+onoff[settings.fps],y,ActFps); y += dy;
       item(std::string("Czułość kamery: ")+look[settings.look],y,ActLook); y += dy;
       item(std::string("Muzyka: ")+(settings.music ? "włączona" : "wyłączona"),y,ActMusic); y += dy;
-      item(std::string("Przyciski: ")+uiSize[settings.ui],y,ActUi); y += dy*1.3f;
+      item(std::string("Przyciski: ")+uiSize[settings.ui],y,ActUi); y += dy;
+      item(std::string("Przewijanie: ")+speeds[settings.speed],y,ActSpeed); y += dy*1.3f;
       item("Wróć",y,ActBack);
       break;
       }

@@ -10,11 +10,11 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
-- Fix 92: Pełny ekran: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
 - Fix 90: Zapis i wczytywanie gry: 5 miejsc (pauza: „Zapisz grę”, „Wczytaj grę”; menu główne: „Wczytaj grę”). Zapisuje położenie bohatera i kamery, godzinę, złoto, ekwipunek, pasek szybkiego wyboru i przedmioty zabrane ze świata (nie wracają po wczytaniu). Plik zapisywany w całości albo wcale; opis miejsca: data, godzina w grze, złoto.
 - Fix 91: „Nowa gra” zaczyna od pustego ekwipunku i oddaje światu zabrane przedmioty.
 - Fix 88: Ekwipunek: jeden przycisk „Na pasek” (pierwsze wolne miejsce) / „Zdejmij z paska” zamiast dziesięciu małych pól.
-- Fix 89: Przycisk przewijania przyspiesza całą rozgrywkę 3 razy (ruch, animacje, upływ doby); dotknięcie włącza i wyłącza.
+- Fix 89: Przycisk przewijania przyspiesza całą rozgrywkę (ruch, animacje, upływ doby); dotknięcie włącza i wyłącza. Tempo w opcjach „Przewijanie”: 1,5×, 2× (domyślnie), 2,5×, 3×.
 - Fix 85: Sprint i przyspieszenie czasu włączane i wyłączane dotknięciem (sprint kończy się, gdy bohater stanie); drążek wychylony za krawędź już nie włącza sprintu.
 - Fix 86: Pasek szybkiego wyboru na 10 miejsc (1–0) z obrazkami przedmiotów i ich liczbą; w ekwipunku „Na pasek” przypisuje wybrany przedmiot do miejsca (ponowne dotknięcie zdejmuje). Użycie przedmiotów przyjdzie z atrybutami bohatera.
 - Fix 87: Zębatka w górnym pasku: edytor układu – każdy przycisk, drążek i pasek można przeciągnąć oraz zmniejszyć lub powiększyć; „Domyślne” przywraca układ, „Gotowe” zapisuje (settings.ini).
