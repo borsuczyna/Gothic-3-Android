@@ -10,6 +10,7 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 55: Biała głowa bohatera: nazwa w siatce to materiał (`…_A.xshmat`), tekstura brana z niego.
 - Fix 54: Tekstury bohatera szukane także po początku nazwy; brakujące zapisywane w logu (biała głowa).
 - Fix 53: Bohater z plików gry zamiast manekina: ciało i głowa (`G3_Hero_Body_Player`, `G3_Hero_Head_Player` z `_compiledAnimation.pak`) z teksturami; na razie w pozie spoczynkowej (bez animacji). Czytnik siatek aktorów `src/g3/actor.cpp`.
 - Fix 52: Muzyka menu milczała: odtwarzanie było uruchamiane od nowa w każdej klatce; teraz tylko przy wejściu do menu i po końcu utworu.
