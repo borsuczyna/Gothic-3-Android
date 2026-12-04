@@ -1088,6 +1088,188 @@ bool World::heroWeaponInstance(Instance& out) const {
   return true;
   }
 
+// The picture of a part of an actor: under its own name, by its material (.xshmat), by a name beginning like it
+const Tempest::Texture2d* World::actorTexture(const g3::ActorMesh& m, const std::vector<g3::ActorMesh>& all,
+                                              float& cutoff, std::string& log) {
+  cutoff = 0;
+  const Tempest::Texture2d* tex = texture(m.texture);
+  if(!m.material.empty()) {
+    bool eyes = false;
+    for(auto& o:all)
+      if(&o!=&m && !o.material.empty() && g3::lowerName(o.material).ends_with("_b"))
+        eyes = true;
+    auto md = vfs.read(g3::lowerName(m.material)+".xshmat");
+    if(eyes && !md.empty())
+      cutoff = g3::loadMaterial(md).alphaCutoff;
+    }
+  if(tex==&white)
+    for(std::string mn:{g3::lowerName(m.material)+".xshmat",g3::lowerName(m.texture)+"_a.xshmat",
+                        g3::lowerName(m.texture)+"_b.xshmat",g3::lowerName(m.texture)+".xshmat"}) {
+      auto md = vfs.read(mn);
+      if(md.empty())
+        continue;
+      auto info = g3::loadMaterial(md);
+      if(!info.diffuse.empty() && texture(info.diffuse)!=&white) { tex = texture(info.diffuse); break; }
+      }
+  if(tex==&white) {
+    auto key = g3::lowerName(m.texture);
+    for(auto& c:vfs.find(key.substr(0,std::min<size_t>(key.size(),24))))
+      if(c.ends_with(".ximg")) { tex = texture(c.substr(0,c.size()-5)); break; }
+    if(tex==&white)
+      log += "texture " + m.texture + " not found; ";
+    }
+  return tex;
+  }
+
+void World::loadNpcs() {
+  // the people: every *_npc_*.lrentdat of the locations
+  for(auto& f:vfs.find("_npc_")) {
+    if(!f.ends_with(".lrentdat"))
+      continue;
+    for(auto& e:g3::loadNpcEntities(vfs.read(f))) {
+      Npc n;
+      n.e     = e;
+      n.model = Mat4::fromRaw(e.m);
+      n.pos   = Float3{e.m[12],e.m[13],e.m[14]};
+      npcs.push_back(std::move(n));
+      }
+    }
+  // their motions (the hero's skeleton is theirs too): standing, the idle ones
+  auto add = [&](const std::string& f) {
+    auto data = vfs.read(f);
+    if(data.empty()) return;
+    auto m = std::make_unique<g3::Motion>(g3::loadMotion(data));
+    if(m->tracks.empty()) return;
+    if(m->duration<=0) m->duration = 0.05f;
+    npcMotions.push_back(std::move(m));
+    };
+  add("hero_stand_none_none_p0_move_stand_n_fwd_00_%_00_p0_0.xmot");
+  for(auto& f:vfs.find("hero_stand_none_none_p0_ambient_ambient_n_fwd_"))
+    if(f.ends_with(".xmot")) add(f);
+  if(onLog)
+    onLog("people: " + std::to_string(npcs.size()) + ", motions " + std::to_string(npcMotions.size()));
+  }
+
+std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
+  if(npcMotions.empty())
+    return nullptr;
+  auto ch = std::make_unique<NpcChar>();
+  std::vector<g3::Vertex> vbo;
+  std::vector<uint32_t>   ibo;
+  std::vector<Part>       parts;
+  std::string             log;
+  auto fileOf = [](const std::string& fxa) { return g3::lowerName(fxa.substr(0,fxa.size()-4)) + ".xact"; };
+  for(const std::string& f:{fileOf(e.body),fileOf(e.head)}) {
+    auto data = vfs.read(f);
+    if(data.empty()) { log += f + " missing; "; continue; }
+    auto meshes = g3::loadActor(data);
+    const auto map = ch->skeleton.addNodes(g3::loadActorNodes(data));
+    const bool head = f.find("_head_")!=std::string::npos;
+    for(auto& m:meshes) {
+      if(m.influences.size()!=m.vertices.size())
+        return nullptr;
+      for(auto in:m.influences) {
+        for(auto& b:in.bone) b = b<map.size() ? map[b] : uint16_t(0);
+        ch->influences.push_back(in);
+        }
+      Part part;
+      part.first = uint32_t(ibo.size());
+      part.count = uint32_t(m.indices.size());
+      const uint32_t base = uint32_t(vbo.size());
+      const bool eyes = g3::lowerName(m.material).ends_with("_b");
+      if(eyes) {
+        g3::Image img;
+        auto td = vfs.read(g3::lowerName(m.texture)+".ximg");
+        if(!td.empty() && g3::loadImage(td,img))
+          centerEyes(m.vertices,img);
+        }
+      vbo.insert(vbo.end(),m.vertices.begin(),m.vertices.end());
+      if(eyes)
+        for(size_t i=base; i<vbo.size(); ++i) vbo[i].ao = 0.55f;
+      for(auto i:m.indices) ibo.push_back(base+i);
+      part.tex = actorTexture(m,meshes,part.cutoff,log);
+      // the face of this person: the picture of its variant (Head_Hero_04_S16 -> G3_Animation_Head_Hero_04_S16)
+      if(head && !e.headVariant.empty() && !eyes) {
+        auto* v = texture("G3_Animation_" + e.headVariant);
+        if(v!=&white) part.tex = v;
+        }
+      parts.push_back(part);
+      }
+    }
+  if(vbo.empty() || ch->influences.size()!=vbo.size()) {
+    if(onLog) onLog("person " + e.body + " / " + e.head + ": not built (" + log + ")");
+    return nullptr;
+    }
+  ch->skeleton.finish();
+  ch->bind = vbo;
+  for(auto& m:npcMotions)
+    ch->bound.push_back(ch->skeleton.bind(*m));
+  for(auto& fr:ch->frames) {
+    fr = std::make_unique<GpuMesh>();
+    fr->parts  = parts;
+    fr->center = {0,90,0};
+    fr->radius = 110;
+    fr->vbo    = device.vbo(Tempest::BufferHeap::Upload,vbo);
+    fr->ibo    = device.ibo(ibo);
+    }
+  ch->rng  = uint32_t(std::lround(std::fabs(e.m[12]*7.f+e.m[14]*13.f)))|1u;
+  ch->t    = float(ch->rng%1000)/1000.f;
+  ch->wait = 4.f+float(ch->rng%900)/100.f;
+  if(!log.empty() && onLog)
+    onLog("person " + e.body + ": " + log);
+  return ch;
+  }
+
+void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
+  int built = 0;
+  for(auto& n:npcs) {
+    const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z, d = std::sqrt(dx*dx+dz*dz);
+    if(!n.ch && !n.failed && d<4500.f && built<2) {
+      // at most two new people a frame: no stutter while walking into a town
+      n.ch = buildNpc(n.e);
+      n.failed = !n.ch;
+      ++built;
+      }
+    else if(n.ch && d>7000.f)
+      n.ch.reset();
+    if(!n.ch || d>3500.f)
+      continue;            // far: the last pose stays
+    auto& c = *n.ch;
+    auto rnd = [&]() { c.rng = c.rng*1664525u+1013904223u; return float(c.rng>>8)/float(1u<<24); };
+    const float dur = npcMotions[size_t(c.cur)]->duration;
+    c.t += dt;
+    if(c.cur==0) {
+      c.t = std::fmod(c.t,std::max(dur,0.05f));
+      c.wait -= dt;
+      if(c.wait<=0 && npcMotions.size()>1) {
+        // now and then something of the idle ones
+        c.cur  = 1+int(rnd()*float(npcMotions.size()-1))%int(npcMotions.size()-1);
+        c.t    = 0;
+        c.wait = 6.f+rnd()*12.f;
+        }
+      }
+    else if(c.t>=dur) {
+      c.cur = 0;
+      c.t   = 0;
+      }
+    c.skeleton.pose(c.bound[size_t(c.cur)],std::min(c.t,dur),nullptr,0,0,c.mats);
+    g3::skin(c.bind,c.influences,c.mats,c.out);
+    auto& fr = c.frames[frame%c.frames.size()];
+    fr->vbo.update(c.out);
+    c.drawFrame = int(frame%c.frames.size());
+    }
+  }
+
+bool World::npcBlocks(const Float3& p, float radius) const {
+  for(auto& n:npcs) {
+    if(!n.ch) continue;
+    const float dx = n.pos.x-p.x, dz = n.pos.z-p.z;
+    if(dx*dx+dz*dz<(radius+35.f)*(radius+35.f) && std::fabs(n.pos.y-p.y)<180.f)
+      return true;
+    }
+  return false;
+  }
+
 void World::setHero(bool visible, const Float3& feet, float yaw) {
   heroVisible = visible;
   const float c = std::cos(yaw), s = std::sin(yaw);
@@ -1866,6 +2048,7 @@ void World::addObject(Cell& cell, const std::string& name, const float* m, float
 
 void World::init() {
   loadItems();
+  loadNpcs();
   // static cells: the whole content of the file belongs to the cell (terrain pieces too, whose pivot is at 0,0,0)
   static const std::regex cellName(R"(g3_world_01_x(-?\d+)y-?\d+z(-?\d+)_cstat\.node)");
   for(auto& f:vfs.find("_cstat.node")) {
@@ -2091,6 +2274,15 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
     }
   if(Instance wpn; heroWeaponInstance(wpn))
     one(wpn);
+  for(auto& n:npcs)
+    if(n.ch && n.ch->drawFrame>=0) {
+      Instance in;
+      in.mesh   = n.ch->frames[size_t(n.ch->drawFrame)].get();
+      in.model  = n.model;
+      in.center = n.model.transformPoint(in.mesh->center);
+      in.radius = in.mesh->radius;
+      one(in);
+      }
   }
 
 void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const RenderPipeline& waterPso,
@@ -2171,6 +2363,20 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
       drawList({h},false);
       if(Instance wpn; heroWeaponInstance(wpn))
         drawList({wpn},false);
+      }
+    if(!waterPass) {
+      std::vector<Instance> people;
+      for(auto& n:npcs)
+        if(n.ch && n.ch->drawFrame>=0) {
+          Instance in;
+          in.mesh   = n.ch->frames[size_t(n.ch->drawFrame)].get();
+          in.model  = n.model;
+          in.center = n.model.transformPoint(in.mesh->center);
+          in.radius = in.mesh->radius;
+          people.push_back(in);
+          }
+      if(!people.empty())
+        drawList(people,false);
       }
     }
   }

@@ -42,4 +42,15 @@ struct PlacedObject {
   };
 std::vector<PlacedObject> loadSectorObjects(const std::vector<uint8_t>& data);
 
+// A person of the world (the NPC entities of the locations, *_NPC_*.lrentdat): where it stands and what it
+// is made of (actor files of the body and the head, the variant of the face picture)
+struct NpcEntry {
+  float       m[16];
+  std::string body;          // G3_Hero_Body_Peasant.fxa
+  std::string head;          // G3_Head_Hero_Myrtana_04.fxa
+  std::string headVariant;   // Head_Hero_04_S16 (the face picture: G3_Animation_Head_Hero_04_S16)
+  std::string motion;        // the first motion named for it
+  };
+std::vector<NpcEntry> loadNpcEntities(const std::vector<uint8_t>& data);
+
 }

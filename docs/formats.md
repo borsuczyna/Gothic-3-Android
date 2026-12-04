@@ -211,3 +211,7 @@ Szablony (`Templates.pak`, `…_It_<Nazwa>.tple`) mają tablicę napisów i blok
 Teksty (`Strings.pak`, `stringtable.ini`): UTF-16 LE, sekcja `[LocAdmin_Strings]`, wiersze `KLUCZ=angielski;;włoski;;…`, kolejność języków w `Languages=` sekcji `[LocAdmin_Languages]`. Nazwa przedmiotu: `FO_<szablon>`, opis: `ITEMDESC_<szablon>`.
 
 Ikony przedmiotów leżą w arkuszach `gui.pak` (`icons/compiled/g3_hud_it_*.dds`); położenia ikon na arkuszach nie ma ani w `g3.gui.res`, ani w `theme_g3.thm` (ten opisuje ramki okien na `theme_g3_00.dds`).
+
+## Postacie (NPC)
+
+Pliki `*_NPC_*.lrentdat` lokacji: encje osób (macierz położenia jak u obiektów). Blok `eCVisualAnimation_PS` (właściwości `ResourceFilePath` = szkielet `G3_Hero_Skeleton.fxa`, `FacialAnimFilePath`, `MaterialSwitch`, ...) ma za sobą nieodczytany jeszcze zapis gniazd; nazwy plików są tam indeksami do tablicy napisów. Silnik zbiera w zakresie encji napisy o kształcie: `G3_Hero_Body_*.fxa` (ciało), `G3_Head_*.fxa` bez `Animated` (głowa), `Head_*_<nr>_S<odmiana>` (odmiana twarzy, numer jak w nazwie głowy; obraz `G3_Animation_Head_*_<nr>_S<odmiana>`), pierwszy `*.xmot`. Napisy z rozszerzeniem `.FXA` wielkimi literami to odwołania szablonów, a encje w punkcie 0,0,0 – kopie części. Ardea: 45 osób.

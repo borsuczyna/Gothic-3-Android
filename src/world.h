@@ -18,6 +18,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "g3/actor.h"
 #include "g3/animation.h"
 #include "g3/assets.h"
 #include "g3/items.h"
@@ -106,6 +107,12 @@ class World {
     // draws the model of an item filling a square target (its picture in the inventory), turned by yaw
     void  drawThumbnail(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& pso,
                         const std::string& meshName, float aspect);
+
+    // The people of the world (NPC entities of the locations): their models are built near the hero, they stand
+    // and breathe (now and then an idle motion); hero: where he is (what is near), the frame in flight to skin into
+    void updateNpcs(const Float3& hero, float dt, uint8_t frame);
+    bool npcBlocks(const Float3& p, float radius) const;   // a person stands there
+    size_t npcCount() const { return npcs.size(); }
 
     // the lights of fires near the point into the scene constants (the nearest 8), strength by day/night
     void nearLights(const Float3& p, float night, SceneUbo& ubo) const;
@@ -259,6 +266,31 @@ class World {
       std::array<std::unique_ptr<GpuMesh>,2> frames;      // vertex buffers per frame in flight
       int                                   drawFrame = -1;
       };
+    struct NpcChar {
+      g3::Skeleton                          skeleton;
+      std::vector<g3::Vertex>               bind, out;
+      std::vector<g3::Influence>            influences;
+      std::vector<g3::Affine>               mats;
+      std::array<std::unique_ptr<GpuMesh>,2> frames;
+      std::vector<g3::Skeleton::Bound>      bound;      // the motions of the people, bound to this skeleton
+      int                                   cur = 0;
+      float                                 t = 0, wait = 6;
+      int                                   drawFrame = -1;
+      uint32_t                              rng = 1;
+      };
+    struct Npc {
+      g3::NpcEntry                          e;
+      Mat4                                  model;
+      Float3                                pos;
+      std::unique_ptr<NpcChar>              ch;
+      bool                                  failed = false;
+      };
+    std::vector<Npc>                        npcs;
+    std::vector<std::unique_ptr<g3::Motion>> npcMotions;   // 0: standing, then idle ones
+    void                                    loadNpcs();
+    std::unique_ptr<NpcChar>                buildNpc(const g3::NpcEntry& e);
+    const Tempest::Texture2d*               actorTexture(const g3::ActorMesh& m, const std::vector<g3::ActorMesh>& all,
+                                                         float& cutoff, std::string& log);
     std::unique_ptr<HeroAnim> heroAnim;
     const GpuMesh*            heroWeapon = nullptr;
     bool                      heroWeaponInstance(Instance& out) const;

@@ -327,6 +327,8 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       };
     Float3 wn;
     bool   blocked = wall(n,wn);
+    if(!blocked && world->npcBlocks(heroPos+n*(step+5.f),kRadius*0.8f) && !world->npcBlocks(heroPos,kRadius*0.8f))
+      blocked = true;          // a person stands there (once in one: he can walk out)
     if(blocked) {
       Float3 h = normalize(Float3{wn.x,0,wn.z});
       Float3 s = n - h*dot(n,h);
@@ -522,6 +524,9 @@ void Viewer::render() {
     auto& fence = fences[frame];
     auto& cmd   = commands[frame];
     fence.wait();
+    // the people near the hero (or the camera): built, standing, breathing
+    if(world!=nullptr && screen!=Screen::Loading)
+      world->updateNpcs(walk ? heroPos : camPos,screen==Screen::Game ? dt : 0.f,frame);
     if(world!=nullptr && walk && screen==Screen::Game)
       {
       World::HeroState st;

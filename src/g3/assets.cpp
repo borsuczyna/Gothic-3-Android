@@ -398,3 +398,71 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d) {
     }
   return out;
   }
+
+// The slots of an NPC (skeleton, head, body, motion) are written after its animation property block in a form
+// not decoded; the strings it uses are found by their indices into the string table inside the range of the
+// entity, chosen by their shape (see docs/formats.md, "Postacie")
+std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d) {
+  std::vector<NpcEntry> out;
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return out;
+  std::vector<std::pair<size_t,std::array<float,16>>> ents;
+  size_t p = 14;
+  float a[16], b[16];
+  while(p+128<=end) {
+    std::memcpy(a,d.data()+p,64);
+    if(isMatrix(a)) {
+      std::memcpy(b,d.data()+p+64,64);
+      if(isMatrix(b)) {
+        std::array<float,16> m;
+        std::memcpy(m.data(),b,64);
+        ents.emplace_back(p,m);
+        p += 128;
+        continue;
+        }
+      }
+    ++p;
+    }
+  auto ends = [](const std::string& s, const char* e) { return s.size()>=std::strlen(e) && s.compare(s.size()-std::strlen(e),std::strlen(e),e)==0; };
+  auto begins = [](const std::string& s, const char* e) { return s.rfind(e,0)==0; };
+  for(size_t i=0; i<ents.size(); ++i) {
+    const auto& m = ents[i].second;
+    if(std::fabs(m[12])<1.f && std::fabs(m[13])<1.f && std::fabs(m[14])<1.f)
+      continue;                // copies kept at 0,0,0 (templates of the parts)
+    const size_t s0 = ents[i].first, s1 = i+1<ents.size() ? ents[i+1].first : end;
+    NpcEntry e;
+    std::vector<std::string> variants;
+    for(size_t q=s0; q+2<=s1; ++q) {
+      uint16_t x = 0;
+      std::memcpy(&x,d.data()+q,2);
+      if(x<3 || x>=S.size())
+        continue;
+      const std::string& s = S[x];
+      // the files are named with a lower case ".fxa" (upper case: references of the templates)
+      if(e.body.empty() && begins(s,"G3_Hero_Body_") && ends(s,".fxa"))
+        e.body = s;
+      else if(e.head.empty() && begins(s,"G3_Head_") && ends(s,".fxa") && s.find("Animated")==std::string::npos)
+        e.head = s;
+      else if(e.motion.empty() && ends(s,".xmot"))
+        e.motion = s;
+      else if(begins(s,"Head_") && s.find("_S")!=std::string::npos)
+        variants.push_back(s);
+      }
+    if(e.body.empty() || e.head.empty())
+      continue;
+    // the face picture: its number must be the head's (Head_Hero_04_S16 for G3_Head_Hero_Myrtana_04)
+    std::string num;
+    {
+      const std::string h = e.head.substr(0,e.head.size()-4);
+      auto u = h.rfind('_');
+      if(u!=std::string::npos) num = "_" + h.substr(u+1) + "_S";
+    }
+    for(auto it=variants.rbegin(); it!=variants.rend(); ++it)
+      if(!num.empty() && it->find(num)!=std::string::npos) { e.headVariant = *it; break; }
+    std::memcpy(e.m,m.data(),64);
+    out.push_back(std::move(e));
+    }
+  return out;
+  }
