@@ -1,8 +1,12 @@
 # Ikony przycisków
 
-Pliki `jump`, `sprint`, `walk`, `interact`, `talk`, `inventory`, `pause`, `fast_forward` pochodzą z gałęzi
-`touch-ui` projektu [matixds99/OpenGothic-Android](https://github.com/matixds99/OpenGothic-Android)
-(`android/assets/touch-icons`), za zgodą jego autora. Kształty przypominają ikony Font Awesome Free; jeśli
-nimi są, obowiązuje licencja CC BY 4.0 (https://fontawesome.com/license/free).
+- `jump`, `walk`, `interact`, `talk`, `inventory`, `pause`, `fast_forward`: z projektu
+  [borsuczyna/opengothic-android](https://github.com/borsuczyna/opengothic-android)
+  (`android/assets/touch-icons`), autor: borsuczyna. Repozytorium jest na licencji MIT.
+- `sprint`: z forka [matixds99/OpenGothic-Android](https://github.com/matixds99/OpenGothic-Android),
+  gałąź `touch-ui` (dodana tam).
+
+Kształty części ikon przypominają ikony Font Awesome Free; jeśli nimi są, obowiązuje też licencja CC BY 4.0
+(https://fontawesome.com/license/free).
 
 Nie są to dane gry.

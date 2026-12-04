@@ -10,7 +10,7 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
-- Fix 83: Przyciski z obrazkami (ikony z gałęzi touch-ui OpenGothic-Android, `assets/icons`, wbudowane w program).
+- Fix 83: Przyciski z obrazkami (ikony z projektu opengothic-android autorstwa borsuczyna, sprint z forka touch-ui; `assets/icons`, wbudowane w program; źródła w `assets/icons/CREDITS.md`).
 - Fix 84: Osobny przycisk sprintu (trzymany), przycisk powolnego chodu (przełącznik, 160 cm/s), przycisk ekwipunku pod zegarem ze złotem pod spodem; czas, tryb kamery i pauza w górnym pasku; akcja przy kciuku obok skoku.
 - Fix 82: Podczas podnoszenia bohater naprawdę stoi: drążek i obrót za kamerą czekają do końca ruchu (wcześniej mógł się ślizgać).
 - Fix 81: Podnoszenie: bohater obraca się do przedmiotu; z ziemi i nisko (poniżej 60 cm) schyla się całym ciałem (Take), wyżej (stoły, półki) sięga prawą ręką (Reach); przedmiot znika w chwili chwytu; w tym czasie stoi w miejscu.
