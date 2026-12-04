@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Pulls sample files out of the Gothic 3 archives straight into one zip (works in Termux on the phone).
 
-  python probki.py NAME REGEX [REGEX...] [--data FOLDER]
+  python probki.py NAME REGEX [REGEX...] [--data FOLDER] [--list]
 
+With --list only the names (and sizes) are written, to Download/lista_NAME.txt: no game data in it.
 Searches every .pak (and the .p00.. patches, which override) of the Data folder for files whose path matches
 any of the regular expressions (case ignored) and writes them to Download/probki_NAME.zip.
 
@@ -44,6 +45,9 @@ def find_data(explicit):
 def main():
     args = sys.argv[1:]
     data_dir = None
+    only_list = "--list" in args
+    if only_list:
+        args.remove("--list")
     if "--data" in args:
         i = args.index("--data")
         data_dir = args[i + 1]
@@ -72,6 +76,13 @@ def main():
     if not found:
         sys.exit("nothing matched")
     out_dir = STORAGE + "/Download" if os.path.isdir(STORAGE + "/Download") else "."
+    if only_list:
+        out = os.path.join(out_dir, f"lista_{name}.txt")
+        with open(out, "w", encoding="utf-8") as f:
+            for key, (a_, e, pak) in sorted(found.items()):
+                f.write(f"{e['name']}\t{e.get('size', '')}\n")
+        print(f"{len(found)} names -> {out}")
+        return
     out = os.path.join(out_dir, f"probki_{name}.zip")
     total = 0
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
