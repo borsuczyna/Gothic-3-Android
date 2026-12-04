@@ -1277,6 +1277,7 @@ void Viewer::paintMenu(Painter& p) {
       item("Wróć",H*0.70f,ActBack);
       break;
     case Screen::Game:
+    case Screen::Inventory:   // drawn by paintHud / paintInventory
       break;
     }
   }
