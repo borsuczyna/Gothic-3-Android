@@ -584,6 +584,7 @@ void Viewer::render() {
           world->heroDie();
           world->heroDown();
           downMode = 2; downT = 0;
+          if(ambience) ambience->silence(30.f);   // the music of the world stops at once
           playDeathMusic();
           toast = "Nie żyjesz";
           toastUntil = Application::tickCount()+5000;
@@ -2127,6 +2128,8 @@ bool Viewer::loadGame(int i) {
     world->setNpcDead(i);
   world->heroRevive();
   downMode = 0;
+  deathMusic = SoundEffect();
+  if(ambience) ambience->unsilence();
   focus = takeWhat = World::Focus{};
   sprintOn = fastTime = false;
   heroPos = pos; heroYaw = hy; yaw = cy; pitch = cp; hour = std::fmod(std::max(0.f,hr),24.f);
@@ -3400,10 +3403,12 @@ void Viewer::playFrom(const std::string& pre, const std::string& tail, const Flo
 void Viewer::playDeathMusic() {
   if(!sound || world==nullptr)
     return;
+  // only a piece clearly named so ("dead"/"tod" also matched other pieces: a piece of the desert played)
   std::string found;
-  for(const char* w:{"death","_tod","dead"})
+  for(const char* w:{"_death","death_","gameover","game_over"})
     for(auto& f:world->findFiles(w))
-      if(found.empty() && f.ends_with(".ogg") && !f.starts_with("svm_") && !f.starts_with("info_")) found = f;
+      if(found.empty() && f.ends_with(".ogg") && !f.starts_with("svm_") && !f.starts_with("info_") &&
+         !f.starts_with("sfx_")) found = f;
   if(world->onLog)
     world->onLog("music of death: " + (found.empty() ? std::string("none found") : found));
   if(found.empty())

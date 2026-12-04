@@ -34,6 +34,9 @@ class Ambience {
     void prepareMusic();
     // a fight goes on: the music of fighting (a piece of the game named for it) instead of that of exploring
     void fighting(bool on);
+    // no music for a while (the hero died: the music of death alone)
+    void silence(float seconds) { silenceT = std::max(silenceT,seconds); fightLeft = 0; fightOn = false; }
+    void unsilence() { silenceT = 0; }
 
   private:
     struct Loop {
@@ -59,6 +62,7 @@ class Ambience {
     Loop                      day, night, wind, musicDay, musicNight, crackle, musicFight;
     bool                      fightOn = false, fightLooked = false;
     float                     fightLeft = 0;      // the music of fighting goes on a while after the last blow
+    float                     silenceT = 0;
     float                     firePos[3] = {0,0,0};
     std::vector<std::string>  birds, nightBirds;
     std::unordered_map<std::string,std::vector<std::string>> steps;   // "walk_left_grass" -> files

@@ -187,8 +187,13 @@ void Ambience::update(float dt, float hour, const float lis[3], const float fwd[
     }
   fightLeft = std::max(0.f,fightLeft-dt);
   if(fightLeft<=0) fightOn = false;
-  const bool fightMusic = on && music && fightOn && !musicFight.file.empty();
-  if(fightMusic) musicOn = false;
+  const bool fightMusic = on && music && fightOn && !musicFight.file.empty() && silenceT<=0;
+  if(fightMusic || silenceT>0) musicOn = false;
+  if(silenceT>0) {
+    silenceT = std::max(0.f,silenceT-(dt>0 ? dt : 0.016f));
+    for(Loop* l:{&musicDay,&musicNight,&musicFight})
+      if(l->playing) { l->vol = std::min(l->vol,0.05f); }   // out at once, not faded slowly
+    }
   musicDay.target   = musicOn && d>0.5f  ? 0.35f : 0.f;
   musicNight.target = musicOn && d<=0.5f ? 0.35f : 0.f;
   musicFight.target = fightMusic ? 0.45f : 0.f;
