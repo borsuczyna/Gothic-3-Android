@@ -447,6 +447,33 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
       if(s0>=2) std::memcpy(&x,d.data()+s0-2,2);
       if(x<S.size()) e.name = S[x];
     }
+    // its places of the day: u8 1, u32 count, count GUIDs after the name of the property, its type, u16, u32 size
+    {
+      static const char* names[3] = {"WorkingPoints","RelaxingPoints","SleepingPoints"};
+      static const char* hx = "0123456789abcdef";
+      const size_t own0 = i+1<nx ? ents[i+1].first : s1;
+      for(int k=0; k<3; ++k) {
+        auto it = std::find(S.begin(),S.end(),names[k]);
+        if(it==S.end()) continue;
+        const uint16_t id = uint16_t(it-S.begin());
+        for(size_t q=s0; q+15<=own0; ++q) {
+          uint16_t x = 0;
+          std::memcpy(&x,d.data()+q,2);
+          if(x!=id) continue;
+          uint32_t size = 0, cnt = 0;
+          std::memcpy(&size,d.data()+q+6,4);
+          if(size<5 || q+10+size>own0) continue;
+          std::memcpy(&cnt,d.data()+q+11,4);
+          if(cnt>32 || 5+cnt*16>size) continue;
+          for(uint32_t c=0; c<cnt; ++c) {
+            std::string g;
+            for(int b=0; b<16; ++b) { const uint8_t v = d[q+15+c*16+size_t(b)]; g += hx[v>>4]; g += hx[v&15]; }
+            e.points[k].push_back(g);
+            }
+          break;
+          }
+        }
+    }
     std::vector<std::string> variants;
     auto nameOf = [&](size_t at) {
       uint16_t x = 0;
@@ -567,6 +594,68 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
       }
     std::memcpy(e.m,m.data(),64);
     out.push_back(std::move(e));
+    }
+  return out;
+  }
+
+std::vector<std::pair<std::string,g3::GuidEntity>> g3::findEntities(const std::vector<uint8_t>& d,
+                                                                    const std::vector<std::string>& guids) {
+  std::vector<std::pair<std::string,GuidEntity>> out;
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return out;
+  // the entities: their two matrices (the second: where it stands), the index of their name right before
+  std::vector<size_t> ents;
+  float a[16], b[16];
+  for(size_t p=14; p+128<=end; ) {
+    std::memcpy(a,d.data()+p,64);
+    if(isMatrix(a)) {
+      std::memcpy(b,d.data()+p+64,64);
+      if(isMatrix(b)) { ents.push_back(p); p += 128; continue; }
+      }
+    ++p;
+    }
+  const auto ut = std::find(S.begin(),S.end(),std::string("UseType"));
+  auto unhex = [](const std::string& g, uint8_t* o) {
+    for(int i=0; i<16; ++i) {
+      auto v = [](char c) { return c<='9' ? c-'0' : c-'a'+10; };
+      o[i] = uint8_t(v(g[size_t(i)*2])*16+v(g[size_t(i)*2+1]));
+      }
+    };
+  for(auto& g:guids) {
+    if(g.size()!=32) continue;
+    uint8_t raw[16];
+    unhex(g,raw);
+    auto it = std::search(d.begin(),d.begin()+std::ptrdiff_t(end),raw,raw+16);
+    if(it==d.begin()+std::ptrdiff_t(end)) continue;
+    const size_t off = size_t(it-d.begin());
+    auto e = std::upper_bound(ents.begin(),ents.end(),off);
+    if(e==ents.begin()) continue;
+    const size_t at = *(e-1);
+    const size_t nx = e!=ents.end() ? *e : end;
+    GuidEntity ge;
+    std::memcpy(ge.m,d.data()+at+64,64);
+    uint16_t x = 0;
+    if(at>=2) std::memcpy(&x,d.data()+at-2,2);
+    if(x<S.size()) ge.name = S[x];
+    if(ut!=S.end()) {
+      const uint16_t id = uint16_t(ut-S.begin());
+      for(size_t q=at; q+16<=nx; ++q) {
+        uint16_t n = 0, t = 0;
+        uint32_t sz = 0;
+        std::memcpy(&n,d.data()+q,2);
+        if(n!=id) continue;
+        std::memcpy(&t,d.data()+q+2,2);
+        std::memcpy(&sz,d.data()+q+6,4);
+        if(sz!=6 || t>=S.size() || S[t].find("gEUseType")==std::string::npos) continue;
+        uint32_t v = 0;
+        std::memcpy(&v,d.data()+q+12,4);
+        ge.use = int(v);
+        break;
+        }
+      }
+    out.emplace_back(g,std::move(ge));
     }
   return out;
   }

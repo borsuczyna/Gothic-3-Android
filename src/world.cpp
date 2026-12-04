@@ -1409,6 +1409,8 @@ void World::loadNpcs() {
       n.pos   = Float3{e.m[12],e.m[13],e.m[14]};
       n.title = strings.get("FO_"+e.name);
       n.sector = sector;
+      n.home   = n.pos;
+      n.homeYaw = n.yaw;
       n.off   = !on;
       if(!e.kind.empty()) ++creatures;
       // enemies: the creatures, but of the orcs only the raiders of Ardea at the beginning (the others are at peace)
@@ -1447,8 +1449,26 @@ void World::loadNpcs() {
     if(npcMotions.size()>before && gest.size()<600)
       gest += " " + f;
     }
+  npcGestureEnd = npcMotions.size();
+  // the motions of the day: walking to a place, sitting on a bench or the ground, sleeping
+  auto day = [&](const std::string& pre) {
+    for(auto& f:vfs.find(pre))
+      if(f.starts_with(pre) && f.ends_with(".xmot")) {
+        const size_t before = npcMotions.size();
+        add(f);
+        return npcMotions.size()>before ? int(before) : -1;
+        }
+    return -1;
+    };
+  npcWalk        = day("hero_stand_none_none_p0_move_walk_n_fwd_");
+  npcSitBench    = day("hero_sitbench_none_none_p0_ambient_loop_n_fwd_");
+  npcSitGround   = day("hero_sitground_none_none_p0_ambient_loop_n_fwd_");
+  npcSleepBed    = day("hero_sleepbed_none_none_p0_ambient_loop_n_right_");
+  npcSleepGround = day("hero_sleepground_none_none_p0_ambient_loop_n_fwd_");
   if(onLog)
-    onLog("talk gestures: " + std::to_string(npcMotions.size()-npcIdleEnd) + gest);
+    onLog("talk gestures: " + std::to_string(npcGestureEnd-npcIdleEnd) + gest + "; day motions: walk " +
+          std::to_string(npcWalk) + ", bench " + std::to_string(npcSitBench) + ", ground " + std::to_string(npcSitGround) +
+          ", bed " + std::to_string(npcSleepBed));
   if(onLog)
     onLog("people: " + std::to_string(npcs.size()) + " (" + std::to_string(fromSys) + " of the story, " +
           std::to_string(hidden) + " in sectors switched off, " + std::to_string(creatures) + " creatures), motions " +
@@ -1792,6 +1812,102 @@ void World::armNpc(Npc& n) {
     }
   }
 
+// The places of the people of a city (G3_Myrtana_01_Ardea_NPC_01 -> ardea): the entities of their GUIDs in the
+// nodes of the city (benches, stools, the spots to stand, talk or guard)
+void World::resolvePlaces(const std::string& city) {
+  placesDone[city] = true;
+  std::vector<std::string> guids;
+  std::vector<Npc*> who;
+  for(auto& n:npcs) {
+    if(n.sector.find("_"+city+"_")==std::string::npos) continue;
+    n.placesLooked = true;
+    who.push_back(&n);
+    for(auto& l:n.e.points) for(auto& g:l) guids.push_back(g);
+    }
+  std::sort(guids.begin(),guids.end());
+  guids.erase(std::unique(guids.begin(),guids.end()),guids.end());
+  std::unordered_map<std::string,g3::GuidEntity> found;
+  for(auto& f:vfs.find("_"+city+"_")) {
+    if(!f.ends_with("_shyb.node") || f.find("navzone")!=std::string::npos) continue;
+    for(auto& [g,e]:g3::findEntities(vfs.read(f),guids))
+      found.emplace(g,e);
+    }
+  size_t placed = 0;
+  for(auto* n:who) {
+    for(int k=0; k<3; ++k) {
+      for(auto& g:n->e.points[k]) {
+        auto it = found.find(g);
+        if(it==found.end()) continue;
+        auto& p = n->place[k];
+        p.pos  = Float3{it->second.m[12],it->second.m[13],it->second.m[14]};
+        p.yaw  = std::atan2(it->second.m[8],it->second.m[10]);
+        p.use  = it->second.use;
+        p.name = it->second.name;
+        p.ok   = true;
+        ++placed;
+        break;
+        }
+      }
+    }
+  if(onLog)
+    onLog("places of " + city + ": " + std::to_string(found.size()) + " of " + std::to_string(guids.size()) +
+          " found, " + std::to_string(placed) + " given to " + std::to_string(who.size()) + " people");
+  }
+
+// The plan of the day: 7-19 work, 19-23 rest, 23-7 sleep, each at its place (else the one before, else home).
+// Near: it walks there and then sits, sleeps or stands; far: it is there at once.
+void World::planDay(Npc& n, float dt, bool near) {
+  if(!n.placesLooked && !n.sector.empty()) {
+    const auto a = n.sector.find("_01_"), b = n.sector.find("_npc");
+    if(a!=std::string::npos && b!=std::string::npos && b>a+4) {
+      const std::string city = n.sector.substr(a+4,b-a-4);
+      if(!placesDone.count(city)) resolvePlaces(city);
+      }
+    n.placesLooked = true;
+    }
+  const float h = hourNow;
+  const int ph = h>=7.f && h<19.f ? 0 : (h>=19.f && h<23.f ? 1 : 2);
+  if(ph!=n.phase) {
+    n.phase = ph;
+    const Npc::Place* p = nullptr;
+    for(int k=ph; k>=0 && p==nullptr; --k) if(n.place[k].ok) p = &n.place[k];
+    if(p==nullptr && ph==2 && n.place[1].ok) p = &n.place[1];
+    n.target    = p ? p->pos : n.home;
+    n.targetYaw = p ? p->yaw : n.homeYaw;
+    n.action    = 0;
+    if(p) {
+      std::string nm = g3::lowerName(p->name);
+      if(p->use==83 || p->use==84 || nm.find("bench")!=std::string::npos || nm.find("stool")!=std::string::npos) n.action = npcSitBench;
+      else if(p->use==88 || p->use==89 || nm.find("campfire")!=std::string::npos) n.action = npcSitGround;
+      else if(nm.find("bed")!=std::string::npos) n.action = npcSleepBed;
+      }
+    if(n.action<0) n.action = 0;
+    const float dx = n.target.x-n.pos.x, dz = n.target.z-n.pos.z;
+    if(!near || dx*dx+dz*dz<60.f*60.f) {
+      n.pos = n.target; n.yaw = n.yawTarget = n.targetYaw; n.walk = 2; n.turning = false;
+      placeNpc(n);
+      }
+    else
+      n.walk = 1;
+    }
+  if(n.walk==1) {
+    const float dx = n.target.x-n.pos.x, dz = n.target.z-n.pos.z, d = std::sqrt(dx*dx+dz*dz);
+    if(!near || d<25.f) {
+      n.pos = n.target; n.yaw = n.yawTarget = n.targetYaw; n.walk = 2; n.turning = false;
+      placeNpc(n);
+      return;
+      }
+    const float step = std::min(150.f*dt,d);
+    n.pos.x += dx/d*step;
+    n.pos.z += dz/d*step;
+    float gy = 0;
+    if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && std::fabs(gy-n.pos.y)<120.f) n.pos.y = gy;
+    n.yawTarget = std::atan2(dx,dz);
+    n.turning   = true;
+    placeNpc(n);
+    }
+  }
+
 void World::placeNpc(Npc& n) {
   const float c = std::cos(n.yaw)*n.scale, s = std::sin(n.yaw)*n.scale;
   Mat4 m;   // rotation about y (row vectors): +z turns to (sin, 0, cos), as the hero
@@ -1876,6 +1992,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       else n.yaw += diff>0 ? step : -step;
       placeNpc(n);
       }
+    if(n.e.kind.empty() && n.fight==0 && int(&n-npcs.data())!=talkNpc && dt>0)
+      planDay(n,dt,n.ch && d<=3500.f);
     if(!n.ch || d>3500.f)
       continue;            // far: the last pose stays
     auto& c = *n.ch;
@@ -1997,10 +2115,16 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       // the motions of fighting: looped while running or dead, held at their end otherwise
       if(n.fight==1 || n.fight==6 || n.fight==7) c.t = std::fmod(c.t,std::max(dur,0.05f));
       }
+    else if(c.person && (n.walk==1 || (n.walk==2 && n.action>0))) {
+      // walking to its place, or sitting or sleeping there: looped
+      const int m = n.walk==1 ? (npcWalk>=0 ? npcWalk : 0) : n.action;
+      if(c.cur!=m) { c.cur = m; c.t = 0; }
+      c.t = std::fmod(c.t,std::max(motions[size_t(m)]->duration,0.05f));
+      }
     else if(c.cur==0) {
       c.t = std::fmod(c.t,std::max(dur,0.05f));
       c.wait -= dt;
-      const size_t gestures = c.person ? motions.size()-c.idleEnd : 0;
+      const size_t gestures = c.person ? npcGestureEnd-c.idleEnd : 0;
       if(c.talkLeft>0.8f && gestures>0 && c.wait>0.6f)
         c.wait = 0.2f+rnd()*0.4f;     // speaking: the hands soon
       if(c.wait<=0 && c.talkLeft>0.8f && gestures>0) {
@@ -2020,7 +2144,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       c.cur = 0;
       c.t   = 0;
       }
-    c.skeleton.pose(c.bound[size_t(c.cur)],std::min(c.t,dur),nullptr,0,0,c.mats);
+    c.skeleton.pose(c.bound[size_t(c.cur)],std::min(c.t,motions[size_t(c.cur)]->duration),nullptr,0,0,c.mats);
     if(c.speaking) {
       // the mouth: the poses of the line one after another (frames of the lip motion, 25 a second), blended
       c.lipT += dt;

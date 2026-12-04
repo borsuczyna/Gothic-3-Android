@@ -148,6 +148,8 @@ Szablony postaci (`Templates/NPC/…/<plik>_<nazwa>.tple`): `gCNPC_PS` ma `Level
 
 Dźwięki walki (`Sound`, katalog `foley/`): świst `sfx_ani_fight_whoosh_{01,light,normal,power,axe_01..06}`, trafienia `sfx_col_fight_wh_me_fl_01..07` (metal w ciało), `sfx_col_fight_wh_me_me_0x_A0y` (metal w metal), `sfx_col_fight_hit_axe/staff_*`, dobycie `sfx_ani_fight_draw_sword_01..04`, schowanie `sfx_ani_fight_undraw_sword_01..07`. Okrzyki: `SVM_<głos>_<klucz>[_NN]_<Język>.ogg` (głos z `Voice` szablonu, np. `Orc_Warrior_Dumb`; bohater `Player`). Muzyka walki: `fragments/<kraina>_fight_day_0x.ogg` (`myrtana`, `varant`, `arena`, `dungeon`, `orcmine01/02`).
 
+Plan dnia: encja osoby (`gCNavigation_PS`) ma `Routine` (`Start`), `WorkingPoints`, `RelaxingPoints`, `SleepingPoints` – każde: `u8 1`, `u32 n`, n × GUID encji. Encje miejsc leżą w węzłach miasta (`G3_Myrtana_01_Ardea_Dynamic_Objects_01_SHyb.node`): nazwa to czynność albo przedmiot (`Smalltalk`, `Guard`, `Stand`, `Pace`, `RepairHut`, `Clean_Floor`, `Sit_Campfire`, `Trader`, `Pee`, `Forge`, `G3_Object_Interact_Stool_01`, `…_Bench_01`, `…_Anvil_01`, `…_Cauldron_01`, `…_Bookstand_01`), a `gCInteraction_PS.UseType` (`gEUseType`) jej rodzaj (np. 83 stołek, 84 ławka, 88 ognisko, 89 siedzenie przy ognisku, 91 rozmowa, 94 stanie, 95 warta, 81 przechadzka, 57 kowadło, 58 kuźnia). Własny GUID encji stoi w niej ok. 617 bajtów za początkiem macierzy. Nawigacja (`…_NavZones_01_SHyb.node`): strefy `gCNavZone_PS` (`Point` – wielokąt, `ZoneIsCCW`) i ścieżki `gCNavPath_PS` (`Point`, `Radius`, `ZoneAEntityID`/`ZoneBEntityID`).
+
 ## Encje dynamiczne: `.lrentdat`
 
 GENOMFLE z nagłówkiem `GENOMEDLS`. `SysDyn_{9A103CC2-…}.lrentdat` (80 MB) zawiera encje całego świata: przedmioty

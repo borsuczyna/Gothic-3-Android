@@ -114,7 +114,9 @@ class World {
     void           heroSpeak(std::vector<std::pair<float,int>> keys);
     // fighting: the enemies run at the hero and strike; his blows hurt them (World::updateNpcs)
     bool           combatEnabled = false;
-    bool           orcsHostile = false;     // the raiders of Ardea attack (off for now)   // set by the viewer: in the game, not in talks or menus
+    bool           orcsHostile = false;     // the raiders of Ardea attack (off for now)
+    float          hourNow = 9.f;           // the hour of the day (the plans of the people)
+    int            talkNpc = -1;            // the person the hero talks to (stays where it is)   // set by the viewer: in the game, not in talks or menus
     float          heroBlow = 20.f;         // the damage of a blow of the hero
     float          takeHeroDamage() { float d = heroDamage; heroDamage = 0; return d; }
     int            takeKillXp() { int x = killXp; killXp = 0; return x; }
@@ -382,6 +384,18 @@ class World {
       Mat4                                  weaponLocal;
       bool                                  armed = false;      // weapon looked for
       std::string                           voice;              // Voice of its template (shouts)
+      // the plan of the day: its places (work, rest, sleep: World::Place), home (where it stood in the file),
+      // the phase of the day it follows, walking there (1) or being there (2)
+      struct Place { Float3 pos; float yaw = 0; int use = -1; std::string name; bool ok = false; };
+      Place                                 place[3];
+      bool                                  placesLooked = false;
+      Float3                                home;
+      float                                 homeYaw = 0;
+      int                                   phase = -1;
+      int                                   walk = 0;
+      Float3                                target;
+      float                                 targetYaw = 0;
+      int                                   action = 0;         // motion (npcMotions) at the place, 0: standing
       };
     std::vector<Npc>                        npcs;
     std::vector<std::unique_ptr<g3::Motion>> npcMotions;   // 0: standing, then idle ones
@@ -446,6 +460,11 @@ class World {
       };
     std::unordered_map<int64_t, Cell> cells;
     size_t                            npcIdleEnd = 0;
+    size_t                            npcGestureEnd = 0;  // then the motions of the day: walking, sitting, sleeping
+    int                               npcWalk = -1, npcSitBench = -1, npcSitGround = -1, npcSleepBed = -1, npcSleepGround = -1;
+    std::unordered_map<std::string,bool> placesDone;      // cities whose places were looked up
+    void                              resolvePlaces(const std::string& city);
+    void                              planDay(Npc& n, float dt, bool near);
     std::unordered_map<std::string,bool> sectorDefault;   // as the .sec of the game says (the flag at its end)
     std::map<std::string,bool>        sectorChanged;      // switched by the story since the beginning
     bool                              sectorOn(const std::string& lowerName);

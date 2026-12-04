@@ -568,6 +568,8 @@ void Viewer::render() {
       if(!weapon.empty())
         if(auto* t = world->itemByName(weapon)) wd = t->damage;
       world->heroBlow = 10.f+float(attr.str)+float(wd)/4.f;
+      world->hourNow = hour;
+      world->talkNpc = screen==Screen::Dialog ? int(talk.npc) : -1;
       world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog) ? dt : 0.f,frame);
       if(float hurt = world->takeHeroDamage(); hurt>0.f && downMode==0) {
         if(settings.test) hurt *= 0.25f;       // the paladin armour of the test mode
