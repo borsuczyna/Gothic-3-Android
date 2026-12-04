@@ -93,7 +93,7 @@ class Viewer final : public Tempest::Window {
     // where the player put a control (fractions of the screen, -1: the default place) and its size
     struct Place { float x = -1, y = -1, scale = 1; };
     // places of the stick and the quick bar: fixed numbers (saved in settings.ini), after room for more buttons
-    static constexpr int kStick = 20, kQuick = 21, kPlaces = 22;
+    static constexpr int kStick = 20, kQuick = 21, kBars = 22, kPlaces = 23;
     std::array<Place,kPlaces> places;
     bool                     editLayout = false;   // moving and sizing the controls
     int                      editSel    = -1;      // the control being moved
@@ -116,15 +116,26 @@ class Viewer final : public Tempest::Window {
     bool                     saveGame(int i);
     bool                     loadGame(int i);
     void                     resetGame();
+    size_t                   loadTotal  = 0;
+    float                    loadShown  = 0;           // progress drawn (follows the real one smoothly)
+    int                      loadSlide  = 0;
+    void                     paintLoading(Tempest::Painter& p);
+    // the hero's life, mana and stamina (stamina: sprint and blows use it)
+    struct Stats { float hp = 100, hpMax = 100, mana = 50, manaMax = 50, sta = 100, staMax = 100; } stats;
+    void                     paintBars(Tempest::Painter& p);
     Float3                   defaultButtonPos(int b) const;
     void                     editPointer(const Tempest::MouseEvent& e, bool down, bool up);
     void                     paintEditor(Tempest::Painter& p);
 
     // menus: the main menu at the start (the world turns slowly behind it), the pause menu, the options
-    enum class Screen { Main, Game, Pause, Options, About, Inventory, Save, Load };
+    enum class Screen { Main, Game, Pause, Options, About, Inventory, Save, Load, Loading };
     Screen   screen    = Screen::Main;
     Screen   optionsBack = Screen::Main;
     Screen   saveBack    = Screen::Main;
+    // loading the world around a point behind the loading screen, then the screen given
+    void     startLoading(const Tempest::Vec3& at, Screen after);
+    Float3   loadAt;
+    Screen   loadAfter   = Screen::Main;
     bool     started   = false;            // a game was begun: "continue" instead of "new game" only
     Float3   startPos;
     float    startYaw0 = 0;

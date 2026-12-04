@@ -52,6 +52,8 @@ class World {
     bool update(const Float3& camPos);
     // Loads all cells around a point at once (start, screenshots).
     void loadAll(const Float3& camPos);
+    // cells around the point still to be loaded (the loading screen counts them down)
+    size_t pendingCells(const Float3& camPos) const;
 
     void draw(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& pso,
               const Tempest::RenderPipeline& water, const Mat4& viewProj, const Float3& camPos, float drawDistance,
@@ -99,7 +101,7 @@ class World {
     void  setLanguage(const std::string& lang) { language = lang; }
     // saved games: the items taken out of the world; setting them reloads the cells around the point
     const std::unordered_set<uint64_t>& takenItems() const { return taken; }
-    void  setTakenItems(const std::unordered_set<uint64_t>& t, const Float3& around);
+    void  setTakenItems(const std::unordered_set<uint64_t>& t);   // the cells load again (update / loading screen)
     const g3::ItemTemplate* itemByName(const std::string& name) const;
     // draws the model of an item filling a square target (its picture in the inventory), turned by yaw
     void  drawThumbnail(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& pso,

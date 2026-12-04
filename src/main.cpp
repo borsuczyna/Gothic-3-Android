@@ -151,11 +151,7 @@ int main(int argc, char** argv) {
       if(!world->heroLog.empty())
         log(world->heroLog);
       step = "loading the world";
-      world->init();
-      world->loadAll(start);
-      auto& s = world->stats();
-      log("world: ",s.sectors," sectors, ",s.objects," objects, ",s.meshes," meshes, ",s.textures," textures, ",
-          s.missingMeshes," missing meshes, ",s.badMeshes," unreadable");
+      world->init();      // the cells load behind the loading screen (Viewer)
       }
     catch(const std::exception& e) {
       log("error: ",e.what());
@@ -171,6 +167,8 @@ int main(int argc, char** argv) {
     char  file[512] = {};
     float x=start.x, y=start.y, z=start.z, yaw=0, pitch=-0.15f;
     std::sscanf(shot,"%511s %f %f %f %f %f",file,&x,&y,&z,&yaw,&pitch);
+    if(world)
+      world->loadAll(Float3{x,y,z});
     viewer.screenshot(file,1280,720,Float3{x,y,z},yaw,pitch);
     log("screenshot: ",std::string(file));
     if(logFile!=nullptr)

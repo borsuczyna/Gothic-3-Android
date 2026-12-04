@@ -46,6 +46,8 @@ Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw
   heroYaw   = startYaw;
   startPos  = start;
   startYaw0 = startYaw;
+  if(world!=nullptr)
+    startLoading(Vec3(start.x,start.y,start.z),Screen::Main);
   // text of the menus: a serif font of the system (Android), else one of the desktop
   for(const char* f:{"/system/fonts/NotoSerif-Bold.ttf","/system/fonts/NotoSerif-Regular.ttf",
                      "/system/fonts/Roboto-Regular.ttf","/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
@@ -209,6 +211,15 @@ void Viewer::tick(float dt) {
 
   if(walk) {
     (void)overshoot;   // the stick past its edge does not sprint: the sprint button does
+    // stamina: sprinting uses it (out of it: the sprint ends), standing and walking bring it back
+    if(sprintOn && heroSpeed>30.f) {
+      stats.sta = std::max(0.f,stats.sta-12.f*dt);
+      if(stats.sta<=0.f)
+        sprintOn = false;
+      }
+    else if(!(world!=nullptr && world->heroLunge()>0.f))
+      stats.sta = std::min(stats.staMax,stats.sta+18.f*dt);
+    stats.mana = std::min(stats.manaMax,stats.mana+0.5f*dt);
     bool parry = false;
     for(auto& t:touches)
       parry |= (t.active && t.button==BtnParry);
@@ -496,7 +507,17 @@ void Viewer::render() {
       std::snprintf(buf,sizeof(buf),"fps %.0f, hour %.1f, drawn %zu",fps,hour,world->stats().drawn);
       world->onLog(buf);
       }
-    if(world!=nullptr)
+    if(world!=nullptr && screen==Screen::Loading) {
+      // the loading screen: cells as many as fit in ~60 ms, then the frame
+      const uint64_t t0 = Application::tickCount();
+      while(Application::tickCount()-t0<60 && world->update(loadAt))
+        ;
+      if(world->pendingCells(loadAt)==0 && loadShown>=0.99f) {
+        screen = loadAfter;
+        camPos = loadAt;
+        }
+      }
+    else if(world!=nullptr)
       world->update(camPos);   // streaming: at most one cell per frame
 
     auto& fence = fences[frame];
@@ -811,9 +832,15 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       } else if(t.button==BtnMode) {
       setWalk(!walk);
       } else if(t.button==BtnAttack) {
-      // a blow; the weapon still on his back: drawn first
-      if(walk && world!=nullptr && !world->heroAttack() && !world->heroArmed())
-        world->heroToggleWeapon();
+      // a blow (it costs stamina; too tired: none); the weapon still on his back: drawn first
+      if(walk && world!=nullptr) {
+        if(world->heroArmed()) {
+          if(stats.sta>=8.f && world->heroAttack())
+            stats.sta -= 8.f;
+          }
+        else
+          world->heroToggleWeapon();
+        }
       } else if(t.button==BtnParry) {
       // held: see tick
       } else if(t.button==BtnWeapon) {
@@ -1013,7 +1040,10 @@ void Viewer::menuAction(int a) {
       else               { toast = "Nie udało się zapisać"; }
       }
     else {
-      if(loadGame(slot)) { toast = "Wczytano grę (" + std::to_string(slot+1) + ")"; screen = Screen::Game; }
+      if(loadGame(slot)) {
+        toast = "Wczytano grę (" + std::to_string(slot+1) + ")";
+        startLoading(Vec3(heroPos.x,heroPos.y,heroPos.z),Screen::Game);
+        }
       else               { toast = "Nie udało się wczytać"; }
       }
     toastUntil = Application::tickCount()+2500;
@@ -1071,7 +1101,9 @@ void Viewer::menuAction(int a) {
       resetGame();
       heroPos = startPos; heroYaw = startYaw0; yaw = startYaw0; pitch = -0.25f;
       placed = false; fallSpeed = 0; walk = true; hour = 9.f;
-      started = true; screen = Screen::Game;
+      started = true;
+      stats = Stats{};
+      startLoading(Vec3(startPos.x,startPos.y,startPos.z),Screen::Game);
       break;
     case ActContinue:
     case ActResume:
@@ -1378,6 +1410,8 @@ bool Viewer::saveGame(int i) {
       out << "pos=" << heroPos.x << " " << heroPos.y << " " << heroPos.z << "\n";
       out << "yaw=" << heroYaw << "\n" << "camera=" << yaw << " " << pitch << "\n";
       out << "hour=" << hour << "\n" << "gold=" << gold << "\n";
+      out << "stats=" << stats.hp << " " << stats.hpMax << " " << stats.mana << " " << stats.manaMax << " "
+          << stats.sta << " " << stats.staMax << "\n";
       for(auto& e:inventory)
         out << "item=" << e.count << " " << e.tmpl.name << "\n";
       if(!weapon.empty())
@@ -1412,7 +1446,7 @@ void Viewer::resetGame() {
   focus = takeWhat = World::Focus{};
   sprintOn = fastTime = false;
   if(world!=nullptr && !world->takenItems().empty())
-    world->setTakenItems({},startPos);
+    world->setTakenItems({});
   // the hero begins with a plain one-handed sword (until the beginning of the story is played)
   weapon.clear();
   if(world!=nullptr) {
@@ -1435,6 +1469,7 @@ bool Viewer::loadGame(int i) {
   std::array<std::string,10> q;
   std::unordered_set<uint64_t> taken;
   std::string wpn;
+  Stats st;
   while(std::getline(in,line)) {
     auto eq = line.find('=');
     if(eq==std::string::npos) continue;
@@ -1447,6 +1482,7 @@ bool Viewer::loadGame(int i) {
     if(k=="taken")  taken.insert(std::strtoull(v.c_str(),nullptr,10));
     if(k=="end")    complete = true;
     if(k=="weapon") wpn = v;
+    if(k=="stats")  std::sscanf(v.c_str(),"%f %f %f %f %f %f",&st.hp,&st.hpMax,&st.mana,&st.manaMax,&st.sta,&st.staMax);
     if(k=="item") {
       auto sp = v.find(' ');
       if(sp==std::string::npos) continue;
@@ -1464,12 +1500,12 @@ bool Viewer::loadGame(int i) {
     }
   if(!complete)
     return false;   // cut short: not used
-  gold = g; inventory = std::move(inv); quick = q; invSel = -1;
+  gold = g; inventory = std::move(inv); quick = q; invSel = -1; stats = st;
   focus = takeWhat = World::Focus{};
   sprintOn = fastTime = false;
   heroPos = pos; heroYaw = hy; yaw = cy; pitch = cp; hour = std::fmod(std::max(0.f,hr),24.f);
   placed = false; onGround = false; fallSpeed = 0; walk = true; started = true;
-  world->setTakenItems(taken,pos);
+  world->setTakenItems(taken);
   equipWeapon(wpn);
   if(world->onLog)
     world->onLog("loaded game " + std::to_string(i+1) + ": " + std::to_string(inventory.size()) + " items, " +
@@ -1523,6 +1559,13 @@ void Viewer::editPointer(const MouseEvent& e, bool down, bool up) {
       if((x-h.x)*(x-h.x)+(y-h.y)*(y-h.y)<=r*r) { editSel = kStick; editDx = h.x-x; editDy = h.y-y; }
       }
     if(editSel<0) {
+      // the bars of life, stamina, mana
+      const float bw = float(h())*0.42f*uiScale()*places[kBars].scale, bh = float(h())*0.022f*uiScale()*places[kBars].scale;
+      float bx = float(w())*0.5f-bw*0.5f, by = float(h())*0.03f;
+      if(places[kBars].x>=0) { bx = places[kBars].x*float(w())-bw*0.5f; by = places[kBars].y*float(h())-bh*2.f; }
+      if(x>=bx && x<=bx+bw && y>=by && y<=by+bh*4.f) { editSel = kBars; editDx = bx+bw*0.5f-x; editDy = by+bh*2.f-y; }
+      }
+    if(editSel<0) {
       const Point o  = quickOrigin();
       const float qs = quickSlot();
       if(y>=float(o.y) && y<=float(o.y)+qs && x>=float(o.x) && x<=float(o.x)+qs*10.f) {
@@ -1558,6 +1601,12 @@ void Viewer::paintEditor(Painter& p) {
     float x = 0, y = 0, sz = 0, sw = 0;
     if(editSel<BtnCount) { auto b = buttonPos(editSel); x = b.x-b.z; y = b.y-b.z; sz = b.z*2; sw = sz; }
     else if(editSel==kStick) { auto h = stickHome(); const float r = stickRadius(); x = h.x-r; y = h.y-r; sz = r*2; sw = sz; }
+    else if(editSel==kBars) {
+      const float bw = H*0.42f*uiScale()*places[kBars].scale, bh = H*0.022f*uiScale()*places[kBars].scale;
+      x = W*0.5f-bw*0.5f; y = H*0.03f;
+      if(places[kBars].x>=0) { x = places[kBars].x*W-bw*0.5f; y = places[kBars].y*H-bh*2.f; }
+      sz = bh*4.f; sw = bw;
+      }
     else { auto o = quickOrigin(); const float qs = quickSlot(); x = float(o.x); y = float(o.y); sz = qs; sw = qs*10; }
     p.setBrush(Brush(Color(0.95f,0.78f,0.38f,0.9f)));
     p.drawRect(int(x),int(y),int(sw),2); p.drawRect(int(x),int(y+sz)-2,int(sw),2);
@@ -1587,6 +1636,77 @@ void Viewer::paintEditor(Painter& p) {
     p.drawText(int(x+pad),int(y+bh*0.68f),labels[i]);
     editButtons.push_back({{x,y,tw+pad*2,bh},acts[i]});
     x += tw+pad*3;
+    }
+  }
+
+void Viewer::startLoading(const Vec3& at, Screen after) {
+  loadAt    = Float3{at.x,at.y,at.z};
+  loadAfter = after;
+  loadTotal = world!=nullptr ? std::max<size_t>(1,world->pendingCells(loadAt)) : 1;
+  loadShown = 0;
+  loadSlide = int(Application::tickCount()%44);
+  screen    = Screen::Loading;
+  }
+
+void Viewer::paintLoading(Painter& p) {
+  const float W = float(w()), H = float(h());
+  const float real = world!=nullptr ? 1.f-float(world->pendingCells(loadAt))/float(loadTotal) : 1.f;
+  loadShown = std::min(real,loadShown+0.04f);
+  // the title picture behind, darkened; in the middle a picture of the game (gui.pak, slides), the bar below
+  p.setBrush(Brush(Color(0,0,0,1)));
+  p.drawRect(0,0,int(W),int(H));
+  if(menuArt[0]==nullptr && world!=nullptr)
+    for(const char* n:{"g3_hud_backgrounds_02.dds","g3_hud_backgrounds_01.dds"})
+      if((menuArt[0] = world->uiTexture(n))!=nullptr)
+        break;
+  if(menuArt[0]!=nullptr) {
+    const float pw = std::min(W,H/0.75f), ph = pw*0.75f;
+    p.setBrush(Brush(*menuArt[0],Color(0.35f,0.33f,0.32f,1.f),PaintDevice::NoBlend,ClampMode::ClampToEdge));
+    p.drawRect((W-pw)*0.5f,(H-ph)*0.5f,pw,ph, 0.f,0.f,1024.f,768.f);
+    }
+  const Texture2d* slide = nullptr;
+  if(world!=nullptr) {
+    char n[48];
+    std::snprintf(n,sizeof(n),"g3_hud_slides_%02d.dds",loadSlide);
+    slide = world->uiTexture(n);
+    }
+  const float sw = std::min(W*0.5f,H*0.6f/0.75f), sh = sw*0.75f;
+  const float sx = (W-sw)*0.5f, sy = H*0.12f;
+  if(slide!=nullptr) {
+    p.setBrush(Brush(Color(0.55f,0.44f,0.28f,1.f)));
+    p.drawRect(int(sx-3),int(sy-3),int(sw+6),int(sh+6));
+    p.setBrush(Brush(*slide,PaintDevice::NoBlend,ClampMode::ClampToEdge));
+    p.drawRect(sx,sy,sw,sh, 0.f,0.f,1024.f,768.f);
+    }
+  // the bar
+  const float bw = sw, bh = H*0.03f, bx = sx, by = sy+sh+H*0.07f;
+  p.setBrush(Brush(Color(0.08f,0.05f,0.04f,0.9f)));
+  p.drawRect(int(bx-2),int(by-2),int(bw+4),int(bh+4));
+  p.setBrush(Brush(Color(0.62f,0.08f,0.05f,1.f)));
+  p.drawRect(int(bx),int(by),int(bw*std::clamp(loadShown,0.f,1.f)),int(bh));
+  p.setBrush(Brush(Color(0.85f,0.25f,0.15f,0.6f)));
+  p.drawRect(int(bx),int(by),int(bw*std::clamp(loadShown,0.f,1.f)),int(bh*0.3f));
+  }
+
+void Viewer::paintBars(Painter& p) {
+  // life (red), stamina (yellow), mana (blue): three bars as in the game; placed with the layout editor
+  const float H = float(h()), W = float(w());
+  const float bw = H*0.42f*uiScale()*places[kBars].scale, bh = H*0.022f*uiScale()*places[kBars].scale;
+  const float gap = bh*0.45f;
+  float x = W*0.5f-bw*0.5f, y = H*0.03f;
+  if(places[kBars].x>=0) { x = places[kBars].x*W-bw*0.5f; y = places[kBars].y*H-(bh*3+gap*2)*0.5f; }
+  const std::array<std::pair<float,Color>,3> bars = {{
+      {stats.hp/stats.hpMax,    Color(0.72f,0.07f,0.05f,1.f)},
+      {stats.sta/stats.staMax,  Color(0.85f,0.68f,0.12f,1.f)},
+      {stats.mana/stats.manaMax,Color(0.12f,0.32f,0.82f,1.f)} }};
+  for(auto& [f,c]:bars) {
+    p.setBrush(Brush(Color(0.f,0.f,0.f,0.55f)));
+    p.drawRect(int(x-2),int(y-2),int(bw+4),int(bh+4));
+    p.setBrush(Brush(c));
+    p.drawRect(int(x),int(y),int(bw*std::clamp(f,0.f,1.f)),int(bh));
+    p.setBrush(Brush(Color(1.f,1.f,1.f,0.18f)));
+    p.drawRect(int(x),int(y),int(bw*std::clamp(f,0.f,1.f)),int(bh*0.35f));
+    y += bh+gap;
     }
   }
 
@@ -1674,6 +1794,8 @@ void Viewer::paintHud(Painter& p) {
       p.drawText(int(x+qs*0.1f),int(y+qs*0.32f),n);
       }
     }
+  if(walk || editLayout)
+    paintBars(p);
   if(editLayout) {
     paintEditor(p);
     return;
@@ -1703,6 +1825,10 @@ void Viewer::paintMenu(Painter& p) {
     }
   if(screen==Screen::Inventory) {
     paintInventory(p);
+    return;
+    }
+  if(screen==Screen::Loading) {
+    paintLoading(p);
     return;
     }
   if(!menuArtLooked && world!=nullptr) {
@@ -1827,7 +1953,8 @@ void Viewer::paintMenu(Painter& p) {
       break;
       }
     case Screen::Game:
-    case Screen::Inventory:   // drawn by paintHud / paintInventory
+    case Screen::Inventory:   // drawn by paintHud / paintInventory / paintLoading
+    case Screen::Loading:
       break;
     }
   }

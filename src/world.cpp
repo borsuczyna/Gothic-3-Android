@@ -724,7 +724,15 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
       a.tPrev = std::fmod(a.tPrev,dur(a.prev));
     a.tPrev = std::min(a.tPrev,dur(a.prev));
     }
-  a.fade = std::min(1.f,a.fade+dt/0.2f);
+  // the phases of a blow and of the parade follow each other directly (each begins where the last ended);
+  // other changes fade
+  auto combat = [&](int m) {
+    if(m<0) return false;
+    for(int k=0; k<3; ++k) if(m==a.atkRaise[k] || m==a.atkHit[k]) return true;
+    return m==a.atkRecover || m==a.paradeBegin || m==a.paradeStand || m==a.paradeEnd;
+    };
+  const float fadeTime = (combat(a.cur) && combat(a.prev)) ? 0.04f : (combat(a.cur) ? 0.1f : 0.2f);
+  a.fade = std::min(1.f,a.fade+dt/fadeTime);
 
   const float tc = std::min(a.t,dur(a.cur));
   // taking with the left hand: the motion of the right hand mirrored (whole pose: M' = S * M(other side) * S,
@@ -994,7 +1002,7 @@ void World::drawThumbnail(Encoder<CommandBuffer>& enc, const RenderPipeline& pso
     }
   }
 
-void World::setTakenItems(const std::unordered_set<uint64_t>& t, const Float3& around) {
+void World::setTakenItems(const std::unordered_set<uint64_t>& t) {
   taken = t;
   // every loaded cell again, so that items come back or go away as the save has them
   for(auto& [k,c]:cells) {
@@ -1008,7 +1016,7 @@ void World::setTakenItems(const std::unordered_set<uint64_t>& t, const Float3& a
     --st.cells;
     }
   collisionDirty = true;
-  loadAll(around);
+  col.valid      = false;
   }
 
 const g3::ItemTemplate* World::itemByName(const std::string& name) const {
@@ -2007,6 +2015,18 @@ bool World::update(const Float3& cam) {
     return false;
   loadCell(bestK,*best);
   return true;
+  }
+
+size_t World::pendingCells(const Float3& cam) const {
+  size_t n = 0;
+  for(auto& [k,c]:cells) {
+    if(c.loaded)
+      continue;
+    const float dx = float(c.x)-cam.x, dz = float(c.z)-cam.z;
+    if(std::sqrt(dx*dx+dz*dz)<loadRadius+7072.f)
+      ++n;
+    }
+  return n;
   }
 
 void World::loadAll(const Float3& cam) {

@@ -1,16 +1,19 @@
 # Changelog
 
 ## NOWE
-1. Zapis i wczytywanie gry (5 miejsc)
-2. Podnoszenie przedmiotów, ekwipunek, pasek szybkiego wyboru, edytor układu przycisków
-3. Bohater z gry: ciało, głowa z oczami, animacje stania, chodu, biegu i bezczynności
-4. Menu gry z opcjami, pauzą i muzyką
+1. Walka mieczem, ekran wczytywania, paski życia, wytrzymałości i many
+2. Zapis i wczytywanie gry (5 miejsc)
+3. Podnoszenie przedmiotów, ekwipunek, pasek szybkiego wyboru, edytor układu przycisków
+4. Bohater z gry: ciało, głowa z oczami, animacje stania, chodu, biegu i bezczynności
 5. Ogień i światła nocą, dźwięki świata, kroki bohatera
 
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 97: Fazy ciosu (zamach, uderzenie, powrót) i bloku przechodzą jedna w drugą prawie bez przenikania (0,04 s), wejście w walkę 0,1 s – ciosy wyraźniejsze, jak w grze.
+- Fix 98: Ekran wczytywania: obraz z gry (slajd z gui.pak) w ramce na tle menu i czerwony pasek postępu; świat wczytuje się za nim przy starcie, nowej grze i wczytaniu zapisu (zamiast zatrzymanej klatki).
+- Fix 99: Paski życia, wytrzymałości i many u góry ekranu (do przesunięcia zębatką). Sprint zużywa wytrzymałość (przy zerze się kończy), cios kosztuje 8, odpoczynek ją odnawia; stan pasków w zapisie gry.
 - Fix 96: Walka mieczem: przycisk ataku (cios z animacjami gry: zamach, uderzenie z krokiem do przodu o długość z nazwy animacji, powrót; kolejne dotknięcie w trakcie – następny cios kombinacji: z przodu, z lewej, z prawej); gdy miecz jest na plecach, pierwszy dotyk go dobywa. Przycisk parowania: wejście w blok (Parade_Begin), trzymanie pozy, dopóki przycisk jest wciśnięty, i wyjście z bloku (animacje gry; pozy z jednym kluczem są teraz przyjmowane). Ikony z projektu borsuczyna.
 - Fix 95: Z bronią w prawej dłoni bohater podnosi przedmioty lewą ręką: ruch sięgania i schylania odbity lustrzanie (cała poza, pary kości Left/Right), płynne przejścia; miecz zostaje w dłoni.
 - Fix 93: Broń jednoręczna: „Załóż” / „Zdejmij” w ekwipunku; miecz wisi na plecach (Slot_MeleeBack…), przycisk broni dobywa go i chowa animacjami gry (HoldRight_Begin/End), dłoń chwyta rękojeść w chwili wyliczonej z animacji; z mieczem w dłoni bohater chodzi, biega, skacze i stoi animacjami z bronią (Hero_Stand_None_1H). Zapisywane w grze.
