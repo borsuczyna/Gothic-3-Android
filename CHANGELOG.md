@@ -15,6 +15,7 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 140: Muzyka śmierci: `myrtana_dead_day_01.ogg` (wcześniej trafiało w `deathvalley_explore_day_01` – muzykę Doliny Śmierci).
 - Fix 139: Śmierć bohatera: muzyka świata i walki milknie od razu; muzyka śmierci tylko z utworu wyraźnie tak nazwanego (szukanie „dead”/„tod” trafiało w utwór pustyni); po wczytaniu gry muzyka śmierci gaśnie.
 - Fix 138: Plan dnia, krok 2: nawigacja miast z gry (`…_NavZones_01_SHyb.node`): pokoje (małe strefy `gCNavZone_PS` – wnętrza domów, piętra) i ścieżki między nimi (`gCNavPath_PS` – drzwi, schody); droga przez najmniej drzwi, punkty ścieżek po kolei, wysokość schodów z drogi; między domami na wprost. Menu pauzy: „Przeczekaj 3 godziny”.
 - Fix 137: Plan dnia, krok 1: miejsca ludzi z gry (`WorkingPoints`/`RelaxingPoints`/`SleepingPoints` w ich encjach – GUID-y encji w węzłach miasta: ławki, stołki, miejsca do stania, rozmowy, warty). Pory: 7–19 praca, 19–23 odpoczynek, 23–7 sen (własne, gra liczy je skryptem); brak miejsca – poprzednie, inaczej dom. Blisko bohatera postać idzie tam (ruch chodu, na wprost, bez nawigacji) i siada na ławce/stołku (`SitBench`), przy ognisku (`SitGround`), śpi w łóżku (`SleepBed`) albo stoi; daleko – jest tam od razu. Rozmówca bohatera zostaje na miejscu.

@@ -3403,12 +3403,8 @@ void Viewer::playFrom(const std::string& pre, const std::string& tail, const Flo
 void Viewer::playDeathMusic() {
   if(!sound || world==nullptr)
     return;
-  // only a piece clearly named so ("dead"/"tod" also matched other pieces: a piece of the desert played)
-  std::string found;
-  for(const char* w:{"_death","death_","gameover","game_over"})
-    for(auto& f:world->findFiles(w))
-      if(found.empty() && f.ends_with(".ogg") && !f.starts_with("svm_") && !f.starts_with("info_") &&
-         !f.starts_with("sfx_")) found = f;
+  // fragments/myrtana_dead_day_01.ogg (a search for "dead" took deathvalley_explore_day_01: the desert)
+  std::string found = world->readFile("myrtana_dead_day_01.ogg").empty() ? std::string() : std::string("myrtana_dead_day_01.ogg");
   if(world->onLog)
     world->onLog("music of death: " + (found.empty() ? std::string("none found") : found));
   if(found.empty())
