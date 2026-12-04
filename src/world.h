@@ -396,6 +396,8 @@ class World {
       Float3                                target;
       float                                 targetYaw = 0;
       int                                   action = 0;         // motion (npcMotions) at the place, 0: standing
+      std::vector<Float3>                   route;              // the points of the navigation on the way there
+      size_t                                routeAt = 0;
       };
     std::vector<Npc>                        npcs;
     std::vector<std::unique_ptr<g3::Motion>> npcMotions;   // 0: standing, then idle ones
@@ -465,6 +467,14 @@ class World {
     std::unordered_map<std::string,bool> placesDone;      // cities whose places were looked up
     void                              resolvePlaces(const std::string& city);
     void                              planDay(Npc& n, float dt, bool near);
+    // the navigation of the cities: rooms (zones: the inside of a house, a floor) and the paths between them
+    // (doors, stairs); outside the rooms everything is walked straight
+    struct NavRoom { std::vector<Float3> poly; float y = 0, area = 0, minX = 0, maxX = 0, minZ = 0, maxZ = 0; };
+    struct NavDoor { std::vector<Float3> pts; int a = -1, b = -1; };   // a: the room of its first point, b: of its last
+    std::vector<NavRoom>              navRooms;
+    std::vector<NavDoor>              navDoors;
+    int                               navRoomOf(const Float3& p) const;
+    std::vector<Float3>               navRoute(const Float3& from, const Float3& to) const;
     std::unordered_map<std::string,bool> sectorDefault;   // as the .sec of the game says (the flag at its end)
     std::map<std::string,bool>        sectorChanged;      // switched by the story since the beginning
     bool                              sectorOn(const std::string& lowerName);

@@ -1832,6 +1832,44 @@ void World::resolvePlaces(const std::string& city) {
     for(auto& [g,e]:g3::findEntities(vfs.read(f),guids))
       found.emplace(g,e);
     }
+  // the navigation of the city: rooms (small zones) and the paths between them
+  {
+    const size_t r0 = navRooms.size();
+    std::vector<g3::NavShape> paths;
+    for(auto& f:vfs.find("_"+city+"_")) {
+      if(!f.ends_with("_shyb.node") || f.find("navzone")==std::string::npos) continue;
+      for(auto& sh:g3::loadNavigation(vfs.read(f))) {
+        if(sh.path) { paths.push_back(std::move(sh)); continue; }
+        NavRoom r;
+        float area = 0;
+        for(size_t i=0; i<sh.pts.size(); ++i) {
+          auto& p = sh.pts[i];
+          auto& q = sh.pts[(i+1)%sh.pts.size()];
+          area += p[0]*q[2]-q[0]*p[2];
+          r.poly.push_back(Float3{p[0],p[1],p[2]});
+          r.y += p[1];
+          }
+        r.area = std::fabs(area)*0.5f;
+        if(r.poly.size()<3 || r.area>2.5e6f) continue;   // a large zone: open ground, walked straight
+        r.y /= float(r.poly.size());
+        r.minX = r.maxX = r.poly[0].x; r.minZ = r.maxZ = r.poly[0].z;
+        for(auto& p:r.poly) { r.minX = std::min(r.minX,p.x); r.maxX = std::max(r.maxX,p.x); r.minZ = std::min(r.minZ,p.z); r.maxZ = std::max(r.maxZ,p.z); }
+        navRooms.push_back(std::move(r));
+        }
+      }
+    size_t doors = 0;
+    for(auto& sh:paths) {
+      NavDoor dr;
+      for(auto& p:sh.pts) dr.pts.push_back(Float3{p[0],p[1],p[2]});
+      dr.a = navRoomOf(dr.pts.front());
+      dr.b = navRoomOf(dr.pts.back());
+      if(dr.a==dr.b) continue;                         // within one room or outside: nothing to pass
+      navDoors.push_back(std::move(dr));
+      ++doors;
+      }
+    if(onLog)
+      onLog("navigation of " + city + ": " + std::to_string(navRooms.size()-r0) + " rooms, " + std::to_string(doors) + " doors");
+  }
   size_t placed = 0;
   for(auto* n:who) {
     for(int k=0; k<3; ++k) {
@@ -1852,6 +1890,58 @@ void World::resolvePlaces(const std::string& city) {
   if(onLog)
     onLog("places of " + city + ": " + std::to_string(found.size()) + " of " + std::to_string(guids.size()) +
           " found, " + std::to_string(placed) + " given to " + std::to_string(who.size()) + " people");
+  }
+
+int World::navRoomOf(const Float3& p) const {
+  int best = -1;
+  for(size_t i=0; i<navRooms.size(); ++i) {
+    const auto& r = navRooms[i];
+    if(p.x<r.minX-30 || p.x>r.maxX+30 || p.z<r.minZ-30 || p.z>r.maxZ+30 || std::fabs(p.y-r.y)>250.f) continue;
+    bool in = false;
+    for(size_t a=0, b=r.poly.size()-1; a<r.poly.size(); b=a++) {
+      const auto& A = r.poly[a]; const auto& B = r.poly[b];
+      if((A.z>p.z)!=(B.z>p.z) && p.x<(B.x-A.x)*(p.z-A.z)/(B.z-A.z)+A.x) in = !in;
+      }
+    if(in && (best<0 || r.area<navRooms[size_t(best)].area)) best = int(i);
+    }
+  return best;
+  }
+
+// The way from one point to another through the rooms: the fewest doors (breadth first over the rooms and the
+// open ground between them), the points of each door in the direction walked
+std::vector<Float3> World::navRoute(const Float3& from, const Float3& to) const {
+  std::vector<Float3> out;
+  const int out0 = int(navRooms.size());                 // the open ground
+  auto node = [&](int r) { return r<0 ? out0 : r; };
+  const int a = node(navRoomOf(from)), b = node(navRoomOf(to));
+  if(a==b)
+    return out;
+  std::vector<int> via(navRooms.size()+1,-2), door(navRooms.size()+1,-1);
+  std::vector<int> queue = {a};
+  via[size_t(a)] = -1;
+  for(size_t qi=0; qi<queue.size() && via[size_t(b)]==-2; ++qi) {
+    const int r = queue[qi];
+    for(size_t k=0; k<navDoors.size(); ++k) {
+      const int da = node(navDoors[k].a), db = node(navDoors[k].b);
+      const int o = da==r ? db : (db==r ? da : -3);
+      if(o<0 || via[size_t(o)]!=-2) continue;
+      via[size_t(o)] = r; door[size_t(o)] = int(k);
+      queue.push_back(o);
+      }
+    }
+  if(via[size_t(b)]==-2)
+    return out;                                           // no way known: straight
+  std::vector<std::pair<int,int>> steps;                  // door, room it leads to
+  for(int r=b; r!=a; r=via[size_t(r)])
+    steps.push_back({door[size_t(r)],r});
+  std::reverse(steps.begin(),steps.end());
+  for(auto& [k,to_]:steps) {
+    const auto& d = navDoors[size_t(k)];
+    const bool forward = node(d.b)==to_;
+    if(forward) out.insert(out.end(),d.pts.begin(),d.pts.end());
+    else        out.insert(out.end(),d.pts.rbegin(),d.pts.rend());
+    }
+  return out;
   }
 
 // The plan of the day: 7-19 work, 19-23 rest, 23-7 sleep, each at its place (else the one before, else home).
@@ -1887,21 +1977,28 @@ void World::planDay(Npc& n, float dt, bool near) {
       n.pos = n.target; n.yaw = n.yawTarget = n.targetYaw; n.walk = 2; n.turning = false;
       placeNpc(n);
       }
-    else
-      n.walk = 1;
+    else {
+      n.walk    = 1;
+      n.route   = navRoute(n.pos,n.target);   // through the doors of the houses on the way
+      n.routeAt = 0;
+      }
     }
   if(n.walk==1) {
-    const float dx = n.target.x-n.pos.x, dz = n.target.z-n.pos.z, d = std::sqrt(dx*dx+dz*dz);
-    if(!near || d<25.f) {
+    const bool last = n.routeAt>=n.route.size();
+    const Float3 goal = last ? n.target : n.route[n.routeAt];
+    const float dx = goal.x-n.pos.x, dz = goal.z-n.pos.z, d = std::sqrt(dx*dx+dz*dz);
+    if(!near || (last && d<25.f)) {
       n.pos = n.target; n.yaw = n.yawTarget = n.targetYaw; n.walk = 2; n.turning = false;
       placeNpc(n);
       return;
       }
+    if(!last && d<35.f) { ++n.routeAt; return; }
     const float step = std::min(150.f*dt,d);
     n.pos.x += dx/d*step;
     n.pos.z += dz/d*step;
     float gy = 0;
-    if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && std::fabs(gy-n.pos.y)<120.f) n.pos.y = gy;
+    const float yMax = std::max(n.pos.y,goal.y)+120.f;      // up stairs: the height of the path ahead
+    if(groundHeight(n.pos.x,n.pos.z,yMax,gy) && std::fabs(gy-n.pos.y)<160.f) n.pos.y = gy;
     n.yawTarget = std::atan2(dx,dz);
     n.turning   = true;
     placeNpc(n);

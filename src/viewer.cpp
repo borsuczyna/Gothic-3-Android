@@ -1182,7 +1182,7 @@ void Viewer::orbitCamera(float dt) {
 namespace {
 enum MenuAction {
   ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack, ActSaveMenu, ActLoadMenu,
-  ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos
+  ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos, ActWait
   };
 }
 
@@ -1332,6 +1332,18 @@ void Viewer::menuAction(int a) {
     case ActMusic:    settings.music   = (settings.music+1)%2;   saveSettings(); break;
     case ActUi:       settings.ui      = (settings.ui+1)%4;      saveSettings(); break;
     case ActSpeed:    settings.speed   = (settings.speed+1)%4;   saveSettings(); break;
+    case ActWait: {
+      // time passes (as resting in the game): three hours on, back in the game
+      const float nh = hour+3.f;
+      if(nh>=24.f) gameDay += 1;
+      hour = std::fmod(nh,24.f);
+      char b[48];
+      std::snprintf(b,sizeof(b),"%d. dzień, %02d:%02d",gameDay,int(hour),int((hour-std::floor(hour))*60.f));
+      toast = b;
+      toastUntil = Application::tickCount()+2500;
+      screen = Screen::Game;
+      break;
+      }
     case ActVideos:   settings.videos  = 1-settings.videos; saveSettings(); break;
     case ActTest:     settings.test    = 1-settings.test; saveSettings(); if(settings.test && started) testKit(); break;
     }
@@ -3201,6 +3213,7 @@ void Viewer::paintMenu(Painter& p) {
       break;
     case Screen::Pause:
       item("Wróć do gry",y,ActResume); y += dy;
+      item("Przeczekaj 3 godziny",y,ActWait); y += dy;
       item("Zapisz grę",y,ActSaveMenu); y += dy;
       item("Wczytaj grę",y,ActLoadMenu); y += dy;
       item("Opcje",y,ActOptions); y += dy;

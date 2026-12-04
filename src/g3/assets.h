@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <array>
 
 namespace g3 {
 
@@ -58,6 +59,10 @@ struct NpcEntry {
   // its places of the day (gCNavigation_PS WorkingPoints, RelaxingPoints, SleepingPoints): GUIDs (hex) of entities
   std::vector<std::string> points[3];
   };
+// Navigation of a place (…_NavZones_01_SHyb.node): zones (gCNavZone_PS: a polygon on the ground, e.g. the inside
+// of a house) and paths (gCNavPath_PS: a line of points, e.g. through a door); points in world coordinates (cm)
+struct NavShape { std::vector<std::array<float,3>> pts; bool path = false; };
+std::vector<NavShape> loadNavigation(const std::vector<uint8_t>& data);
 // An entity found by its GUID: where it stands, its name (Smalltalk, Guard, G3_Object_Interact_Bench_01), its
 // gCInteraction_PS UseType (-1: none)
 struct GuidEntity { float m[16]; std::string name; int use = -1; };

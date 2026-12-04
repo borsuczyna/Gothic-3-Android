@@ -659,3 +659,62 @@ std::vector<std::pair<std::string,g3::GuidEntity>> g3::findEntities(const std::v
     }
   return out;
   }
+
+std::vector<g3::NavShape> g3::loadNavigation(const std::vector<uint8_t>& d) {
+  std::vector<NavShape> out;
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return out;
+  std::vector<size_t> ents;
+  float a[16], b[16];
+  for(size_t p=14; p+128<=end; ) {
+    std::memcpy(a,d.data()+p,64);
+    if(isMatrix(a)) {
+      std::memcpy(b,d.data()+p+64,64);
+      if(isMatrix(b)) { ents.push_back(p); p += 128; continue; }
+      }
+    ++p;
+    }
+  const auto pt = std::find(S.begin(),S.end(),std::string("Point"));
+  if(pt==S.end())
+    return out;
+  const uint16_t pid = uint16_t(pt-S.begin());
+  for(size_t i=0; i<ents.size(); ++i) {
+    const size_t at = ents[i], nx = i+1<ents.size() ? ents[i+1] : end;
+    uint16_t x = 0;
+    if(at>=2) std::memcpy(&x,d.data()+at-2,2);
+    const std::string name = x<S.size() ? S[x] : std::string();
+    const bool path = name.find("Nav_Path")!=std::string::npos;
+    if(!path && name.find("NavZone")==std::string::npos)
+      continue;
+    float m[16];
+    std::memcpy(m,d.data()+at+64,64);
+    // Point: bTValArray<class bCVector> = u8 1, u32 n, n x float3 (relative to the entity)
+    for(size_t q=at+128; q+15<=nx; ++q) {
+      uint16_t n = 0, t = 0;
+      uint32_t sz = 0, cnt = 0;
+      std::memcpy(&n,d.data()+q,2);
+      if(n!=pid) continue;
+      std::memcpy(&t,d.data()+q+2,2);
+      std::memcpy(&sz,d.data()+q+6,4);
+      if(t>=S.size() || S[t].find("bCVector")==std::string::npos || sz<5 || q+10+sz>nx) continue;
+      std::memcpy(&cnt,d.data()+q+11,4);
+      if(cnt==0 || cnt>512 || 5+size_t(cnt)*12>sz) continue;
+      NavShape sh;
+      sh.path = path;
+      for(uint32_t k=0; k<cnt; ++k) {
+        float v[3];
+        std::memcpy(v,d.data()+q+15+size_t(k)*12,12);
+        // row vectors: v * rotation + translation
+        std::array<float,3> w = {v[0]*m[0]+v[1]*m[4]+v[2]*m[8]+m[12],
+                                 v[0]*m[1]+v[1]*m[5]+v[2]*m[9]+m[13],
+                                 v[0]*m[2]+v[1]*m[6]+v[2]*m[10]+m[14]};
+        sh.pts.push_back(w);
+        }
+      out.push_back(std::move(sh));
+      break;
+      }
+    }
+  return out;
+  }
