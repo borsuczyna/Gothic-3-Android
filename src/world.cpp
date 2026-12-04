@@ -113,7 +113,7 @@ bool irisCenter(const g3::Image& img, float u0, float u1, float v0, float v1, fl
 
 // The eyes of a head lie in their bind pose looking aside (the game turns them by moving the uv of the
 // picture): move the uv of each eye so that the iris sits on its front-most point, looking ahead.
-std::string centerEyes(std::vector<Vertex>& v, const g3::Image& img) {
+std::string centerEyes(std::vector<g3::Vertex>& v, const g3::Image& img) {
   if(v.empty())
     return "no vertices";
   float cx = 0;
@@ -129,7 +129,7 @@ std::string centerEyes(std::vector<Vertex>& v, const g3::Image& img) {
     return "iris not found";
   std::string log;
   for(int side=0; side<2; ++side) {
-    const Vertex* front = nullptr;
+    const g3::Vertex* front = nullptr;
     for(auto& p:v)
       if((p.pos[0]<cx)==(side==0) && (front==nullptr || p.pos[2]>front->pos[2]))
         front = &p;
