@@ -1390,6 +1390,7 @@ void World::loadNpcs() {
     if(!skip) files.push_back(f);
     }
   size_t fromSys = 0, hidden = 0, creatures = 0;
+  std::map<std::string,int> kinds;
   for(auto& f:files) {
     const bool sys = f.starts_with("sysdyn_");
     // the sector of the file: G3_Myrtana_01_Ardea_NPC_02.lrentdat belongs to G3_Myrtana_01_Ardea_NPC_02.sec
@@ -1412,12 +1413,18 @@ void World::loadNpcs() {
       n.home   = n.pos;
       n.homeYaw = n.yaw;
       n.off   = !on;
-      if(!e.kind.empty()) ++creatures;
+      if(!e.kind.empty()) { ++creatures; ++kinds[e.kind]; }
       // enemies: the creatures, but of the orcs only the raiders of Ardea at the beginning (the others are at peace)
       if(!e.kind.empty()) {
         const std::string ln = g3::lowerName(e.name);
         // (the raiders of Ardea held back for now: orcsHostile, until the beginning of the story is played out)
-        n.hostile = e.kind!="orc" || (orcsHostile && (ln.find("gamestartraider")!=std::string::npos || ln.find("orkboss")!=std::string::npos));
+        // peaceful animals never attack (birds, sheep, deer, rabbits, chickens, meatbugs...)
+        bool peaceful = false;
+        for(const char* w:{"bird","gull","seagull","chicken","hen","sheep","rabbit","hare","deer","pig","cow","meatbug",
+                           "ostrich","fish","crow","eagle","butterfly"})
+          if(e.kind.find(w)!=std::string::npos) peaceful = true;
+        n.hostile = !peaceful &&
+                    (e.kind!="orc" || (orcsHostile && (ln.find("gamestartraider")!=std::string::npos || ln.find("orkboss")!=std::string::npos)));
         }
       if(n.off) ++hidden;
       npcs.push_back(std::move(n));
@@ -1471,7 +1478,8 @@ void World::loadNpcs() {
           ", bed " + std::to_string(npcSleepBed));
   if(onLog)
     onLog("people: " + std::to_string(npcs.size()) + " (" + std::to_string(fromSys) + " of the story, " +
-          std::to_string(hidden) + " in sectors switched off, " + std::to_string(creatures) + " creatures), motions " +
+          std::to_string(hidden) + " in sectors switched off, " + std::to_string(creatures) + " creatures:" +
+          [&]{ std::string k; for(auto& [n,c]:kinds) k += " " + n + " " + std::to_string(c); return k; }() + "), motions " +
           std::to_string(npcMotions.size()));
   }
 
