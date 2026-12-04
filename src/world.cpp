@@ -1011,6 +1011,9 @@ void World::npcSpeak(size_t i, std::vector<std::pair<float,int>> keys) {
   c.lipKeys  = std::move(keys);
   c.lipT     = 0;
   c.speaking = !c.lipKeys.empty() && c.lip!=nullptr;
+  if(onLog && !c.lipKeys.empty())
+    onLog("mouth of " + npcs[i].e.name + ": " + std::to_string(c.lipKeys.size()) + " poses" +
+          (c.lip ? std::string() : " (its head has no bones of the face)"));
   }
 
 void World::npcFace(size_t i, const Float3& at) {
@@ -1387,9 +1390,25 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
   auto fileOf = [](const std::string& fxa) { return g3::lowerName(fxa.substr(0,fxa.size()-4)) + ".xact"; };
   // the head with the bones of the face (the same meshes) when it is there: it can talk
   std::string headFile = fileOf(e.head);
-  bool        animated = false;
-  if(!e.headAnim.empty() && vfs.exists(fileOf(e.headAnim))) {
-    headFile = fileOf(e.headAnim);
+  std::string headAnim = e.headAnim;
+  if(headAnim.empty() || !vfs.exists(fileOf(headAnim))) {
+    // not among the slots: by the name of the head, G3_Head_Fat_Myrtana_02 -> G3_Head_Fat_Animated_02,
+    // G3_Head_Hero_Gorn_01 -> G3_Head_Hero_Gorn_Animated_01
+    headAnim.clear();
+    const std::string h = e.head.substr(0,e.head.size()-4);
+    const auto last = h.rfind('_');
+    if(last!=std::string::npos) {
+      const std::string nr = h.substr(last);
+      const auto prev = h.rfind('_',last-1);
+      // the own head of a person of the story first (Gorn), then the common one of its type
+      for(const std::string& c:{h.substr(0,last) + "_Animated" + nr,
+                                prev!=std::string::npos ? h.substr(0,prev) + "_Animated" + nr : std::string()})
+        if(!c.empty() && vfs.exists(g3::lowerName(c) + ".xact")) { headAnim = c + ".fxa"; break; }
+      }
+    }
+  bool animated = false;
+  if(!headAnim.empty()) {
+    headFile = fileOf(headAnim);
     animated = true;
     }
   for(const std::string& f:{fileOf(e.body),headFile}) {
@@ -1478,7 +1497,7 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
   for(auto& m:npcMotions)
     ch->bound.push_back(ch->skeleton.bind(*m));
   if(animated) {
-    auto data = vfs.read(g3::lowerName(e.headAnim.substr(0,e.headAnim.size()-4)) + "_lipsync.xmot");
+    auto data = vfs.read(g3::lowerName(headAnim.substr(0,headAnim.size()-4)) + "_lipsync.xmot");
     if(!data.empty()) {
       ch->lip = std::make_unique<g3::Motion>(g3::loadMotion(data));
       if(ch->lip->tracks.empty())
@@ -1498,8 +1517,9 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
   ch->rng  = uint32_t(std::lround(std::fabs(e.m[12]*7.f+e.m[14]*13.f)))|1u;
   ch->t    = float(ch->rng%1000)/1000.f;
   ch->wait = 4.f+float(ch->rng%900)/100.f;
-  if(!log.empty() && onLog)
-    onLog("person " + e.body + ": " + log);
+  if(onLog)
+    onLog("person " + e.name + ": head " + (animated ? headAnim : e.head) + (ch->lip ? ", mouth moves" : ", no mouth") +
+          (log.empty() ? std::string() : "; " + log));
   return ch;
   }
 

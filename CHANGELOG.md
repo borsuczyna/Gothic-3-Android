@@ -14,6 +14,7 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 119: Ruch ust: głowa z kośćmi twarzy znajdowana także po nazwie zwykłej głowy (`G3_Head_Fat_Myrtana_02` → `G3_Head_Fat_Animated_02`, `G3_Head_Hero_Gorn_01` → `G3_Head_Hero_Gorn_Animated_01`), gdy nie ma jej w gniazdach postaci; w logu przy każdej postaci jej głowa i czy rusza ustami, przy kwestii liczba póz ust.
 - Fix 118: Ruch ust w rozmowach: postacie budowane z głową z kośćmi twarzy (`G3_Head_…_Animated_…`), w czasie swoich kwestii układają usta według pliku ruchu ust gry (`.xlip`: pozy z `…_LipSync.xmot`, płynnie przechodzące jedna w drugą); bez pliku – ruch ust na czas kwestii.
 - Fix 117: Muzyka po wczytaniu: koniec ekranu wczytywania sam daje znać muzyce (wcześniej liczony był czas poza grą, a klatek ekranu wczytywania jest mało), utwory dnia i nocy są dekodowane jeszcze za ekranem wczytywania (bez przycięcia w grze).
 - Fix 116: Głosy w rozmowach: wczytywane są też archiwa mowy (`Speech*.pak`; w logu liczba polskich nagrań). Muzyka eksploracji zaczyna się ok. 1,5 s po powrocie do gry z menu lub ekranu wczytywania, a nie po pierwszej przerwie ciszy.
