@@ -49,6 +49,9 @@ class Skeleton {
     std::vector<uint16_t> addNodes(const std::vector<ActorNode>& nodes);
     void                  finish();      // after all addNodes: bind pose
     size_t                size() const { return nodes.size(); }
+    int                   find(const std::string& name) const;
+    // where a node is in a pose (its skinning matrices)
+    Vec3                  position(const std::vector<Affine>& skin, int node) const;
 
     struct Bound {
       const Motion*        motion = nullptr;

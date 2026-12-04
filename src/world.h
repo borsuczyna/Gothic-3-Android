@@ -73,7 +73,14 @@ class World {
     // Rebuilt when the point moves away or cells nearby are loaded; call once per frame before the queries.
     void prepareCollision(const Float3& p);
     // First hit of the segment o + d*t, t in [0,maxT] (d normalized); false: nothing hit
-    bool raycast(const Float3& o, const Float3& d, float maxT, float& t, Float3* normal = nullptr) const;
+    bool raycast(const Float3& o, const Float3& d, float maxT, float& t, Float3* normal = nullptr,
+                 uint8_t* surface = nullptr) const;
+    // what the ground is made of (by the name of its texture): for the sound of the steps
+    enum Surface : uint8_t { Earth = 0, Grass, Sand, Wood, Stone };
+    Surface groundSurface(const Float3& feet) const;
+    // footsteps of the hero: grows by one with each foot set down; gait of the last one (0 walk, 1 run, 2 sprint)
+    uint32_t heroSteps() const { return heroAnim ? heroAnim->steps : 0; }
+    int      heroStepGait() const { return heroAnim ? heroAnim->stepGait : 0; }
     size_t collisionTriangles() const { return col.tris.size()/3; }
     // Height of the highest surface at (x,z) not above yMax; false: none (or collision not built there yet)
     bool groundHeight(float x, float z, float yMax, float& y) const;
@@ -85,6 +92,7 @@ class World {
     const Tempest::Texture2d* uiTexture(const std::string& name);
     // any file of the archives (music of the menu); empty: not found
     std::vector<uint8_t> readFile(const std::string& name) const { return vfs.read(g3::lowerName(name)); }
+    std::vector<std::string> findFiles(std::string_view contains) const { return vfs.find(contains); }
 
     // The hero (a stand-in figure until the character models are read): feet position and direction
     void setHero(bool visible, const Float3& feet, float yaw);
@@ -119,6 +127,7 @@ class World {
       float                             radius = 0;
       std::vector<Float3>               cpuPos;    // collision: positions and the indices of the solid parts
       std::vector<uint32_t>             solidIdx;
+      std::vector<uint8_t>              solidSurf; // per solid triangle: Surface (for the footsteps)
       };
     struct Instance {
       const GpuMesh* mesh = nullptr;
@@ -151,6 +160,10 @@ class World {
       int                                   walk[4] = {-1,-1,-1,-1}, run[4] = {-1,-1,-1,-1};  // fwd back left right
       int                                   turn[2] = {-1,-1};                               // left right
       std::vector<char>                     once;         // per motion: played once, not looped
+      std::vector<std::vector<float>>       contacts;     // per motion: times a foot is set down (gaits)
+      std::vector<int>                      gait;         // per motion: -1, or 0 walk, 1 run, 2 sprint
+      uint32_t                              steps = 0;
+      int                                   stepGait = 0;
       float                                 airTime = 0;
       std::vector<int>                      idles;
       int                                   cur = -1, prev = -1;
@@ -175,6 +188,7 @@ class World {
       int                                n = 0;          // buckets per side
       float                              x0 = 0, z0 = 0;
       std::vector<Float3>                tris;           // 3 points per triangle, world space
+      std::vector<uint8_t>               surf;           // per triangle: Surface
       std::vector<std::vector<uint32_t>> buckets;        // triangles touching each square
       };
     Collision                 col;

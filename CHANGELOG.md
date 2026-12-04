@@ -10,6 +10,9 @@
 ## Historia
 
 ### 0.3.0 – przedmioty i drzewa
+- Fix 69: Dźwięki świata z plików gry: tło dnia i nocy (owady), wiatr, ptaki odzywające się wokół za dnia, nocne ptaki i świerszcze w nocy.
+- Fix 70: Kroki bohatera w rytm animacji, zależne od podłoża (ziemia, trawa, piasek, drewno, kamień) i chodu (chód, bieg, sprint).
+- Fix 71: Muzyka eksploracji Myrtany w grze (osobna na dzień i noc), z przerwami ciszy; wyłącza ją ta sama opcja co muzykę menu.
 - Fix 67: Kolizja ze stołami, ławami i skrzyniami: promienie na kilku wysokościach i po bokach postaci oraz sprawdzanie blatu przed bohaterem.
 - Fix 68: Skok: animacja wypełnia cały lot; spadanie i lądowanie tylko przy prawdziwym upadku.
 - Fix 65: Bohater patrzy tam, gdzie kamera: drążek w tył to cofanie się, w bok to krok w bok (animacje chodu i biegu w tył i na boki); stojąc obraca się za kamerą z animacją obrotu.

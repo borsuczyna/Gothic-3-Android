@@ -416,6 +416,7 @@ void Viewer::render() {
       orbitCamera(dt);
     clock += dt;
     updateMusic();
+    updateSounds(screen==Screen::Game ? dt : 0.f);
     // one hour of the game per real minute; the clock button runs it 60 times faster while held
     bool fast = false;
     for(auto& t:touches) fast |= (t.active && t.button==BtnTime);
@@ -936,6 +937,40 @@ void Viewer::paintMenu(Painter& p) {
   }
 
 // The music of the title screen of the game (Music.pak), while a menu is open
+void Viewer::updateSounds(float dt) {
+  if(world==nullptr)
+    return;
+  if(!ambience) {
+    try {
+      if(!sound)
+        sound = std::make_unique<SoundDevice>();
+      World* w = world;
+      ambience = std::make_unique<Ambience>(*sound,
+                   [w](const std::string& f){ return w->readFile(f); },
+                   [w](std::string_view c){ return w->findFiles(c); },
+                   w->onLog);
+      }
+    catch(const std::exception& e) {
+      if(world->onLog)
+        world->onLog(std::string("sounds: ") + e.what());
+      return;
+      }
+    }
+  const Float3 f   = forward();
+  const float  lis[3] = {camPos.x,camPos.y,camPos.z};
+  const float  fw[3]  = {f.x,f.y,f.z};
+  ambience->update(dt,hour,lis,fw,screen==Screen::Game,settings.music!=0);
+  // the steps of the hero, on what he walks on
+  const uint32_t s = world->heroSteps();
+  if(s!=lastStep) {
+    lastStep = s;
+    if(walk && onGround && screen==Screen::Game) {
+      const float feet[3] = {heroPos.x,heroPos.y,heroPos.z};
+      ambience->step(world->heroStepGait(),int(world->groundSurface(heroPos)),feet);
+      }
+    }
+  }
+
 void Viewer::updateMusic() {
   const bool want = settings.music && screen!=Screen::Game && world!=nullptr;
   if(want && !musicTried) {

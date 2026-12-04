@@ -1,0 +1,58 @@
+#pragma once
+
+#include <Tempest/Sound>
+#include <Tempest/SoundDevice>
+#include <Tempest/SoundEffect>
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+// The sounds of the world, all from the game's own files: the background of day and night (birds, insects,
+// wind), birds and night birds calling around, the music of exploring by day and by night, the steps of the
+// hero on what he walks on.
+class Ambience {
+  public:
+    using Read = std::function<std::vector<uint8_t>(const std::string&)>;
+    using Find = std::function<std::vector<std::string>(std::string_view)>;
+    using Log  = std::function<void(const std::string&)>;
+
+    Ambience(Tempest::SoundDevice& dev, Read read, Find find, Log log);
+
+    // hour 0..24; listener: camera position (cm) and its forward direction; on: in the game (not in a menu)
+    void update(float dt, float hour, const float listener[3], const float forward[3], bool on, bool music);
+    // a step of the hero: gait 0 walk, 1 run, 2 sprint; surface: World::Surface; feet position (cm)
+    void step(int gait, int surface, const float feet[3]);
+
+  private:
+    struct Loop {
+      std::string             file;
+      Tempest::SoundEffect    fx;
+      float                   vol = 0, target = 0;
+      bool                    playing = false;
+      };
+    Tempest::SoundEffect      make(const std::string& file);
+    const Tempest::Sound*     sound(const std::string& file);
+    void                      updateLoop(Loop& l, float dt, const float at[3]);
+    void                      oneShot(const std::string& file, const float at[3], float volume, float maxDist);
+    std::string               pick(const std::vector<std::string>& v);
+    float                     rnd();
+
+    Tempest::SoundDevice&     dev;
+    Read                      read;
+    Find                      find;
+    Log                       log;
+    std::unordered_map<std::string,std::unique_ptr<Tempest::Sound>> cache;
+    std::vector<Tempest::SoundEffect> playing;
+
+    Loop                      day, night, wind, musicDay, musicNight;
+    std::vector<std::string>  birds, nightBirds;
+    std::unordered_map<std::string,std::vector<std::string>> steps;   // "walk_left_grass" -> files
+    float                     nextCall = 3;
+    bool                      left = false;
+    uint32_t                  seed = 0x9e3779b9u;
+    float                     musicPause = 20;   // the music plays now and then, not all the time
+  };

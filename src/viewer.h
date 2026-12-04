@@ -16,6 +16,8 @@
 #include <Tempest/SoundEffect>
 #include <Tempest/Sound>
 
+#include "ambience.h"
+
 #include <array>
 #include <memory>
 #include <string>
@@ -106,6 +108,9 @@ class Viewer final : public Tempest::Window {
     Tempest::SoundEffect     music;
     bool                     musicTried = false;
     bool                     musicPlaying = false;
+    std::unique_ptr<Ambience> ambience;
+    uint32_t                 lastStep = 0;
+    void                     updateSounds(float dt);
     void                     updateMusic();
     std::string              settingsFile;
     void                     saveSettings() const;

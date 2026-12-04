@@ -336,6 +336,8 @@ void World::loadHeroMotions() {
     a.motions.push_back(std::move(m));
     a.speed.push_back(speed);
     a.once.push_back(once ? 1 : 0);
+    a.contacts.emplace_back();
+    a.gait.push_back(-1);
     return int(a.motions.size())-1;
     };
   const std::string base = "hero_stand_none_none_p0_";
@@ -351,6 +353,33 @@ void World::loadHeroMotions() {
   a.jump    = add(base+"jump_stand_n_fwd_00_%_00_p0_0.xmot",0,true);
   a.fall    = add(base+"fall_loop_n_fwd_00_%_00_p0_0.xmot",0,false);
   a.land    = add(base+"fall_end_n_fwd_00_%_00_p0_0.xmot",0,true);
+  // the moments a foot is set down in the gaits (for the steps): where a foot is lowest, once per foot and cycle
+  {
+    const int feet[2] = {a.skeleton.find("Hero_Left_Foot_Foot_1"),a.skeleton.find("Hero_Right_Foot_Foot_1")};
+    auto gaitOf = [&](int m, int g) {
+      if(m<0 || feet[0]<0 || feet[1]<0)
+        return;
+      a.gait[size_t(m)] = g;
+      const float d = a.motions[size_t(m)]->duration;
+      constexpr int N = 48;
+      for(int f:feet) {
+        float lo = 1e9f, at = 0;
+        for(int i=0; i<N; ++i) {
+          const float t = d*float(i)/float(N);
+          a.skeleton.pose(a.bound[size_t(m)],t,nullptr,0,0,a.mats);
+          const float y = a.skeleton.position(a.mats,f).y;
+          if(y<lo) { lo = y; at = t; }
+          }
+        a.contacts[size_t(m)].push_back(at);
+        }
+      std::sort(a.contacts[size_t(m)].begin(),a.contacts[size_t(m)].end());
+      };
+    for(int d=0; d<4; ++d) {
+      gaitOf(a.walk[d],0);
+      gaitOf(a.run[d],1);
+      }
+    gaitOf(a.sprint,2);
+  }
   // the idle motions of standing (scratching, stretching...): Ambient_Ambient_N_Fwd_00.._10
   for(auto& f:vfs.find(base+"ambient_ambient_n_fwd_"))
     if(f.ends_with(".xmot")) {
@@ -453,7 +482,16 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   float rate = ms>0 ? std::clamp(st.speed/ms,0.5f,1.6f) : 1.f;
   if(a.cur==a.jump)
     rate = 0.65f;     // the flight of a jump lasts ~0.55 s: the motion past its crouch fills it
+  const float tOld = a.t;
   a.t += dt*rate;
+  for(float c:a.contacts[size_t(a.cur)]) {
+    // crossed the moment (also over the end of the loop)
+    const float d = dur(a.cur);
+    if((tOld<c && a.t>=c) || (a.t>=d && c<a.t-d)) {
+      ++a.steps;
+      a.stepGait = a.gait[size_t(a.cur)];
+      }
+    }
   if(!a.once[size_t(a.cur)] && dur(a.cur)>0)
     a.t = std::fmod(a.t,dur(a.cur));
   if(a.prev>=0) {
@@ -501,6 +539,7 @@ void World::buildCollision(const Float3& p) {
   col.x0      = p.x-kColHalf;
   col.z0      = p.z-kColHalf;
   col.tris.clear();
+  col.surf.clear();
   col.buckets.assign(size_t(col.n*col.n),{});
   std::vector<Float3> world;
   for(auto& [k,c]:cells) {
@@ -528,6 +567,7 @@ void World::buildCollision(const Float3& p) {
         bx0 = std::max(bx0,0); bz0 = std::max(bz0,0); bx1 = std::min(bx1,col.n-1); bz1 = std::min(bz1,col.n-1);
         const uint32_t t = uint32_t(col.tris.size()/3);
         col.tris.push_back(a); col.tris.push_back(b); col.tris.push_back(cc);
+        col.surf.push_back(i/3<in.mesh->solidSurf.size() ? in.mesh->solidSurf[i/3] : uint8_t(0));
         for(int z=bz0; z<=bz1; ++z)
           for(int x=bx0; x<=bx1; ++x)
             col.buckets[size_t(z*col.n+x)].push_back(t);
@@ -540,7 +580,7 @@ void World::buildCollision(const Float3& p) {
           std::to_string(int(p.x)) + "," + std::to_string(int(p.z)));
   }
 
-bool World::raycast(const Float3& o, const Float3& d, float maxT, float& tOut, Float3* normal) const {
+bool World::raycast(const Float3& o, const Float3& d, float maxT, float& tOut, Float3* normal, uint8_t* surface) const {
   if(!col.valid)
     return false;
   const Float3 e = o + d*maxT;
@@ -552,6 +592,7 @@ bool World::raycast(const Float3& o, const Float3& d, float maxT, float& tOut, F
   float  best = maxT;
   bool   hit  = false;
   Float3 bestN;
+  uint8_t bestS = 0;
   for(int z=bz0; z<=bz1; ++z)
     for(int x=bx0; x<=bx1; ++x)
       for(uint32_t t:col.buckets[size_t(z*col.n+x)]) {
@@ -572,12 +613,17 @@ bool World::raycast(const Float3& o, const Float3& d, float maxT, float& tOut, F
         if(v<0 || u+v>1)
           continue;
         const float  dist = dot(e2,qv)*inv;
-        if(dist>=0 && dist<best) { best = dist; hit = true; bestN = normalize(cross(e1,e2)); }
+        if(dist>=0 && dist<best) {
+          best = dist; hit = true; bestN = normalize(cross(e1,e2));
+          bestS = t<col.surf.size() ? col.surf[t] : 0;
+          }
         }
   if(hit) {
     tOut = best;
     if(normal!=nullptr)
       *normal = bestN;
+    if(surface!=nullptr)
+      *surface = bestS;
     }
   return hit;
   }
@@ -1083,6 +1129,34 @@ const Texture2d* World::uiTexture(const std::string& name) {
   return t==&white ? nullptr : t;
   }
 
+namespace {
+// what a surface is made of, by the names of its texture and mesh (for the sound of the steps)
+uint8_t surfaceOf(const std::string& names) {
+  const std::string n = g3::lowerName(names);
+  auto has = [&](std::initializer_list<const char*> w) {
+    for(auto x:w) if(n.find(x)!=std::string::npos) return true;
+    return false;
+    };
+  if(has({"wood","plank","board","beam","timber","barrel","crate","bridge","jetty","pier","floor_wood"}))
+    return World::Wood;
+  if(has({"sand","beach","desert"}))
+    return World::Sand;
+  if(has({"stone","rock","cobble","brick","pave","tile","marble","cliff","wall","castle","stair","step","ruin"}))
+    return World::Stone;
+  if(has({"grass","meadow","moss","lawn"}))
+    return World::Grass;
+  return World::Earth;
+  }
+}
+
+World::Surface World::groundSurface(const Float3& feet) const {
+  float   t = 0;
+  uint8_t s = 0;
+  if(raycast(feet+Float3{0,30.f,0},Float3{0,-1,0},80.f,t,nullptr,&s))
+    return Surface(s);
+  return Earth;
+  }
+
 const World::GpuMesh* World::mesh(const std::string& name) {
   auto key = g3::lowerName(name);
   if(auto it = meshes.find(key); it!=meshes.end())
@@ -1167,8 +1241,10 @@ const World::GpuMesh* World::mesh(const std::string& name) {
           }
         gm->parts.push_back(part);
         // collision: everything solid (not water, not alpha-tested foliage, fences, banners)
-        if(!plant && !part.water && part.cutoff<=0)
+        if(!plant && !part.water && part.cutoff<=0) {
           gm->solidIdx.insert(gm->solidIdx.end(),ibo.begin()+part.first,ibo.end());
+          gm->solidSurf.resize(gm->solidIdx.size()/3,surfaceOf(mt->second.texture+" "+key));
+          }
         }
       if(!gm->solidIdx.empty()) {
         gm->cpuPos.resize(vbo.size());

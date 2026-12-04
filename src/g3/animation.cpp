@@ -324,3 +324,17 @@ void g3::skin(const std::vector<Vertex>& bind, const std::vector<Influence>& inf
       }
     }
   }
+
+int g3::Skeleton::find(const std::string& name) const {
+  for(size_t i=0; i<nodes.size(); ++i)
+    if(nodes[i].name==name)
+      return int(i);
+  return -1;
+  }
+
+g3::Vec3 g3::Skeleton::position(const std::vector<Affine>& skin, int node) const {
+  if(node<0 || size_t(node)>=bindGlobal.size() || size_t(node)>=skin.size())
+    return {};
+  const Affine g = mul(skin[size_t(node)],bindGlobal[size_t(node)]);
+  return {g.t[0],g.t[1],g.t[2]};
+  }
