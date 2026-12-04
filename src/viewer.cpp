@@ -1260,6 +1260,15 @@ Viewer::PageXf Viewer::page() const {
   return t;
   }
 
+Viewer::PageXf Viewer::pageFit(float x0, float y0, float x1, float y1) const {
+  PageXf t;
+  const float W = float(w()), H = float(h());
+  t.s  = std::min(H/(y1-y0),W/(x1-x0));
+  t.ox = (W-(x1-x0)*t.s)*0.5f-x0*t.s;
+  t.oy = (H-(y1-y0)*t.s)*0.5f-y0*t.s;
+  return t;
+  }
+
 void Viewer::sprite(Painter& p, const HudSprite& sp, float x, float y, float w, float h, const Color& tint) {
   const Texture2d* t = world!=nullptr ? world->uiTexture(sp.file) : nullptr;
   if(t==nullptr)
@@ -1311,7 +1320,9 @@ void Viewer::paintInventory(Painter& p) {
   if(!fontOk)
     return;
   const float W = float(w()), H = float(h());
-  const auto  pg = page();
+  // the windows only (14..1008 x 16..654 of the page, the quick bar below them is not shown here): as large as they
+  // fit on the screen
+  const auto  pg = pageFit(8,10,1014,662);
   const float S  = pg.s;
   auto X = [&](float v) { return pg.x(v); };
   auto Y = [&](float v) { return pg.y(v); };
@@ -1552,7 +1563,7 @@ void Viewer::paintInventory(Painter& p) {
       pageButton(vx+8,vy+144+60.8f*float(i),*pages[i],i==0,1400+i);
   }
   if(!toast.empty() && Application::tickCount()<toastUntil)
-    centred(fontItem,17,toast,0.f,W,Y(700),goldC);
+    centred(fontItem,17,toast,X(336),X(623),Y(440),goldC);
   }
 
 // ---- saved games ------------------------------------------------------------------------------------------------

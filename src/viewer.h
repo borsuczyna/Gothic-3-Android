@@ -186,6 +186,7 @@ class Viewer final : public Tempest::Window {
     // the pages of the game's interface (gui.pak): 1024 x 768 in the middle of the screen, as high as it
     struct PageXf { float s = 1, ox = 0, oy = 0; float x(float v) const { return ox+v*s; } float y(float v) const { return oy+v*s; } };
     PageXf                   page() const;
+    PageXf                   pageFit(float x0, float y0, float x1, float y1) const;   // that part of the page as large as it fits
     void                     sprite(Tempest::Painter& p, const HudSprite& sp, float x, float y, float w, float h,
                                     const Tempest::Color& tint = Tempest::Color(1,1,1,1));
     // a picture of 4:3 over the whole screen: as high as the screen in the middle, enlarged and darkened at the sides
