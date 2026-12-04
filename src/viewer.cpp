@@ -1434,9 +1434,14 @@ void Viewer::paintQuests(Painter& p, const PageXf& pg) {
       const float dx = std::sin(heroYaw), dy = -std::cos(heroYaw);   // +x to the right, +z up
       auto arrow = [&](float r, Color c) {
         p.setBrush(Brush(c));
-        p.drawTriangle(cx+dx*r*1.4f,       cy+dy*r*1.4f,       0,0,
-                       cx-dx*r*0.8f+dy*r,  cy-dy*r*0.8f-dx*r,  0,0,
-                       cx-dx*r*0.8f-dy*r,  cy-dy*r*0.8f+dx*r,  0,0);
+        const float ax = cx+dx*r*1.4f,      ay = cy+dy*r*1.4f;
+        const float bx = cx-dx*r*0.8f+dy*r, by = cy-dy*r*0.8f-dx*r;
+        const float qx = cx-dx*r*0.8f-dy*r, qy = cy-dy*r*0.8f+dx*r;
+        // both windings: the 2D pass may drop triangles of one of them
+        p.drawTriangle(ax,ay,0,0, bx,by,0,0, qx,qy,0,0);
+        p.drawTriangle(ax,ay,0,0, qx,qy,0,0, bx,by,0,0);
+        // and a dot in the middle, drawn by rectangles in any case
+        p.drawRect(int(cx-r*0.45f),int(cy-r*0.45f),std::max(2,int(r*0.9f)),std::max(2,int(r*0.9f)));
         };
       arrow(9.f*S,Color(0.f,0.f,0.f,0.8f));
       arrow(6.f*S,Color(0.85f,0.12f,0.08f,1.f));
