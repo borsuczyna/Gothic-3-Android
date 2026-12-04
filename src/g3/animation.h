@@ -52,6 +52,7 @@ class Skeleton {
     int                   find(const std::string& name) const;
     // where a node is in a pose (its skinning matrices)
     Vec3                  position(const std::vector<Affine>& skin, int node) const;
+    Affine                global(const std::vector<Affine>& skin, int node) const;   // its whole transform
 
     struct Bound {
       const Motion*        motion = nullptr;

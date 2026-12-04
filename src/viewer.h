@@ -89,10 +89,11 @@ class Viewer final : public Tempest::Window {
 
     // touch controls (as in OpenGothic): a stick at the bottom left, buttons at the bottom right
     enum Button { BtnNone=-1, BtnJump=0, BtnRun=1, BtnMode=2, BtnTime=3, BtnPause=4, BtnAction=5, BtnSprint=6, BtnBag=7,
-                  BtnGear=8, BtnCount=9 };   // BtnRun: walk slowly, BtnSprint, BtnTime: toggles; BtnGear: layout
+                  BtnGear=8, BtnWeapon=9, BtnCount=10 };   // BtnRun: walk slowly, BtnSprint, BtnTime: toggles; BtnGear: layout
     // where the player put a control (fractions of the screen, -1: the default place) and its size
     struct Place { float x = -1, y = -1, scale = 1; };
-    static constexpr int kStick = BtnCount, kQuick = BtnCount+1, kPlaces = BtnCount+2;
+    // places of the stick and the quick bar: fixed numbers (saved in settings.ini), after room for more buttons
+    static constexpr int kStick = 20, kQuick = 21, kPlaces = 22;
     std::array<Place,kPlaces> places;
     bool                     editLayout = false;   // moving and sizing the controls
     int                      editSel    = -1;      // the control being moved
@@ -102,6 +103,8 @@ class Viewer final : public Tempest::Window {
     bool                     sprintOn = false, fastTime = false;
     // the quick bar: 10 slots with items of the inventory (by template name)
     std::array<std::string,10> quick;
+    std::string              weapon;               // template of the weapon he wears (empty: none)
+    void                     equipWeapon(const std::string& name);
     int                      quickAssign = -1;     // inventory: the entry being put on the bar
     float                    quickSlot() const;    // size of a slot (pixels)
     Tempest::Point           quickOrigin() const;  // top left of the bar

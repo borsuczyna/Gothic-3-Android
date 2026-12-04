@@ -340,29 +340,65 @@ void World::loadHeroMotions() {
     a.gait.push_back(-1);
     return int(a.motions.size())-1;
     };
-  const std::string base = "hero_stand_none_none_p0_";
+  // <base><action>_00_%_00_p0_<speed>.xmot: found by its beginning, the speed (cm/s) from the end of the name
+  auto motion = [&](const std::string& prefix, bool once) -> int {
+    for(auto& f:vfs.find(prefix)) {
+      if(!f.starts_with(prefix) || !f.ends_with(".xmot"))
+        continue;
+      const auto us = f.rfind('_');
+      const float speed = us==std::string::npos ? 0.f : float(std::atof(f.c_str()+us+1));
+      return add(f,speed,once);
+      }
+    return -1;
+    };
   const char* dirs[4] = {"fwd","back","left","right"};
-  a.stand  = add(base+"move_stand_n_fwd_00_%_00_p0_0.xmot",0,false);
-  for(int d=0; d<4; ++d) {
-    a.walk[d] = add(base+"move_walk_n_"+dirs[d]+"_00_%_00_p0_160.xmot",160,false);
-    a.run[d]  = add(base+"move_run_n_"+dirs[d]+"_00_%_00_p0_"+(d>=2 ? "300" : "400")+".xmot",d>=2 ? 300.f : 400.f,false);
-    }
-  a.sprint  = add(base+"move_sprint_n_fwd_00_%_00_p0_600.xmot",600,false);
-  a.turn[0] = add(base+"move_turn90_n_left_00_%_00_p0_0.xmot",0,false);
-  a.turn[1] = add(base+"move_turn90_n_right_00_%_00_p0_0.xmot",0,false);
-  a.jump    = add(base+"jump_stand_n_fwd_00_%_00_p0_0.xmot",0,true);
-  a.fall    = add(base+"fall_loop_n_fwd_00_%_00_p0_0.xmot",0,false);
-  a.land    = add(base+"fall_end_n_fwd_00_%_00_p0_0.xmot",0,true);
+  auto loadSet = [&](const std::string& base, World::HeroAnim::Set& set) {
+    set.stand = motion(base+"move_stand_n_fwd_",false);
+    for(int d=0; d<4; ++d) {
+      set.walk[d] = motion(base+"move_walk_n_"+dirs[d]+"_",false);
+      set.run[d]  = motion(base+"move_run_n_"+dirs[d]+"_",false);
+      }
+    set.sprint  = motion(base+"move_sprint_n_fwd_",false);
+    set.turn[0] = motion(base+"move_turn90_n_left_",false);
+    set.turn[1] = motion(base+"move_turn90_n_right_",false);
+    set.jump    = motion(base+"jump_stand_n_fwd_",true);
+    set.fall    = motion(base+"fall_loop_n_fwd_",false);
+    set.land    = motion(base+"fall_end_n_fwd_",true);
+    // the idle motions of standing (scratching, stretching...)
+    for(auto& f:vfs.find(base+"ambient_ambient_n_fwd_"))
+      if(f.starts_with(base) && f.ends_with(".xmot")) {
+        const int i = add(f,0,true);
+        if(i>=0)
+          set.idles.push_back(i);
+        }
+    };
+  const std::string base = "hero_stand_none_none_p0_";
+  const std::string sword = "hero_stand_none_1h_p0_";      // a one-handed weapon in the right hand
+  loadSet(base,a.sets[0]);
+  loadSet(sword,a.sets[1]);
+  // a missing motion of the weapon set: the unarmed one
+  {
+    auto& s0 = a.sets[0];
+    auto& s1 = a.sets[1];
+    auto fill = [](int& x, int y) { if(x<0) x = y; };
+    fill(s1.stand,s0.stand); fill(s1.sprint,s0.sprint); fill(s1.jump,s0.jump); fill(s1.fall,s0.fall);
+    fill(s1.land,s0.land);
+    for(int d=0; d<4; ++d) { fill(s1.walk[d],s0.walk[d]); fill(s1.run[d],s0.run[d]); }
+    for(int d=0; d<2; ++d) fill(s1.turn[d],s0.turn[d]);
+  }
+  a.drawBegin = motion(sword+"holdright_begin_n_fwd_",true);
+  a.drawEnd   = motion(sword+"holdright_end_n_fwd_",true);
   // taking an item: from the ground and low places bending down, higher (tables, shelves) reaching with the
   // right hand
-  a.bendBegin  = add(base+"take_begin_n_fwd_00_%_00_p0_0.xmot",0,true);
-  a.bendEnd    = add(base+"take_end_n_fwd_00_%_00_p0_0.xmot",0,true);
-  a.reachBegin = add(base+"reach_begin_n_fwd_00_%_00_p0_0.xmot",0,true);
-  a.reachEnd   = add(base+"reach_end_n_fwd_00_%_00_p0_0.xmot",0,true);  // the moments a foot is set down in the gaits (for the steps): where a foot is lowest, once per foot and cycle
+  a.bendBegin  = motion(base+"take_begin_n_fwd_",true);
+  a.bendEnd    = motion(base+"take_end_n_fwd_",true);
+  a.reachBegin = motion(base+"reach_begin_n_fwd_",true);
+  a.reachEnd   = motion(base+"reach_end_n_fwd_",true);
+  // the moments a foot is set down in the gaits (for the steps): where a foot is lowest, once per foot and cycle
   {
     const int feet[2] = {a.skeleton.find("Hero_Left_Foot_Foot_1"),a.skeleton.find("Hero_Right_Foot_Foot_1")};
     auto gaitOf = [&](int m, int g) {
-      if(m<0 || feet[0]<0 || feet[1]<0)
+      if(m<0 || feet[0]<0 || feet[1]<0 || a.gait[size_t(m)]>=0)
         return;
       a.gait[size_t(m)] = g;
       const float d = a.motions[size_t(m)]->duration;
@@ -379,26 +415,70 @@ void World::loadHeroMotions() {
         }
       std::sort(a.contacts[size_t(m)].begin(),a.contacts[size_t(m)].end());
       };
-    for(int d=0; d<4; ++d) {
-      gaitOf(a.walk[d],0);
-      gaitOf(a.run[d],1);
+    for(auto& set:a.sets) {
+      for(int d=0; d<4; ++d) {
+        gaitOf(set.walk[d],0);
+        gaitOf(set.run[d],1);
+        }
+      gaitOf(set.sprint,2);
       }
-    gaitOf(a.sprint,2);
   }
-  // the idle motions of standing (scratching, stretching...): Ambient_Ambient_N_Fwd_00.._10
-  for(auto& f:vfs.find(base+"ambient_ambient_n_fwd_"))
-    if(f.ends_with(".xmot")) {
-      const int i = add(f,0,true);
-      if(i>=0)
-        a.idles.push_back(i);
+  // the slots of the weapon; the moment the hand holds the hilt when drawing and putting away: where the right
+  // hand comes nearest to the slot on the back (that slot of the two is the one used)
+  a.handSlot = a.skeleton.find("Slot_RightHand_Weapon");
+  {
+    const int hand = a.skeleton.find("Hero_Right_Hand_Hand_1");
+    auto nearest = [&](int m, int slot, float& at) {
+      float best = 1e9f;
+      if(m<0 || hand<0 || slot<0)
+        return best;
+      const float d = a.motions[size_t(m)]->duration;
+      for(int i=0; i<=48; ++i) {
+        const float t = d*float(i)/48.f;
+        a.skeleton.pose(a.bound[size_t(m)],t,nullptr,0,0,a.mats);
+        const auto h = a.skeleton.position(a.mats,hand), s = a.skeleton.position(a.mats,slot);
+        const float dist = std::sqrt((h.x-s.x)*(h.x-s.x)+(h.y-s.y)*(h.y-s.y)+(h.z-s.z)*(h.z-s.z));
+        if(dist<best) { best = dist; at = t; }
+        }
+      return best;
+      };
+    float best = 1e9f;
+    for(const char* n:{"Slot_MeleeBackRight","Slot_MeleeBackLeft"}) {
+      const int slot = a.skeleton.find(n);
+      float t = 0;
+      const float d = nearest(a.drawBegin,slot,t);
+      if(d<best) { best = d; a.backSlot = slot; a.swapDraw = t; }
       }
+    float t = 0;
+    nearest(a.drawEnd,a.backSlot,t);
+    a.swapHolster = t;
+    heroLog += "hero weapon: back slot " + std::to_string(a.backSlot) + ", hand reaches it at " +
+               std::to_string(a.swapDraw) + " s (draw), " + std::to_string(a.swapHolster) + " s (put away)\n";
+  }
   auto has = [](int i) { return std::to_string(i>=0 ? 1 : 0); };
-  heroLog += "hero motions: stand " + has(a.stand) + ", walk " + has(a.walk[0]) + has(a.walk[1]) + has(a.walk[2]) +
-             has(a.walk[3]) + ", run " + has(a.run[0]) + has(a.run[1]) + has(a.run[2]) + has(a.run[3]) +
-             ", sprint " + has(a.sprint) + ", turn " + has(a.turn[0]) + has(a.turn[1]) + ", jump " + has(a.jump) +
-             ", fall " + has(a.fall) + ", land " + has(a.land) + ", take " + has(a.bendBegin) + has(a.bendEnd) + has(a.reachBegin) + has(a.reachEnd) + ", idle " + std::to_string(a.idles.size()) + "\n";
+  for(int k=0; k<2; ++k) {
+    const auto& set = a.sets[k];
+    heroLog += std::string("hero motions ") + (k==0 ? "unarmed" : "1h") + ": stand " + has(set.stand) +
+               ", walk " + has(set.walk[0]) + has(set.walk[1]) + has(set.walk[2]) + has(set.walk[3]) +
+               ", run " + has(set.run[0]) + has(set.run[1]) + has(set.run[2]) + has(set.run[3]) +
+               ", sprint " + has(set.sprint) + ", turn " + has(set.turn[0]) + has(set.turn[1]) +
+               ", jump " + has(set.jump) + ", fall " + has(set.fall) + ", land " + has(set.land) +
+               ", idle " + std::to_string(set.idles.size()) + "\n";
+    }
+  heroLog += "hero motions: take " + has(a.bendBegin) + has(a.bendEnd) + has(a.reachBegin) + has(a.reachEnd) +
+             ", draw " + has(a.drawBegin) + has(a.drawEnd) + "\n";
+  useSet(a,0);
   if(a.stand<0 && a.walk[0]<0)
     heroAnim.reset();     // nothing to play: the bind pose
+  }
+
+void World::useSet(HeroAnim& a, int k) {
+  const auto& s = a.sets[k];
+  a.stance = k;
+  a.stand = s.stand; a.sprint = s.sprint; a.jump = s.jump; a.fall = s.fall; a.land = s.land;
+  for(int d=0; d<4; ++d) { a.walk[d] = s.walk[d]; a.run[d] = s.run[d]; }
+  a.turn[0] = s.turn[0]; a.turn[1] = s.turn[1];
+  a.idles = s.idles;
   }
 
 bool World::startHeroTake(float height) {
@@ -444,7 +524,26 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
 
   int  want    = -1;
   bool restart = false;
-  if(a.taking!=0 && !st.air) {
+  if(a.drawing!=0) {
+    // drawing the weapon from the back or putting it away: the hand takes the hilt at its moment
+    const int m = a.drawing==1 ? a.drawBegin : a.drawEnd;
+    if(a.cur!=m) {
+      want    = m;
+      restart = true;
+      }
+    else {
+      want = m;
+      if(a.drawing==1 && !a.inHand && a.t>=a.swapDraw)    a.inHand = true;
+      if(a.drawing==2 && a.inHand && a.t>=a.swapHolster)  a.inHand = false;
+      if(done()) {
+        useSet(a,a.drawing==1 ? 1 : 0);
+        a.inHand  = a.drawing==1;
+        a.drawing = 0;
+        want      = a.stand;
+        }
+      }
+    }
+  else if(a.taking!=0 && !st.air) {
     // taking: down to the item, the hand closes on it, up again
     if(a.taking==1 && a.cur==a.takeBegin && done()) {
       ++a.grabs;
@@ -560,6 +659,19 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   else
     a.skeleton.pose(a.bound[size_t(a.cur)],tc,nullptr,0,0,a.mats);
   g3::skin(a.bind,a.influences,a.mats,a.out);
+  // where the weapon is: the slot in the hand or on the back (column vectors -> the row vectors of Mat4)
+  {
+    const int slot = a.inHand ? a.handSlot : a.backSlot;
+    if(slot>=0) {
+      const g3::Affine g = a.skeleton.global(a.mats,slot);
+      Mat4 m;
+      for(int r=0; r<3; ++r)
+        for(int c=0; c<3; ++c)
+          m.m[r*4+c] = g.r[c][r];
+      m.m[12] = g.t[0]; m.m[13] = g.t[1]; m.m[14] = g.t[2];
+      a.weaponLocal = m;
+      }
+  }
 
   auto& f = a.frames[frame%a.frames.size()];
   if(f) {
@@ -783,6 +895,34 @@ const g3::ItemTemplate* World::itemByName(const std::string& name) const {
     if(g3::lowerName(it.name)==n)
       return &it;
   return nullptr;
+  }
+
+void World::setHeroWeapon(const std::string& meshName) {
+  heroWeapon = meshName.empty() ? nullptr : mesh(meshName);
+  if(heroWeapon==nullptr && heroAnim) {
+    // no weapon: back to the unarmed motions at once
+    useSet(*heroAnim,0);
+    heroAnim->inHand  = false;
+    heroAnim->drawing = 0;
+    }
+  }
+
+bool World::heroToggleWeapon() {
+  if(heroWeapon==nullptr || !heroAnim || heroAnim->drawBegin<0 || heroAnim->drawEnd<0 || heroAnim->backSlot<0 ||
+     heroAnim->taking!=0 || heroAnim->drawing!=0)
+    return false;
+  heroAnim->drawing = heroAnim->stance==1 ? 2 : 1;
+  return true;
+  }
+
+bool World::heroWeaponInstance(Instance& out) const {
+  if(heroWeapon==nullptr || !heroVisible || !heroAnim)
+    return false;
+  out.mesh   = heroWeapon;
+  out.model  = heroAnim->weaponLocal*heroModel;
+  out.center = out.model.transformPoint(heroWeapon->center);
+  out.radius = heroWeapon->radius;
+  return true;
   }
 
 void World::setHero(bool visible, const Float3& feet, float yaw) {
@@ -1774,6 +1914,8 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
     h.radius = heroMesh->radius;
     one(h);
     }
+  if(Instance wpn; heroWeaponInstance(wpn))
+    one(wpn);
   }
 
 void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const RenderPipeline& waterPso,
@@ -1852,6 +1994,8 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
       h.center = heroModel.transformPoint(heroMesh->center);
       h.radius = heroMesh->radius;
       drawList({h},false);
+      if(Instance wpn; heroWeaponInstance(wpn))
+        drawList({wpn},false);
       }
     }
   }

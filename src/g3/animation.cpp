@@ -338,3 +338,9 @@ g3::Vec3 g3::Skeleton::position(const std::vector<Affine>& skin, int node) const
   const Affine g = mul(skin[size_t(node)],bindGlobal[size_t(node)]);
   return {g.t[0],g.t[1],g.t[2]};
   }
+
+g3::Affine g3::Skeleton::global(const std::vector<Affine>& skin, int node) const {
+  if(node<0 || size_t(node)>=bindGlobal.size() || size_t(node)>=skin.size())
+    return {};
+  return mul(skin[size_t(node)],bindGlobal[size_t(node)]);
+  }

@@ -144,7 +144,13 @@ class World {
     // the hero bends down and takes something: false when the motions are missing (take at once then)
     // height: of the item above his feet (cm): low ones he bends down for, higher ones he reaches with his hand
     bool startHeroTake(float height);
-    bool heroBusy() const { return heroAnim && heroAnim->taking!=0; }
+    bool heroBusy() const { return heroAnim && (heroAnim->taking!=0 || heroAnim->drawing!=0); }
+    // the weapon of the hero (an .xcmsh; empty: none): on his back, drawn into the right hand
+    void setHeroWeapon(const std::string& mesh);
+    bool heroHasWeapon() const { return heroWeapon!=nullptr; }
+    bool heroArmed() const { return heroAnim && (heroAnim->stance==1 || heroAnim->drawing==1); }
+    // draws or puts away the weapon (with the motions); false when there is no weapon or no motions
+    bool heroToggleWeapon();
     // grows by one when his hand reaches the item (the moment it leaves the world)
     uint32_t heroGrabs() const { return heroAnim ? heroAnim->grabs : 0; }
 
@@ -196,9 +202,23 @@ class World {
       std::vector<std::unique_ptr<g3::Motion>> motions;
       std::vector<g3::Skeleton::Bound>      bound;
       std::vector<float>                    speed;        // cm/s the motion was made for (0: in place)
+      // the motions in use (copied from one of the sets: unarmed, one-handed weapon drawn)
       int                                   stand = -1, sprint = -1, jump = -1, fall = -1, land = -1;
       int                                   walk[4] = {-1,-1,-1,-1}, run[4] = {-1,-1,-1,-1};  // fwd back left right
       int                                   turn[2] = {-1,-1};                               // left right
+      struct Set {
+        int stand = -1, sprint = -1, jump = -1, fall = -1, land = -1;
+        int walk[4] = {-1,-1,-1,-1}, run[4] = {-1,-1,-1,-1}, turn[2] = {-1,-1};
+        std::vector<int> idles;
+        };
+      Set                                   sets[2];
+      int                                   stance = 0;       // 0 unarmed, 1 one-handed weapon in the hand
+      int                                   drawBegin = -1, drawEnd = -1;   // HoldRight_Begin / _End
+      int                                   drawing = 0;      // 1 drawing the weapon, 2 putting it away
+      float                                 swapDraw = 0, swapHolster = 0;  // when the hand holds the hilt
+      bool                                  inHand = false;   // the weapon in the right hand (else on the back)
+      int                                   handSlot = -1, backSlot = -1;   // skeleton nodes of the slots
+      Mat4                                  weaponLocal;      // the weapon in the model space of the hero
       std::vector<char>                     once;         // per motion: played once, not looped
       std::vector<std::vector<float>>       contacts;     // per motion: times a foot is set down (gaits)
       std::vector<int>                      gait;         // per motion: -1, or 0 walk, 1 run, 2 sprint
@@ -221,7 +241,10 @@ class World {
       int                                   drawFrame = -1;
       };
     std::unique_ptr<HeroAnim> heroAnim;
+    const GpuMesh*            heroWeapon = nullptr;
+    bool                      heroWeaponInstance(Instance& out) const;
     void                      loadHeroMotions();
+    static void               useSet(HeroAnim& a, int k);
     const GpuMesh*            heroDraw() const;
   public:
     std::string               heroLog;      // what the loading of the hero found (written to the log by main)

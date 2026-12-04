@@ -619,6 +619,7 @@ Float3 Viewer::defaultButtonPos(int b) const {
     case BtnMode:   return { W-r*5.7f, r*1.5f, r*0.75f };
     case BtnGear:   return { W-r*7.7f, r*1.5f, r*0.75f };
     case BtnBag:    return { r*1.5f, r*4.2f, r*0.8f };
+    case BtnWeapon: return { W-r*7.1f, H-r*1.7f, r };   // draw / put away the weapon, left of the action
     }
   return {};
   }
@@ -650,6 +651,8 @@ Point Viewer::quickOrigin() const {
 bool Viewer::buttonShown(int b) const {
   if(b==BtnJump || b==BtnAction || b==BtnSprint || b==BtnBag || b==BtnRun)
     return walk || editLayout;
+  if(b==BtnWeapon)
+    return (walk && world!=nullptr && world->heroHasWeapon()) || editLayout;
   return true;
   }
 
@@ -717,7 +720,8 @@ void Viewer::drawControls(Encoder<CommandBuffer>& enc) {
     for(auto& t:touches)
       pressed |= (t.active && t.button==b);
     const bool on = pressed || (b==BtnRun && runToggle) || (b==BtnMode && !walk) || (b==BtnAction && focus.valid) ||
-                    (b==BtnSprint && sprintOn) || (b==BtnTime && fastTime) || (editLayout && b==editSel);
+                    (b==BtnSprint && sprintOn) || (b==BtnTime && fastTime) || (editLayout && b==editSel) ||
+                    (b==BtnWeapon && world!=nullptr && world->heroArmed());
     // the camera mode keeps its own symbol; the others get their picture over the ring (paintHud)
     const int kind = b==BtnMode ? 4 : 8;
     item(p.x,p.y,p.z,kind,on,b==BtnAction && !focus.valid ? 0.4f : 0.9f);
@@ -785,6 +789,9 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       runToggle = !runToggle;
       } else if(t.button==BtnMode) {
       setWalk(!walk);
+      } else if(t.button==BtnWeapon) {
+      if(walk && world!=nullptr)
+        world->heroToggleWeapon();
       } else if(t.button==BtnSprint) {
       sprintOn = !sprintOn;
       } else if(t.button==BtnGear) {
@@ -886,12 +893,14 @@ void Viewer::setSettingsFile(const std::string& file) {
   settingsFile = file;
   std::ifstream in(file);
   std::string line;
+  bool layout2 = false;
   while(std::getline(in,line)) {
     auto eq = line.find('=');
     if(eq==std::string::npos)
       continue;
     const std::string k = line.substr(0,eq);
     const int v = std::atoi(line.c_str()+eq+1);
+    if(k=="layout") layout2 = v>=2;
     if(k=="grass")   settings.grass   = std::clamp(v,0,2);
     if(k=="shadows") settings.shadows = std::clamp(v,0,2);
     if(k=="day")     settings.day     = std::clamp(v,0,2);
@@ -902,7 +911,9 @@ void Viewer::setSettingsFile(const std::string& file) {
     if(k=="speed")   settings.speed   = std::clamp(v,0,3);
     // place<i>=x y scale (layout of the controls), quick<i>=template (the quick bar)
     if(k.rfind("place",0)==0) {
-      const int i = std::atoi(k.c_str()+5);
+      int i = std::atoi(k.c_str()+5);
+      if(!layout2 && i==9)  i = kStick;   // before: stick and quick bar right after the buttons
+      if(!layout2 && i==10) i = kQuick;
       float x = -1, y = -1, sc = 1;
       if(i>=0 && i<kPlaces && std::sscanf(line.c_str()+eq+1,"%f %f %f",&x,&y,&sc)==3)
         places[size_t(i)] = {x,y,std::clamp(sc,0.5f,2.f)};
@@ -927,7 +938,8 @@ void Viewer::saveSettings() const {
       << "look="    << settings.look    << "\n"
       << "music="   << settings.music   << "\n"
       << "ui="      << settings.ui      << "\n"
-      << "speed="   << settings.speed   << "\n";
+      << "speed="   << settings.speed   << "\n"
+      << "layout=2\n";
   for(int i=0; i<kPlaces; ++i)
     if(places[size_t(i)].x>=0 || places[size_t(i)].scale!=1.f)
       out << "place" << i << "=" << places[size_t(i)].x << " " << places[size_t(i)].y << " " << places[size_t(i)].scale << "\n";
@@ -985,6 +997,12 @@ void Viewer::menuAction(int a) {
     if(a==1000)
       screen = Screen::Game;
     else if(a>=1100 && a<1200) { invTab = a-1100; invScroll = 0; invSel = -1; }
+    else if(a==1311) {
+      if(invSel>=0 && size_t(invSel)<inventory.size()) {
+        const auto& n = inventory[size_t(invSel)].tmpl.name;
+        equipWeapon(weapon==n ? std::string() : n);
+        }
+      }
     else if(a==1310) {
       // on the quick bar: the first free slot; when it is there already, off it
       if(invSel>=0 && size_t(invSel)<inventory.size()) {
@@ -1263,6 +1281,18 @@ void Viewer::paintInventory(Painter& p) {
     p.drawRect(int(qx),int(qy),int(qw),2); p.drawRect(int(qx),int(qy+qh)-2,int(qw),2);
     text(fontItem,q,qx+H*0.03f,qy+qh*0.7f,menuPressed==1310 ? goldC : light);
     menuItems.push_back({qx,qy,qw,qh,1310});
+    // a one-handed weapon: worn (on the back, drawn with the weapon button) or taken off
+    if(e.tmpl.category==1 && g3::lowerName(e.tmpl.name).find("_1h_")!=std::string::npos) {
+      const bool worn = weapon==e.tmpl.name;
+      const std::string w2 = worn ? "Zdejmij" : "Załóż";
+      const float ew = textW(fontItem,w2)+H*0.06f, ex = qx+qw+H*0.03f;
+      p.setBrush(Brush(Color(0.35f,0.24f,0.12f,menuPressed==1311 ? 0.95f : 0.8f)));
+      p.drawRect(int(ex),int(qy),int(ew),int(qh));
+      p.setBrush(Brush(Color(0.6f,0.48f,0.3f,0.9f)));
+      p.drawRect(int(ex),int(qy),int(ew),2); p.drawRect(int(ex),int(qy+qh)-2,int(ew),2);
+      text(fontItem,w2,ex+H*0.03f,qy+qh*0.7f,menuPressed==1311 ? goldC : light);
+      menuItems.push_back({ex,qy,ew,qh,1311});
+      }
     } else {
     const std::string s = inventory.empty() ? "Ekwipunek jest pusty" : "Wybierz przedmiot";
     text(fontSmall,s,lx+lw*0.5f-textW(fontSmall,s)*0.5f,ly+lh*0.5f,dim);
@@ -1323,6 +1353,8 @@ bool Viewer::saveGame(int i) {
       out << "hour=" << hour << "\n" << "gold=" << gold << "\n";
       for(auto& e:inventory)
         out << "item=" << e.count << " " << e.tmpl.name << "\n";
+      if(!weapon.empty())
+        out << "weapon=" << weapon << "\n";
       for(int q=0; q<10; ++q)
         if(!quick[size_t(q)].empty())
           out << "quick" << q << "=" << quick[size_t(q)] << "\n";
@@ -1354,6 +1386,13 @@ void Viewer::resetGame() {
   sprintOn = fastTime = false;
   if(world!=nullptr && !world->takenItems().empty())
     world->setTakenItems({},startPos);
+  // the hero begins with a plain one-handed sword (until the beginning of the story is played)
+  weapon.clear();
+  if(world!=nullptr) {
+    world->setHeroWeapon("");
+    if(auto* t = world->itemByName("It_1H_Sword_01"))
+      inventory.push_back({*t,world->itemTitle(*t),1});
+    }
   }
 
 bool Viewer::loadGame(int i) {
@@ -1368,6 +1407,7 @@ bool Viewer::loadGame(int i) {
   std::vector<InvItem> inv;
   std::array<std::string,10> q;
   std::unordered_set<uint64_t> taken;
+  std::string wpn;
   while(std::getline(in,line)) {
     auto eq = line.find('=');
     if(eq==std::string::npos) continue;
@@ -1379,6 +1419,7 @@ bool Viewer::loadGame(int i) {
     if(k=="gold")   g  = std::atoi(v.c_str());
     if(k=="taken")  taken.insert(std::strtoull(v.c_str(),nullptr,10));
     if(k=="end")    complete = true;
+    if(k=="weapon") wpn = v;
     if(k=="item") {
       auto sp = v.find(' ');
       if(sp==std::string::npos) continue;
@@ -1402,10 +1443,20 @@ bool Viewer::loadGame(int i) {
   heroPos = pos; heroYaw = hy; yaw = cy; pitch = cp; hour = std::fmod(std::max(0.f,hr),24.f);
   placed = false; onGround = false; fallSpeed = 0; walk = true; started = true;
   world->setTakenItems(taken,pos);
+  equipWeapon(wpn);
   if(world->onLog)
     world->onLog("loaded game " + std::to_string(i+1) + ": " + std::to_string(inventory.size()) + " items, " +
                  std::to_string(taken.size()) + " taken from the world");
   return true;
+  }
+
+void Viewer::equipWeapon(const std::string& name) {
+  weapon.clear();
+  std::string mesh;
+  for(auto& e:inventory)
+    if(!name.empty() && e.tmpl.name==name) { weapon = name; mesh = e.tmpl.mesh; }
+  if(world!=nullptr)
+    world->setHeroWeapon(mesh);
   }
 
 void Viewer::useQuick(int i) {
@@ -1546,7 +1597,7 @@ void Viewer::paintHud(Painter& p) {
   // the pictures of the buttons over their rings (drawControls), the gold under the bag
   for(int b=0; b<BtnCount; ++b) {
     static const char* names[BtnCount] = {"jump","walk",nullptr,"fast_forward","pause","interact","sprint","inventory",
-                                          "settings"};
+                                          "settings","weapon"};
     if(names[b]==nullptr || !buttonShown(b))
       continue;
     const char* n = (b==BtnAction && focus.valid && focus.talk) ? "talk" : names[b];

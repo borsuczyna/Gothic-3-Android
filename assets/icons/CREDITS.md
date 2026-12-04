@@ -1,6 +1,6 @@
 # Ikony przycisków
 
-- `jump`, `walk`, `interact`, `talk`, `inventory`, `pause`, `fast_forward`, `settings`, `slot`, `slot_selected`: z projektu
+- `jump`, `walk`, `interact`, `talk`, `inventory`, `pause`, `fast_forward`, `settings`, `slot`, `slot_selected`, `weapon`: z projektu
   [borsuczyna/opengothic-android](https://github.com/borsuczyna/opengothic-android)
   (`android/assets/touch-icons`), autor: borsuczyna. Repozytorium jest na licencji MIT.
 - `sprint`: z forka [matixds99/OpenGothic-Android](https://github.com/matixds99/OpenGothic-Android),
