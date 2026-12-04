@@ -250,17 +250,18 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       }
     }
 
+  const bool busy = world->heroBusy();
+  if(busy) {
+    // taking an item (bending down, reaching out): he stands still, the stick waits
+    mx = mz = 0;
+    run = false;
+    }
   const Float3 f     = forward();
   const Float3 flat  = normalize(Float3{f.x,0,f.z});
   const Float3 right{flat.z,0,-flat.x};
   Float3 dir = flat*mz + right*mx;
   float  len = dir.length();
   if(len>1.f) { dir = dir*(1.f/len); len = 1.f; }
-  if(world->heroBusy()) {
-    // bent down for an item: he stands
-    mx = mz = 0;
-    run = false;
-    }
   const Float3 before = heroPos;
   // the hero looks where the camera looks (as in the game): the stick moves him forward, back or aside
   auto wrap = [](float a) { while(a>3.14159265f) a -= 6.2831853f; while(a<-3.14159265f) a += 6.2831853f; return a; };
@@ -359,7 +360,7 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     }
 
   // standing: he turns after the camera once it looks well aside, with the motion of turning
-  if(placed && len<=0.05f) {
+  if(placed && len<=0.05f && !busy) {
     if(std::fabs(toCam)>0.9f)
       turning = true;
     if(turning) {
