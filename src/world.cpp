@@ -1123,10 +1123,21 @@ const Tempest::Texture2d* World::actorTexture(const g3::ActorMesh& m, const std:
 
 void World::loadNpcs() {
   // the people: every *_npc_*.lrentdat of the locations
-  for(auto& f:vfs.find("_npc_")) {
-    if(!f.ends_with(".lrentdat"))
-      continue;
+  // the people: every *_npc_*.lrentdat of the locations, and the dynamic entities of the whole world (sysdyn:
+  // the people of the story, e.g. those of the beginning in Ardea)
+  std::vector<std::string> files;
+  for(auto& f:vfs.find("_npc_"))
+    if(f.ends_with(".lrentdat")) files.push_back(f);
+  for(auto& f:vfs.find("sysdyn_"))
+    if(f.ends_with(".lrentdat")) files.push_back(f);
+  size_t fromSys = 0;
+  for(auto& f:files) {
+    const bool sys = f.starts_with("sysdyn_");
     for(auto& e:g3::loadNpcEntities(vfs.read(f))) {
+      // kept out of the world (templates, the dead of other chapters): far below or outside
+      if(e.m[13]<-30000.f || e.m[13]>60000.f || std::fabs(e.m[12])>400000.f || std::fabs(e.m[14])>400000.f)
+        continue;
+      if(sys) ++fromSys;
       Npc n;
       n.e     = e;
       n.model = Mat4::fromRaw(e.m);
@@ -1147,7 +1158,8 @@ void World::loadNpcs() {
   for(auto& f:vfs.find("hero_stand_none_none_p0_ambient_ambient_n_fwd_"))
     if(f.ends_with(".xmot")) add(f);
   if(onLog)
-    onLog("people: " + std::to_string(npcs.size()) + ", motions " + std::to_string(npcMotions.size()));
+    onLog("people: " + std::to_string(npcs.size()) + " (" + std::to_string(fromSys) + " of the story), motions " +
+          std::to_string(npcMotions.size()));
   }
 
 std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
@@ -1228,6 +1240,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       // at most two new people a frame: no stutter while walking into a town
       n.ch = buildNpc(n.e);
       n.failed = !n.ch;
+      if(onLog && n.ch)
+        onLog("person at " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.z)) + ": " + n.e.body +
+              " / " + n.e.head + " " + n.e.headVariant);
       ++built;
       }
     else if(n.ch && d>7000.f)
