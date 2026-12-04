@@ -74,8 +74,8 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
               continue;
             auto info = g3::loadMaterial(md);
             if(!info.diffuse.empty() && texture(info.diffuse)!=&white) {
+              // (the alpha of the face picture is not a cut-out: the face would get holes)
               part.tex = texture(info.diffuse);
-              if(info.alphaCutoff>0) part.cutoff = info.alphaCutoff;
               heroLog += "hero texture " + m.texture + ": by its material -> " + info.diffuse + "\n";
               break;
               }
