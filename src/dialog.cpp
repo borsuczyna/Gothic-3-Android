@@ -1,3 +1,4 @@
+#include <cstring>
 #include <cctype>
 #include "dialog.h"
 
@@ -31,6 +32,13 @@ void Dialogs::load(std::vector<g3::Info> all) {
     std::stable_sort(v.begin(),v.end(),[&](size_t a, size_t b){ return infos[a].sort<infos[b].sort; });
   }
 
+bool Dialogs::hasFinisher(const std::string& q) const {
+  if(finished.empty())
+    for(auto& in:infos)
+      if((in.cond==8 || in.cond==9) && !in.quest.empty()) const_cast<std::set<std::string>&>(finished).insert(lower(in.quest));
+  return finished.count(lower(q))>0;
+  }
+
 bool Dialogs::has(const std::string& owner) const {
   return byOwner.find(lower(owner))!=byOwner.end();
   }
@@ -39,15 +47,34 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
   // the place of the info (Folder: Myrtana/Ardea_City/, Varant/Braga/), when it must be said near something there:
   // only in that city. The same person talks of other
   // things elsewhere (Gorn in Ardea, in the prison of Gotha); PC_Hero/: everywhere
-  if(!in.nearEntity.empty() && !in.folder.empty() && !st.place.empty() && in.folder.rfind("PC_Hero",0)!=0) {
-    std::string f = in.folder;
-    if(!f.empty() && f.back()=='/') f.pop_back();
-    const auto sl = f.find('/');
-    std::string city = sl==std::string::npos ? f : f.substr(sl+1);
-    for(auto& ch:city) ch = char(std::tolower(uint8_t(ch)));
-    if(city.size()>5 && city.compare(city.size()-5,5,"_city")==0) city.resize(city.size()-5);
-    if(city!=st.place)
+  // Also without ConditionOwnerNearEntity: any part of the Folder that is a town of the world binds it there (Gorn
+  // in Ardea offered the talks of his later meetings: Myrtana/Gotha/..., the prison and the rebels)
+  if(!in.folder.empty() && in.folder.rfind("PC_Hero",0)!=0) {
+    std::string f = lower(in.folder);
+    std::string bound;
+    size_t a = 0;
+    while(a<f.size()) {
+      size_t b = f.find('/',a);
+      if(b==std::string::npos) b = f.size();
+      std::string part = f.substr(a,b-a);
+      for(const char* suf:{"_city","_village","_camp"})
+        if(part.size()>std::strlen(suf) && part.compare(part.size()-std::strlen(suf),std::strlen(suf),suf)==0)
+          part.resize(part.size()-std::strlen(suf));
+      if(towns.count(part)) bound = part;
+      a = b+1;
+      }
+    if(!bound.empty() && bound!=st.place && (!st.place.empty() || !in.nearEntity.empty()))
       return false;
+    if(bound.empty() && !in.nearEntity.empty() && !st.place.empty()) {
+      // the old rule for the infos bound to a place: the second part of the Folder
+      std::string g = f;
+      if(!g.empty() && g.back()=='/') g.pop_back();
+      const auto sl = g.find('/');
+      std::string city = sl==std::string::npos ? g : g.substr(sl+1);
+      if(city.size()>5 && city.compare(city.size()-5,5,"_city")==0) city.resize(city.size()-5);
+      if(city!=st.place)
+        return false;
+      }
     }
   // told already (unless it can be told again)
   if(!in.permanent && st.known.count(in.name))
@@ -96,7 +123,9 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
         }
       if(d->type==7)            // lead (him) somewhere: when they are there
         return st.known.count("G3A_Arrived_"+in.quest)>0;
-      return false;             // kill, follow, ...: not checked yet
+      // kill, defeat, drive away, bring a person, reach a place, free a town: the goal is watched in the game
+      // (Viewer::questGoals) and known as G3A_Goal_<quest> when it is reached
+      return st.known.count("G3A_Goal_"+lower(in.quest))>0;
       }
     case 10:                    // after the quest succeeded
       return itemsOk && q==Success;

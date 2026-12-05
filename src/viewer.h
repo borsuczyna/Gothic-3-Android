@@ -168,6 +168,7 @@ class Viewer final : public Tempest::Window {
     void                     talkEnd();
     void                     storyUpdate();      // Ardea after the battle: the friends come to speak; leading
     uint64_t                 storyAt = 0;
+    uint64_t                 goalCheckAt = 0;     // the goals of the running quests looked at now and then
     float                    musicPlaceT = 0;
     void                     talkUpdate(float dt);
     void                     questChanged(const std::string& quest, int state);   // toast, experience, the log

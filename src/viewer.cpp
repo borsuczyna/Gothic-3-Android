@@ -1737,6 +1737,7 @@ void Viewer::paintQuests(Painter& p, const PageXf& pg) {
   const int   maxScroll = std::max(0,int(shown.size())-rows);
   questScroll = std::clamp(questScroll,0.f,float(maxScroll));
   if(questSel>=int(shown.size())) questSel = -1;
+  if(questSel<0 && !shown.empty()) questSel = 0;     // the newest shown at once (an empty page looked broken)
   for(int r=0; r<rows; ++r) {
     const int k = int(questScroll)+r;
     if(k>=int(shown.size())) break;
@@ -3025,6 +3026,7 @@ void Viewer::storyUpdate() {
   auto items = [this](const std::string& n) { return itemCount(n); };
   // a town freed from the orcs: as Ardea, its piece of music, a cheer, its quest of the revolution when there is one
   if(auto town = world->takeTownFreed(); !town.empty()) {
+    talkState.known.insert("G3A_Freed_" + g3::lowerName(town));
     playJingle("myrtana_revolutionwon_day_01.ogg");
     if(int f = world->nearestFriend(heroPos); f>=0)
       playShout(world->npcVoice(size_t(f)),"revolutionhero",world->npcPos(size_t(f)));
@@ -3044,6 +3046,75 @@ void Viewer::storyUpdate() {
     toastUntil = Application::tickCount()+3500;
     if(world->onLog) world->onLog("story: " + town + " freed");
     }
+  // the goals of the running quests that the game can watch: kill/defeat/drive away its people, bring a person,
+  // reach a place, free a town. Reached: known (the info that finishes it opens); a quest with no such info ends
+  if(Application::tickCount()>=goalCheckAt) {
+    goalCheckAt = Application::tickCount()+500;
+    std::vector<std::string> done;
+    for(auto& [q,st]:talkState.quests) {
+      if(st!=Dialogs::Running) continue;
+      const auto* d = D.quest(q);
+      if(d==nullptr) continue;
+      const std::string key = "G3A_Goal_" + g3::lowerName(q);
+      if(talkState.known.count(key)) continue;
+      bool reached = false;
+      auto near = [&](const std::string& place, float r) {
+        std::string c = g3::lowerName(place);
+        if(c.rfind("fp_",0)==0) c = c.substr(3);
+        Float3 to;
+        if(world->cityCentre(c,to)) { const float dx = to.x-heroPos.x, dz = to.z-heroPos.z; return dx*dx+dz*dz<1500.f*1500.f; }
+        if(int i = world->npcByEntity(place); i>=0) {
+          const Float3 p = world->npcPos(size_t(i));
+          const float dx = p.x-heroPos.x, dz = p.z-heroPos.z;
+          return dx*dx+dz*dz<r*r;
+          }
+        return false;
+        };
+      switch(d->type) {
+        case 2: case 3: case 4: {        // kill, defeat, drive away: all its people down
+          int n = 0, down = 0;
+          for(auto& e:d->delivery)
+            if(int i = world->npcByEntity(e); i>=0) { ++n; if(world->npcDefeated(size_t(i))) ++down; }
+          reached = n>0 && down==n;
+          break;
+          }
+        case 6: {                        // bring a person: it is with the one it is brought to
+          if(d->delivery.empty() || d->destination.empty()) break;
+          const int i = world->npcByEntity(d->delivery[0]), j = world->npcByEntity(d->destination);
+          if(i>=0 && j>=0) {
+            const Float3 a = world->npcPos(size_t(i)), b = world->npcPos(size_t(j));
+            reached = (a.x-b.x)*(a.x-b.x)+(a.z-b.z)*(a.z-b.z)<800.f*800.f;
+            }
+          break;
+          }
+        case 8:                          // reach a place
+          reached = (!d->destination.empty() && near(d->destination,700.f)) ||
+                    (!d->delivery.empty() && near(d->delivery[0],700.f));
+          break;
+        case 10: {                       // free a town
+          std::vector<std::string> cand = d->delivery;
+          cand.push_back(d->destination);
+          for(auto& part:{d->folder}) {
+            size_t a = 0;
+            while(a<part.size()) { size_t b = part.find('/',a); if(b==std::string::npos) b = part.size(); cand.push_back(part.substr(a,b-a)); a = b+1; }
+            }
+          for(auto c:cand) {
+            c = g3::lowerName(c);
+            if(c.rfind("fp_",0)==0) c = c.substr(3);
+            if(c.size()>5 && c.compare(c.size()-5,5,"_city")==0) c.resize(c.size()-5);
+            if(!c.empty() && talkState.known.count("G3A_Freed_" + c)) reached = true;
+            }
+          break;
+          }
+        default: break;
+        }
+      if(!reached) continue;
+      talkState.known.insert(key);
+      if(world->onLog) world->onLog("quest " + q + ": goal reached" + (D.hasFinisher(q) ? " (to be told)" : ""));
+      if(!D.hasFinisher(q)) done.push_back(q);
+      }
+    for(auto& q:done) { talkState.quests[q] = Dialogs::Success; questChanged(q,Dialogs::Success); }
+  }
   // leading: the guides of the running quests
   for(auto& [q,st]:talkState.quests) {
     if(st!=Dialogs::Running) continue;
@@ -3074,6 +3145,7 @@ void Viewer::storyUpdate() {
     if(!freedNow)
       return;
     talkState.known.insert("G3A_ArdeaFreed");
+    talkState.known.insert("G3A_Freed_ardea");
     // the won revolution: its piece of music, a cheer for the hero, the quest of the revolution of the town done
     playJingle("myrtana_revolutionwon_day_01.ogg");
     if(int f = world->nearestFriend(heroPos); f>=0)
@@ -3167,8 +3239,16 @@ void Viewer::talkBegin(size_t npc, const std::string& title) {
     const Float3 np = world->npcPos(npc);
     talk.camA = std::atan2(heroPos.x-np.x,heroPos.z-np.z)+1.0f;
   }
-  if(world->onLog)
-    world->onLog("talk with " + talk.owner + (first!=nullptr ? " (" + first->name + ")" : std::string()));
+  if(world->onLog) {
+    world->onLog("talk with " + talk.owner + " in " + (talkState.place.empty() ? std::string("(no town)") : talkState.place) +
+                 (first!=nullptr ? " (" + first->name + ")" : std::string()));
+    // what is open and why (to find the talks of later chapters): name, condition, quest, folder
+    std::string o;
+    for(auto* in:D.choices(talk.owner,talkState,items))
+      o += " " + in->name + "[c" + std::to_string(in->cond) + (in->quest.empty() ? "" : " " + in->quest) +
+           (in->folder.empty() ? "" : " " + in->folder) + "]";
+    world->onLog("  open:" + (o.empty() ? std::string(" none") : o));
+    }
   if(first!=nullptr)
     talkStart(first);
   else

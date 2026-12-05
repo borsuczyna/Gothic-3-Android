@@ -44,6 +44,10 @@ class Dialogs {
     const QuestDef* quest(const std::string& name) const;
 
     void   load(std::vector<g3::Info> all);
+    // the towns of the world (ardea, gotha, ...): an info whose Folder names one is said only there
+    void   setTowns(std::set<std::string> t) { towns = std::move(t); }
+    // the quest has an info that finishes it (condition 8 or 9); without one it ends when its goal is reached
+    bool   hasFinisher(const std::string& quest) const;
     size_t size() const { return infos.size(); }
     bool   has(const std::string& owner) const;
 
@@ -67,4 +71,6 @@ class Dialogs {
     std::unordered_map<std::string,std::vector<size_t>> byOwner;   // lower case owner -> infos, by SortID
     const g3::Info*                                     end = nullptr;
     const g3::Info* trade = nullptr;
+    std::set<std::string>                               towns;
+    std::set<std::string>                               finished;  // lower case quests with a finishing info
   };

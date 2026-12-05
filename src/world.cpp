@@ -2061,6 +2061,11 @@ void World::loadNpcs() {
     onLog("talk gestures: " + std::to_string(npcGestureEnd-npcIdleEnd) + gest + "; day motions: walk " +
           std::to_string(npcWalk) + ", bench " + std::to_string(npcSitBench) + ", ground " + std::to_string(npcSitGround) +
           ", bed " + std::to_string(npcSleepBed));
+  {
+    std::set<std::string> towns;
+    for(auto& [c,v]:cityCentres) if(v.second>0) towns.insert(c);
+    talks.setTowns(std::move(towns));
+  }
   if(onLog)
     onLog("people: " + std::to_string(npcs.size()) + " (" + std::to_string(fromSys) + " of the story, " +
           std::to_string(hidden) + " in sectors switched off, " + std::to_string(creatures) + " creatures:" +

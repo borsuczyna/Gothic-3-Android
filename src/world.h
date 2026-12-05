@@ -158,6 +158,9 @@ class World {
     void           stayAt(size_t i, const Float3& p);
     std::vector<std::pair<size_t,int>> storyNpcs() const;   // following (1) or staying (-1): for saving
     bool           npcAlive(size_t i) const { return i<npcs.size() && !npcs[i].off && !npcs[i].down(); }
+    // beaten or killed (an enemy: dead; a friend: down for a while)
+    bool           npcDefeated(size_t i) const { return i<npcs.size() && (npcs[i].down() || (npcs[i].hpMax>0 && npcs[i].hp<=0)); }
+    bool           isTown(const std::string& c) const { return cityCentres.count(g3::lowerName(c))>0; }
     // fighting: the enemies run at the hero and strike; his blows hurt them (World::updateNpcs)
     bool           combatEnabled = false;
     bool           orcsHostile = true;      // the raiders of Ardea attack (the beginning of the story)
