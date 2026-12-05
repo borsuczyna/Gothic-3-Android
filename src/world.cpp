@@ -1197,19 +1197,34 @@ bool World::blowTargetAt(Float3& at) const {
   }
 
 bool World::blowFocus(const Float3& hero, float yaw, Float3& at) {
+  // the focus of the game: the enemy once taken stays the one his blows are for while it lives and is near
+  // (not lost when he turns or it steps round him); another only when it is down, far or gone
+  auto fit = [&](const Npc& n) { return n.ch && !n.off && !n.down() && (n.hostile || n.battle>=0); };
+  if(focusNpc>=0 && size_t(focusNpc)<npcs.size()) {
+    const auto& n = npcs[size_t(focusNpc)];
+    const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z;
+    if(fit(n) && dx*dx+dz*dz<std::pow(800.f+bodyReach(n.e.kind),2.f) && std::fabs(n.pos.y-hero.y)<250.f) {
+      at = n.pos; blowTarget = focusNpc;
+      return true;
+      }
+    }
+  focusNpc = -1;
   const float fx = std::sin(yaw), fz = std::cos(yaw);
   float best = 1e30f;
   bool found = false;
   for(const auto& n:npcs) {
-    if(!n.ch || n.off || n.down() || !(n.hostile || n.battle>=0)) continue;
+    if(!fit(n)) continue;
     const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z, d = std::sqrt(dx*dx+dz*dz);
-    if(d>400.f+bodyReach(n.e.kind) || d<1.f || std::fabs(n.pos.y-hero.y)>200.f) continue;
+    if(d>500.f+bodyReach(n.e.kind) || d<1.f || std::fabs(n.pos.y-hero.y)>200.f) continue;
     const float c = (dx*fx+dz*fz)/d;
-    if(c<0.26f) continue;
-    const float score = d*(2.f-c);
+    // before him (to ±75°) first; right beside or behind him only when close
+    if(c<0.26f && d>220.f+bodyReach(n.e.kind)) continue;
+    const float score = d*(2.f-c)+(c<0.26f ? 400.f : 0.f);
     if(score<best) { best = score; at = n.pos; found = true; blowTarget = int(&n-npcs.data()); }
     }
   if(!found) blowTarget = -1;
+  else       focusNpc = blowTarget;
+  if(found && onLog) onLog("focus: " + npcs[size_t(blowTarget)].e.name + " (new)");
   return found;
   }
 
@@ -2705,6 +2720,20 @@ bool World::ardeaFreed() {
 
 // The people do not walk through each other (nor through the hero): those near him that touch are pushed apart,
 // each half the overlap (the hero is not moved: his own walking keeps off them)
+// a push of bodies apart: not through a wall, a fence or a crate (the orc pushed off the hero into a shed)
+bool World::shove(Npc& n, float dx, float dz) {
+  const Float3 to{n.pos.x+dx,n.pos.y,n.pos.z+dz};
+  const float len = std::sqrt(dx*dx+dz*dz);
+  if(len<0.5f) return false;
+  // the line a little longer than the push (the body has a radius): the wall stays outside it
+  const float k = (len+personRadius(n)*0.6f)/len;
+  if(!clearLine(n.pos,Float3{n.pos.x+dx*k,n.pos.y,n.pos.z+dz*k})) return false;
+  float gy = 0;
+  if(groundHeight(to.x,to.z,n.pos.y+120.f,gy) && gy-n.pos.y>75.f) return false;
+  n.pos.x = to.x; n.pos.z = to.z;
+  return true;
+  }
+
 void World::separateNpcs(const Float3& hero) {
   std::vector<Npc*> near;
   for(auto& n:npcs) {
@@ -2728,10 +2757,8 @@ void World::separateNpcs(const Float3& hero) {
       const bool ps = still(p), qs = still(q);
       if(ps && qs) continue;
       const float wp = ps ? 0.f : (qs ? 1.f : 0.5f), wq = 1.f-wp;
-      p.pos.x -= dx/d*push*wp; p.pos.z -= dz/d*push*wp;
-      q.pos.x += dx/d*push*wq; q.pos.z += dz/d*push*wq;
-      if(wp>0) placeNpc(p);
-      if(wq>0) placeNpc(q);
+      if(wp>0 && shove(p,-dx/d*push*wp,-dz/d*push*wp)) placeNpc(p);
+      if(wq>0 && shove(q, dx/d*push*wq, dz/d*push*wq)) placeNpc(q);
       }
     // the hero: pushed off him
     if(!still(p) && std::fabs(p.pos.y-hero.y)<170.f) {
@@ -2744,8 +2771,7 @@ void World::separateNpcs(const Float3& hero) {
           onLog("bodies: " + (p.title.empty() ? p.e.name : p.title) + " pushed off the hero, " +
                 std::to_string(int(d)) + " cm apart of " + std::to_string(int(r)));
           }
-        p.pos.x += dx/d*(r-d); p.pos.z += dz/d*(r-d);
-        placeNpc(p);
+        if(shove(p,dx/d*(r-d),dz/d*(r-d))) placeNpc(p);
         }
       }
     }

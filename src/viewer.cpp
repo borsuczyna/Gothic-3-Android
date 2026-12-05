@@ -664,8 +664,10 @@ void Viewer::render() {
         heroYaw += std::clamp(dyaw,-maxTurn,maxTurn);
         }
       }
-    else if(world!=nullptr && !world->heroStriking())
+    else if(world!=nullptr && !world->heroStriking()) {
       world->blowTarget = -1;
+      if(!world->heroArmed()) world->focusNpc = -1;   // the weapon put away: no enemy in focus
+      }
     if(world!=nullptr && walk && (screen==Screen::Game || screen==Screen::Dialog))
       {
       World::HeroState st;

@@ -109,6 +109,7 @@ class World {
     bool                 blowFocus(const Float3& hero, float yaw, Float3& at);
     bool                 blowTargetAt(Float3& at) const;    // the one his blow going on is meant for
     int                  blowTarget = -1;
+    int                  focusNpc = -1;      // the enemy the hero keeps his blows on (until it falls or is far)
     int                  lastHit = -1;                       // the one his last blow struck
     // takes it out of the world; false when it is no more there
     bool  takeItem(const Focus& f, g3::ItemTemplate& out);
@@ -640,6 +641,7 @@ class World {
     // steps up to 70 cm), straightened; empty: none found (or no collision there)
     std::vector<Float3>               findPath(const Float3& from, const Float3& to, int budget = 5000) const;
     bool                              clearLine(const Float3& a, const Float3& b) const;
+    bool                              shove(Npc& n, float dx, float dz);
     // a person goes towards goal along a found way (looked for again every 1.5 s or when the goal moved)
     void                              moveTo(Npc& n, const Float3& goal, float step);
     int                               pathsThisFrame = 0;
