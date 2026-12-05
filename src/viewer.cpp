@@ -3545,54 +3545,96 @@ void Viewer::nextVideo() {
     }
   }
 
+// The window of the loot as IDD_VIEW_LOOT_POOL of the game (14,16 .. 326,654 of the page): the title, "Weź wszystko"
+// and "Zamknij" under it, the list of the things (picture, name, how many), the gold at the bottom
 void Viewer::paintLoot(Painter& p) {
+  menuItems.clear();
+  if(!fontOk || world==nullptr)
+    return;
   const float W = float(w()), H = float(h());
-  const float S = std::min(W/1024.f,H/768.f)*1.25f;
-  const Color goldC(0.92f,0.80f,0.52f,1.f), light(0.95f,0.92f,0.85f,1.f), dim(0.7f,0.66f,0.6f,1.f);
-  const size_t rows = std::max<size_t>(1,lootList.size());
-  const float bw = 380*S, bh = (96+float(rows)*30)*S;
-  const float x0 = (W-bw)*0.5f, y0 = (H-bh)*0.42f;
-  // the stone of the theme, a golden frame
-  sprite(p,hud::stoneDark,x0,y0,bw,bh,Color(0.75f,0.75f,0.75f,0.95f));
-  sprite(p,hud::frameGold,x0,y0,bw,bh,Color(0.9f,0.8f,0.6f,1.f));
+  const auto  pg = pageFit(8,10,1014,662);
+  const float S  = pg.s;
+  auto X = [&](float v) { return pg.x(v); };
+  auto Y = [&](float v) { return pg.y(v); };
   auto textW = [&](const Font& f, const std::string& s) {
     float x = 0;
     Utf8Iterator i(s);
     while(i.hasData()) x += float(f.letterGeometry(char16_t(i.next())).advance.x);
     return x;
     };
-  fontItem.setPixelSize(int(20*S));
-  const std::string title = focus.title.empty() ? std::string("Zwłoki") : focus.title;
-  auto centredAt = [&](const std::string& s, float y, const Color& c) {
-    const float tw = textW(fontItem,s);
+  const Color head(0.93f,0.87f,0.68f,1.f), light(0.88f,0.85f,0.78f,1.f), goldC(0.88f,0.74f,0.38f,1.f), dim(0.58f,0.55f,0.50f,1.f);
+  auto put = [&](Font& f, float px, const std::string& s, float x, float base, Color c) {
+    f.setPixelSize(px*S);
+    p.setFont(f);
+    p.setBrush(Brush(Color(0.f,0.f,0.f,0.75f)));
+    p.drawText(int(x+S),int(base+S),s);
     p.setBrush(Brush(c));
-    p.setFont(fontItem);
-    p.drawText(int(x0+(bw-tw)*0.5f),int(y),s);
+    p.drawText(int(x),int(base),s);
     };
-  centredAt(title,y0+30*S,goldC);
-  fontItem.setPixelSize(int(17*S));
-  float y = y0+60*S;
-  if(lootList.empty())
-    centredAt("Nic tu nie ma",y+12*S,dim);
-  for(auto& [name,n]:lootList) {
-    const auto* t = world!=nullptr ? world->itemByName(name) : nullptr;
-    std::string s = g3::lowerName(name)=="it_gold" ? std::string("Złoto") : (t ? world->itemTitle(*t) : name);
-    if(n>1) s = std::to_string(n) + " × " + s;
-    centredAt(s,y+12*S,light);
-    y += 30*S;
+  auto centred = [&](Font& f, float px, const std::string& s, float x0, float x1, float base, Color c) {
+    f.setPixelSize(px*S);
+    put(f,px,s,(x0+x1)*0.5f-textW(f,s)*0.5f,base,c);
+    };
+  // the world behind, darker
+  p.setBrush(Brush(Color(0.f,0.f,0.f,0.35f)));
+  p.drawRect(0,0,int(W),int(H));
+  // its place on the page: the left window (the loot of the game), shifted to the middle of the screen
+  const float ox = 356;   // (1024-312)/2 - 14: centred
+  auto LX = [&](float v) { return X(v+ox); };
+  sprite(p,hud::lootPool,LX(14),Y(16),312*S,638*S);
+  centred(fontItem,19,focus.title.empty() ? std::string("Łup") : focus.title,LX(40),LX(300),Y(16+20),head);
+  // the buttons: Alles nehmen (26,42..146,78), Schliessen (166,42..286,78)
+  auto button = [&](const char* t, float x0, float x1, int action, bool on) {
+    sprite(p,menuPressed==action ? hud::buttonDown : hud::button,LX(14+x0),Y(16+42),(x1-x0)*S,36*S);
+    centred(fontItem,15,t,LX(14+x0),LX(14+x1),Y(16+66),on ? light : dim);
+    if(on) menuItems.push_back({LX(14+x0),Y(16+42),(x1-x0)*S,36*S,action});
+    };
+  int gold = 0;
+  std::vector<std::pair<std::string,int>> things;
+  for(auto& e:lootList) {
+    if(g3::lowerName(e.first)=="it_gold") gold += e.second;
+    else things.push_back(e);
     }
-  // the buttons
-  const float by = y0+bh-34*S, bwid = 150*S, bhgt = 26*S;
-  auto button = [&](const char* s, float bx, int action) {
-    sprite(p,hud::button,bx,by,bwid,bhgt);
-    fontItem.setPixelSize(int(15*S));
-    const float tw = textW(fontItem,s);
-    p.setBrush(Brush(menuPressed==action ? goldC : light));
-    p.setFont(fontItem);
-    p.drawText(int(bx+(bwid-tw)*0.5f),int(by+bhgt*0.72f),s);
-    menuItems.push_back({bx,by,bwid,bhgt,action});
-    };
-  if(!lootList.empty())
-    button("Weź wszystko",x0+bw*0.5f-bwid-8*S,2800);
-  button("Zamknij",lootList.empty() ? x0+(bw-bwid)*0.5f : x0+bw*0.5f+8*S,2801);
+  button("Weź wszystko",26,146,2800,!lootList.empty());
+  button("Zamknij",166,286,2801,true);
+  // the list (26,88 .. 286,568): rows of 54 with the picture of the thing
+  const float rowH = 54;
+  float y = 16+92;
+  if(things.empty() && gold==0)
+    centred(fontItem,16,"Nic tu nie ma",LX(40),LX(300),Y(y+30),dim);
+  for(auto& [name,n]:things) {
+    if(y+rowH>16+568) break;
+    const auto* t = world->itemByName(name);
+    // a dark cell under the picture, the thumbnail of its model
+    p.setBrush(Brush(Color(0.f,0.f,0.f,0.35f)));
+    p.drawRect(int(LX(14+30)),int(Y(y)),int(48*S),int(48*S));
+    if(t!=nullptr) {
+      auto it = thumbs.find(t->mesh);
+      if(it==thumbs.end()) {
+        if(std::find(thumbWanted.begin(),thumbWanted.end(),t->mesh)==thumbWanted.end())
+          thumbWanted.push_back(t->mesh);
+        }
+      else {
+        p.setBrush(Brush(textureCast<const Texture2d&>(it->second),PaintDevice::Alpha,ClampMode::ClampToEdge));
+        p.drawRect(LX(14+30),Y(y),48*S,48*S,0.f,0.f,float(kThumb),float(kThumb));
+        }
+      }
+    std::string title = t ? world->itemTitle(*t) : name;
+    fontItem.setPixelSize(16*S);
+    while(title.size()>4 && textW(fontItem,title)>170*S) title = title.substr(0,title.size()-4) + "…";
+    put(fontItem,16,title,LX(14+88),Y(y+30),light);
+    if(n>1) {
+      const std::string c = std::to_string(n);
+      fontItem.setPixelSize(16*S);
+      put(fontItem,16,c,LX(14+280)-textW(fontItem,c),Y(y+30),goldC);
+      }
+    y += rowH;
+    }
+  // the gold (Gold 34,578 / the amount 118..270)
+  put(fontItem,16,"Złoto",LX(14+34),Y(16+596),head);
+  {
+    const std::string g = std::to_string(gold);
+    fontItem.setPixelSize(16*S);
+    put(fontItem,16,g,LX(14+270)-textW(fontItem,g),Y(16+596),goldC);
+  }
   }

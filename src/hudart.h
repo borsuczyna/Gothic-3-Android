@@ -13,6 +13,7 @@ namespace hud {
 // views
 constexpr HudSprite character  {"g3_hud_backgrounds_14.dds",  1,  1,312,638};   // IDD_VIEW_CHARACTER (14,16)
 constexpr HudSprite inventory  {"g3_hud_backgrounds_10.dds",  1,  1,312,638};   // IDD_VIEW_INVENTORY (634,16)
+constexpr HudSprite lootPool   {"g3_hud_backgrounds_11.dds",  1,  1,312,638};   // IDD_VIEW_LOOT_POOL (14,16)
 constexpr HudSprite item       {"g3_hud_backgrounds_16.dds",306,507,287,350};   // IDD_VIEW_ITEM (336,16)
 constexpr HudSprite sidebar    {"g3_hud_backgrounds_16.dds",604,  1, 62,499};   // IDD_VIEW_BAR_PAGES (946,76)
 constexpr HudSprite quickslots {"g3_hud_backgrounds_17.dds",  1,689,540, 56};   // IDD_VIEW_BAR_QUICKSLOTS

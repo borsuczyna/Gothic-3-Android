@@ -15,6 +15,7 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 146: Okno łupu jak w grze (`IDD_VIEW_LOOT_POOL`, tło `g3_hud_backgrounds_11`, 312 × 638): nazwa u góry, „Weź wszystko” i „Zamknij” pod nią, lista rzeczy z obrazkami ich modeli i liczbą, złoto na dole.
 - Fix 145: Szablon postaci szukany tylko wśród szablonów z postacią (`gCNPC_PS`), bez zestawów skarbów: `Trophies_Monster_TS_Trophy_Wolf.tple` kończy się tak jak `Wolf_Wolf.tple` i był brany za szablon wilka – stąd brak łupów u wilków i ścierwojadów.
 - Fix 144: Okno przeszukiwania: przy ciele lista rzeczy (z liczbą), „Weź wszystko” i „Zamknij” (rzeczy zostają na ciele na później); zwierzęta bez znalezionego szablonu (stwory całego świata mają własne nazwy) dostają trofea swojego rodzaju (`TS_Trophy_<Rodzaj>`); w logu zestawy przeszukanego.
 - Fix 143: Łupy: zabitego wroga można przeszukać (przycisk akcji przy ciele) – rzeczy z jego zestawów skarbów z szablonu (`TS_Plunder_*`: MinTransferStacks..MaxTransferStacks losowych stosów, np. orkowie: 50 złota, gorzałka, zioło; `TS_Weaponry_*`: jego broń; z trofeów zwierząt na razie tylko mięso – skóry i kły po umiejętnościach). Przedmioty o wspólnym modelu (złoto, rośliny, mięso) znajdowane też po nazwie.
