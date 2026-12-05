@@ -4455,24 +4455,37 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // the blade bites: on the PC recording it stays at the body two frames running (~0.05 s) while the
           // swing otherwise goes a long way each frame - the barest halt (the 0.14 s of before looked stuck)
           heroAnim->hitStop = 0.05f;
-          // TEST (asked for by the player, not from the game): the blade met the body - the orc is pushed 50 cm
-          // along the blow at once, to see whether the blow then reads as landing. Walls stop it.
-          if(bladeMeets(n)) {
-            const Float3 was = n.pos;
-            if(shove(n,fwdHero.x*50.f,fwdHero.z*50.f)) {
-              float gy = 0;
-              if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && std::fabs(gy-n.pos.y)<120.f) n.pos.y = gy;
-              placeNpc(n);
-              }
-            if(onLog) onLog("test push of " + n.e.name + ": " + std::to_string(int(std::hypot(n.pos.x-was.x,n.pos.z-was.z))) + " cm (of 50)");
+          // The blade throws the body (the PC: the orc is knocked away by the swing, the physics of it shows):
+          // the way the blade goes at the moment it meets the body (its tip from the frame before to this one),
+          // half along the swing and half away from the hero - a blow from the right throws it to the left, not
+          // only back. A speed of 450 cm/s dying away in about a tenth of a second: some 45 cm, nearly all of it in
+          // the first 0.2 s. The reeling of the motion (Fix 284) goes the same way. Ours, not read from the game
+          // (OnHit there hands the blow to PhysX).
+          {
+            float sx = 0, sz = 0;
+            if(bladePrevOk && bladeOk) { sx = bladeB.x-bladePrevB.x; sz = bladeB.z-bladePrevB.z; }
+            const float sl = std::hypot(sx,sz);
+            if(sl>0.5f) { sx /= sl; sz /= sl; } else { sx = 0; sz = 0; }
+            // (towards the hero it does not throw: only the part of the swing across him or away)
+            const float back = sx*fwdHero.x+sz*fwdHero.z;
+            if(back<0) { sx -= back*fwdHero.x; sz -= back*fwdHero.z; }
+            float dx = fwdHero.x+sx, dz = fwdHero.z+sz;
+            const float dl = std::max(0.01f,std::hypot(dx,dz));
+            dx /= dl; dz /= dl;
+            n.hitDirX = dx; n.hitDirZ = dz;
+            n.impX = dx*450.f; n.impZ = dz*450.f;
+            if(onLog && debugFight)
+              onLog("blow throws " + n.e.name + ": swing " + std::to_string(int(sl)) + " cm in the frame, across " +
+                    std::to_string(int(100.f*std::fabs(sx*fwdHero.z-sz*fwdHero.x))) + "%");
             }
+          // the blade met resistance: his step on with the blow halved
+          heroAnim->lunge *= 0.5f;
           // the blow is felt by the body giving way along it (reeling back, below); the blade does not halt in it:
           // it halted 0.14 s at 8% speed and looked stuck on something - in the game on the PC the blow goes
           // through and the orc jumps back a little
           {
             // which way and how hard (OnHit): the hero's blows are attacks (force 2), his level with the one-handed
-            // weapon 0 (no Perk_1H_2/3 yet), the orc's by its level
-            n.hitDirX = fwdHero.x; n.hitDirZ = fwdHero.z;
+            // weapon 0 (no Perk_1H_2/3 yet), the orc's by its level (the way: the throw of the blade, above)
             n.hitStrength = g3::rules::hitStrength(2,0,g3::rules::fightLevelOfNpc(
                               g3::rules::npcCurrentLevel(std::max(1,n.level),std::max(n.level,n.levelMax),heroLevel)));
           }
@@ -4534,6 +4547,19 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           }
         }
       // pushed by a blow: along it while the push lasts, slowing; walls and steps stop it (shove)
+      // thrown by a blow (impX/Z): carried on, the speed dying away (time constant 0.1 s); walls stop it
+      if(n.impX!=0 || n.impZ!=0) {
+        const float k = std::exp(-dt/0.1f);
+        const float f = 0.1f*(1.f-k);           // the distance of this frame for a unit of speed
+        if(!shove(n,n.impX*f,n.impZ*f)) { n.impX = n.impZ = 0; }
+        else {
+          float gy = 0;
+          if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && std::fabs(gy-n.pos.y)<120.f) n.pos.y = gy;
+          placeNpc(n);
+          n.impX *= k; n.impZ *= k;
+          if(n.impX*n.impX+n.impZ*n.impZ<25.f*25.f) n.impX = n.impZ = 0;
+          }
+        }
       if(n.knockT>0 && !n.down()) {
         const float f = std::min(dt,n.knockT);
         if(!shove(n,n.knockX*f,n.knockZ*f)) n.knockT = 0;
