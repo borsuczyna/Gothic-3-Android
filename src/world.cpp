@@ -1514,6 +1514,9 @@ void World::loadNpcs() {
       if(e.kind.empty()) {
         const std::string ln = g3::lowerName(e.name);
         n.ally = ln=="gorn" || ln=="diego" || ln=="milten" || ln=="lester";
+        // the people of Ardea (the smith Hamlar, the slaves...) defend their village against the raid too: the
+        // original does it in its code (Script_Game.dll), here they are allies until the raiders are dead
+        if(!n.ally && sector.find("ardea")!=std::string::npos) { n.militia = true; n.ally = true; }
         }
       // enemies: the creatures, but of the orcs only the raiders of Ardea at the beginning (the others are at peace)
       if(!e.kind.empty()) {
@@ -2138,7 +2141,7 @@ void World::planDay(Npc& n, float dt, bool near) {
     n.pos.z += dz/d*step;
     float gy = 0;
     const float yMax = std::max(n.pos.y,goal.y)+120.f;      // up stairs: the height of the path ahead
-    if(groundHeight(n.pos.x,n.pos.z,yMax,gy) && std::fabs(gy-n.pos.y)<160.f) n.pos.y = gy;
+    if(groundHeight(n.pos.x,n.pos.z,yMax,gy) && gy-n.pos.y<160.f && n.pos.y-gy<2000.f) n.pos.y = gy;
     n.yawTarget = std::atan2(dx,dz);
     n.turning   = true;
     placeNpc(n);
@@ -2198,16 +2201,73 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
 bool World::ardeaFreed() {
   if(freed)
     return true;
-  int all = 0, dead = 0;
-  for(auto& n:npcs) {
-    const std::string nm = g3::lowerName(n.e.name);
-    if(!n.off && (nm.rfind("orc_gamestartraider",0)==0 || nm.rfind("ardea_orkboss",0)==0)) {
-      ++all;
-      if(n.fight>=5) ++dead;
+  if(!raidersLooked) {
+    raidersLooked = true;
+    for(size_t i=0; i<npcs.size(); ++i) {
+      const std::string nm = g3::lowerName(npcs[i].e.name);
+      if(nm.rfind("orc_gamestartraider",0)==0 || nm.rfind("ardea_orkboss",0)==0) raiders.push_back(i);
       }
     }
+  int all = 0, dead = 0;
+  for(auto i:raiders) {
+    if(npcs[i].off) continue;
+    ++all;
+    if(npcs[i].fight>=5) ++dead;
+    }
   freed = all>0 && dead==all;
+  if(freed) {
+    // the people of the village are done fighting: back to their day
+    for(auto& n:npcs)
+      if(n.militia) {
+        n.ally = false;
+        if(n.fight!=5 && n.fight!=6) { n.fight = 0; n.foe = -2; n.hp = n.hpMax; if(n.ch) n.ch->cur = 0; }
+        n.phase = -1;
+        }
+    }
   return freed;
+  }
+
+// The people do not walk through each other (nor through the hero): those near him that touch are pushed apart,
+// each half the overlap (the hero is not moved: his own walking keeps off them)
+void World::separateNpcs(const Float3& hero) {
+  std::vector<Npc*> near;
+  for(auto& n:npcs) {
+    if(!n.ch || n.off || n.fight>=5) continue;
+    const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z;
+    if(dx*dx+dz*dz<2500.f*2500.f) near.push_back(&n);
+    }
+  auto radius = [](const Npc& n) { return n.e.kind.empty() ? 38.f : (n.e.kind=="orc" ? 48.f : 60.f*n.scale); };
+  auto still = [&](const Npc& n) { return n.e.kind.empty() && n.walk==2 && n.action>0; };   // sitting, sleeping
+  for(size_t a=0; a<near.size(); ++a) {
+    Npc& p = *near[a];
+    for(size_t b=a+1; b<near.size(); ++b) {
+      Npc& q = *near[b];
+      if(std::fabs(p.pos.y-q.pos.y)>170.f) continue;
+      float dx = q.pos.x-p.pos.x, dz = q.pos.z-p.pos.z;
+      const float r = radius(p)+radius(q), d2 = dx*dx+dz*dz;
+      if(d2>=r*r) continue;
+      float d = std::sqrt(d2);
+      if(d<1.f) { dx = 1.f; dz = 0.f; d = 1.f; }
+      const float push = (r-d);
+      const bool ps = still(p), qs = still(q);
+      if(ps && qs) continue;
+      const float wp = ps ? 0.f : (qs ? 1.f : 0.5f), wq = 1.f-wp;
+      p.pos.x -= dx/d*push*wp; p.pos.z -= dz/d*push*wp;
+      q.pos.x += dx/d*push*wq; q.pos.z += dz/d*push*wq;
+      if(wp>0) placeNpc(p);
+      if(wq>0) placeNpc(q);
+      }
+    // the hero: pushed off him
+    if(!still(p) && std::fabs(p.pos.y-hero.y)<170.f) {
+      float dx = p.pos.x-hero.x, dz = p.pos.z-hero.z;
+      const float r = radius(p)+35.f, d2 = dx*dx+dz*dz;
+      if(d2<r*r && d2>1.f) {
+        const float d = std::sqrt(d2);
+        p.pos.x += dx/d*(r-d); p.pos.z += dz/d*(r-d);
+        placeNpc(p);
+        }
+      }
+    }
   }
 
 int World::npcByEntity(const std::string& name) const {
@@ -2321,6 +2381,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   if(!heroAnim || heroAnim->attack!=2)
     heroStrikeDone = false;
   staggerCool = std::max(0.f,staggerCool-dt);
+  if(dt>0)
+    separateNpcs(hero);
   // those who may fight near the hero (enemies, allies): the targets are looked for among them
   nearFighters.clear();
   for(size_t i=0; i<npcs.size(); ++i) {
@@ -2465,7 +2527,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             n.pos.x -= tx/td*step;
             n.pos.z -= tz/td*step;
             float gy = 0;
-            if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && std::fabs(gy-n.pos.y)<120.f) n.pos.y = gy;
+            // up at most a step, down any drop (off a shed it does not float on)
+            if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && gy-n.pos.y<120.f && n.pos.y-gy<2000.f) n.pos.y = gy;
             placeNpc(n);
             }
           else {

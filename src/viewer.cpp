@@ -2690,8 +2690,9 @@ void Viewer::storyUpdate() {
       }
     }
   const uint64_t now = Application::tickCount();
+  const bool freedNow = world->ardeaFreed();       // also after loading: the people of Ardea stop fighting
   if(!talkState.known.count("G3A_ArdeaFreed")) {
-    if(!world->ardeaFreed())
+    if(!freedNow)
       return;
     talkState.known.insert("G3A_ArdeaFreed");
     toast = text("G3A_ArdeaFreed","Ardea jest wolna!");

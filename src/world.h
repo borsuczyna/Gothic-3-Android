@@ -142,6 +142,7 @@ class World {
     void           reviveAll() {
       freed = false;
       for(auto& n:npcs) {
+        if(n.militia) n.ally = true;
         n.fight = 0; n.hp = n.hpMax = 0; n.looted = false; n.armed = false;
         if(n.follow!=0 || n.stayed) { n.follow = 0; n.arrived = false; n.stayed = false; n.pos = n.home = n.start; n.phase = -1; n.walk = 0; placeNpc(n); }
         }
@@ -446,6 +447,7 @@ class World {
       Float3                                guideTo;
       bool                                  arrived = false;    // led him there
       bool                                  stayed = false;     // stays where it was left (SetRoutine)
+      bool                                  militia = false;    // a man of Ardea: fights the raiders until they fall
       Float3                                start;              // where it stood in the file
       };
     std::vector<Npc>                        npcs;
@@ -553,6 +555,9 @@ class World {
     const MotionSet*                  motionsOf(const std::string& kind);
     std::map<std::string,std::pair<Float3,int>> cityCentres;   // the middle of the people of each city (ardea)
     bool                              freed = false;
+    std::vector<size_t>               raiders;              // the orcs of the raid on Ardea
+    bool                              raidersLooked = false;
+    void                              separateNpcs(const Float3& hero);
     float                             freedCheck = 0;
     void                              followHero(Npc& n, const Float3& hero, float dt, bool near);
     float                             worldMapArea[4] = {};
