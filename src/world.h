@@ -624,6 +624,7 @@ class World {
       int                                   lastMove = 0;       // the move it chose last (gEAction): not the same attack twice
       float                                 sinceStrike = 9;    // since its own blow landed (CanHit: still recovering)
       float                                 staggerCool = 0;    // reeled lately: blows do not stagger it now
+      float                                 reelT0 = 0;         // the reeling began this far into its motion (s)
       float                                 hitDirX = 0, hitDirZ = 0;   // the way the last blow carries the body
       int                                   hitStrength = 2;    // of the last blow (OnHit): under 2 a quick stumble
       int                                   sitPhase = 0;       // knocked to sitting: 1 going down, 2 getting up
@@ -855,6 +856,8 @@ class World {
     int                               heroHitStrength = 2;               // of the last blow taken (OnHit)
     std::vector<Shout>                shouts;
     float                             staggerCool = 0;
+    // per motion of reeling: when the body is bent the most by the blow (s; NpcChar's skeleton, first use)
+    std::unordered_map<const g3::Motion*,float> reelPeak;
     std::vector<Sfx>                  sfx;
     int                               heroAttackPrev = 0;
     std::unordered_map<std::string,g3::ItemTemplate> itemsByGuid;

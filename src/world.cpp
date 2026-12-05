@@ -4297,6 +4297,37 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         c.cur = -1;
         setMotion(m);
         if(c.cur<0) c.cur = 0;
+        // The body takes the blow at once (the PC: in the frame of the blow the orc is already bent by it): the
+        // reeling begins near the pose where its motion bends the body the most, not from its first key (the
+        // stance, the bending came a fifth of a second late). That moment: where the nodes of the body are
+        // furthest from where they are at the start, in the first 60% of the motion. Begun at 3/4 of the way
+        // there, the rest of the bending still shows. Ours, not read from the game.
+        n.reelT0 = 0;
+        if(m>=0 && size_t(m)<c.bound.size() && n.sitPhase==0) {
+          const g3::Motion* mo = motions[size_t(m)].get();
+          auto it = reelPeak.find(mo);
+          if(it==reelPeak.end()) {
+            std::vector<g3::Affine> m0, mt;
+            c.skeleton.pose(c.bound[size_t(m)],0.f,nullptr,0,0,m0);
+            float best = 0, at = 0;
+            constexpr int N = 24;
+            for(int i=1; i<=N; ++i) {
+              const float t = mo->duration*0.6f*float(i)/float(N);
+              c.skeleton.pose(c.bound[size_t(m)],t,nullptr,0,0,mt);
+              float sum = 0;
+              for(size_t k=0; k<c.skeleton.size(); ++k) {
+                const auto a = c.skeleton.position(m0,int(k)), b = c.skeleton.position(mt,int(k));
+                sum += std::sqrt((a.x-b.x)*(a.x-b.x)+(a.y-b.y)*(a.y-b.y)+(a.z-b.z)*(a.z-b.z));
+                }
+              if(sum>best) { best = sum; at = t; }
+              }
+            it = reelPeak.emplace(mo,at).first;
+            if(onLog) onLog("reeling " + std::to_string(m) + " of " + (n.e.kind.empty() ? std::string("people") : n.e.kind) +
+                            ": bent the most at " + std::to_string(at) + " s of " + std::to_string(mo->duration) + " s");
+            }
+          n.reelT0 = it->second*0.75f;
+          c.t = n.reelT0;
+          }
         if(onLog && debugFight && m>=0)
           onLog(std::string(n.sitPhase==1 ? "knocked to sitting: " : back ? "reels (from behind): " : "reels: ") + n.e.name + " (strength " + std::to_string(n.hitStrength) +
                 (reel==g3::rules::Reel::Quick ? ", quick" : reel==g3::rules::Reel::SitDown ? ", sit" : ", stumble") + ", " +
@@ -4490,8 +4521,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             // reeling: thrown back hardest at the moment of the blow, slowing over its first 0.4 s (distance
             // 1-(1-u)^3) - before evenly over the whole 0.8 s of the motion, a drift with nothing to feel of the
             // blow. The same distance; the shape is ours, as the PC looks, not read from the game.
-            const float T = std::min(0.4f,mo.duration);
-            const float u0 = std::min(1.f,(c.t-dt)/T), u1 = std::min(1.f,c.t/T);
+            const float T = std::min(0.4f,std::max(0.05f,mo.duration-n.reelT0));
+            const float u0 = std::min(1.f,(c.t-n.reelT0-dt)/T), u1 = std::min(1.f,(c.t-n.reelT0)/T);
             auto f = [](float u) { u = std::clamp(u,0.f,1.f); return 1.f-(1.f-u)*(1.f-u)*(1.f-u); };
             v = carry*(f(u1)-f(u0));
             }
