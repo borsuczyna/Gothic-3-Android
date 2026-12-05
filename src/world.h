@@ -494,7 +494,16 @@ class World {
       Mat4                                  shieldLocal;
       bool                                  shieldBackOk = false;
       // how fast drawing and putting away play (their motion time per second): fitted to the original on PC
-      float                                 drawRate = 1, holsterRate = 1;
+      float                                 drawRate = 1, holsterRate = 1;   // (unused since Fix 283)
+      // Drawing is two motions: Hold*_Begin reaches for the hilt on the back (0.2 s), Hold*_End pulls the weapon
+      // out to the front; putting away plays them backwards (End, then Begin). With a shield worn the motions of
+      // both hands (Hero_Stand_Shield_1H_P0_Hold_Begin/_End). The speed of each part fitted to the original on PC.
+      int                                   drawBeginS = -1, drawEndS = -1;
+      int                                   drawPhase = 0;      // 0 the first motion, 1 the second
+      bool                                  reverse = false, prevReverse = false;   // played backwards
+      bool                                  joinFade = false;   // the change between the two parts of drawing
+      bool                                  shieldWorn = false;
+      float                                 rateReach = 1, rateOut = 1, rateIn = 1, rateDown = 1;
       // the same for the blows of the combo (raise and strike of each together) and recovering
       float                                 atkRate[3] = {0.8f,0.8f,0.8f}, recoverRate = 0.8f;
       bool                                  takeMirror = false;  // taking with the left hand (the right holds the weapon)

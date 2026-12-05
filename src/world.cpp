@@ -654,8 +654,10 @@ void World::loadHeroMotions() {
              ", down " + std::to_string(a.knock) + ", lying " + std::to_string(a.lie) + ", up " + std::to_string(a.getUp) +
              ", death " + std::to_string(a.die) + "; from behind down " + std::to_string(a.knockB) + ", lying " +
              std::to_string(a.lieB) + ", up " + std::to_string(a.getUpB) + ", death " + std::to_string(a.dieB) + "\n";
-  a.drawBegin = motion(sword+"holdright_begin_n_fwd_",true);
-  a.drawEnd   = motion(sword+"holdright_end_n_fwd_",true);
+  a.drawBegin  = motion(sword+"holdright_begin_n_fwd_",true);
+  a.drawEnd    = motion(sword+"holdright_end_n_fwd_",true);
+  a.drawBeginS = motion("hero_stand_shield_1h_p0_hold_begin_n_fwd_",true);
+  a.drawEndS   = motion("hero_stand_shield_1h_p0_hold_end_n_fwd_",true);
   // taking an item: from the ground and low places bending down, higher (tables, shelves) reaching with the
   // right hand
   a.bendBegin  = motion(base+"take_begin_n_fwd_",true);
@@ -727,28 +729,14 @@ void World::loadHeroMotions() {
       if(d<best) { best = d; a.backSlot = slot; a.swapDraw = t; }
       }
     if(a.backSlot>=0) backSlotName = a.skeleton.nodeName(a.backSlot);
-    // putting away: the sword goes into its sheath late in the motion (on PC ~60% of it, after the swing round
-    // over the shoulder); the hand passes near the back already at the start, so only the later part is looked at
-    float t = 0;
-    if(a.drawEnd>=0 && hand>=0 && a.backSlot>=0) {
-      const float d = a.motions[size_t(a.drawEnd)]->duration;
-      float best2 = 1e9f;
-      for(int i=12; i<=48; ++i) {
-        const float ti = d*float(i)/48.f;
-        a.skeleton.pose(a.bound[size_t(a.drawEnd)],ti,nullptr,0,0,a.mats);
-        const auto h = a.skeleton.position(a.mats,hand), s = a.skeleton.position(a.mats,a.backSlot);
-        const float dist = std::sqrt((h.x-s.x)*(h.x-s.x)+(h.y-s.y)*(h.y-s.y)+(h.z-s.z)*(h.z-s.z));
-        if(dist<best2) { best2 = dist; t = ti; }
-        }
-      }
-    a.swapHolster = t;
-    heroLog += "hero weapon: back slot " + std::to_string(a.backSlot) + ", hand reaches it at " +
-               std::to_string(a.swapDraw) + " s (draw), " + std::to_string(a.swapHolster) + " s (put away)\n";
-    // the distance of the hand to the slot through both motions (cm, 9 samples): where the hilt is taken
-    for(int m:{a.drawBegin,a.drawEnd}) {
+    // (the hand is at the hilt at the end of Begin and at the start of End: there the weapon changes over)
+    heroLog += "hero weapon: back slot " + std::to_string(a.backSlot) + "\n";
+    // the distance of the hand to the slot through both motions (cm, 9 samples)
+    for(int m:{a.drawBegin,a.drawEnd,a.drawBeginS,a.drawEndS}) {
       if(m<0 || hand<0 || a.backSlot<0) continue;
       const float d = a.motions[size_t(m)]->duration;
-      std::string line = std::string("hero ") + (m==a.drawBegin ? "draw" : "put away") + " " + std::to_string(d) + " s, hand to slot:";
+      std::string line = std::string("hero hold") + (m==a.drawBegin || m==a.drawEnd ? "right" : " (shield)") +
+                         (m==a.drawBegin || m==a.drawBeginS ? " begin " : " end ") + std::to_string(d) + " s, hand to slot:";
       for(int i=0; i<=8; ++i) {
         a.skeleton.pose(a.bound[size_t(m)],d*float(i)/8.f,nullptr,0,0,a.mats);
         const auto h = a.skeleton.position(a.mats,hand), s = a.skeleton.position(a.mats,a.backSlot);
@@ -757,21 +745,22 @@ void World::loadHeroMotions() {
       heroLog += line + "\n";
       }
   }
-  // The speed and the length of drawing and putting away, measured on the original (PC, a recording at 30 fps):
-  // drawing from the first move of the hand to the fighting stance 0.6 s, the sword leaves the back 0.27 s in;
-  // putting away 0.55 s, the sword in its sheath 0.33 s in. Our motions are played so fast that they last as
-  // long (the moment of the change over scales with them). Fitted to the recording, not read from the game.
+  // The speed of drawing and putting away, measured on the original (PC, a recording at 30 fps, sword and
+  // shield): the hand up to the hilt 0.17 s, the weapon out to the fighting stance 0.40 s; putting away the
+  // weapon round over the shoulder into its sheath 0.30 s, the hand down 0.20 s. Each part is played so fast that
+  // it lasts as long (the motions of the sword alone the same). Fitted to the recording, not read from the game.
   {
     auto rateFor = [&](int m, float want) {
       if(m<0) return 1.f;
-      return std::clamp(a.motions[size_t(m)]->duration/want,0.75f,3.f);
+      return std::clamp(a.motions[size_t(m)]->duration/want,0.5f,3.f);
       };
-    a.drawRate    = rateFor(a.drawBegin,0.6f);
-    a.holsterRate = rateFor(a.drawEnd,0.55f);
-    heroLog += "hero draw played at x" + std::to_string(a.drawRate) + " (hilt at " +
-               std::to_string(a.drawRate>0 ? a.swapDraw/a.drawRate : 0.f) + " s), put away at x" +
-               std::to_string(a.holsterRate) + " (sheath at " + std::to_string(a.holsterRate>0 ? a.swapHolster/a.holsterRate : 0.f) +
-               " s); PC: 0.60 s / 0.27 s, 0.55 s / 0.33 s\n";
+    a.rateReach = rateFor(a.drawBegin,0.17f);
+    a.rateOut   = rateFor(a.drawEnd,0.40f);
+    a.rateIn    = rateFor(a.drawEnd,0.30f);
+    a.rateDown  = rateFor(a.drawBegin,0.20f);
+    heroLog += "hero draw: reach x" + std::to_string(a.rateReach) + ", out x" + std::to_string(a.rateOut) +
+               "; put away: in x" + std::to_string(a.rateIn) + ", down x" + std::to_string(a.rateDown) +
+               " (PC: 0.17 + 0.40 s, 0.30 + 0.20 s); with a shield " + std::to_string(a.drawBeginS) + "/" + std::to_string(a.drawEndS) + "\n";
   }
   // the shield: its slots on the skeleton (by name: the back, the left forearm); all the slots are logged
   {
@@ -982,23 +971,34 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     else want = a.paradeStand;
     }
   else if(a.drawing!=0) {
-    // drawing the weapon from the back or putting it away: the hand takes the hilt at its moment
-    const int m = a.drawing==1 ? a.drawBegin : a.drawEnd;
-    if(a.cur!=m) {
+    // drawing: reach for the hilt (Begin), pull the weapon out (End); putting away: End backwards (the weapon
+    // round into its sheath), then Begin backwards (the hand down). The weapon (and the shield) change over
+    // between the two, where the hand is at the hilt.
+    const bool sh = a.shieldWorn && a.drawBeginS>=0 && a.drawEndS>=0;
+    const int  mb = sh ? a.drawBeginS : a.drawBegin, me = sh ? a.drawEndS : a.drawEnd;
+    const int  m  = a.drawing==1 ? (a.drawPhase==0 ? mb : me) : (a.drawPhase==0 ? me : mb);
+    const bool rev = a.drawing==2;
+    if(a.cur!=m || a.reverse!=rev) {
       want    = m;
       restart = true;
       }
-    else {
-      want = m;
-      if(a.drawing==1 && !a.inHand && a.t>=a.swapDraw)    a.inHand = true;
-      if(a.drawing==2 && a.inHand && a.t>=a.swapHolster)  a.inHand = false;
-      if(done()) {
+    else if(done()) {
+      if(a.drawPhase==0) {
+        a.drawPhase = 1;
+        a.inHand    = a.drawing==1;
+        want        = a.drawing==1 ? me : mb;
+        restart     = true;
+        }
+      else {
         useSet(a,a.drawing==1 ? 1 : 0);
-        a.inHand  = a.drawing==1;
-        a.drawing = 0;
-        want      = a.stand;
+        a.inHand    = a.drawing==1;
+        a.drawing   = 0;
+        a.drawPhase = 0;
+        want        = a.stand;
         }
       }
+    else
+      want = m;
     }
   else if(a.kneel!=0 && !st.air) {
     // at a chest: kneeling down, kneeling while its window is open, getting up when it is closed
@@ -1082,6 +1082,11 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   if(want!=a.cur || restart) {
     // cross-fade from the motion playing now; the gaits keep the phase of the steps
     const bool gait = a.cur>=0 && a.speed[size_t(a.cur)]>0 && a.speed[size_t(want)]>0;
+    a.prevReverse = a.reverse;
+    a.reverse     = a.drawing==2 && want>=0 && (want==a.drawBegin || want==a.drawEnd || want==a.drawBeginS || want==a.drawEndS);
+    // the two parts of drawing go on one into the other (the hand at the hilt in both): only the barest fade
+    a.joinFade    = a.drawing!=0 && a.drawPhase==1 && a.cur>=0 && (a.cur==a.drawBegin || a.cur==a.drawEnd ||
+                                                                    a.cur==a.drawBeginS || a.cur==a.drawEndS);
     a.prev  = a.cur;
     a.tPrev = a.t;
     a.fade  = a.cur>=0 ? 0.f : 1.f;
@@ -1110,8 +1115,12 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     if(a.cur>=0 && (a.cur==a.atkRaise[k] || a.cur==a.atkHit[k]))
       rate = a.atkRate[a.attack!=0 ? a.combo%3 : k];
   if(a.cur>=0 && a.cur==a.atkRecover) rate = a.recoverRate;
-  if(a.cur>=0 && a.cur==a.drawBegin) rate = a.drawRate;
-  if(a.cur>=0 && a.cur==a.drawEnd)   rate = a.holsterRate;
+  if(a.drawing!=0 && a.cur>=0) {
+    const bool begin = a.cur==a.drawBegin || a.cur==a.drawBeginS;
+    const bool end   = a.cur==a.drawEnd || a.cur==a.drawEndS;
+    if(begin) rate = a.drawing==1 ? a.rateReach : a.rateDown;
+    if(end)   rate = a.drawing==1 ? a.rateOut : a.rateIn;
+    }
   // the blade met a body (or a weapon): the blow halts there a moment, it is felt (it passed through as if air)
   if(a.hitStop>0) { a.hitStop -= dt; if(combat(a.cur)) rate *= 0.08f; }
   const float tOld = a.t;
@@ -1144,9 +1153,12 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     fadeTime = 0.12f;
   else if(isHit(a.prev))
     fadeTime = 0.2f;   // after the last blow back in the stance: on PC 0.17 s (was 0.4)
+  if(a.joinFade) fadeTime = 0.05f;
   a.fade = std::min(1.f,a.fade+dt/fadeTime);
 
-  const float tc = std::min(a.t,dur(a.cur));
+  // (played backwards: the time from the end)
+  const float tc = a.reverse ? std::max(0.f,dur(a.cur)-a.t) : std::min(a.t,dur(a.cur));
+  const float tp = a.prevReverse && a.prev>=0 ? std::max(0.f,dur(a.prev)-a.tPrev) : a.tPrev;
   // taking with the left hand: the motion of the right hand mirrored (whole pose: M' = S * M(other side) * S,
   // S the mirror across the middle plane x = 0 of the body)
   auto isTake  = [&](int m) { return m>=0 && (m==a.bendBegin || m==a.bendEnd || m==a.reachBegin || m==a.reachEnd); };
@@ -1184,7 +1196,7 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     a.skeleton.pose(a.bound[size_t(a.cur)],tc,nullptr,0,0,a.mats);
     if(mirCur) mirror(a.mats);
     if(a.prev>=0 && a.fade<1.f) {
-      a.skeleton.pose(a.bound[size_t(a.prev)],a.tPrev,nullptr,0,0,a.mats2);
+      a.skeleton.pose(a.bound[size_t(a.prev)],tp,nullptr,0,0,a.mats2);
       if(mirPrev) mirror(a.mats2);
       const float k = 1.f-a.fade;
       for(size_t i=0; i<a.mats.size() && i<a.mats2.size(); ++i) {
@@ -1197,7 +1209,7 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
       }
     }
   else if(a.prev>=0 && a.fade<1.f)
-    a.skeleton.pose(a.bound[size_t(a.cur)],tc,&a.bound[size_t(a.prev)],a.tPrev,1.f-a.fade,a.mats);
+    a.skeleton.pose(a.bound[size_t(a.cur)],tc,&a.bound[size_t(a.prev)],tp,1.f-a.fade,a.mats);
   else
     a.skeleton.pose(a.bound[size_t(a.cur)],tc,nullptr,0,0,a.mats);
   if(a.speaking && a.lip) {
@@ -2255,6 +2267,7 @@ void World::setHeroWeapon(const std::string& meshName, const float* from, const 
     useSet(*heroAnim,0);
     heroAnim->inHand  = false;
     heroAnim->drawing = 0;
+    heroAnim->drawPhase = 0;
     heroAnim->attack  = 0;
     heroAnim->parrying = heroAnim->parryHeld = false;
     }
@@ -2266,12 +2279,14 @@ bool World::heroToggleWeapon() {
     return false;
   heroAnim->attack   = 0;
   heroAnim->parrying = false;
-  heroAnim->drawing = heroAnim->stance==1 ? 2 : 1;
+  heroAnim->drawing   = heroAnim->stance==1 ? 2 : 1;
+  heroAnim->drawPhase = 0;
   return true;
   }
 
 void World::setHeroShield(const std::string& meshName) {
   heroShield = meshName.empty() ? nullptr : mesh(meshName);
+  if(heroAnim) heroAnim->shieldWorn = heroShield!=nullptr;
   if(onLog && !meshName.empty())
     onLog("hero shield " + meshName + (heroShield ? "" : ": model missing"));
   }
@@ -4455,7 +4470,16 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         const auto& mo = *motions[size_t(c.cur)];
         if(mo.move>0 && mo.duration>0.05f && c.t<mo.duration) {
           const float carry = n.fight==4 ? npcReelCarry(mo.move) : fallCarry(mo.move);
-          const float v = carry/mo.duration*std::min(dt,mo.duration-c.t+dt);
+          float v = carry/mo.duration*std::min(dt,mo.duration-c.t+dt);
+          if(n.fight==4) {
+            // reeling: thrown back hardest at the moment of the blow, slowing over its first 0.4 s (distance
+            // 1-(1-u)^3) - before evenly over the whole 0.8 s of the motion, a drift with nothing to feel of the
+            // blow. The same distance; the shape is ours, as the PC looks, not read from the game.
+            const float T = std::min(0.4f,mo.duration);
+            const float u0 = std::min(1.f,(c.t-dt)/T), u1 = std::min(1.f,c.t/T);
+            auto f = [](float u) { u = std::clamp(u,0.f,1.f); return 1.f-(1.f-u)*(1.f-u)*(1.f-u); };
+            v = carry*(f(u1)-f(u0));
+            }
           if(shove(n,n.hitDirX*v,n.hitDirZ*v)) {
             float gy = 0;
             if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && std::fabs(gy-n.pos.y)<120.f) n.pos.y = gy;
@@ -5003,6 +5027,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       // into and out of a gesture of talks a little slower (the hands go on from one gesture into the next)
       auto gesture = [&](int m) { return c.person && c.motions==&npcMotions && m>=0 && size_t(m)>=c.idleEnd && size_t(m)<npcGestureEnd; };
       if(n.fight==0 && (gesture(c.cur) || gesture(c.shown))) c.fadeTime = 0.35f;
+      // struck: the reeling at once (a fifth of a second of fade softened the blow: the body only slowly gave way)
+      if(n.fight==4 && n.fightT<0.05f) c.fadeTime = 0.06f;
       c.shown = c.cur;
       }
     c.tShown = std::min(c.t,motions[size_t(c.cur)]->duration);
