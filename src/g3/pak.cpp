@@ -123,9 +123,13 @@ Pak::~Pak() {
 
 std::vector<uint8_t> Pak::read(const PakEntry& e) const {
   std::vector<uint8_t> stored(size_t(e.sizeStored));
-  g3_fseek(fd,int64_t(e.offset),SEEK_SET);
-  if(std::fread(stored.data(),1,stored.size(),fd)!=stored.size())
-    throw std::runtime_error("pak: cannot read " + e.path);
+  {
+    // the seek and the read together; unpacking outside, in parallel
+    std::lock_guard<std::mutex> g(lock);
+    g3_fseek(fd,int64_t(e.offset),SEEK_SET);
+    if(std::fread(stored.data(),1,stored.size(),fd)!=stored.size())
+      throw std::runtime_error("pak: cannot read " + e.path);
+  }
   if(e.compression==0)
     return stored;
   if(e.compression!=2)

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <future>
 #include <functional>
 #include <cstring>
 #include <map>
@@ -5409,20 +5410,47 @@ void World::addObject(Cell& cell, const std::string& name, const float* m, float
   }
 
 void World::init() {
-  loadItems();
-  loadNpcs();
-  {
+  // the start (3 s on the phone before the first picture): what does not depend on the rest is read and parsed on
+  // threads of its own meanwhile - the dialogues with the quests, the objects of the locations. Only the archives
+  // are shared (a lock per archive); the results are put in here, on this thread
+  const auto t0 = std::chrono::steady_clock::now();
+  auto ms = [&]() { return std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-t0).count()); };
+  struct Talks { std::vector<g3::Info> infos; std::vector<std::string> quests; };
+  auto talksJob = std::async(std::launch::async,[this]() {
+    Talks r;
     auto data = vfs.read("compiledinfos_g3_world_01.bin");
     if(!data.empty())
-      talks.load(g3::loadInfos(data));
-    // the quests: one INI file each
+      r.infos = g3::loadInfos(data);
     for(auto& f:vfs.find("_quest_g3_world_01.quest")) {
       auto q = vfs.read(f);
-      talks.loadQuest(std::string(q.begin(),q.end()));
+      r.quests.emplace_back(q.begin(),q.end());
       }
+    return r;
+    });
+  using Located = std::vector<std::pair<std::string,std::vector<g3::PlacedObject>>>;
+  auto locJob = std::async(std::launch::async,[this]() {
+    Located r;
+    for(auto& f:vfs.find("_shyb.node")) {
+      if(f.find("dynamic_objects")==std::string::npos && f.find("items")==std::string::npos)
+        continue;
+      r.emplace_back(f,g3::loadSectorObjects(vfs.read(f)));
+      }
+    return r;
+    });
+  loadItems();
+  const std::string tItems = ms();
+  loadNpcs();
+  const std::string tNpcs = ms();
+  {
+    Talks t = talksJob.get();
+    if(!t.infos.empty())
+      talks.load(std::move(t.infos));
+    for(auto& q:t.quests)
+      talks.loadQuest(q);
     if(onLog)
       onLog("dialogues: " + std::to_string(talks.size()) + ", quests: " + std::to_string(talks.questCount()));
   }
+  const std::string tTalks = ms();
   // static cells: the whole content of the file belongs to the cell (terrain pieces too, whose pivot is at 0,0,0)
   static const std::regex cellName(R"(g3_world_01_x(-?\d+)y-?\d+z(-?\d+)_cstat\.node)");
   for(auto& f:vfs.find("_cstat.node")) {
@@ -5435,12 +5463,9 @@ void World::init() {
     }
   // objects of the locations (dynamic objects, items of the cities and camps) go to the cell under them
   size_t locObjects = 0;
-  for(auto& f:vfs.find("_shyb.node")) {
-    if(f.find("dynamic_objects")==std::string::npos && f.find("items")==std::string::npos)
-      continue;
-    auto data = vfs.read(f);
+  for(auto& [f,objs]:locJob.get()) {
     auto& sum = locationSums[f];
-    for(auto& o:g3::loadSectorObjects(data)) {
+    for(auto& o:objs) {
       sum.x += o.m[12]; sum.y += o.m[13]; sum.z += o.m[14]; ++sum.n;
       const int x = cellCentre(o.m[12]), z = cellCentre(o.m[14]);
       auto& c = cells[cellKey(x,z)];
@@ -5450,6 +5475,7 @@ void World::init() {
       }
     ++st.sectors;
     }
+  const std::string tLoc = ms();
   // items, weapons and other dynamic objects of the whole world
   {
     auto dyn = vfs.read("sysdyn_{9a103cc2-4190-4db3-9618-0419e5445aad}.lrentdat");
@@ -5473,9 +5499,12 @@ void World::init() {
   for(auto& o:g3::loadSectorObjects(data))
     addObject(tmp,o.mesh,o.m);
   horizon = std::move(tmp.instances);
-  if(onLog)
+  if(onLog) {
     onLog("world: " + std::to_string(cells.size()) + " cells, " + std::to_string(locObjects) + " objects of locations, " +
           std::to_string(horizon.size()) + " pieces of the horizon");
+    onLog("init times (ms from its beginning): items " + tItems + ", people " + tNpcs + ", dialogues " + tTalks +
+          ", locations " + tLoc + ", all " + ms());
+    }
   }
 
 bool World::locationCenter(const std::string& name, Float3& out) const {

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -34,6 +35,7 @@ class Pak {
   private:
     std::string           file;
     FILE*                 fd = nullptr;
+    mutable std::mutex    lock;      // one file read from several threads (the start reads in parallel)
     std::vector<PakEntry> files;
   };
 
