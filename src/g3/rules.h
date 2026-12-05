@@ -113,14 +113,42 @@ inline int combatMistake(int level, bool heroParty) {
 // (not above the mistake) apart. Picked (0x100063c0): with the chance of the mistake (of 55) the rest join at the
 // best score; then by lot, the best weighing 3, the last 1, the others 2. Returns gEAction (0: none of them).
 struct DuelChoice { bool reach = true, recovering = false, canParade = true; int lastMove = 0, mistake = 15; };
-template<class Rnd> int duelMove(const DuelChoice& c, Rnd&& rnd) {   // rnd(n): 0..n-1
-  static const int order[] = {52,2,1,3,16,51,54,55,53};
+// An attack among the gEActions (0x10004f50): 1..6, 9..11 and 14 (not the turns 7, 8, JumpAttack 12, RamAttack 13)
+inline bool isAttack(int a) { return (a>=1 && a<=6) || (a>=9 && a<=11) || a==14; }
+
+// Kept and picked (0x10006560, 0x100063c0): the moves scored over the mistake and at most 35 under the best, ordered,
+// at most `keep`; the rest (scored, not over the mistake) apart and joining at the best score with the chance of the
+// mistake (of 55); then by lot, the best weighing 3, the last 1, the others 2. Returns gEAction (0: none).
+template<class Score, class Rnd> int pickScored(const int* order, size_t n, Score&& score, int mistake, size_t keep, Rnd&& rnd) {
   struct E { int move, score; };
   std::vector<E> top, rest;
   int best = 0;
-  for(int a : order) {
-    if(a==16 && !c.canParade) continue;
-    const bool attack = a>=1 && a<=14;
+  for(size_t k=0; k<n; ++k) {
+    const int a = order[k];
+    const int s = score(a);
+    if(s<=0) continue;
+    if(top.empty() ? s>mistake : (s>=best-35 && s>mistake)) {
+      size_t i = 0;
+      while(i<top.size() && top[i].score>=s) ++i;
+      top.insert(top.begin()+long(i),{a,s});
+      if(i==0) { best = s; while(!top.empty() && top.back().score<best-35) top.pop_back(); }
+      }
+    else if(s<=mistake) rest.push_back({a,s});
+    }
+  if(top.size()>keep) top.resize(keep);
+  if(rnd(55)<mistake) for(auto& e : rest) top.push_back({e.move,best});
+  if(top.empty()) return 0;
+  std::vector<int> lot;
+  const int last = top.back().score;
+  for(auto& e : top) { const int w = e.score==best ? 3 : (e.score!=last ? 2 : 1); for(int k=0;k<w;++k) lot.push_back(e.move); }
+  return lot[size_t(rnd(int(lot.size())))];
+  }
+
+template<class Rnd> int duelMove(const DuelChoice& c, Rnd&& rnd) {   // rnd(n): 0..n-1
+  static const int order[] = {52,2,1,3,16,51,54,55,53};
+  auto score = [&](int a) {
+    if(a==16 && !c.canParade) return 0;
+    const bool attack = isAttack(a);
     int s = attack && (c.recovering || a==c.lastMove) ? -35 : 0;
     switch(a) {
       case 1: case 3: if(c.reach) s += 65; break;
@@ -130,22 +158,46 @@ template<class Rnd> int duelMove(const DuelChoice& c, Rnd&& rnd) {   // rnd(n): 
       case 53:        s += 45+c.mistake; break;
       default:        break;
       }
-    if(s<=0) continue;
-    if(top.empty() ? s>c.mistake : (s>=best-35 && s>c.mistake)) {
-      size_t i = 0;
-      while(i<top.size() && top[i].score>=s) ++i;
-      top.insert(top.begin()+long(i),{a,s});
-      if(i==0) { best = s; while(!top.empty() && top.back().score<best-35) top.pop_back(); }
+    return s;
+    };
+  return pickScored(order,sizeof(order)/sizeof(order[0]),score,c.mistake,12,rnd);
+  }
+
+// What one fighting face to face does on its own turn, its foe not attacking it (or out of the reach of his move):
+// the same scoring (0x100057d0, mode 2, free line of sight), by what the foe does (his gEAction):
+//  - stands, walks, turns (7, 8, 51..57, 59, 60): Attack, PowerAttack, QuickAttack +75; the turns and back +mistake;
+//  - parries (16..18, 31): the turns +45+mistake, the attacks +45+mistake (Pierce and Hack +75: they break the parade),
+//    forward +mistake - so it often goes round him instead of striking into his weapon;
+//  - reels lightly, aims, waits (20..23, 25, 40..42, 48..50): Attack and QuickAttack +70, others +45+mistake, the
+//    turns and back +mistake;
+//  - reels hard (24, 26..28, 34): Attack and PowerAttack +75, others +45+mistake, the turns and forward +mistake;
+//  - anything else (lying, sitting, getting up, his blow not reaching it, ...): the attacks +65, the turns and forward
+//    +mistake.
+// It does not reach him (its attack range - 25): forward 85, nothing else. An attack -35 while it still recovers
+// (CanHit(30)) or when it is the move it does. Kept at most 12, picked as above. Here it has Attack, PowerAttack,
+// QuickAttack, the turns (going round him), forward and back.
+enum class FoeDoes { Stands, Parries, ReelsLight, ReelsHard, Other };
+struct FreeChoice { FoeDoes foe = FoeDoes::Stands; bool reach = true, recovering = false; int lastMove = 0, mistake = 15; };
+template<class Rnd> int freeMove(const FreeChoice& c, Rnd&& rnd) {
+  // the order of the full set (0x100067c0): Fwd, the turns, Pierce, Power, Whirl, Hack, SimpleWhirl, Attack, Quick,
+  // Parade, JumpBack, Left, Right, Back (those it cannot do left out)
+  static const int order[] = {52,7,8,2,1,3,53};
+  if(!c.reach) return 52;
+  const int B = c.mistake;
+  auto score = [&](int a) {
+    const bool attack = isAttack(a);
+    int s = attack && (c.recovering || a==c.lastMove) ? -35 : 0;
+    const bool turn = a==7 || a==8;
+    switch(c.foe) {
+      case FoeDoes::Stands:     s += attack ? 75 : (turn || a==53) ? B : 0; break;
+      case FoeDoes::Parries:    s += attack || turn ? 45+B : a==52 ? B : 0; break;
+      case FoeDoes::ReelsLight: s += (a==1 || a==3) ? 70 : attack ? 45+B : (turn || a==53) ? B : 0; break;
+      case FoeDoes::ReelsHard:  s += (a==1 || a==2) ? 75 : attack ? 45+B : (turn || a==52) ? B : 0; break;
+      case FoeDoes::Other:      s += attack ? 65 : (turn || a==52) ? B : 0; break;
       }
-    else if(s<=c.mistake) rest.push_back({a,s});
-    }
-  if(top.size()>12) top.resize(12);
-  if(rnd(55)<c.mistake) for(auto& e : rest) top.push_back({e.move,best});
-  if(top.empty()) return 0;
-  std::vector<int> lot;
-  const int last = top.back().score;
-  for(auto& e : top) { const int w = e.score==best ? 3 : (e.score!=last ? 2 : 1); for(int k=0;k<w;++k) lot.push_back(e.move); }
-  return lot[size_t(rnd(int(lot.size())))];
+    return s;
+    };
+  return pickScored(order,sizeof(order)/sizeof(order[0]),score,c.mistake,12,rnd);
   }
 
 // ---- what a blow does to the one it lands on (Script_Game.dll OnHit, 0x1002b580; docs/walka.md "Trafienie").

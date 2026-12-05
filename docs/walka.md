@@ -157,6 +157,37 @@ Struktura walki 0x10118AF0 jest liczona od nowa przy każdym wyborze.
   - tuż po własnym ciosie: parada 38%;
   - poza zasięgiem własnego ciosu: parada 65%.
 
+### Wolny ruch: cel nie atakuje (punktacja 0x100057d0, tryb 2)
+
+Gdy cel nie atakuje albo postać jest poza zasięgiem jego ruchu, punkty zależą od tego, co cel robi (jego
+`gEAction`). B to szansa „błędu” (+0x3C). Ataki (0x10004f50) to akcje 1–6, 9–11 i 14; obroty (7, 8), `JumpAttack`
+i `RamAttack` atakami nie są. Atak dostaje −35, gdy `!CanHit(30)` albo gdy to bieżąca akcja.
+
+| Cel robi | Akcje celu | Punkty |
+|---|---|---|
+| stoi, idzie, obraca się | 7, 8, 51–57, 59, 60 | Attack, Power, Quick, Whirl, Pierce, Hack +75; inne ataki +65+B; obroty i `Back` +B |
+| paruje | 16–18, 31 | Pierce, Hack +75; inne ataki +45+B; obroty +45+B; `Fwd` +B |
+| lekko się zatacza, celuje, czeka | 20–23, 25, 40–42, 48–50 | Attack, Quick, SimpleWhirl, Whirl +70; inne ataki +45+B; obroty i `Back` +B |
+| mocno się zatacza | 24, 26–28, 34 | Attack, Power, Pierce, Hack +75; inne ataki +45+B; obroty i `Fwd` +B |
+| reszta (leży, siedzi, wstaje, jego cios nie sięga…) | | ataki +65; obroty +B (+55+B, gdy postać nie ma zwykłego ataku); `Fwd` +B |
+
+- Liczba zostawianych ruchów (+0x38): 12.
+- Bez wolnej linii wzroku: obroty, `Back`, `Left`, `Right` +55, reszta 0.
+- Gdy postać nie sięga celu (+0x43) i nie ma zagrożenia: tylko `Fwd` 85 (mag w trybie 1: `Back` 85).
+- W silniku: `g3::rules::freeMove` (w chwili, gdy NPC w zasięgu decyduje o ciosie przeciw bohaterowi). Wynik dla
+  normalnego poziomu trudności: przeciw stojącemu bohaterowi ciosy ~85%, obroty i krok w tył po ~4%; przeciw
+  parującemu obejście (obroty) ~37%, a tuż po własnym ciosie ~60%; przeciw zataczającemu się ciosy ~85%.
+- Dla gatunków 0, 1, 2, 4, 5, 8, 41, 50, 51 (0x1004fd00): gdy pełny zestaw nic nie wybierze – `Wait` (50).
+
+### Zestaw ataku (0x10006e60) i „spryt” (0x100071b0)
+
+- Ocenia Pierce, Power, Whirl, Hack, SimpleWhirl, Attack, Quick.
+- Losuje A spośród wszystkich ocenionych na plus (lista +0x00; wypełniana tylko bez `AIMode`) i B spośród
+  zostawionych (+0x0C).
+- `GetLevelMax` (zombie 85; łatwy −10, trudny +10; 0–100): los 0–99 mniejszy od tej liczby → B, inaczej A.
+  Z `AIMode=true` lista A jest pusta, więc postać atakuje z szansą `LevelMax`%, a inaczej wynik 0.
+  (Poprawka do wcześniejszego opisu: to nie „los < sprytu bierze najlepszy”.)
+
 ## Trafienie (`OnHit`, 0x1002b580) i ruch w animacjach
 
 **Ruch zapisany w nazwie animacji.** Animacje gry nie przesuwają korzenia szkieletu (miednica rusza się o kilkanaście centymetrów). To, jak daleko silnik niesie ciało w trakcie animacji, zapisane jest w liczbie na końcu nazwy pliku (`…_P<n>_<cm>[_L|_R|_U].xmot`):

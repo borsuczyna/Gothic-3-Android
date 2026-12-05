@@ -3911,6 +3911,48 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             placeNpc(n);
             }
           else {
+            // its own turn against the hero (Script_Game.dll SelectCombatMove, the scored set of the extended A.I.,
+            // g3::rules::freeMove): by what he does - he parries: as often round him (the turns) as into his weapon;
+            // he reels: at once after him; he stands: a blow. The turns go round him a while, nothing chosen waits.
+            if(n.foe==-1 && n.hostile && n.weapon && heroAnim) {
+              using g3::rules::FoeDoes;
+              const auto& ha = *heroAnim;
+              g3::rules::FreeChoice ch;
+              ch.foe = ha.attack!=0 ? FoeDoes::Other :
+                       heroParrying() ? FoeDoes::Parries :
+                       ha.react==1 ? (ha.reactMotion==ha.quick ? FoeDoes::ReelsLight : FoeDoes::ReelsHard) :
+                       ha.react!=0 ? FoeDoes::Other : FoeDoes::Stands;
+              ch.reach      = td<=startD-25.f;
+              ch.recovering = n.sinceStrike<0.6f;
+              ch.lastMove   = n.lastMove;
+              ch.mistake    = g3::rules::combatMistake(std::max(1,n.level),n.ally);
+              const int mv = g3::rules::freeMove(ch,[&](int k){ return std::min(k-1,int(rnd()*float(k))); });
+              if(onLog && debugFight)
+                onLog("own turn of " + n.e.name + ": " + std::to_string(mv) + " (the hero " +
+                      (ch.foe==FoeDoes::Parries ? "parries" : ch.foe==FoeDoes::ReelsLight ? "reels lightly" :
+                       ch.foe==FoeDoes::ReelsHard ? "reels" : ch.foe==FoeDoes::Other ? "is busy" : "stands") + ")");
+              if(mv==7 || mv==8) {
+                // ZS_Attack_TurnLeft/Right: round him for a while, then it chooses again
+                n.lastMove = mv;
+                n.fight = 7; n.cool = 0.5f+rnd()*0.5f;
+                n.strafeDir = mv==7 ? -1 : 1; n.strafeT = n.cool;
+                break;
+                }
+              if(mv==53 && td>1.f) {
+                // ZS_Attack_GoBack: a step back
+                n.lastMove = mv;
+                n.knockX = (n.pos.x-tp.x)/td*200.f; n.knockZ = (n.pos.z-tp.z)/td*200.f; n.knockT = 0.4f;
+                n.fight = 7; n.cool = 0.4f;
+                break;
+                }
+              if(mv==0) {
+                // ZS_Attack_Wait
+                n.fight = 7; n.cool = 0.25f+rnd()*0.25f;
+                break;
+                }
+              // 1, 2, 3: its blow; 52 (forward): the lunge of the blow carries it there
+              n.lastMove = mv==52 ? 1 : mv;
+              }
             n.fight = 2; n.fightT = 0;
             c.cur = -1;
             setMotion(mRaise>=0 ? mRaise : (mHit>=0 ? mHit : mStand));
