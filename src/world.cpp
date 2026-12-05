@@ -2342,7 +2342,7 @@ void World::planDay(Npc& n, float dt, bool near) {
     const Float3 goal = last ? n.target : n.route[n.routeAt];
     const float dx = goal.x-n.pos.x, dz = goal.z-n.pos.z, d = std::sqrt(dx*dx+dz*dz);
     if(!near || (last && d<25.f)) {
-      n.pos = n.target; n.yaw = n.yawTarget = n.targetYaw; n.walk = 2; n.turning = false;
+      n.pos = n.target; n.yaw = n.yawTarget = n.targetYaw; n.walk = 2; n.turning = false; n.dayStuckN = 0;
       placeNpc(n);
       return;
       }
@@ -2361,7 +2361,17 @@ void World::planDay(Npc& n, float dt, bool near) {
         if(onLog) onLog("day: " + n.e.name + " stuck near its place, put there");
         return;
         }
-      if(onLog) onLog("day: " + n.e.name + " stuck on the way at " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.z)));
+      // farther: a new way round (the old one led into it); stuck again and again: there at once
+      n.path.clear(); n.pathT = 0;
+      if(++n.dayStuckN>=3) {
+        if(onLog) onLog("day: " + n.e.name + " stuck three times on the way, put at its place");
+        n.dayStuckN = 0;
+        n.pos = n.target; n.yaw = n.yawTarget = n.targetYaw; n.walk = 2; n.turning = false;
+        placeNpc(n);
+        return;
+        }
+      if(onLog) onLog("day: " + n.e.name + " stuck on the way at " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.z)) +
+                      ", " + std::to_string(int(std::sqrt(tx*tx+tz*tz))) + " cm from its place, a new way");
       }
     float gy = 0;
     const float yMax = std::max(n.pos.y,goal.y)+120.f;      // up stairs: the height of the path ahead
@@ -2463,9 +2473,11 @@ bool World::stepNpc(Npc& n, float dx, float dz, float step) {
     if(!shut) {
       // nor under a floor at the height of the body (a platform of planks with no sides in the collision: the
       // chief of the orcs walked under it, into the ground of the hero)
-      const float nx2 = n.pos.x+dir.x*step, nz2 = n.pos.z+dir.z*step;
+      // nor onto a table or a crate: the ground a little ahead (the body has a front) higher than a step
+      const float ahead = step+30.f;
+      const float nx2 = n.pos.x+dir.x*ahead, nz2 = n.pos.z+dir.z*ahead;
       float gy = 0;
-      if(groundHeight(nx2,nz2,n.pos.y+170.f,gy) && gy-n.pos.y>75.f) shut = true;
+      if(groundHeight(nx2,nz2,n.pos.y+170.f,gy) && gy-n.pos.y>45.f) shut = true;
       }
     if(!shut) {
       // nor into another one (it goes round): only a step that brings it nearer to a body in its room
@@ -2507,6 +2519,17 @@ bool World::clearLine(const Float3& a, const Float3& b) const {
     Float3 nn;
     if(raycast(a+Float3{0,h,0},dir,len,t,&nn) && std::fabs(nn.y)<0.6f)
       return false;
+    }
+  // what the rays at the height of the body pass under or over: a table, a bench, a low crate (Diego walked into
+  // a table) - the ground along the line rising more than a step at once
+  const float yTop = std::max(a.y,b.y)+170.f;
+  float prev = a.y;
+  for(float s=40.f; s<len+1.f; s+=40.f) {
+    const float u = std::min(s,len);
+    float gy = 0;
+    if(!groundHeight(a.x+dir.x*u,a.z+dir.z*u,yTop,gy)) continue;
+    if(gy-prev>45.f) return false;
+    prev = gy;
     }
   return true;
   }
@@ -2560,7 +2583,7 @@ std::vector<Float3> World::findPath(const Float3& from, const Float3& to, int bu
         const int x = cx+dx, z = cz+dz;
         if(x<0 || z<0 || x>=nx || z>=nz) continue;
         const float y = groundOf(x,z);
-        if(std::isnan(y) || std::fabs(y-cy)>70.f) continue;
+        if(std::isnan(y) || std::fabs(y-cy)>55.f) continue;   // a table: no step (stairs: about 50 a cell)
         const Float3 a{x0+(float(cx)+0.5f)*cell,cy,z0+(float(cz)+0.5f)*cell};
         const Float3 b{x0+(float(x)+0.5f)*cell,y,z0+(float(z)+0.5f)*cell};
         const float step = (dx!=0 && dz!=0) ? cell*1.414f : cell;

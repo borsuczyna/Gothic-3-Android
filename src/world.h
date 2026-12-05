@@ -500,6 +500,7 @@ class World {
       bool                                  prevSet = false;
       float                                 moveSpd = 0;        // how fast it really moves (cm/s, smoothed)
       float                                 dayStuck = 0;       // walking its day without getting on
+      int                                   dayStuckN = 0;      // how often in a row
       size_t                                pathAt = 0;
       Float3                                pathGoal;
       float                                 pathT = 0;
