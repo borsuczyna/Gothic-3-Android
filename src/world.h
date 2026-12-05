@@ -465,7 +465,12 @@ class World {
       float                                 stuck = 0, lastTd = 0;   // running at the foe without getting nearer
       bool                                  militia = false;    // a man of Ardea: fights the raiders until they fall
       bool                                  raider = false;     // one of the orcs of the raid on Ardea
+      bool                                  defender = false;   // fights for his town whatever his alignment (Hamlar)
       bool                                  provoked = false;   // an orc of a town at peace struck by the hero
+      std::vector<Float3>                   path;               // the way it goes (findPath)
+      size_t                                pathAt = 0;
+      Float3                                pathGoal;
+      float                                 pathT = 0;
       int                                   battle = -1;        // an orc holding a town: the index of its battle
       std::string                           town;               // the town of a person (from its sector)
       int                                   alignment = -1;     // gEPoliticalAlignment of its template: 1 orc,
@@ -594,6 +599,13 @@ class World {
     // a step of a person along (dx,dz): not into a wall (the collision around the hero); turned up to 80 degrees
     // aside to slide along it; false when every way is shut
     bool                              stepNpc(Npc& n, float dx, float dz, float step);
+    // a way between two points over the ground around the hero (A* on a grid of 75 cm, walls from the collision,
+    // steps up to 70 cm), straightened; empty: none found (or no collision there)
+    std::vector<Float3>               findPath(const Float3& from, const Float3& to, int budget = 5000) const;
+    bool                              clearLine(const Float3& a, const Float3& b) const;
+    // a person goes towards goal along a found way (looked for again every 1.5 s or when the goal moved)
+    void                              moveTo(Npc& n, const Float3& goal, float step);
+    int                               pathsThisFrame = 0;
     int                               battleGoingOn(const Float3& p) const;   // the battle near p (-1 none)
     bool                              raidersLooked = false;
     void                              separateNpcs(const Float3& hero);

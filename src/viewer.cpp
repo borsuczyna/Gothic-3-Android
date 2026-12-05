@@ -2791,18 +2791,40 @@ void Viewer::storyUpdate() {
     }
   if(now<storyAt)
     return;
+  // after the battle the friends gather at the fire by Hamlar (the smith of Ardea) and speak there
+  Float3 gather{};
+  bool hasGather = false;
+  if(int h = world->npcByEntity("Hamlar"); h>=0) {
+    const Float3 hp = world->npcPos(size_t(h));
+    Float3 f; float fd = 0;
+    gather = world->nearestFire(hp,f,fd) && fd<2500.f ? f : hp;
+    hasGather = true;
+    }
+  if(hasGather && !talkState.known.count("G3A_Gathered")) {
+    talkState.known.insert("G3A_Gathered");
+    int k = 0;
+    for(const char* who : {"Gorn","Diego","Milten","Lester"}) {
+      const int i = world->npcByEntity(who);
+      if(i<0 || !world->npcAlive(size_t(i)) || world->followMode(size_t(i))!=0) continue;
+      const float a = 1.2f+float(k++)*0.9f;      // round the fire, 2.5 m off it
+      world->setFollow(size_t(i),4,gather+Float3{std::sin(a)*250.f,0,std::cos(a)*250.f});
+      }
+    }
+  const bool atGather = !hasGather ||
+    (gather.x-heroPos.x)*(gather.x-heroPos.x)+(gather.z-heroPos.z)*(gather.z-heroPos.z)<1500.f*1500.f;
   // the friends: one at a time comes to speak
   for(const char* who : {"Gorn","Diego","Milten","Lester"}) {
     const int i = world->npcByEntity(who);
     if(i<0 || !world->npcAlive(size_t(i))) continue;
     const int mode = world->followMode(size_t(i));
-    if(mode==3) continue;
+    if(mode==3 || mode==4) continue;
     talkState.place = world->cityAt(world->npcPos(size_t(i)));
     const bool has = D.important(who,talkState,items)!=nullptr;
     if(!has) {
       if(mode==2) world->setFollow(size_t(i),0);
       continue;
       }
+    if(mode==0 && !atGather) continue;      // they wait for him at the fire
     if(mode==0) world->setFollow(size_t(i),2);
     const Float3 p = world->npcPos(size_t(i));
     const float dx = p.x-heroPos.x, dz = p.z-heroPos.z;

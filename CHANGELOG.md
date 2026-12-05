@@ -15,6 +15,9 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 164: Szukanie drogi: postacie biegnące do wroga, idące za bohaterem albo prowadzące go omijają domy i płoty – droga szukana A* po siatce 75 cm wokół nich (ziemia z siatki świata, ściany z kolizji, stopnie do 70 cm), wyprostowana po liniach widoczności; odświeżana co 1,5 s albo gdy cel się przesunie, najwyżej dwie na klatkę. Bez przeszkody – prosto.
+- Fix 165: Rozmowa: postać, z którą bohater rozmawia, przestaje walczyć i biegać (Gorn zaczynał rozmowę i odbiegał do orków).
+- Fix 166: Po wyzwoleniu Ardei towarzysze idą do ogniska przy Hamlarze (najbliższy ogień od kowala, w kręgu 2,5 m) i tam czekają; podchodzą porozmawiać, gdy bohater zbliży się do ogniska na 15 m. Hamlar broni wioski razem z niewolnikami i rebeliantami (bez względu na przynależność z szablonu).
 - Fix 161: Bitwa o miasto zaczyna się jak w grze: cios w orka miasta sprawia tylko, że ten ork walczy z bohaterem (i powala go – wtedy wszystko wraca do spokoju); dopiero zabicie orka miasta (przez bohatera albo towarzysza) podnosi całe miasto.
 - Fix 162: Postacie nie przechodzą przez ściany: każdy krok (bieg do wroga, chodzenie po mieście, prowadzenie i podążanie za bohaterem) sprawdza kolizję świata na wysokości 50 i 110 cm; przy ścianie postać skręca do 80° i sunie wzdłuż niej, a gdy nie ma przejścia – stoi.
 - Fix 163: Towarzysz trzyma się swojego wroga, dopóki ten żyje – następny cel z listy dopiero po jego śmierci (wcześniej wszyscy rzucali się na nowy cel i wracali do poprzedniego); innego wybiera tylko po 4 s bez zbliżania się.

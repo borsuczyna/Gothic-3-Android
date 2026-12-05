@@ -9,7 +9,9 @@
 #include <cstring>
 #include <map>
 #include <cstdio>
+#include <queue>
 #include <regex>
+#include <unordered_map>
 
 #include "g3/assets.h"
 #include "g3/actor.h"
@@ -1612,6 +1614,7 @@ void World::loadNpcs() {
         // the people of Ardea (the smith Hamlar, the slaves...) defend their village against the raid too: the
         // original does it in its code (Script_Game.dll), here they are allies until the raiders are dead
         if(!n.ally && sector.find("ardea")!=std::string::npos) { n.militia = true; n.ally = true; }
+        n.defender = ln=="hamlar";      // the smith of Ardea fights the raid too, whatever his template says
         }
       // enemies: the creatures, but of the orcs only the raiders of Ardea at the beginning (the others are at peace)
       if(!e.kind.empty()) {
@@ -2053,7 +2056,7 @@ void World::armNpc(Npc& n) {
   n.alignment = g3::npcTemplateEnum(tdata,"PoliticalAlignment");
   // the revolution of a town (gEAttackReason_Revolution of the game): its slaves and rebels rise against the orcs;
   // the others of the town (orc friends, merchants, nomads...) stay out of it
-  if(n.militia && n.alignment>=0 && n.alignment!=3 && n.alignment!=8) { n.militia = false; n.ally = false; }
+  if(n.militia && !n.defender && n.alignment>=0 && n.alignment!=3 && n.alignment!=8) { n.militia = false; n.ally = false; }
   n.treasure = g3::npcTemplateTreasure(tdata);
   for(auto& ts:g3::npcTemplateTreasure(tdata)) {
     const std::string lts = g3::lowerName(ts);
@@ -2301,13 +2304,24 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
     const bool run = dist>600.f && personFight.run>=0;
     n.walk = run ? 3 : 1;
     const float step = std::min((run ? 400.f : 150.f)*dt,dist);
-    stepNpc(n,gx,gz,step);
+    moveTo(n,Float3{n.pos.x+gx,n.pos.y,n.pos.z+gz},step);
     ground();
     n.yawTarget = std::atan2(gx,gz);
     n.turning   = true;
     placeNpc(n);
     };
   n.phase = -1;                     // the plan of the day again afterwards
+  if(n.follow==4) {
+    // going to a place and staying there (the friends to the fire of Ardea after the battle)
+    const float gx = n.guideTo.x-n.pos.x, gz = n.guideTo.z-n.pos.z, dg = std::sqrt(gx*gx+gz*gz);
+    if(dg<120.f || !near) {
+      if(!near) n.pos = n.guideTo;   // far from the hero: it is there at once
+      stayHere(size_t(&n-npcs.data()));
+      return;
+      }
+    go(gx,gz,dg);
+    return;
+    }
   if(n.follow==3) {
     const float gx = n.guideTo.x-n.pos.x, gz = n.guideTo.z-n.pos.z, dg = std::sqrt(gx*gx+gz*gz);
     if(dg<1200.f)       { n.arrived = true; stand(); return; }
@@ -2364,6 +2378,137 @@ bool World::stepNpc(Npc& n, float dx, float dz, float step) {
     return true;
     }
   return false;
+  }
+
+bool World::clearLine(const Float3& a, const Float3& b) const {
+  const Float3 d = b-a;
+  const float len = std::sqrt(d.x*d.x+d.z*d.z);
+  if(len<1.f)
+    return true;
+  const Float3 dir{d.x/len,0,d.z/len};
+  for(float h:{60.f,110.f}) {
+    float t = 0;
+    Float3 nn;
+    if(raycast(a+Float3{0,h,0},dir,len,t,&nn) && std::fabs(nn.y)<0.6f)
+      return false;
+    }
+  return true;
+  }
+
+std::vector<Float3> World::findPath(const Float3& from, const Float3& to, int budget) const {
+  if(clearLine(from,to))
+    return {to};
+  constexpr float cell = 75.f;
+  const float x0 = std::min(from.x,to.x)-1500.f, z0 = std::min(from.z,to.z)-1500.f;
+  const int nx = std::min(200,int((std::fabs(from.x-to.x)+3000.f)/cell)+1);
+  const int nz = std::min(200,int((std::fabs(from.z-to.z)+3000.f)/cell)+1);
+  auto key = [&](int x, int z) { return z*nx+x; };
+  auto cellOf = [&](const Float3& p, int& x, int& z) {
+    x = std::clamp(int((p.x-x0)/cell),0,nx-1); z = std::clamp(int((p.z-z0)/cell),0,nz-1);
+    };
+  // the height of the ground in a cell (looked for once): NaN where there is none
+  std::unordered_map<int,float> height;
+  const float yTop = std::max(from.y,to.y)+250.f;
+  auto groundOf = [&](int x, int z) {
+    auto it = height.find(key(x,z));
+    if(it!=height.end()) return it->second;
+    float gy = 0;
+    const float cx = x0+(float(x)+0.5f)*cell, cz = z0+(float(z)+0.5f)*cell;
+    const float v = groundHeight(cx,cz,yTop,gy) ? gy : std::numeric_limits<float>::quiet_NaN();
+    height[key(x,z)] = v;
+    return v;
+    };
+  int sx, sz, gx, gz;
+  cellOf(from,sx,sz);
+  cellOf(to,gx,gz);
+  struct Node { float f; int k; bool operator<(const Node& o) const { return f>o.f; } };
+  std::priority_queue<Node> open;
+  std::unordered_map<int,float> cost;
+  std::unordered_map<int,int>   prev;
+  auto h = [&](int x, int z) { return std::hypot(float(x-gx),float(z-gz))*cell; };
+  height[key(sx,sz)] = from.y;
+  cost[key(sx,sz)] = 0;
+  open.push({h(sx,sz),key(sx,sz)});
+  int found = -1, best = key(sx,sz);
+  float bestH = h(sx,sz);
+  while(!open.empty() && budget-->0) {
+    const Node nd = open.top(); open.pop();
+    const int cx = nd.k%nx, cz = nd.k/nx;
+    if(cx==gx && cz==gz) { found = nd.k; break; }
+    const float cc = cost[nd.k];
+    if(nd.f-h(cx,cz)>cc+1.f) continue;     // an older entry
+    const float cy = groundOf(cx,cz);
+    for(int dz=-1; dz<=1; ++dz)
+      for(int dx=-1; dx<=1; ++dx) {
+        if(dx==0 && dz==0) continue;
+        const int x = cx+dx, z = cz+dz;
+        if(x<0 || z<0 || x>=nx || z>=nz) continue;
+        const float y = groundOf(x,z);
+        if(std::isnan(y) || std::fabs(y-cy)>70.f) continue;
+        const Float3 a{x0+(float(cx)+0.5f)*cell,cy,z0+(float(cz)+0.5f)*cell};
+        const Float3 b{x0+(float(x)+0.5f)*cell,y,z0+(float(z)+0.5f)*cell};
+        const float step = (dx!=0 && dz!=0) ? cell*1.414f : cell;
+        const int k = key(x,z);
+        auto it = cost.find(k);
+        if(it!=cost.end() && it->second<=cc+step) continue;
+        if(!clearLine(a,b)) continue;
+        cost[k] = cc+step;
+        prev[k] = nd.k;
+        const float hh = h(x,z);
+        if(hh<bestH) { bestH = hh; best = k; }
+        open.push({cc+step+hh,k});
+        }
+    }
+  if(found<0)
+    found = best;                 // not reached: as near as it gets
+  if(found==key(sx,sz))
+    return {};
+  std::vector<Float3> pts;
+  for(int k=found; ; ) {
+    const int x = k%nx, z = k/nx;
+    pts.push_back(Float3{x0+(float(x)+0.5f)*cell,height[k],z0+(float(z)+0.5f)*cell});
+    auto it = prev.find(k);
+    if(it==prev.end() || it->second==key(sx,sz)) break;
+    k = it->second;
+    }
+  std::reverse(pts.begin(),pts.end());
+  if(found==key(gx,gz)) pts.back() = to;
+  // straightened: from each point the farthest one seen
+  std::vector<Float3> out;
+  Float3 at = from;
+  size_t i = 0;
+  while(i<pts.size()) {
+    size_t j = pts.size()-1;
+    while(j>i && !clearLine(at,pts[j])) --j;
+    out.push_back(pts[j]);
+    at = pts[j];
+    i = j+1;
+    }
+  return out;
+  }
+
+void World::moveTo(Npc& n, const Float3& goal, float step) {
+  const float gdx = goal.x-n.pathGoal.x, gdz = goal.z-n.pathGoal.z;
+  const bool moved = gdx*gdx+gdz*gdz>200.f*200.f;
+  if((n.path.empty() || moved || n.pathT<=0) && pathsThisFrame<2) {
+    ++pathsThisFrame;
+    n.path = findPath(n.pos,goal);
+    n.pathAt = 0;
+    n.pathGoal = goal;
+    n.pathT = 1.5f;
+    }
+  Float3 w = goal;
+  while(n.pathAt<n.path.size()) {
+    w = n.path[n.pathAt];
+    const float dx = w.x-n.pos.x, dz = w.z-n.pos.z;
+    if(dx*dx+dz*dz>40.f*40.f || n.pathAt+1==n.path.size()) break;
+    ++n.pathAt;
+    }
+  if(n.path.empty()) w = goal;
+  const float dx = w.x-n.pos.x, dz = w.z-n.pos.z, d = std::sqrt(dx*dx+dz*dz);
+  if(d>1e-3f)
+    stepNpc(n,dx,dz,std::min(step,d));
+  n.yawTarget = std::atan2(dx,dz);
   }
 
 void World::startBattle(int b) {
@@ -2657,6 +2802,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   // those who may fight near the hero (enemies, allies): the targets are looked for among them
   // (while the raid on Ardea goes on, all who fight in it: the friends hunt the raiders over the whole village)
   // (the same for the battle of a town held by the orcs: its orcs, the friends, its risen people)
+  pathsThisFrame = 0;
+  for(auto& n:npcs) if(n.pathT>0) n.pathT -= dt;
   const bool ardeaRaid = !ardeaFreed() && !raiders.empty();
   const int  townBattle = battleGoingOn(hero);
   // the battle won: its last orc fell; the risen people go back to their day
@@ -2733,7 +2880,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     // fighting: an enemy near the hero runs at him and strikes; hit, it staggers; at no life left it falls
     const MotionSet* fs = c.person ? (n.ally && personFight.hit>=0 ? &personFight : nullptr) : setOf(c);
     // (an orc of a town at peace too: the hero may strike it, which starts the battle for the town)
-    if(fs && (n.hostile || n.ally || n.battle>=0) && dt>0) {
+    // the one the hero talks to: it stops fighting and running (Gorn ran off in the middle of his talk)
+    if(int(&n-npcs.data())==talkNpc && n.fight!=5 && n.fight!=6 && n.fight!=8 && n.fight!=0) {
+      n.fight = 0; n.foe = -2; c.cur = 0; c.t = 0;
+      }
+    if(fs && (n.hostile || n.ally || n.battle>=0) && dt>0 && int(&n-npcs.data())!=talkNpc) {
       const int self = int(&n-npcs.data());
       if(n.hpMax<=0) {
         if(!n.armed)
@@ -2868,7 +3019,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           if(td>150.f) {
             setMotion(mRun>=0 ? mRun : mStand);
             const float step = std::min(runSpeed*dt,td-140.f);
-            stepNpc(n,-tx,-tz,step);
+            moveTo(n,tp,step);
             float gy = 0;
             // up at most a step, down any drop (off a shed it does not float on)
             if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && gy-n.pos.y<120.f && n.pos.y-gy<2000.f) n.pos.y = gy;
