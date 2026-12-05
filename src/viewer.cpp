@@ -558,6 +558,14 @@ void Viewer::render() {
     // the fast-forward button: the whole game runs faster (movement, motions, the day; option "Przewijanie"),
     // sounds as they are
     const float    dt  = std::clamp(float(now-lastTick)/1000.f,0.f,0.1f)*(fastTime && screen==Screen::Game ? fastFactor() : 1.f);
+    // a frame held long in the menu or the game (not the loading screen, which loads on purpose): written down, a
+    // few of them, so that a stutter can be found in the log
+    if(lastTick!=0 && now-lastTick>150 && slowFrames<30 && world!=nullptr && world->onLog &&
+       (screen==Screen::Main || screen==Screen::Game || screen==Screen::Pause)) {
+      ++slowFrames;
+      world->onLog("slow frame: " + std::to_string(now-lastTick) + " ms (" + (screen==Screen::Main ? "menu" : (screen==Screen::Game ? "game" : "pause")) +
+                   ", " + std::to_string(int(clock)) + " s)");
+      }
     lastTick = now;
     if(screen==Screen::Game)
       tick(dt);
@@ -597,6 +605,8 @@ void Viewer::render() {
         ;
       if(world->pendingCells(loadAt)==0 && loadShown>=0.99f) {
         screen = loadAfter;
+        if(world->onLog)
+          world->onLog("loading screen: " + std::to_string(Application::tickCount()-loadBegan) + " ms, " + std::to_string(loadTotal) + " cells");
         if(ambience) {
           ambience->prepareMusic();     // decoded behind the last frame of the loading screen
           ambience->musicSoon();
@@ -2683,6 +2693,7 @@ void Viewer::paintEditor(Painter& p) {
   }
 
 void Viewer::startLoading(const Vec3& at, Screen after) {
+  loadBegan = Application::tickCount();
   loadAt    = Float3{at.x,at.y,at.z};
   loadAfter = after;
   loadTotal = world!=nullptr ? std::max<size_t>(1,world->pendingCells(loadAt)) : 1;
@@ -4127,14 +4138,9 @@ void Viewer::updateMusic() {
     try {
       auto data = world->readFile("myrtana_title_day_01.ogg");
       if(!data.empty()) {
-        if(!sound)
-          sound = std::make_unique<SoundDevice>();   // one device: the ambience and the videos use it too
-        MemReader rd(data.data(),data.size());
-        Sound snd(rd);
-        music = sound->load(snd);
-        music.setVolume(0.6f);
         if(world->onLog)
           world->onLog("music of the menu: " + std::to_string(data.size()/1024) + " KiB");
+        musicJob = decodeLater(std::move(data));     // on its thread: decoded here it held the first frame of the menu
         }
       }
     catch(const std::exception& e) {
@@ -4142,6 +4148,32 @@ void Viewer::updateMusic() {
         world->onLog(std::string("music: ") + e.what());
       }
     }
+  if(isReady(musicJob)) {
+    try {
+      if(auto snd = musicJob.get(); snd && !snd->isEmpty()) {
+        if(!sound)
+          sound = std::make_unique<SoundDevice>();   // one device: the ambience and the videos use it too
+        music = sound->load(*snd);
+        music.setVolume(0.6f);
+        }
+      }
+    catch(const std::exception& e) {
+      if(world->onLog)
+        world->onLog(std::string("music: ") + e.what());
+      }
+    }
+  // the music of death, once it is decoded
+  if(isReady(deathJob)) {
+    try {
+      if(auto snd = deathJob.get(); snd && !snd->isEmpty() && sound) {
+        deathMusic = sound->load(*snd);
+        deathMusic.play();
+        }
+      }
+    catch(const std::exception&) {}
+    }
+  if(isReady(jingleJob))
+    takeJingle();
   if(music.isEmpty())
     return;
   // play() starts the sound over: only when it should start (or the piece ended), not in every frame
@@ -4225,11 +4257,7 @@ void Viewer::playDeathMusic() {
   if(found.empty())
     return;
   try {
-    auto data = world->readFile(found);
-    MemReader rd(data.data(),data.size());
-    Sound snd(rd);
-    deathMusic = sound->load(snd);
-    deathMusic.play();
+    deathJob = decodeLater(world->readFile(found));     // plays once decoded (updateMusic): the fall goes on smoothly
     }
   catch(const std::exception&) {}
   }
@@ -4285,29 +4313,50 @@ void Viewer::preloadJingle(const std::string& file) {
   if(world==nullptr || jingleFile==file) return;
   jingleFile = file;
   jingleSnd.reset();
-  try {
-    auto data = world->readFile(file);
-    if(data.empty()) { if(world->onLog) world->onLog("music " + file + ": none"); return; }
+  std::vector<uint8_t> data;
+  try { data = world->readFile(file); }
+  catch(const std::exception& e) { if(world->onLog) world->onLog("music " + file + ": " + e.what()); return; }
+  if(data.empty()) { if(world->onLog) world->onLog("music " + file + ": none"); return; }
+  // decoded on its thread (it was decoded in the first frame of a new game in Ardea: the game stopped for a moment)
+  jingleJob = std::async(std::launch::async,[d = std::move(data)]() {
+    Decoded r;
+    try {
 #if defined(G3_HAVE_VORBIS)
-    float cut = 0;
-    auto wav = trimmedWav(data,cut);
-    if(!wav.empty()) {
-      MemReader rw(wav.data(),wav.size());
-      jingleSnd = std::make_unique<Sound>(rw);
-      if(world->onLog) world->onLog("music " + file + ": " + std::to_string(int(cut*10.f+0.5f)/10.f).substr(0,4) + " s of quiet at its beginning cut");
-      return;
-      }
+      auto wav = trimmedWav(d,r.cut);
+      if(!wav.empty()) {
+        MemReader rw(wav.data(),wav.size());
+        r.snd = std::make_unique<Sound>(rw);
+        return r;
+        }
 #endif
-    MemReader rd(data.data(),data.size());
-    jingleSnd = std::make_unique<Sound>(rd);
-    }
-  catch(const std::exception& e) { if(world->onLog) world->onLog("music " + file + ": " + e.what()); }
+      r.cut = -1;
+      MemReader rd(d.data(),d.size());
+      r.snd = std::make_unique<Sound>(rd);
+      }
+    catch(const std::exception& e) { r.err = e.what(); r.snd.reset(); }
+    return r;
+    });
+  }
+
+// the piece of the won town is decoded: kept for the moment it plays (the log written here, on the main thread)
+void Viewer::takeJingle() {
+  Decoded r;
+  try { r = jingleJob.get(); }
+  catch(const std::exception& e) { r.err = e.what(); }
+  jingleSnd = std::move(r.snd);
+  if(world==nullptr || !world->onLog) return;
+  if(!r.err.empty())
+    world->onLog("music " + jingleFile + ": " + r.err);
+  else if(r.cut>=0)
+    world->onLog("music " + jingleFile + ": " + std::to_string(int(r.cut*10.f+0.5f)/10.f).substr(0,4) + " s of quiet at its beginning cut");
   }
 
 void Viewer::playJingle(const std::string& file) {
   if(!sound || world==nullptr || settings.music==0)
     return;
   preloadJingle(file);
+  if(jingleJob.valid())
+    takeJingle();          // still decoding (it began only now): waited for this once
   if(!jingleSnd || jingleSnd->isEmpty())
     return;
   jingle = sound->load(*jingleSnd);

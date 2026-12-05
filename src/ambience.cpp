@@ -51,6 +51,15 @@ Ambience::Ambience(SoundDevice& dev, Read read, Find find, Log log)
               " night calls, " + std::to_string(n) + " steps");
   }
 
+std::future<std::unique_ptr<Sound>> decodeLater(std::vector<uint8_t> data) {
+  return std::async(std::launch::async,[d = std::move(data)]() -> std::unique_ptr<Sound> {
+    if(d.empty())
+      return nullptr;
+    MemReader rd(d.data(),d.size());
+    return std::make_unique<Sound>(rd);
+    });
+  }
+
 float Ambience::rnd() {
   seed = seed*1664525u+1013904223u;
   return float(seed>>8)/float(1u<<24);
@@ -84,6 +93,33 @@ const Sound* Ambience::sound(const std::string& file) {
   return r;
   }
 
+// the sound of a loop (the music, the backgrounds): decoded on a thread; null meanwhile (wait) or when missing
+const Sound* Ambience::soundLater(const std::string& file, bool& wait) {
+  wait = false;
+  if(auto it = cache.find(file); it!=cache.end())
+    return it->second.get();
+  auto job = decoding.find(file);
+  if(job==decoding.end()) {
+    std::vector<uint8_t> data;
+    try { data = read(file); }
+    catch(const std::exception& e) { if(log) log("sound " + file + ": " + e.what()); }
+    decoding[file] = decodeLater(std::move(data));
+    wait = true;
+    return nullptr;
+    }
+  if(!isReady(job->second)) {
+    wait = true;
+    return nullptr;
+    }
+  std::unique_ptr<Sound> s;
+  try { s = job->second.get(); }
+  catch(const std::exception& e) { if(log) log("sound " + file + ": " + e.what()); }
+  decoding.erase(job);
+  auto* r = s.get();
+  cache[file] = std::move(s);
+  return r;
+  }
+
 SoundEffect Ambience::make(const std::string& file) {
   auto* s = sound(file);
   if(s==nullptr || s->isEmpty())
@@ -92,6 +128,21 @@ SoundEffect Ambience::make(const std::string& file) {
   }
 
 void Ambience::updateLoop(Loop& l, float dt, const float at[3]) {
+  if(l.fx.isEmpty() && l.target>0.f) {
+    bool wait = false;
+    const Sound* s = soundLater(l.file,wait);
+    if(wait) {
+      l.vol = 0;           // still decoded on its thread: it fades in once it is ready
+      return;
+      }
+    if(s!=nullptr && !s->isEmpty())
+      l.fx = dev.load(*s);
+    if(l.fx.isEmpty()) {
+      l.target = 0;        // missing: not tried again and again (the cache keeps it as missing)
+      l.vol    = 0;
+      return;
+      }
+    }
   // fades in and out; loops by starting over when it ends
   l.vol += std::clamp(l.target-l.vol,-dt*0.4f,dt*0.4f);
   if(l.vol<=0.001f) {
@@ -101,14 +152,8 @@ void Ambience::updateLoop(Loop& l, float dt, const float at[3]) {
       }
     return;
     }
-  if(l.fx.isEmpty()) {
-    l.fx = make(l.file);
-    if(l.fx.isEmpty()) {
-      l.target = 0;      // missing: not tried again and again
-      l.vol    = 0;
-      return;
-      }
-    }
+  if(l.fx.isEmpty())
+    return;                // fading out a piece that was let go
   l.fx.setPosition(at[0],at[1],at[2]);
   l.fx.setVolume(l.vol);
   if(!l.playing || l.fx.isFinished()) {
@@ -150,6 +195,8 @@ void Ambience::fightPiece(const std::string& file) {
   musicFight.playing = false;
   musicFight.file    = want;
   if(log) log("music of fighting: " + want);
+  bool wait = false;
+  soundLater(want,wait);       // decoded ahead, ready when the fight begins
   }
 
 bool Ambience::hasMusic(const std::string& file) {
@@ -187,9 +234,12 @@ void Ambience::musicPlace(const std::string& place, const std::string& land) {
   }
 
 void Ambience::prepareMusic() {
-  for(Loop* l:{&musicDay,&musicNight})
-    if(l->fx.isEmpty())
-      l->fx = make(l->file);
+  // their decoding begins now (on its thread), the pieces are ready when the music of exploring begins
+  for(Loop* l:{&musicDay,&musicNight,&musicFight})
+    if(l->fx.isEmpty() && !l->file.empty()) {
+      bool wait = false;
+      soundLater(l->file,wait);
+      }
   }
 
 void Ambience::oneShot(const std::string& file, const float at[3], float volume, float maxDist) {

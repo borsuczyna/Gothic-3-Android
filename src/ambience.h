@@ -5,12 +5,21 @@
 #include <Tempest/SoundEffect>
 
 #include <algorithm>
+#include <chrono>
 #include <functional>
+#include <future>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+
+// A sound decoded on a thread of its own. A piece of music is a few MB of Ogg: decoded at once (the music of the
+// menu at its first frame, the pieces of the world when the loading screen ended, the town won) it held the frame
+// for a moment. The data is read before (the archives are read on the main thread only)
+std::future<std::unique_ptr<Tempest::Sound>> decodeLater(std::vector<uint8_t> data);
+template<class T>
+bool isReady(const std::future<T>& f) { return f.valid() && f.wait_for(std::chrono::seconds(0))==std::future_status::ready; }
 
 // The sounds of the world, all from the game's own files: the background of day and night (birds, insects,
 // wind), birds and night birds calling around, the music of exploring by day and by night, the steps of the
@@ -54,6 +63,7 @@ class Ambience {
       };
     Tempest::SoundEffect      make(const std::string& file);
     const Tempest::Sound*     sound(const std::string& file);
+    const Tempest::Sound*     soundLater(const std::string& file, bool& wait);
     void                      updateLoop(Loop& l, float dt, const float at[3]);
     void                      oneShot(const std::string& file, const float at[3], float volume, float maxDist);
     std::string               pick(const std::vector<std::string>& v);
@@ -64,6 +74,7 @@ class Ambience {
     Find                      find;
     Log                       log;
     std::unordered_map<std::string,std::unique_ptr<Tempest::Sound>> cache;
+    std::unordered_map<std::string,std::future<std::unique_ptr<Tempest::Sound>>> decoding;   // the loops being decoded
     std::vector<Tempest::SoundEffect> playing;
 
     Loop                      day, night, wind, musicDay, musicNight, crackle, musicFight;

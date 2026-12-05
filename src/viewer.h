@@ -82,6 +82,8 @@ class Viewer final : public Tempest::Window {
     float                    fps = 0, fpsTime = 0;
     int                      fpsFrames = 0;
     uint64_t                 lastFpsLog = 0;
+    int                      slowFrames = 0;      // frames held long, written down (the first 30)
+    uint64_t                 loadBegan  = 0;      // the loading screen began (ms)
     struct Light {
       Float3 sun, light;        // direction to the sun; to the light (the sun, or the moon at night)
       float  sunColor[3], ambient[3], horizon[3], zenith[3];
@@ -252,6 +254,10 @@ class Viewer final : public Tempest::Window {
     Tempest::SoundEffect     jingle;             // a piece once over the music (the won revolution)
     std::unique_ptr<Tempest::Sound> jingleSnd;   // decoded ahead (a whole piece takes a moment): plays at once
     std::string              jingleFile;
+    struct Decoded { std::unique_ptr<Tempest::Sound> snd; float cut = 0; std::string err; };
+    std::future<Decoded>     jingleJob;     // the piece of the won town decoded (and its quiet cut) on its thread
+    std::future<std::unique_ptr<Tempest::Sound>> musicJob, deathJob;   // the music of the menu, of death
+    void                     takeJingle();
     void                     preloadJingle(const std::string& file);
     void                     playJingle(const std::string& file);
     std::unique_ptr<Tempest::SoundDevice> sound;

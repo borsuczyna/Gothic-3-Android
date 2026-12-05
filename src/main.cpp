@@ -110,6 +110,14 @@ fs::path findData(int argc, char** argv, const fs::path& appDir) {
 
 int main(int argc, char** argv) {
   Application app;
+  // how long each step of the start takes (the log: what to make faster after "Graj")
+  const uint64_t t0 = Application::tickCount();
+  uint64_t tStep = t0;
+  auto took = [&](const char* what) {
+    const uint64_t now = Application::tickCount();
+    log("start: ",what," ",std::to_string(now-tStep)," ms (",std::to_string(now-t0)," ms from the start)");
+    tStep = now;
+    };
 #if defined(__ANDROID__)
   fs::path appDir = AndroidApi::externalDataPath();
 #else
@@ -131,6 +139,7 @@ int main(int argc, char** argv) {
   VulkanApi api;
   Device    device(api);
   log("GPU: ",device.properties().name);
+  took("Vulkan");
 
   g3::Vfs  vfs;
   fs::path data = findData(argc,argv,appDir);
@@ -180,7 +189,9 @@ int main(int argc, char** argv) {
       step = "reading the archives";
       vfs.addDataFolder(data.string(),{"Projects_compiled","_compiledMesh","_compiledMaterial","_compiledImage","Speedtrees","gui","Music","_compiledAnimation","Sound","Templates","Strings","Speech*","Infos*","Quests*"});
       log("archives: ",vfs.archives(),", files: ",vfs.files(),", voices (polish): ",vfs.find("_polish.ogg").size());
+      took("archives");
       world = std::make_unique<World>(device,vfs);
+      took("world (people, items, dialogues)");
       world->onLog = [](const std::string& s){ log(s); };
       if(!world->heroLog.empty())
         log(world->heroLog);
@@ -201,6 +212,7 @@ int main(int argc, char** argv) {
       }
       step = "loading the world";
       world->init();      // the cells load behind the loading screen (Viewer)
+      took("world init");
       }
     catch(const std::exception& e) {
       log("error: ",e.what());
@@ -221,6 +233,7 @@ int main(int argc, char** argv) {
       }
     viewer.setSettingsFile(settings.string());
   }
+  took("window");
   viewer.setDataDir(data.string());
   if(!userDir.empty())
     viewer.setSaveDir(userDir.string());
