@@ -4650,6 +4650,78 @@ void World::buildCollision(const Float3& p) {
   if(onLog)
     onLog("collision: " + std::to_string(col.tris.size()/3) + " triangles around " +
           std::to_string(int(p.x)) + "," + std::to_string(int(p.z)));
+  placementCheck(p);
+  }
+
+// Placement check (the log only): are the things around the hero where the game has them? For each item lying in
+// the world, each chest and each person in the middle of the collision square: the surface right under it. Lying
+// on something (within 40 cm): fine; nothing under it for more than 40 cm: floating; nothing under it at all but a
+// surface above: under the ground. The game itself sets nothing down when a world loads (the positions are those
+// of its editor), so a thing far from any surface points at a wrong reading of its matrix or of the collision.
+void World::placementCheck(const Float3& p) {
+  if(!onLog || !col.valid)
+    return;
+  if(!placementChecked.insert(cellKey(cellCentre(p.x),cellCentre(p.z))).second)
+    return;
+  const float half = kColHalf*0.8f;   // the edge of the square has no collision of the cells beyond it
+  auto inside = [&](const Float3& q) { return std::fabs(q.x-p.x)<half && std::fabs(q.z-p.z)<half; };
+  struct Group { int n = 0, ok = 0, floating = 0, under = 0, none = 0; std::string worst; float worstGap = 0; };
+  std::map<std::string,Group> groups;
+  auto check = [&](const std::string& group, const std::string& name, const Float3& q) {
+    auto& g = groups[group];
+    ++g.n;
+    float gy = 0;
+    std::string what;
+    float gap = 0;
+    if(groundHeight(q.x,q.z,q.y+40.f,gy)) {
+      gap = q.y-gy;
+      if(gap<=40.f) { ++g.ok; return; }
+      ++g.floating; what = "floating";
+      }
+    else if(groundHeight(q.x,q.z,q.y+100000.f,gy)) {
+      gap = gy-q.y; ++g.under; what = "under";
+      }
+    else { ++g.none; return; }
+    if(gap>g.worstGap) {
+      g.worstGap = gap;
+      g.worst = name + "@" + std::to_string(int(q.x)) + "," + std::to_string(int(q.y)) + "," + std::to_string(int(q.z)) +
+                " " + what + " " + std::to_string(int(gap)) + " cm";
+      }
+    };
+  for(auto& [k,c]:cells) {
+    if(!c.loaded)
+      continue;
+    for(auto& it:c.items) {
+      if(!inside(it.pos) || it.tmpl==nullptr) continue;
+      // the group from the name of the template: It_Plant_Heal_01 -> plant, It_Potion_Mana_01 -> potion
+      std::string ln = g3::lowerName(it.tmpl->name), grp = "item";
+      if(ln.starts_with("it_")) {
+        const auto e = ln.find('_',3);
+        grp = "item " + ln.substr(3,e==std::string::npos ? std::string::npos : e-3);
+        }
+      check(grp,it.tmpl->name,it.pos);
+      }
+    for(auto& o:c.locations) {
+      const Float3 q{o.m[12],o.m[13],o.m[14]};
+      if(o.mesh.empty() || !inside(q)) continue;
+      const std::string lm = g3::lowerName(o.mesh);
+      if(lm.find("chest")!=std::string::npos)
+        check("chest",o.mesh,q);
+      }
+    }
+  for(auto& n:npcs) {
+    if(n.off || !inside(n.pos)) continue;
+    check(n.e.kind.empty() ? std::string("person") : n.e.kind,n.e.name,n.pos);
+    }
+  std::string l = "placement around " + std::to_string(int(p.x)) + "," + std::to_string(int(p.z)) + " (ok/floating/under/no surface):";
+  for(auto& [name,g]:groups) {
+    l += " " + name + " " + std::to_string(g.n) + " " + std::to_string(g.ok) + "/" + std::to_string(g.floating) + "/" +
+         std::to_string(g.under) + "/" + std::to_string(g.none);
+    }
+  onLog(l);
+  for(auto& [name,g]:groups)
+    if(!g.worst.empty())
+      onLog("placement around " + std::to_string(int(p.x)) + "," + std::to_string(int(p.z)) + ": worst " + name + ": " + g.worst);
   }
 
 bool World::raycast(const Float3& o, const Float3& d, float maxT, float& tOut, Float3* normal, uint8_t* surface) const {

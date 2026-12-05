@@ -690,6 +690,9 @@ class World {
     static constexpr float    kColHalf   = 3500.f;    // half size of the square around the hero
     static constexpr float    kColBucket = 100.f;
     void                      buildCollision(const Float3& p);
+    // the log: how the items, chests and people around p stand on the collision (once per cell of p)
+    void                      placementCheck(const Float3& p);
+    std::unordered_set<int64_t> placementChecked;
     struct Cell;
     void                      addObject(Cell& cell, const std::string& mesh, const float* m, float maxDist = 0);
     void                      loadCell(int64_t key, Cell& cell);
