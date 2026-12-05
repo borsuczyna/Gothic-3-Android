@@ -1850,9 +1850,14 @@ void World::loadNpcs() {
   personFight.hit2   = personFight.hit;
   personFight.stumble[0] = day("hero_stand_none_1h_p0_stumblel_hit_n_fwd_");
   personFight.stumble[1] = day("hero_stand_none_1h_p0_stumbler_hit_n_fwd_");
-  personFight.die    = day("hero_stand_none_none_p0_lieknockdown_begin_n_fwd_");
-  personFight.dead   = day("hero_lieknockdown_none_none_p0_ambient_loop_n_fwd_");
-  personFight.getUp  = day("hero_lieknockdown_none_none_p0_stand_begin_n_fwd_");
+  // down from the stance with the weapon (Hero_Stand_None_1H_P0_LieKnockDown_Begin), lying with it, up again;
+  // the unarmed ones of the game only where those are missing
+  personFight.die    = day("hero_stand_none_1h_p0_lieknockdown_begin_n_fwd_");
+  if(personFight.die<0) personFight.die = day("hero_stand_none_none_p0_lieknockdown_begin_n_fwd_");
+  personFight.dead   = day("hero_lieknockdown_none_1h_p0_ambient_loop_n_fwd_");
+  if(personFight.dead<0) personFight.dead = day("hero_lieknockdown_none_none_p0_ambient_loop_n_fwd_");
+  personFight.getUp  = day("hero_lieknockdown_none_1h_p0_stand_begin_n_fwd_");
+  if(personFight.getUp<0) personFight.getUp = day("hero_lieknockdown_none_none_p0_stand_begin_n_fwd_");
   // stepping aside with the weapon ready (as the hero walks left and right with it)
   personFight.strafe[0] = day("hero_stand_none_1h_p0_move_walk_n_left_");
   personFight.strafe[1] = day("hero_stand_none_1h_p0_move_walk_n_right_");
@@ -3192,7 +3197,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       }
     // fighting: an enemy near the hero runs at him and strikes; hit, it staggers; at no life left it falls
     if(n.ally && !n.armed) armNpc(n);      // the friends carry their weapon on the back from the start
-    const MotionSet* fs = c.person ? (n.ally && personFight.hit>=0 ? &personFight : nullptr) : setOf(c);
+    // (the people of a town after its battle too: those lying get up with the motions of fighting)
+    const bool downPerson = c.person && (n.fight==5 || n.fight==6 || n.fight==8);   // lying or getting up
+    const MotionSet* fs = c.person ? ((n.ally || n.militia || downPerson) && personFight.hit>=0 ? &personFight : nullptr) : setOf(c);
     // (an orc of a town at peace too: the hero may strike it, which starts the battle for the town)
     // the one the hero talks to: it stops fighting and running (Gorn ran off in the middle of his talk)
     if(int(&n-npcs.data())==talkNpc && n.fight!=5 && n.fight!=6 && n.fight!=8 && n.fight!=0) {
@@ -3200,7 +3207,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       }
     // (nor does it walk on the spot: its walk stopped where the talk began)
     if(int(&n-npcs.data())==talkNpc && (n.walk==1 || n.walk==3)) { n.walk = 2; n.action = 0; n.path.clear(); }
-    if(fs && (n.hostile || n.ally || n.battle>=0) && dt>0 && int(&n-npcs.data())!=talkNpc) {
+    if(fs && (n.hostile || n.ally || n.battle>=0 || (n.militia && n.fight!=0) || downPerson) && dt>0 && int(&n-npcs.data())!=talkNpc) {
       const int self = int(&n-npcs.data());
       if(n.hpMax<=0) {
         if(!n.armed)
@@ -3659,7 +3666,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           if(fs->dead>=0) setMotion(fs->dead);
           else if(fs->die>=0) { c.cur = fs->die; c.t = mdur(fs->die); }
           // an ally is only beaten: it gets up again after a while
-          if(n.ally && n.fightT>12.f) { n.fight = 8; n.fightT = 0; c.cur = -1; setMotion(fs->getUp>=0 ? fs->getUp : 0); }
+          // (a man of a town beaten in its battle too: only enemies stay down)
+          if((n.ally || n.militia || (c.person && !n.hostile)) && n.fightT>12.f) { n.fight = 8; n.fightT = 0; c.cur = -1; setMotion(fs->getUp>=0 ? fs->getUp : 0); }
           break;
         case 8:
           if(c.t>=mdur(c.cur)) { n.fight = 0; n.hp = n.hpMax*0.5f; n.foe = -2; setMotion(0); }
@@ -3718,7 +3726,17 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       c.cur = 0;
       c.t   = 0;
       }
-    c.skeleton.pose(c.bound[size_t(c.cur)],std::min(c.t,motions[size_t(c.cur)]->duration),nullptr,0,0,c.mats);
+    // a new motion: the last pose of the one before fades into it (falling, being struck, the stance after a blow)
+    if(c.cur!=c.shown) {
+      if(c.shown>=0 && size_t(c.shown)<c.bound.size()) { c.prev = c.shown; c.tPrev = c.tShown; c.fade = 0; }
+      c.shown = c.cur;
+      }
+    c.tShown = std::min(c.t,motions[size_t(c.cur)]->duration);
+    c.fade   = std::min(1.f,c.fade+dt/0.2f);
+    if(c.prev>=0 && c.fade<1.f && size_t(c.prev)<c.bound.size())
+      c.skeleton.pose(c.bound[size_t(c.cur)],c.tShown,&c.bound[size_t(c.prev)],c.tPrev,1.f-c.fade,c.mats);
+    else
+      c.skeleton.pose(c.bound[size_t(c.cur)],c.tShown,nullptr,0,0,c.mats);
     if(c.speaking) {
       // the mouth: the poses of the line one after another (frames of the lip motion, 25 a second), blended
       c.lipT += dt;

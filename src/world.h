@@ -438,6 +438,9 @@ class World {
       std::vector<g3::Skeleton::Bound>      bound;      // the motions of the people, bound to this skeleton
       int                                   cur = 0;
       float                                 t = 0, wait = 6;
+      // the motion before, faded out over a fifth of a second (no jump from one pose to the next)
+      int                                   shown = -1, prev = -1;
+      float                                 tShown = 0, tPrev = 0, fade = 1;
       int                                   drawFrame = -1;
       uint32_t                              rng = 1;
       // talking: the poses of the mouth (<animated head>_LipSync.xmot) and the movement of the line
