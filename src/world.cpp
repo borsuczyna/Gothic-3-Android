@@ -2083,6 +2083,10 @@ void World::loadNpcs() {
           }
         continue;
         }
+      // items of the world (It_GoldRing in SysDyn) are no people: read as one, strings of its neighbours gave it a
+      // body and a head (a man standing in Gotha)
+      if(g3::lowerName(e.name).starts_with("it_"))
+        continue;
       // kept out of the world (templates, the dead of other chapters): far below or outside
       if(e.m[13]<-30000.f || e.m[13]>60000.f || std::fabs(e.m[12])>400000.f || std::fabs(e.m[14])>400000.f)
         continue;
