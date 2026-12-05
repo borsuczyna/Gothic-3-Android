@@ -3727,6 +3727,11 @@ void Viewer::updateSounds(float dt) {
   ambience->fighting(world!=nullptr && world->fightingNow());
   const bool worldOn = screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Inventory ||
                        screen==Screen::Loot || (started && screen==Screen::Pause);
+  // the music of the place: looked at now and then (a town, else the land)
+  if(world!=nullptr && worldOn && (musicPlaceT -= dt)<=0) {
+    musicPlaceT = 3.f;
+    ambience->musicPlace(world->cityAt(heroPos),world->regionAt(heroPos));
+    }
   ambience->update(dt,hour,lis,fw,worldOn,settings.music!=0);
   // the steps of the hero, on what he walks on
   const uint32_t s = world->heroSteps();

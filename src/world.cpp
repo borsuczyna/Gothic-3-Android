@@ -2247,6 +2247,23 @@ void World::resolvePlaces(const std::string& city) {
           " found, " + std::to_string(placed) + " given to " + std::to_string(who.size()) + " people");
   }
 
+std::string World::regionAt(const Float3& p) const {
+  float bd = 40000.f*40000.f;
+  const Npc* best = nullptr;
+  for(auto& n:npcs) {
+    const float dx = n.pos.x-p.x, dz = n.pos.z-p.z, d = dx*dx+dz*dz;
+    if(d<bd && !n.sector.empty()) { bd = d; best = &n; }
+    }
+  if(best==nullptr)
+    return {};
+  // g3_<land>_01_<place>_npc_01
+  const std::string sc = g3::lowerName(best->sector);
+  const auto a = sc.find('_'), b = sc.find("_01");
+  if(a==std::string::npos || b==std::string::npos || b<=a+1)
+    return {};
+  return sc.substr(a+1,b-a-1);
+  }
+
 std::string World::cityAt(const Float3& p) const {
   std::string best;
   float bd = 6000.f*6000.f;

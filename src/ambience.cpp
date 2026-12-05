@@ -151,6 +151,40 @@ void Ambience::fightPiece(const std::string& file) {
   if(log) log("music of fighting: " + want);
   }
 
+bool Ambience::hasMusic(const std::string& file) {
+  for(auto& f:find(file.substr(0,file.size()-4)))
+    if(f==file)
+      return true;
+  return false;
+  }
+
+void Ambience::musicPlace(const std::string& place, const std::string& land) {
+  const std::string key = place + "/" + land;
+  if(key==placeNow)
+    return;
+  const bool first = placeNow.empty();
+  placeNow = key;
+  // the land: Nordmar has its own low and high pieces (northmarlow: the valleys)
+  const std::string l = land=="nordmar" ? "northmarlow" : land;
+  auto piece = [&](const char* time) {
+    for(const std::string& w : {place, l, std::string("myrtana")}) {
+      if(w.empty()) continue;
+      const std::string f = w + "_explore_" + time + "_01.ogg";
+      if(hasMusic(f)) return f;
+      if(std::string(time)=="night" && w==place) {        // a town without its night piece: its day one
+        const std::string fd = w + "_explore_day_01.ogg";
+        if(hasMusic(fd)) return fd;
+        }
+      }
+    return std::string(time)=="day" ? std::string("myrtana_explore_day_01.ogg") : std::string("myrtana_explore_night_01.ogg");
+    };
+  nextDay   = piece("day");
+  nextNight = piece("night");
+  if(log) log("music of the place " + key + ": " + nextDay + " / " + nextNight);
+  if(!first && (nextDay!=musicDay.file || nextNight!=musicNight.file))
+    musicPause = std::min(musicPause,4.f);
+  }
+
 void Ambience::prepareMusic() {
   for(Loop* l:{&musicDay,&musicNight})
     if(l->fx.isEmpty())
@@ -189,6 +223,15 @@ void Ambience::update(float dt, float hour, const float lis[3], const float fwd[
       musicPause = std::min(musicPause,1.5f);
     offTime = 0;
     }
+  // the pieces of a new place: in when the old ones are silent (a piece playing ends first, fading out)
+  for(auto [l,nf] : {std::pair<Loop*,std::string*>{&musicDay,&nextDay},{&musicNight,&nextNight}}) {
+    if(nf->empty() || *nf==l->file) continue;
+    if(l->playing && l->vol>0.01f) continue;
+    if(l->playing) l->fx.pause();
+    l->fx      = SoundEffect();
+    l->playing = false;
+    l->file    = *nf;
+    }
   bool musicOn = false;
   if(on && music) {
     Loop& cur = d>0.5f ? musicDay : musicNight;
@@ -214,6 +257,8 @@ void Ambience::update(float dt, float hour, const float lis[3], const float fwd[
     }
   musicDay.target   = musicOn && d>0.5f  ? 0.35f : 0.f;
   musicNight.target = musicOn && d<=0.5f ? 0.35f : 0.f;
+  if(!nextDay.empty()   && nextDay!=musicDay.file)     musicDay.target = 0;     // out first, then the new piece
+  if(!nextNight.empty() && nextNight!=musicNight.file) musicNight.target = 0;
   musicFight.target = fightMusic ? 0.45f : 0.f;
   for(Loop* l:{&day,&night,&wind,&musicDay,&musicNight,&musicFight})
     updateLoop(*l,dt,lis);

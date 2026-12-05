@@ -127,6 +127,8 @@ class World {
     void           heroSpeak(std::vector<std::pair<float,int>> keys);
     // the city a point is in (ardea, geldern, braga...): the nearest middle of its people, up to 60 m; else empty
     std::string    cityAt(const Float3& p) const;
+    // the land a point is in (myrtana, varant, nordmar): the sector of the nearest person or creature, up to 400 m
+    std::string    regionAt(const Float3& p) const;
     // the story (Ardea): all orcs of the beginning dead; the persons by entity; following, leading, staying
     bool           ardeaFreed();
     bool           raidGoesOn() { return !ardeaFreed() && !raiders.empty(); }

@@ -31,6 +31,9 @@ class Ambience {
     void fire(bool has, const float at[3], float distance);
     // the music of exploring begins soon (back from the loading screen); prepare: decode its pieces now
     void musicSoon() { musicPause = std::min(musicPause,1.5f); }
+    // the place of the hero (a town: braga, silden, vengard...; the land: myrtana, varant, nordmar): its pieces of
+    // exploring, if the game has them (<place>_explore_day_01), else those of the land; a new place: soon
+    void musicPlace(const std::string& place, const std::string& land);
     void prepareMusic();
     // a fight goes on: the music of fighting (a piece of the game named for it) instead of that of exploring
     void fighting(bool on);
@@ -64,7 +67,9 @@ class Ambience {
     Loop                      day, night, wind, musicDay, musicNight, crackle, musicFight;
     bool                      fightOn = false, fightLooked = false;
     std::string               fightUsual;         // the usual piece of fighting (fightPiece("") goes back to it)
-    float                     fightLeft = 0;      // the music of fighting goes on a while after the last blow
+    float                     fightLeft = 0;
+    std::string               placeNow, nextDay, nextNight;   // the pieces of the place, put in between pieces
+    bool                      hasMusic(const std::string& file);      // the music of fighting goes on a while after the last blow
     float                     silenceT = 0;
     float                     firePos[3] = {0,0,0};
     std::vector<std::string>  birds, nightBirds;
