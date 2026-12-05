@@ -438,6 +438,7 @@ class World {
       bool                                  speaking = false;
       float                                 talkLeft = 0;   // seconds of its line left: gestures meanwhile
       int                                   handSlot = -1;  // Slot_RightHand_Weapon
+      int                                   backSlot = -1;  // the weapon put away: the slot on the back of the hero
       // its motions: those of the people (npcMotions) or of its kind of creature
       const std::vector<std::unique_ptr<g3::Motion>>* motions = nullptr;
       size_t                                idleEnd = 0;
@@ -463,6 +464,7 @@ class World {
       int                                   fight = 0;
       bool                                  down() const { return fight==5 || fight==6; }
       bool                                  fighting() const { return (fight>=1 && fight<=4) || fight==7 || fight==9; }
+      bool                                  weaponInHand() const { return fighting() || hostile || !e.kind.empty(); }
       int                                   parries = 0;        // the blows of the hero it parried one after another
       float                                 parryT = 0;         // since the last of them
       float                                 staggerCool = 0;    // reeled lately: blows do not stagger it now
@@ -639,7 +641,8 @@ class World {
     const MotionSet*                  motionsOf(const std::string& kind);
     std::map<std::string,std::pair<Float3,int>> cityCentres;   // the middle of the people of each city (ardea)
     bool                              freed = false;
-    std::vector<int>                  attackers;            // how many fight each one (this frame); [npcs]: hero
+    std::vector<int>                  attackers;
+    std::string                       backSlotName = "Slot_MeleeBackRight";   // the one the hero uses            // how many fight each one (this frame); [npcs]: hero
     float                             fightLogT = 0;
   public:
     bool                              debugFight = false;   // the test mode: the fighters written to the log

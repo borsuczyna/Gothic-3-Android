@@ -636,6 +636,7 @@ void World::loadHeroMotions() {
       const float d = nearest(a.drawBegin,slot,t);
       if(d<best) { best = d; a.backSlot = slot; a.swapDraw = t; }
       }
+    if(a.backSlot>=0) backSlotName = a.skeleton.nodeName(a.backSlot);
     float t = 0;
     nearest(a.drawEnd,a.backSlot,t);
     a.swapHolster = t;
@@ -2070,6 +2071,7 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
     return nullptr;
     }
   ch->skeleton.finish();
+  ch->backSlot = ch->skeleton.find(backSlotName);
   ch->handSlot = ch->skeleton.find("Slot_RightHand_Weapon");
   if(ch->handSlot<0)
     for(int i=0; size_t(i)<ch->skeleton.size() && ch->handSlot<0; ++i) {
@@ -3114,6 +3116,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       n.prevPos = n.pos; n.prevSet = true;
       }
     // fighting: an enemy near the hero runs at him and strikes; hit, it staggers; at no life left it falls
+    if(n.ally && !n.armed) armNpc(n);      // the friends carry their weapon on the back from the start
     const MotionSet* fs = c.person ? (n.ally && personFight.hit>=0 ? &personFight : nullptr) : setOf(c);
     // (an orc of a town at peace too: the hero may strike it, which starts the battle for the town)
     // the one the hero talks to: it stops fighting and running (Gorn ran off in the middle of his talk)
@@ -3623,8 +3626,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         }
       }
     g3::skin(c.bind,c.influences,c.mats,c.out);
-    if(n.weapon && c.handSlot>=0) {
-      const g3::Affine g = c.skeleton.global(c.mats,c.handSlot);
+    // the weapon: in the hand while fighting, else on the back (the friends of the hero walk with it there)
+    const int wslot = n.weaponInHand() ? c.handSlot : c.backSlot;
+    if(n.weapon && wslot>=0) {
+      const g3::Affine g = c.skeleton.global(c.mats,wslot);
       Mat4 m;
       for(int r=0; r<3; ++r)
         for(int k=0; k<3; ++k)
@@ -4693,7 +4698,7 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
       in.center = n.model.transformPoint(in.mesh->center);
       in.radius = in.mesh->radius;
       one(in);
-      if(n.weapon && n.ch->handSlot>=0 && (n.fighting() || n.hostile || !n.e.kind.empty())) {
+      if(n.weapon && (n.weaponInHand() ? n.ch->handSlot : n.ch->backSlot)>=0) {
         Instance w;
         w.mesh = n.weapon; w.model = n.weaponLocal*n.model;
         w.center = w.model.transformPoint(n.weapon->center); w.radius = n.weapon->radius;
@@ -4791,7 +4796,7 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
           in.center = n.model.transformPoint(in.mesh->center);
           in.radius = in.mesh->radius;
           people.push_back(in);
-          if(n.weapon && n.ch->handSlot>=0 && (n.fighting() || n.hostile || !n.e.kind.empty())) {
+          if(n.weapon && (n.weaponInHand() ? n.ch->handSlot : n.ch->backSlot)>=0) {
             Instance w;
             w.mesh = n.weapon; w.model = n.weaponLocal*n.model;
             w.center = w.model.transformPoint(n.weapon->center); w.radius = n.weapon->radius;

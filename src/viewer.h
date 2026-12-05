@@ -119,6 +119,7 @@ class Viewer final : public Tempest::Window {
     float                    quickSlot() const;    // size of a slot (pixels)
     Tempest::Point           quickOrigin() const;  // top left of the bar
     void                     useQuick(int i);
+    bool                     useItem(size_t at);   // eat, drink (Alchemy: its ModAttrib); one less in the bag
     // saved games: 5 slots in <app folder>/saves/slot<N>.sav (text)
     static constexpr int     kSlots = 5;
     std::string              slotFile(int i) const;

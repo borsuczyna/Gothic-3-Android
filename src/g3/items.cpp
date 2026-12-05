@@ -12,6 +12,7 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
     return false;
   bool item = false;
   int  modTag = -1;
+  bool modOpen = false;
   out = ItemTemplate{};
   out.guids = templateGuids(d,14,std::min<size_t>(end,1200));
   scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
@@ -41,12 +42,19 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         auto tag = S[id];
         std::transform(tag.begin(),tag.end(),tag.begin(),[](unsigned char c){ return char(std::toupper(c)); });
         modTag = tag=="PROT_BLADE" ? 0 : tag=="PROT_IMPACT" ? 1 : tag=="PROT_MISSILE" ? 2 : -1;
+        if(!tag.empty()) out.mods.push_back({tag,0,0});
+        modOpen = !tag.empty();
+        }
+      else if(pr.name.size()==12 && pr.name.starts_with("ModAttrib") && pr.name.ends_with("Op") && pr.size==6) {
+        if(modOpen && !out.mods.empty()) out.mods.back().op = int(pr.enumValue());
         }
       else if(pr.name.size()==15 && pr.name.starts_with("ModAttrib") && pr.name.ends_with("Value") && pr.size==4) {
         int32_t v = 0;
         std::memcpy(&v,pr.data,4);
         if(modTag>=0 && v>0) { out.prot[modTag] = v; out.armor = true; }
+        if(modOpen && !out.mods.empty()) out.mods.back().value = v;
         modTag = -1;
+        modOpen = false;
         }
       else if(pr.name=="Robe" && pr.size==1)
         out.robe = pr.data[0]!=0;

@@ -1360,6 +1360,11 @@ void Viewer::menuAction(int a) {
         equipWeapon(weapon==n ? std::string() : n);
         }
       }
+    else if(a==1313) {
+      // eat, drink: one less; the entry gone when the last one
+      if(invSel>=0 && size_t(invSel)<inventory.size() && useItem(size_t(invSel)) && size_t(invSel)>=inventory.size())
+        invSel = -1;
+      }
     else if(a==1312) {
       if(invSel>=0 && size_t(invSel)<inventory.size()) {
         const auto& n = inventory[size_t(invSel)].tmpl.name;
@@ -1994,6 +1999,8 @@ void Viewer::paintInventory(Painter& p) {
       button(vx+147,vy+358,140,weapon==e.tmpl.name ? "Zdejmij" : "Załóż",1311);
     else if(e.tmpl.armor)
       button(vx+147,vy+358,140,armour==e.tmpl.name ? "Zdejmij" : "Załóż",1312);
+    else if(e.tmpl.category==4 && !e.tmpl.mods.empty())
+      button(vx+147,vy+358,140,"Użyj",1313);
     }
 
   }   // the inventory page
@@ -2326,12 +2333,66 @@ int Viewer::heroProtection(int type) const {
   return 0;
   }
 
+// Eating, drinking (gEItemCategory_Alchemy: food, potions, plants): the ModAttrib of the item on the life (HP),
+// stamina (SP) and mana (MP) of the hero - an apple HP +5 % of the most, fried meat +20 %, booze SP +50 %, the potion
+// of life HPMax +4 for good. The operations as EAttribModOperation of Game.dll.
+bool Viewer::useItem(size_t at) {
+  if(at>=inventory.size() || downMode!=0)
+    return false;
+  auto& e = inventory[at];
+  if(e.tmpl.category!=4 || e.tmpl.mods.empty())
+    return false;
+  std::string what;
+  for(auto& m:e.tmpl.mods) {
+    float *val = nullptr, *max = nullptr;
+    const char* name = nullptr;
+    if(m.tag=="HP")      { val = &stats.hp;   max = &stats.hpMax;   name = "ATTRIB_HP"; }
+    else if(m.tag=="SP") { val = &stats.sta;  max = &stats.staMax;  name = "ATTRIB_SP"; }
+    else if(m.tag=="MP") { val = &stats.mana; max = &stats.manaMax; name = "ATTRIB_MP"; }
+    if(val==nullptr) {
+      if(world && world->onLog) world->onLog("use " + e.tmpl.name + ": " + m.tag + " not known yet");
+      continue;
+      }
+    const float v = float(m.value), before = *val, beforeMax = *max;
+    switch(m.op) {
+      case 0: *val += v; break;
+      case 1: *max += v; *val += v; break;
+      case 2: *val += *max*v/100.f; break;
+      case 3: *max += *max*v/100.f; break;
+      case 4: *val = v; break;
+      case 5: *max = v; break;
+      case 6: *val = *max*v/100.f; break;
+      }
+    *max = std::max(1.f,*max);
+    *val = std::clamp(*val,0.f,*max);
+    const int dv = int(std::lround(*val-before)), dm = int(std::lround(*max-beforeMax));
+    if(dv==0 && dm==0) continue;
+    const std::string nm = name==std::string("ATTRIB_HP") ? text(name,"Energia życiowa") :
+                           name==std::string("ATTRIB_SP") ? text(name,"Wytrzymałość") : text(name,"Mana");
+    if(!what.empty()) what += ", ";
+    what += nm + (dm!=0 ? " (maks.) +" + std::to_string(dm) : " +" + std::to_string(dv));
+    }
+  const std::string title = e.title;
+  if(--e.count<=0) {
+    const std::string nm = e.tmpl.name;
+    inventory.erase(inventory.begin()+long(at));
+    for(auto& q:quick) if(q==nm) q.clear();
+    }
+  toast      = title + (what.empty() ? std::string() : ": " + what);
+  toastUntil = Application::tickCount()+2000;
+  playSfx("sfx_ani_eat_",heroPos);
+  return true;
+  }
+
 void Viewer::useQuick(int i) {
   if(i<0 || i>=10 || quick[size_t(i)].empty())
     return;
-  for(auto& e:inventory)
-    if(e.tmpl.name==quick[size_t(i)]) {
-      // using items comes with the attributes of the hero; for now it is named
+  for(size_t k=0; k<inventory.size(); ++k)
+    if(inventory[k].tmpl.name==quick[size_t(i)]) {
+      if(useItem(k))
+        return;
+      // not to be used (a weapon, a key...): named
+      const auto& e = inventory[k];
       toast      = e.title + (e.count>1 ? " (" + std::to_string(e.count) + ")" : "");
       toastUntil = Application::tickCount()+1500;
       return;
