@@ -2319,7 +2319,7 @@ bool World::ardeaFreed() {
     raidersLooked = true;
     for(size_t i=0; i<npcs.size(); ++i) {
       const std::string nm = g3::lowerName(npcs[i].e.name);
-      if(nm.rfind("orc_gamestartraider",0)==0 || nm.rfind("ardea_orkboss",0)==0) raiders.push_back(i);
+      if(nm.rfind("orc_gamestartraider",0)==0 || nm.rfind("ardea_orkboss",0)==0) { raiders.push_back(i); npcs[i].raider = true; }
       }
     }
   int all = 0, dead = 0;
@@ -2530,12 +2530,16 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     onLog(line);
     }
   // those who may fight near the hero (enemies, allies): the targets are looked for among them
+  // (while the raid on Ardea goes on, all who fight in it: the friends hunt the raiders over the whole village)
+  const bool raid = !ardeaFreed() && !raiders.empty();
+  auto inRaid = [&](const Npc& n) { return raid && (n.raider || n.ally || n.militia); };
   nearFighters.clear();
   for(size_t i=0; i<npcs.size(); ++i) {
     const auto& n = npcs[i];
     if(!n.ch || n.off || (!n.hostile && !n.ally)) continue;
     const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z;
-    if(dx*dx+dz*dz<3500.f*3500.f) nearFighters.push_back(int(i));
+    const float r = inRaid(n) ? 9000.f : 3500.f;
+    if(dx*dx+dz*dz<r*r) nearFighters.push_back(int(i));
     }
   // the sword of the hero swishing at the beginning of each blow
   if(heroAnim) {
@@ -2547,7 +2551,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     if(n.off)
       continue;
     const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z, d = std::sqrt(dx*dx+dz*dz);
-    if(!n.ch && !n.failed && d<4500.f && built<2) {
+    const float near = inRaid(n) ? 9000.f : 3500.f;    // the fighters of the raid live over the whole village
+    if(!n.ch && !n.failed && d<std::max(4500.f,near) && built<2) {
       // at most two new people a frame: no stutter while walking into a town
       n.ch = buildNpc(n.e);
       n.failed = !n.ch;
@@ -2556,7 +2561,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
               " / " + n.e.head + " " + n.e.headVariant + " " + n.e.hair + " " + n.e.beard);
       ++built;
       }
-    else if(n.ch && d>7000.f)
+    else if(n.ch && d>std::max(7000.f,near+2000.f))
       n.ch.reset();
     if(n.turning) {
       // turning to someone: the shortest way, about a quarter turn in 0.4 s
@@ -2570,7 +2575,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       if(n.follow!=0) followHero(n,hero,dt,n.ch && d<=3500.f);
       else            planDay(n,dt,n.ch && d<=3500.f);
       }
-    if(!n.ch || d>3500.f)
+    if(!n.ch || d>near)
       continue;            // far: the last pose stays
     auto& c = *n.ch;
     auto rnd = [&]() { c.rng = c.rng*1664525u+1013904223u; return float(c.rng>>8)/float(1u<<24); };
@@ -2648,7 +2653,18 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           const float score = e+250.f*float(others)+(others>=3 ? 1500.f : 0.f);
           if(score<best*0.95f) { best = score; pick = k; }
           }
-        if(n.foe!=pick && n.fight==0 && pick!=-2 && !n.voice.empty())
+        if(pick==-2 && !n.hostile && raid) {
+          // nobody near: the friends look over the list of the raiders and go to the nearest one still alive,
+          // wherever in Ardea it is (above or below too)
+          float bd = 1e30f;
+          for(int k:nearFighters) {
+            if(k==self || !alive(k) || !npcs[size_t(k)].raider) continue;
+            const float ex = npcs[size_t(k)].pos.x-n.pos.x, ez = npcs[size_t(k)].pos.z-n.pos.z;
+            if(ex*ex+ez*ez<bd) { bd = ex*ex+ez*ez; pick = k; }
+            }
+          }
+        // shouts only from the enemies: the friends of the hero kept calling out the whole fight
+        if(n.foe!=pick && n.fight==0 && pick!=-2 && !n.voice.empty() && n.hostile)
           // the revolution of Ardea: the people rise (RevolutionReady), the friends call to it (RunRevolution)
           shouts.push_back({n.voice,n.hostile ? (rnd()<0.5f ? "dieenemy" : "intruder")
                                               : n.militia && !freed ? "revolutionready"
@@ -2681,7 +2697,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             if(n.cool<=0) { n.fight = n.foe==-2 ? 0 : 1; n.stuck = 0; n.lastTd = 1e9f; }
             break;
             }
-          if(td>(n.hostile ? 3000.f : 4500.f)) { n.fight = 0; n.foe = -2; setMotion(mStand); break; }
+          if(td>(n.hostile ? 3000.f : raid ? 9000.f : 4500.f)) { n.fight = 0; n.foe = -2; setMotion(mStand); break; }
           // not getting nearer (others in the way, a fence): close enough strikes, else another one later
           if(td>n.lastTd-3.f) n.stuck += dt; else n.stuck = 0;
           n.lastTd = td;

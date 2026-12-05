@@ -456,6 +456,7 @@ class World {
       bool                                  stayed = false;     // stays where it was left (SetRoutine)
       float                                 stuck = 0, lastTd = 0;   // running at the foe without getting nearer
       bool                                  militia = false;    // a man of Ardea: fights the raiders until they fall
+      bool                                  raider = false;     // one of the orcs of the raid on Ardea
       int                                   alignment = -1;     // gEPoliticalAlignment of its template: 1 orc,
                                                                 // 3 rebel, 8 slave (see docs/formats.md)
       Float3                                start;              // where it stood in the file
