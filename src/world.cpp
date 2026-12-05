@@ -1816,7 +1816,23 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
     set.run2       = role({k+"_stand_none_2h_p0_move_run_n_fwd_"});
     set.raise2     = role({k+"_stand_none_2h_p0_attack_raise_n_fwd_"});
     set.hit2       = role({k+"_stand_none_2h_p0_attack_hit_n_fwd_"});
-    set.die        = role({k+"_lieknockdown_none_none_p0_die_begin_n_fwd_"});
+    // dying: the fall from standing (stand -> lying), else the end of dying from lying
+    set.die        = role({k+"_stand_none_none_p0_lieknockdown_begin_n_fwd_",k+"_stand_none_2h_p0_lieknockdown_begin_n_fwd_",
+                           k+"_stand_none_1h_p0_lieknockdown_begin_n_fwd_",k+"_stand_none_none_p0_liedead_begin_n_fwd_",
+                           k+"_stand_none_none_p0_die_"});
+    if(set.die<0) {
+      // any fall of the kind: from standing into lying or dead
+      for(auto& f:vfs.find(k+"_stand_"))
+        if(f.starts_with(k+"_stand_") && f.ends_with(".xmot") &&
+           (f.find("lieknockdown_begin")!=std::string::npos || f.find("liedead_begin")!=std::string::npos ||
+            f.find("_die_")!=std::string::npos)) {
+          const size_t before = set.list.size();
+          add(f);
+          if(set.list.size()>before) { set.die = int(before); break; }
+          }
+      }
+    if(set.die<0)
+      set.die      = role({k+"_lieknockdown_none_none_p0_die_begin_n_fwd_"});
     set.dead       = role({k+"_lieknockdown_none_none_p0_ambient_loop_n_fwd_",k+"_liedead_none_none_p0_ambient_loop_"});
     }
   if(onLog)
@@ -2612,8 +2628,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         const auto& m = npcs[size_t(t)];
         return m.ch && m.fight<5 && !m.off && (n.hostile ? m.ally : m.hostile);
         };
-      if((n.fight<=1 || n.fight==7 || !alive(n.foe)) && !(n.fight==7 && n.foe==-2 && n.cool>0)) {
-        float best = n.hostile ? 1400.f : 1500.f;
+      if((n.fight<=1 || n.fight==7 || !alive(n.foe)) && !(n.fight==7 && n.foe==-2 && n.cool>0 && n.hostile)) {
+        // the friends of the hero look over all the living enemies near (as far as the hero sees them fight)
+        float best = n.hostile ? 1400.f : 3500.f;
         int pick = -2;
         if(n.hostile && combatEnabled && std::fabs(n.pos.y-hero.y)<400.f && d<best) { best = d; pick = -1; }
         if(pick==-1) best += 250.f*float(std::max(0,attackers[npcs.size()]-(n.foe==-1 ? 1 : 0)));
@@ -2624,10 +2641,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           const float ex = m.pos.x-n.pos.x, ez = m.pos.z-n.pos.z, e = std::sqrt(ex*ex+ez*ez);
           // the friends of the hero go for the enemies that fight (an animal grazing far off is left alone)
           if(!n.hostile && m.foe==-2 && m.fight==0 && e>600.f) continue;
-          // three on one at most: the others take another, nearer or not
+          // three on one at most: the others take another, nearer or not; a friend of the hero rather goes to a
+          // crowded one than stands about
           const int others = attackers[size_t(k)]-(n.foe==k ? 1 : 0);
-          if(others>=3) continue;
-          const float score = e+250.f*float(others);
+          if(others>=3 && n.hostile) continue;
+          const float score = e+250.f*float(others)+(others>=3 ? 1500.f : 0.f);
           if(score<best*0.95f) { best = score; pick = k; }
           }
         if(n.foe!=pick && n.fight==0 && pick!=-2 && !n.voice.empty())
@@ -2663,14 +2681,15 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             if(n.cool<=0) { n.fight = n.foe==-2 ? 0 : 1; n.stuck = 0; n.lastTd = 1e9f; }
             break;
             }
-          if(td>3000.f) { n.fight = 0; n.foe = -2; setMotion(mStand); break; }
+          if(td>(n.hostile ? 3000.f : 4500.f)) { n.fight = 0; n.foe = -2; setMotion(mStand); break; }
           // not getting nearer (others in the way, a fence): close enough strikes, else another one later
           if(td>n.lastTd-3.f) n.stuck += dt; else n.stuck = 0;
           n.lastTd = td;
           if(n.stuck>1.2f && td>150.f) {
             n.stuck = 0;
             if(td<240.f) { n.fight = 2; n.fightT = 0; c.cur = -1; setMotion(mRaise>=0 ? mRaise : (mHit>=0 ? mHit : mStand)); if(mRaise<0) { n.fight = 3; n.struck = false; } break; }
-            n.foe = -2; n.fight = 7; n.cool = 0.6f+rnd(); setMotion(mStand);
+            // a friend of the hero picks the next one at once (the list of the living), an enemy waits a moment
+            n.foe = -2; n.fight = 7; n.cool = n.hostile ? 0.6f+rnd() : 0.15f; setMotion(mStand);
             break;
             }
           if(td>150.f) {
