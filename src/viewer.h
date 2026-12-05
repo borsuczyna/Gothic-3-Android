@@ -137,6 +137,7 @@ class Viewer final : public Tempest::Window {
     void                     resetGame();
     size_t                   loadTotal  = 0;
     float                    loadShown  = 0;           // progress drawn (follows the real one smoothly)
+    size_t                   warmLeft   = 0, warmTotal = 0;   // the work of the first frames left (World::warmUp)
     int                      loadSlide  = 0;
     void                     paintLoading(Tempest::Painter& p);
     // the hero's life, mana and stamina (stamina: sprint and blows use it)

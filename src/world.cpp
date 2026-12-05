@@ -4490,6 +4490,49 @@ void World::setHero(bool visible, const Float3& feet, float yaw) {
   heroModel = m;
   }
 
+// The work the first frame of a game did all at once (2.5 s at the start in Ardea): the places and the navigation
+// of every city (the day of all people looked them up in that frame), the collision around the hero, the people
+// near him built (two a frame, the first of a kind reading the motions of its kind). Done here a piece a call
+// behind the loading screen, as on the PC the bar is full a while before the game goes on. The number left: the
+// cities not looked up, the collision, the people near not built
+size_t World::warmUp(const Float3& at) {
+  auto cityOf = [](const std::string& sector) {
+    const auto a = sector.find("_01_"), b = sector.find("_npc");
+    return a!=std::string::npos && b!=std::string::npos && b>a+4 ? sector.substr(a+4,b-a-4) : std::string();
+    };
+  const float dx = at.x-col.center.x, dz = at.z-col.center.z;
+  const bool colNeeded = !col.valid || collisionDirty || std::fabs(dx)>kColHalf*0.5f || std::fabs(dz)>kColHalf*0.5f;
+  const bool raid = raidGoesOn();
+  size_t left = colNeeded ? 1 : 0;
+  Npc* place = nullptr; Npc* build = nullptr;
+  for(auto& n:npcs) {
+    if(n.off) continue;
+    if(n.e.kind.empty() && !n.placesLooked && !n.sector.empty()) {
+      const std::string c = cityOf(n.sector);
+      if(c.empty() || placesDone.count(c)) n.placesLooked = true;
+      else { ++left; if(!place) place = &n; }
+      }
+    if(!n.ch && !n.failed) {
+      const float ex = n.pos.x-at.x, ez = n.pos.z-at.z, d = std::sqrt(ex*ex+ez*ez);
+      if(d<std::max(4500.f,roi) || (raid && n.raider && d<9000.f)) { ++left; if(!build) build = &n; }
+      }
+    }
+  if(place!=nullptr) {
+    resolvePlaces(cityOf(place->sector));
+    place->placesLooked = true;
+    }
+  else if(colNeeded)
+    buildCollision(at);
+  else if(build!=nullptr) {
+    build->ch = buildNpc(build->e);
+    build->failed = !build->ch;
+    if(onLog && build->ch)
+      onLog("person at " + std::to_string(int(build->pos.x)) + "," + std::to_string(int(build->pos.z)) + ": " + build->e.body +
+            " / " + build->e.head + " " + build->e.headVariant + " " + build->e.hair + " " + build->e.beard + " (behind the loading screen)");
+    }
+  return left>0 ? left-1 : 0;
+  }
+
 void World::prepareCollision(const Float3& p) {
   const float dx = p.x-col.center.x, dz = p.z-col.center.z;
   if(!col.valid || collisionDirty || std::fabs(dx)>kColHalf*0.5f || std::fabs(dz)>kColHalf*0.5f)

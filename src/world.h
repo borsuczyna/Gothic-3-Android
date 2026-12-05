@@ -91,6 +91,8 @@ class World {
     // Collision with the static world (terrain, buildings, rocks; not plants, water and trees) around a point.
     // Rebuilt when the point moves away or cells nearby are loaded; call once per frame before the queries.
     void prepareCollision(const Float3& p);
+    // the work of the first frames of a game, behind the loading screen: one piece a call, how many are left
+    size_t warmUp(const Float3& at);
     // First hit of the segment o + d*t, t in [0,maxT] (d normalized); false: nothing hit
     bool raycast(const Float3& o, const Float3& d, float maxT, float& t, Float3* normal = nullptr,
                  uint8_t* surface = nullptr) const;

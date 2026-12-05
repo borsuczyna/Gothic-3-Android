@@ -603,10 +603,19 @@ void Viewer::render() {
       const uint64_t t0 = Application::tickCount();
       while(Application::tickCount()-t0<60 && world->update(loadAt))
         ;
-      if(world->pendingCells(loadAt)==0 && loadShown>=0.99f) {
+      // then, in the same time of the frame, the work of the first frames of the game (the places of the cities,
+      // the collision, the people near): the bar fills to its end with it, the game begins smooth
+      if(world->pendingCells(loadAt)==0 && warmLeft>0) {
+        do {
+          warmLeft = world->warmUp(loadAt);
+          if(warmTotal==0) warmTotal = warmLeft+1;
+          } while(warmLeft>0 && Application::tickCount()-t0<60);
+        }
+      if(world->pendingCells(loadAt)==0 && warmLeft==0 && loadShown>=0.99f) {
         screen = loadAfter;
         if(world->onLog)
-          world->onLog("loading screen: " + std::to_string(Application::tickCount()-loadBegan) + " ms, " + std::to_string(loadTotal) + " cells");
+          world->onLog("loading screen: " + std::to_string(Application::tickCount()-loadBegan) + " ms, " + std::to_string(loadTotal) + " cells, " +
+                       std::to_string(warmTotal) + " pieces of the first frames (places of cities, collision, people near)");
         if(ambience) {
           ambience->prepareMusic();     // decoded behind the last frame of the loading screen
           ambience->musicSoon();
@@ -2698,13 +2707,18 @@ void Viewer::startLoading(const Vec3& at, Screen after) {
   loadAfter = after;
   loadTotal = world!=nullptr ? std::max<size_t>(1,world->pendingCells(loadAt)) : 1;
   loadShown = 0;
+  warmLeft  = 1;          // not known before the cells are there (warmUp says)
+  warmTotal = 0;
   loadSlide = int(Application::tickCount()%44);
   screen    = Screen::Loading;
   }
 
 void Viewer::paintLoading(Painter& p) {
   const float W = float(w()), H = float(h());
-  const float real = world!=nullptr ? 1.f-float(world->pendingCells(loadAt))/float(loadTotal) : 1.f;
+  // the cells three quarters of the bar, the work of the first frames the last quarter
+  const float cellsDone = world!=nullptr ? 1.f-float(world->pendingCells(loadAt))/float(loadTotal) : 1.f;
+  const float warmDone  = warmLeft==0 ? 1.f : (warmTotal>0 ? 1.f-float(warmLeft)/float(warmTotal) : 0.f);
+  const float real = world!=nullptr ? cellsDone*0.75f+warmDone*0.25f : 1.f;
   loadShown = std::min(real,loadShown+0.04f);
   const float v = std::clamp(loadShown,0.f,1.f);
   p.setBrush(Brush(Color(0,0,0,1)));
