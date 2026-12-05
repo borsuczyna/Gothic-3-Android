@@ -2389,7 +2389,7 @@ bool Viewer::useItem(size_t at) {
     if(!what.empty()) what += ", ";
     what += nm + (dm!=0 ? " (maks.) +" + std::to_string(dm) : " +" + std::to_string(dv));
     }
-  const std::string title = e.title;
+  const std::string title = e.title, usedName = e.tmpl.name;
   if(--e.count<=0) {
     const std::string nm = e.tmpl.name;
     inventory.erase(inventory.begin()+long(at));
@@ -2397,7 +2397,20 @@ bool Viewer::useItem(size_t at) {
     }
   toast      = title + (what.empty() ? std::string() : ": " + what);
   toastUntil = Application::tickCount()+2000;
-  playSfx("sfx_ani_eat_",heroPos);
+  // the sound and the motion: drinking (potions, booze, milk...) or eating (meat, fruit, bread, a bowl, plants)
+  const std::string ln = g3::lowerName(usedName);
+  auto has = [&](std::initializer_list<const char*> w) { for(auto* x:w) if(ln.find(x)!=std::string::npos) return true; return false; };
+  const bool drink = has({"potion","booze","milk","wine","beer","water","rum","grog","juice","schnaps"});
+  if(drink) {
+    if(ln.find("potion")!=std::string::npos) playSfx("sfx_ani_potion_cork_",heroPos);
+    playSfx("sfx_ani_drink_",heroPos);
+    }
+  else
+    playSfx(has({"meat","bacon","fish","sausage","ham","leg"}) ? "sfx_ani_eat_meat_" :
+            has({"apple","pear","banana","carrot","grape","melon","berry","fruit"}) ? "sfx_ani_eat_fruit_" :
+            has({"bread","cookie","cake","cheese"}) ? "sfx_ani_eat_bread_" :
+            has({"stew","porridge","rice","ragout","soup","bowl"}) ? "sfx_ani_eat_bowl_" : "sfx_ani_eat_munch_",heroPos);
+  if(world) world->startHeroUse(drink);
   return true;
   }
 

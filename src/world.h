@@ -309,6 +309,8 @@ class World {
     bool heroToggleWeapon();
     // grows by one when his hand reaches the item (the moment it leaves the world)
     uint32_t heroGrabs() const { return heroAnim ? heroAnim->grabs : 0; }
+    // eating or drinking: the motion of using (to the mouth and back); not with the weapon in the hand
+    bool     startHeroUse(bool drink);
 
   private:
     struct Part {
@@ -398,8 +400,11 @@ class World {
       int                                   takeBegin = -1, takeEnd = -1;     // the current way of taking
       int                                   bendBegin = -1, bendEnd = -1;     // down to the ground (whole body)
       int                                   reachBegin = -1, reachEnd = -1;   // the right hand reaches out
+      int                                   eatBegin = -1, eatEnd = -1;       // Hero_Stand_None_Meat_P0_Use_*
+      int                                   drinkBegin = -1, drinkEnd = -1;   // Hero_Stand_None_Potion_P0_Use_*
       int                                   taking = 0;      // 1 reaching down, 2 rising with it
       uint32_t                              grabs = 0;
+      uint32_t                              uses = 0;
       std::vector<int>                      idles;
       // talking: as the people (the animated head of the hero and its lip motion)
       std::unique_ptr<g3::Motion>           lip;

@@ -581,6 +581,10 @@ void World::loadHeroMotions() {
   a.bendEnd    = motion(base+"take_end_n_fwd_",true);
   a.reachBegin = motion(base+"reach_begin_n_fwd_",true);
   a.reachEnd   = motion(base+"reach_end_n_fwd_",true);
+  a.eatBegin   = motion("hero_stand_none_meat_p0_use_begin_n_fwd_",true);
+  a.eatEnd     = motion("hero_stand_none_meat_p0_use_end_n_fwd_",true);
+  a.drinkBegin = motion("hero_stand_none_potion_p0_use_begin_n_fwd_",true);
+  a.drinkEnd   = motion("hero_stand_none_potion_p0_use_end_n_fwd_",true);
   // the moments a foot is set down in the gaits (for the steps): where a foot is lowest, once per foot and cycle
   {
     const int feet[2] = {a.skeleton.find("Hero_Left_Foot_Foot_1"),a.skeleton.find("Hero_Right_Foot_Foot_1")};
@@ -699,6 +703,23 @@ bool World::startHeroTake(float height) {
   return true;
   }
 
+bool World::startHeroUse(bool drink) {
+  if(!heroAnim)
+    return false;
+  auto& a = *heroAnim;
+  if(a.taking!=0 || a.drawing!=0 || a.attack!=0 || a.stance!=0 || a.inHand || a.react!=0)
+    return false;
+  const int b = drink ? a.drinkBegin : a.eatBegin, e = drink ? a.drinkEnd : a.eatEnd;
+  if(b<0 || e<0)
+    return false;
+  a.takeBegin  = b;
+  a.takeEnd    = e;
+  a.takeMirror = false;
+  a.taking     = 1;
+  ++a.uses;          // (the hand at the mouth counts no grab: nothing is taken)
+  return true;
+  }
+
 const World::GpuMesh* World::heroDraw() const {
   if(heroAnim && heroAnim->drawFrame>=0 && heroAnim->frames[size_t(heroAnim->drawFrame)])
     return heroAnim->frames[size_t(heroAnim->drawFrame)].get();
@@ -808,7 +829,7 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   else if(a.taking!=0 && !st.air) {
     // taking: down to the item, the hand closes on it, up again
     if(a.taking==1 && a.cur==a.takeBegin && done()) {
-      ++a.grabs;
+      if(a.takeBegin!=a.eatBegin && a.takeBegin!=a.drinkBegin) ++a.grabs;
       a.taking = 2;
       want     = a.takeEnd;
       restart  = true;
