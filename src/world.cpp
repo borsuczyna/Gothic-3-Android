@@ -2083,11 +2083,14 @@ void World::loadNpcs() {
   // the power attack and the quick attack of a man with a one-handed weapon (SelectCombatMove: 2, 3)
   personFight.powerRaise = day("hero_stand_none_1h_p0_powerattack_raise_n_fwd_");
   personFight.powerHit   = day("hero_stand_none_1h_p0_powerattack_hit_n_fwd_");
-  personFight.quickRaise = day("hero_stand_none_1h_p0_quickattack_raise_n_fwd_");
-  personFight.quickHit   = day("hero_stand_none_1h_p0_quickattack_hit_n_fwd_");
+  personFight.quickRaise  = day("hero_stand_none_1h_p0_quickattackr_raise_n_fwd_");     // (none in the game: the blow at once)
+  personFight.quickHit    = day("hero_stand_none_1h_p0_quickattackr_hit_n_fwd_");
+  personFight.quickRaiseL = day("hero_stand_none_1h_p0_quickattackl_raise_n_fwd_");
+  personFight.quickHitL   = day("hero_stand_none_1h_p0_quickattackl_hit_n_fwd_");
   if(onLog)
     onLog("blows of people: power " + std::to_string(personFight.powerRaise) + "/" + std::to_string(personFight.powerHit) +
-          ", quick " + std::to_string(personFight.quickRaise) + "/" + std::to_string(personFight.quickHit));
+          ", quick " + std::to_string(personFight.quickRaise) + "/" + std::to_string(personFight.quickHit) +
+          " L " + std::to_string(personFight.quickRaiseL) + "/" + std::to_string(personFight.quickHitL));
   // stepping aside with the weapon ready (as the hero walks left and right with it)
   personFight.strafe[0] = day("hero_stand_none_1h_p0_move_walk_n_left_");
   personFight.strafe[1] = day("hero_stand_none_1h_p0_move_walk_n_right_");
@@ -2263,16 +2266,23 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
     // the fist, and with the 2h weapon
     set.powerRaise  = role({k+"_stand_none_1h_p0_powerattack_raise_n_fwd_",k+"_stand_none_fist_p0_powerattack_raise_n_fwd_"});
     set.powerHit    = role({k+"_stand_none_1h_p0_powerattack_hit_n_fwd_",k+"_stand_none_fist_p0_powerattack_hit_n_fwd_"});
-    set.quickRaise  = role({k+"_stand_none_1h_p0_quickattack_raise_n_fwd_",k+"_stand_none_fist_p0_quickattack_raise_n_fwd_"});
-    set.quickHit    = role({k+"_stand_none_1h_p0_quickattack_hit_n_fwd_",k+"_stand_none_fist_p0_quickattack_hit_n_fwd_"});
+    // the quick attack is QuickAttackR and QuickAttackL (from the right, from the left; some have no raising)
+    auto quick = [&](const char* side, const char* part) {
+      return role({k+"_stand_none_1h_p0_quickattack"+side+"_"+part+"_n_fwd_",k+"_stand_none_fist_p0_quickattack"+side+"_"+part+"_n_fwd_"}); };
+    set.quickRaise  = quick("r","raise");  set.quickHit  = quick("r","hit");
+    set.quickRaiseL = quick("l","raise");  set.quickHitL = quick("l","hit");
     set.powerRaise2 = role({k+"_stand_none_2h_p0_powerattack_raise_n_fwd_"});
     set.powerHit2   = role({k+"_stand_none_2h_p0_powerattack_hit_n_fwd_"});
-    set.quickRaise2 = role({k+"_stand_none_2h_p0_quickattack_raise_n_fwd_"});
-    set.quickHit2   = role({k+"_stand_none_2h_p0_quickattack_hit_n_fwd_"});
+    set.quickRaise2  = role({k+"_stand_none_2h_p0_quickattackr_raise_n_fwd_"});
+    set.quickHit2    = role({k+"_stand_none_2h_p0_quickattackr_hit_n_fwd_"});
+    set.quickRaiseL2 = role({k+"_stand_none_2h_p0_quickattackl_raise_n_fwd_"});
+    set.quickHitL2   = role({k+"_stand_none_2h_p0_quickattackl_hit_n_fwd_"});
     if(onLog)
       onLog("blows of " + kind + ": power " + std::to_string(set.powerRaise) + "/" + std::to_string(set.powerHit) + " 2h " +
             std::to_string(set.powerRaise2) + "/" + std::to_string(set.powerHit2) + ", quick " + std::to_string(set.quickRaise) + "/" +
-            std::to_string(set.quickHit) + " 2h " + std::to_string(set.quickRaise2) + "/" + std::to_string(set.quickHit2));
+            std::to_string(set.quickHit) + " L " + std::to_string(set.quickRaiseL) + "/" + std::to_string(set.quickHitL) + " 2h " +
+            std::to_string(set.quickRaise2) + "/" + std::to_string(set.quickHit2) + " L " + std::to_string(set.quickRaiseL2) + "/" +
+            std::to_string(set.quickHitL2));
     set.run2       = role({k+"_stand_none_2h_p0_move_run_n_fwd_"});
     set.raise2     = role({k+"_stand_none_2h_p0_attack_raise_n_fwd_"});
     set.hit2       = role({k+"_stand_none_2h_p0_attack_hit_n_fwd_"});
@@ -3618,7 +3628,12 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         r = two2 ? fs->raise2 : fs->raise; h = two2 ? fs->hit2 : fs->hit;
         int pr = -1, ph = -1;
         if(mv==2) { pr = two2 ? fs->powerRaise2 : fs->powerRaise; ph = two2 ? fs->powerHit2 : fs->powerHit; }
-        if(mv==3) { pr = two2 ? fs->quickRaise2 : fs->quickRaise; ph = two2 ? fs->quickHit2 : fs->quickHit; }
+        if(mv==3) {
+          // right, left, right...: the left one where the kind has it, else the right one again
+          const int lr = two2 ? fs->quickRaiseL2 : fs->quickRaiseL, lh = two2 ? fs->quickHitL2 : fs->quickHitL;
+          if(n.quickLeft && lh>=0) { pr = lr; ph = lh; }
+          else                     { pr = two2 ? fs->quickRaise2 : fs->quickRaise; ph = two2 ? fs->quickHit2 : fs->quickHit; }
+          }
         if(ph>=0) { r = pr; h = ph; return mv; }
         return 1;      // no motion of it: an attack (and as an attack it hurts)
         };
@@ -3627,6 +3642,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       auto startBlow = [&](int mv) {
         int r = -1, h = -1;
         n.blowMove = blowOf(mv,r,h);
+        if(n.blowMove==3) n.quickLeft = !n.quickLeft;
         n.fight = 2; n.fightT = 0; c.cur = -1;
         setMotion(r>=0 ? r : (h>=0 ? h : 0));
         if(r<0) { n.fight = 3; n.struck = false; }

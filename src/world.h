@@ -572,6 +572,7 @@ class World {
       int                                   sitPhase = 0;       // knocked to sitting: 1 going down, 2 getting up
       bool                                  deathBack = false;  // the blow that felled it came from behind
       int                                   blowMove = 1;       // the move of the blow it strikes now (gEAction 1, 2, 3)
+      bool                                  quickLeft = false;  // its next quick attack from the left (right, left, right...)
       int                                   blockSwing = -1;    // the blow of the hero it decided about
       int                                   blocking = -1;      // the blow of the hero its weapon is up against
       float                                 fightT = 0, cool = 0;
@@ -754,7 +755,8 @@ class World {
       int fallB = -1, dieB = -1, deadB = -1, getUpB = -1;   // the same for a blow from behind (_N_Back: down on the face)
       // a power attack and a quick attack (gEAction 2, 3): raising (may be none) and the blow, without and with the 2h
       int powerRaise = -1, powerHit = -1, powerRaise2 = -1, powerHit2 = -1;
-      int quickRaise = -1, quickHit = -1, quickRaise2 = -1, quickHit2 = -1;
+      int quickRaise = -1, quickHit = -1, quickRaise2 = -1, quickHit2 = -1;          // QuickAttackR
+      int quickRaiseL = -1, quickHitL = -1, quickRaiseL2 = -1, quickHitL2 = -1;      // QuickAttackL
       };
     std::map<std::string,MotionSet>   kindMotions;
     MotionSet                         personFight;        // indices into npcMotions
