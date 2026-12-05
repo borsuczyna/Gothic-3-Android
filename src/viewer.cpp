@@ -613,6 +613,15 @@ void Viewer::render() {
         }
       if(world->pendingCells(loadAt)==0 && warmLeft==0 && loadShown>=0.99f) {
         screen = loadAfter;
+        if(screen==Screen::Game && hintPending) {
+          // the beginning of the game: the hint of fighting (TUT_Fight of the game's texts, opened by its scripts
+          // with OpenTutorial once - tutorial flag 0x100000) before the fight goes on
+          hintPending = false;
+          hintText    = world->gameText("TUT_Fight");
+          hintNoMore  = false;
+          if(!hintText.empty()) screen = Screen::Hint;
+          if(world->onLog) world->onLog(std::string("hint TUT_Fight: ") + (hintText.empty() ? "no text" : "shown"));
+          }
         if(world->onLog)
           world->onLog("loading screen: " + std::to_string(Application::tickCount()-loadBegan) + " ms, " + std::to_string(loadTotal) + " cells, " +
                        std::to_string(warmTotal) + " pieces of the first frames (places of cities, collision, people near)");
@@ -1239,6 +1248,7 @@ void Viewer::setSettingsFile(const std::string& file) {
     if(k=="speed")   settings.speed   = std::clamp(v,0,3);
     if(k=="test")    settings.test    = std::clamp(v,0,1);
     if(k=="videos")  settings.videos  = std::clamp(v,0,1);
+    if(k=="hints")   settings.hints   = std::clamp(v,0,1);
     if(k=="altbalance") settings.altBalance = std::clamp(v,0,1);
     // place<i>=x y scale (layout of the controls), quick<i>=template (the quick bar)
     if(k.rfind("place",0)==0) {
@@ -1277,6 +1287,7 @@ void Viewer::saveSettings() const {
       << "speed="   << settings.speed   << "\n"
       << "test="    << settings.test    << "\n"
       << "videos="  << settings.videos  << "\n"
+      << "hints="   << settings.hints   << "\n"
       << "altbalance=" << settings.altBalance << "\n"
       << "layout=3\n";
   for(int i=0; i<kPlaces; ++i)
@@ -1328,9 +1339,17 @@ void Viewer::backKey() {
   else if(screen==Screen::Inventory) menuAction(1000);
   else if(screen==Screen::Loot) menuAction(2801);
   else if(screen==Screen::Trade) menuAction(5400);
+  else if(screen==Screen::Hint) menuAction(6000);
   }
 
 void Viewer::menuAction(int a) {
+  if(a==6000) {
+    // the hint closed: the game goes on (and no more hints when so chosen)
+    if(hintNoMore) { settings.hints = 0; saveSettings(); }
+    screen = Screen::Game;
+    return;
+    }
+  if(a==6001) { hintNoMore = !hintNoMore; return; }
   if(a==2500) {
     // a tap during a line: the next one
     talk.voice = SoundEffect();
@@ -3915,6 +3934,10 @@ void Viewer::paintMenu(Painter& p) {
     paintLoot(p);
     return;
     }
+  if(screen==Screen::Hint) {
+    paintHint(p);
+    return;
+    }
   if(screen==Screen::Trade) {
     paintTrade(p);
     return;
@@ -4125,7 +4148,7 @@ void Viewer::updateSounds(float dt) {
                          ? "myrtana_revolution_day_01.ogg" : "");
   ambience->fighting(world!=nullptr && world->fightingNow());
   const bool worldOn = screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Inventory ||
-                       screen==Screen::Loot || screen==Screen::Trade || (started && screen==Screen::Pause);
+                       screen==Screen::Loot || screen==Screen::Trade || screen==Screen::Hint || (started && screen==Screen::Pause);
   // the music of the place: looked at now and then (a town, else the land)
   if(world!=nullptr && worldOn && (musicPlaceT -= dt)<=0) {
     musicPlaceT = 3.f;
@@ -4417,6 +4440,7 @@ void Viewer::startNewGame() {
   placed = false; fallSpeed = 0; walk = true; hour = 9.f;
   started = true;
   stats = Stats{};
+  hintPending = settings.hints!=0;     // TUT_Fight once the loading screen is over (as on the PC: first the window)
   startLoading(Vec3(startPos.x,startPos.y,startPos.z),Screen::Game);
   }
 
@@ -4735,6 +4759,102 @@ void Viewer::paintTrade(Painter& p) {
   button("Zamknij",126,5400,true);
   if(!toast.empty() && Application::tickCount()<toastUntil)
     centred(fontItem,17,toast,X(318),X(692),Y(300),goldC);
+  }
+
+// The hint window of the game (gCHUDPageTutorial2): the title, the text in a dark field, "Nie pokazuj wskazówek"
+// with its box, OK. The game stands behind it. (Its own picture is not found yet: the frame of the item window and
+// the stone of the theme stand for it)
+void Viewer::paintHint(Painter& p) {
+  menuItems.clear();
+  if(!fontOk)
+    return;
+  const float W = float(w()), H = float(h());
+  const auto  pg = pageFit(0,0,1024,768);
+  const float S  = pg.s;
+  auto X = [&](float v) { return pg.x(v); };
+  auto Y = [&](float v) { return pg.y(v); };
+  auto textW = [&](const Font& f, const std::string& s) {
+    float x = 0;
+    Utf8Iterator i(s);
+    while(i.hasData()) x += float(f.letterGeometry(char16_t(i.next())).advance.x);
+    return x;
+    };
+  auto put = [&](Font& f, float px, const std::string& s, float x, float base, Color c) {
+    f.setPixelSize(px*S);
+    p.setFont(f);
+    p.setBrush(Brush(Color(0.f,0.f,0.f,0.75f)));
+    p.drawText(int(x+S),int(base+S),s);
+    p.setBrush(Brush(c));
+    p.drawText(int(x),int(base),s);
+    };
+  auto centred = [&](Font& f, float px, const std::string& s, float x0, float x1, float base, Color c) {
+    f.setPixelSize(px*S);
+    put(f,px,s,(x0+x1)*0.5f-textW(f,s)*0.5f,base,c);
+    };
+  const Color head(0.93f,0.87f,0.68f,1.f), light(0.88f,0.85f,0.78f,1.f), goldC(0.88f,0.74f,0.38f,1.f);
+  // the window: 512 x 352 in the middle of the page (as on the PC: over a third of the screen)
+  const float x0 = 256, y0 = 190, ww = 512, hh = 352;
+  p.setBrush(Brush(Color(0.f,0.f,0.f,0.25f)));
+  p.drawRect(0,0,int(W),int(H));
+  p.setBrush(Brush(Color(0.20f,0.15f,0.11f,0.97f)));
+  p.drawRect(int(X(x0)),int(Y(y0)),int(ww*S),int(hh*S));
+  sprite(p,hud::frameThin,X(x0),Y(y0),ww*S,hh*S);
+  centred(fontTitle,20,text("TUT_Tutorial","Wskazówka"),X(x0),X(x0+ww),Y(y0+30),head);
+  // the text in a dark field, wrapped (the lines of the game's text kept)
+  const float tx0 = x0+24, ty0 = y0+50, tw = ww-48, th = 190;
+  p.setBrush(Brush(Color(0.07f,0.10f,0.07f,0.92f)));
+  p.drawRect(int(X(tx0)),int(Y(ty0)),int(tw*S),int(th*S));
+  sprite(p,hud::frameThin,X(tx0),Y(ty0),tw*S,th*S);
+  fontItem.setPixelSize(15*S);
+  std::vector<std::string> lines;
+  {
+    std::string t = hintText;
+    for(size_t q; (q = t.find("\\n"))!=std::string::npos; ) t.replace(q,2,"\n");    // a written line break
+    std::string para;
+    auto wrapPara = [&](const std::string& s) {
+      std::string line, word;
+      auto flush = [&]() {
+        if(word.empty()) return;
+        const std::string c = line.empty() ? word : line + " " + word;
+        if(!line.empty() && textW(fontItem,c)>(tw-24)*S) { lines.push_back(line); line = word; }
+        else line = c;
+        word.clear();
+        };
+      for(char ch:s) { if(ch==' ') flush(); else word += ch; }
+      flush();
+      lines.push_back(line);
+      };
+    size_t a = 0;
+    while(a<=t.size()) {
+      const size_t b = t.find('\n',a);
+      wrapPara(t.substr(a,b==std::string::npos ? std::string::npos : b-a));
+      if(b==std::string::npos) break;
+      a = b+1;
+      }
+  }
+  float y = ty0+26;
+  for(auto& l:lines) {
+    if(y>ty0+th-8) break;
+    put(fontItem,15,l,X(tx0+12),Y(y),light);
+    y += 20;
+    }
+  // "Nie pokazuj wskazówek" with its box
+  {
+    const float by = y0+262, bx = x0+150;
+    p.setBrush(Brush(Color(0.05f,0.04f,0.03f,1.f)));
+    p.drawRect(int(X(bx)),int(Y(by)),int(18*S),int(18*S));
+    sprite(p,hud::frameThin,X(bx),Y(by),18*S,18*S);
+    if(hintNoMore) put(fontItem,16,"X",X(bx+4),Y(by+15),goldC);
+    put(fontItem,15,"Nie pokazuj wskazówek",X(bx+28),Y(by+15),light);
+    menuItems.push_back({X(bx-8),Y(by-6),(240)*S,30*S,6001});
+  }
+  // OK
+  {
+    const float bx = x0+ww*0.5f-60, by = y0+300;
+    sprite(p,menuPressed==6000 ? hud::buttonDown : hud::button,X(bx),Y(by),120*S,34*S);
+    centred(fontItem,16,"OK",X(bx),X(bx+120),Y(by+23),light);
+    menuItems.push_back({X(bx),Y(by),120*S,34*S,6000});
+  }
   }
 
 void Viewer::paintLoot(Painter& p) {

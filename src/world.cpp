@@ -1932,6 +1932,17 @@ void World::loadNpcs() {
     const std::string sector = sys ? std::string() : f.substr(0,f.size()-9);
     const bool on = sector.empty() || sectorOn(sector);
     for(auto& e:g3::loadNpcEntities(vfs.read(f),!sys)) {
+      // the hero himself: where the world has him at the beginning of the game (not a person of the world)
+      if(g3::lowerName(e.name)=="pc_hero") {
+        if(onLog) onLog("hero entity PC_Hero in " + f + " at " + std::to_string(int(e.m[12])) + "," + std::to_string(int(e.m[13])) + "," +
+                        std::to_string(int(e.m[14])));
+        if(!heroStartFound && e.m[13]>-30000.f && e.m[13]<60000.f && std::fabs(e.m[12])<400000.f && std::fabs(e.m[14])<400000.f) {
+          heroStartFound = true;
+          heroStart      = Float3{e.m[12],e.m[13],e.m[14]};
+          heroStartYaw   = std::atan2(e.m[8],e.m[10]);
+          }
+        continue;
+        }
       // kept out of the world (templates, the dead of other chapters): far below or outside
       if(e.m[13]<-30000.f || e.m[13]>60000.f || std::fabs(e.m[12])>400000.f || std::fabs(e.m[14])>400000.f)
         continue;

@@ -147,7 +147,7 @@ int main(int argc, char** argv) {
   std::unique_ptr<World> world;
   // the beginning of the game: Ardea, at Hamlar's table, looking along the street
   Float3 start{88219.f, 5160.f, -10478.f};
-  const float startYaw = 2.07f;
+  float startYaw = 2.07f;
   if(data.empty()) {
     log("Gothic 3 Data folder not found. Put its path into ",(appDir/"g3path.txt").string(),
         " or copy the game to /storage/emulated/0/Gothic3 (the folder with Data inside).");
@@ -220,6 +220,15 @@ int main(int argc, char** argv) {
       }
     }
 
+  // the hero begins where the files of the world have his entity (PC_Hero); else at our guess above (Hamlar's table)
+  if(world && world->heroStartFound) {
+    start    = world->heroStart;
+    startYaw = world->heroStartYaw;
+    log("hero start: PC_Hero ",std::to_string(int(start.x)),",",std::to_string(int(start.y)),",",std::to_string(int(start.z)),
+        " facing ",std::to_string(startYaw));
+    }
+  else if(world)
+    log("hero start: no PC_Hero entity in the world, the start at Hamlar's table (a guess)");
   step = "creating the window";
   Viewer viewer(device,world.get(),start,startYaw);
   // the settings too in Gothic3Android (the ones of the app folder copied there once)

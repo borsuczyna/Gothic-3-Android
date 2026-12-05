@@ -192,7 +192,7 @@ class Viewer final : public Tempest::Window {
     void                     paintEditor(Tempest::Painter& p);
 
     // menus: the main menu at the start (the world turns slowly behind it), the pause menu, the options
-    enum class Screen { Main, Game, Pause, Options, About, Inventory, Save, Load, Loading, Dialog, Video, Loot, Trade };
+    enum class Screen { Main, Game, Pause, Options, About, Inventory, Save, Load, Loading, Dialog, Video, Loot, Trade, Hint };
     Screen   screen    = Screen::Main;
     Screen   optionsBack = Screen::Main;
     int      optionsPage = 0;      // 0: the groups of the settings, 1..5: Grafika, Dźwięk, Wydajność, Sterowanie, Inne
@@ -219,6 +219,7 @@ class Viewer final : public Tempest::Window {
       int distance = 2;    // how far the world is drawn: 0 300 m, 1 450 m, 2 600 m (Odległość widzenia)
       int relief   = 1;    // the normal maps of the textures on/off
       int textures = 2;    // texture quality 0 low, 1 medium, 2 high: imagequality.ini of the game, from the next start
+      int hints    = 1;    // the hints of the game (its tutorial windows, TUT_*); off with "Nie pokazuj wskazówek"
       } settings;
     float drawDistance() const { return settings.distance==0 ? 30000.f : settings.distance==1 ? 45000.f : 60000.f; }
     void                     testKit();
@@ -227,6 +228,12 @@ class Viewer final : public Tempest::Window {
     size_t                   lootNpcI = 0;
     std::vector<std::pair<std::string,int>> lootList;
     void                     paintLoot(Tempest::Painter& p);
+    // a hint of the game (OpenTutorial: TUT_Fight at the beginning in Ardea): its window over the world, the game
+    // standing meanwhile; "Nie pokazuj wskazówek" and OK
+    bool                     hintPending = false;
+    bool                     hintNoMore  = false;
+    std::string              hintText;
+    void                     paintHint(Tempest::Painter& p);
     // trading: the goods of the trader on the left (a touch buys one), the bag of the hero on the right (a touch
     // sells one); both at the value in gold of the item
     void                     paintTrade(Tempest::Painter& p);
