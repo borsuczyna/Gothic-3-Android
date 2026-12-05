@@ -3589,7 +3589,12 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         const float hf = (ax*fwdHero.x+az*fwdHero.z)/std::max(d,1.f);     // he faces it
         const float fx = std::sin(n.yaw), fz = std::cos(n.yaw);
         const bool sees = -(ax*fx+az*fz)>0.f;
-        const bool free = n.fight==0 || n.fight==1 || n.fight==7 || n.fight==9;
+        // (also one reeling from his last blow, past the half of its reeling - a guess, not read from the scripts:
+        // there ZS_Stumble ends before the next choice, but the reeling of an orc lasts 0.8 s and the next blow of
+        // his combination came while it still reeled, so no orc ever got its weapon up against a combination; from
+        // the reeling only the parade or the step back, no blow of its own)
+        const bool reeling = n.fight==4 && n.sitPhase==0 && c.cur>=0 && c.t>=0.5f*mdur(c.cur);
+        const bool free = n.fight==0 || n.fight==1 || n.fight==7 || n.fight==9 || reeling;
         if(hf>0.5f && sees && free) {
           n.blockSwing = heroSwing;
           g3::rules::DuelChoice ch;
@@ -3599,8 +3604,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           ch.mistake    = g3::rules::combatMistake(std::max(1,n.level),n.ally);
           const int mv = g3::rules::duelMove(ch,[&](int k){ return std::min(k-1,int(rnd()*float(k))); });
           if(mv!=0) n.lastMove = mv;
-          if(onLog && debugFight) onLog("choice of " + n.e.name + ": " + std::to_string(mv));
-          if(mv==16) {
+          if(onLog && debugFight) onLog("choice of " + n.e.name + ": " + std::to_string(mv) + (reeling ? " (reeling)" : ""));
+          if(reeling && mv!=16 && mv!=53) {
+            // it reels on
+            }
+          else if(mv==16) {
             n.blocking = heroSwing;
             n.fight = 9; n.fightT = 0;
             if(n.hostile) n.foe = -1;
@@ -3657,7 +3665,12 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // only when an orc of the town is killed does the town rise
           if(!n.hostile && n.battle>=0 && battles[size_t(n.battle)].state==0) { n.hostile = true; n.provoked = true; n.foe = -1; }
           // blocked: its weapon was up against this blow (decided as he raised it)
-          if(n.fight==9 && n.blocking==heroSwing) {
+          // a parade held is a stance (CanParade of Script_Game.dll: the one striking in its field of view, the blow
+          // not a HackAttack): it stops every blow of his from before it, the next of his combination too - before,
+          // only the one blow it had chosen the parade against, the next went through the raised weapon
+          const bool heroBefore = -((n.pos.x-hero.x)*std::sin(n.yaw)+(n.pos.z-hero.z)*std::cos(n.yaw))>0.f;
+          if(n.fight==9 && (n.blocking==heroSwing || heroBefore)) {
+            n.blocking = heroSwing;
             ++n.parries; n.parryT = 0;
             n.fightT = 0;
             heroAnim->hitStop = 0.09f;
@@ -4051,8 +4064,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
               mch.recovering = m.sinceStrike<0.6f;
               mch.lastMove   = m.lastMove;
               mch.mistake    = g3::rules::combatMistake(std::max(1,m.level),m.ally);
-              const bool mParades = m.weapon && m.ch && mSees && mFree &&
-                                    g3::rules::duelMove(mch,[&](int k){ return std::min(k-1,int(rnd()*float(k))); })==16;
+              // (holding its parade already, it stops this blow too, coming from before it: CanParade)
+              const bool mHolds = m.fight==9 && mSees && m.weapon && m.ch;
+              if(mHolds && onLog && debugFight) onLog("parade held: " + m.e.name + " against " + n.e.name);
+              const bool mParades = mHolds || (m.weapon && m.ch && mSees && mFree &&
+                                    g3::rules::duelMove(mch,[&](int k){ return std::min(k-1,int(rnd()*float(k))); })==16);
               if(mParades) m.lastMove = 16;
               if(mParades) {
                 const MotionSet* ms = m.ch->person ? (m.ally && personFight.hit>=0 ? &personFight : nullptr) : setOf(*m.ch);
