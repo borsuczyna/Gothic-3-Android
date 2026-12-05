@@ -1401,9 +1401,11 @@ void World::bladeGaps(const Npc& n, float& boneGap, float& bodyGap) const {
 bool World::bladeMeets(const Npc& n) const {
   // the bone shapes (as PhysX in the game) or, where they miss, the body taken whole: a blade through the middle
   // of an orc between its bones is not let through (the orc looked like a ghost, the blow passing in it)
+  // (ours: the blade is looked at once a frame and goes 10 to 20 cm between two of them in the swing; blows that
+  // passed 1 to 10 cm from the body were misses - the log showed several - so the body counts 10 cm thicker)
   float bone = 0, body = 0;
   bladeGaps(n,bone,body);
-  return bone<0.f || body<0.f;
+  return bone<0.f || body<10.f;
   }
 
 bool World::blowTargetAt(Float3& at) const {
@@ -2078,6 +2080,14 @@ void World::loadNpcs() {
       break;
       }
     }
+  // the power attack and the quick attack of a man with a one-handed weapon (SelectCombatMove: 2, 3)
+  personFight.powerRaise = day("hero_stand_none_1h_p0_powerattack_raise_n_fwd_");
+  personFight.powerHit   = day("hero_stand_none_1h_p0_powerattack_hit_n_fwd_");
+  personFight.quickRaise = day("hero_stand_none_1h_p0_quickattack_raise_n_fwd_");
+  personFight.quickHit   = day("hero_stand_none_1h_p0_quickattack_hit_n_fwd_");
+  if(onLog)
+    onLog("blows of people: power " + std::to_string(personFight.powerRaise) + "/" + std::to_string(personFight.powerHit) +
+          ", quick " + std::to_string(personFight.quickRaise) + "/" + std::to_string(personFight.quickHit));
   // stepping aside with the weapon ready (as the hero walks left and right with it)
   personFight.strafe[0] = day("hero_stand_none_1h_p0_move_walk_n_left_");
   personFight.strafe[1] = day("hero_stand_none_1h_p0_move_walk_n_right_");
@@ -2249,6 +2259,20 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
       set.sitDown = sit(true,false);  set.sitUp = sit(false,false);
       set.sitDown2 = sit(true,true);  set.sitUp2 = sit(false,true);
     }
+    // the power attack and the quick attack (SelectCombatMove chooses them: 2, 3), with a weapon in one hand or
+    // the fist, and with the 2h weapon
+    set.powerRaise  = role({k+"_stand_none_1h_p0_powerattack_raise_n_fwd_",k+"_stand_none_fist_p0_powerattack_raise_n_fwd_"});
+    set.powerHit    = role({k+"_stand_none_1h_p0_powerattack_hit_n_fwd_",k+"_stand_none_fist_p0_powerattack_hit_n_fwd_"});
+    set.quickRaise  = role({k+"_stand_none_1h_p0_quickattack_raise_n_fwd_",k+"_stand_none_fist_p0_quickattack_raise_n_fwd_"});
+    set.quickHit    = role({k+"_stand_none_1h_p0_quickattack_hit_n_fwd_",k+"_stand_none_fist_p0_quickattack_hit_n_fwd_"});
+    set.powerRaise2 = role({k+"_stand_none_2h_p0_powerattack_raise_n_fwd_"});
+    set.powerHit2   = role({k+"_stand_none_2h_p0_powerattack_hit_n_fwd_"});
+    set.quickRaise2 = role({k+"_stand_none_2h_p0_quickattack_raise_n_fwd_"});
+    set.quickHit2   = role({k+"_stand_none_2h_p0_quickattack_hit_n_fwd_"});
+    if(onLog)
+      onLog("blows of " + kind + ": power " + std::to_string(set.powerRaise) + "/" + std::to_string(set.powerHit) + " 2h " +
+            std::to_string(set.powerRaise2) + "/" + std::to_string(set.powerHit2) + ", quick " + std::to_string(set.quickRaise) + "/" +
+            std::to_string(set.quickHit) + " 2h " + std::to_string(set.quickRaise2) + "/" + std::to_string(set.quickHit2));
     set.run2       = role({k+"_stand_none_2h_p0_move_run_n_fwd_"});
     set.raise2     = role({k+"_stand_none_2h_p0_attack_raise_n_fwd_"});
     set.hit2       = role({k+"_stand_none_2h_p0_attack_hit_n_fwd_"});
@@ -3587,6 +3611,27 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         }
       auto setMotion = [&](int m) { if(m>=0 && c.cur!=m) { c.cur = m; c.t = 0; } };
       auto mdur = [&](int m) { return m>=0 ? motions[size_t(m)]->duration : 0.5f; };
+      // the motions of a blow by its move (gEAction 2 PowerAttack, 3 QuickAttack where the kind has them, else the
+      // attack): raising (none: the blow at once) and the blow
+      auto blowOf = [&](int mv, int& r, int& h) {
+        const bool two2 = n.weapon!=nullptr && fs->hit2>=0;
+        r = two2 ? fs->raise2 : fs->raise; h = two2 ? fs->hit2 : fs->hit;
+        int pr = -1, ph = -1;
+        if(mv==2) { pr = two2 ? fs->powerRaise2 : fs->powerRaise; ph = two2 ? fs->powerHit2 : fs->powerHit; }
+        if(mv==3) { pr = two2 ? fs->quickRaise2 : fs->quickRaise; ph = two2 ? fs->quickHit2 : fs->quickHit; }
+        if(ph>=0) { r = pr; h = ph; return mv; }
+        return 1;      // no motion of it: an attack (and as an attack it hurts)
+        };
+      // its blow begins: the move it is (what it hurts, how hard it strikes, how far it carries it: OnHit,
+      // GetCombatMoveLength) only where the kind has its motion
+      auto startBlow = [&](int mv) {
+        int r = -1, h = -1;
+        n.blowMove = blowOf(mv,r,h);
+        n.fight = 2; n.fightT = 0; c.cur = -1;
+        setMotion(r>=0 ? r : (h>=0 ? h : 0));
+        if(r<0) { n.fight = 3; n.struck = false; }
+        if(onLog && debugFight && n.blowMove!=1) onLog("blow of " + n.e.name + ": " + (n.blowMove==2 ? "power attack" : "quick attack"));
+        };
       const Float3 fwdHero{heroModel.m[8],0,heroModel.m[10]};
       // reeling from a blow: not again and again (several beating one held it reeling the whole time, it never
       // struck back; under the blows of the hero it jumped at each one). After it reels it shrugs blows off for a
@@ -3683,11 +3728,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           else if((mv==1 || mv==2 || mv==3) && n.fight!=9) {
             // its own blow straight away: the one landing first wins
             if(n.hostile) n.foe = -1;
-            const bool two = fs->hit2>=0;
-            const int r = two ? fs->raise2 : fs->raise, h = two ? fs->hit2 : fs->hit;
-            n.fight = 2; n.fightT = 0; c.cur = -1;
-            setMotion(r>=0 ? r : (h>=0 ? h : 0));
-            if(r<0) { n.fight = 3; n.struck = false; }
+            startBlow(mv);
             }
           else if(mv==53 && d>1.f) {
             // a step back (out of the reach of his blow: it goes by)
@@ -3897,8 +3938,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       const bool two = n.weapon!=nullptr && fs->hit2>=0;
       const int mStand = two && fs->stand2>=0 ? fs->stand2 : (fs==&personFight && fs->stand2>=0 ? fs->stand2 : 0);
       const int mRun   = two && fs->run2>=0 ? fs->run2 : fs->run;
-      const int mRaise = two ? fs->raise2 : fs->raise;
-      const int mHit   = two ? fs->hit2 : fs->hit;
+      int mRaise = -1, mHit = -1;
+      blowOf(n.blowMove,mRaise,mHit);
       // waiting for its turn near the one it fights: not standing like a post, small steps to the side round it
       // (now this way, now that, now a moment still), keeping about a blow away; the legs step aside only when it
       // really moves
@@ -4003,7 +4044,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           const float startD = float(g3::rules::attackRange(n.e.kind,n.weapon==nullptr && n.e.kind.empty(),1));
           if(n.stuck>(n.hostile ? 1.2f : 4.f) && td>startD) {
             n.stuck = 0;
-            if(td<startD+90.f) { n.fight = 2; n.fightT = 0; c.cur = -1; setMotion(mRaise>=0 ? mRaise : (mHit>=0 ? mHit : mStand)); if(mRaise<0) { n.fight = 3; n.struck = false; } break; }
+            if(td<startD+90.f) { startBlow(1); break; }
             // a friend of the hero picks the next one at once (the list of the living), an enemy waits a moment;
             // first a few steps round what stopped it
             startDetour(n,goal);
@@ -4069,10 +4110,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
               // 1, 2, 3: its blow; 52 (forward): the lunge of the blow carries it there
               n.lastMove = mv==52 ? 1 : mv;
               }
-            n.fight = 2; n.fightT = 0;
-            c.cur = -1;
-            setMotion(mRaise>=0 ? mRaise : (mHit>=0 ? mHit : mStand));
-            if(mRaise<0) { n.fight = 3; n.struck = false; }
+            startBlow(n.foe==-1 && n.hostile && n.weapon && heroAnim ? n.lastMove : 1);
             }
           break;
           }
@@ -4080,7 +4118,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // the lunge: the blow carries it forward (GetCombatMoveLength: 1.2 m for an attack) until it is at the
           // body of the one it strikes - over the raising and the blow up to the moment it lands
           if(n.foe!=-2 && (n.fight==2 || !n.struck)) {
-            const float len = float(std::max(0,g3::rules::combatMoveLength(1,n.e.kind=="zombie")));
+            const float len = float(std::max(0,g3::rules::combatMoveLength(n.blowMove,n.e.kind=="zombie")));
             const float tdur = (mRaise>=0 ? mdur(mRaise) : 0.f) + (mHit>=0 ? mdur(mHit)*0.45f : 0.3f);
             const float contact = (n.foe==-1 ? 45.f : personRadius(npcs[size_t(n.foe)])) + personRadius(n) + 15.f;
             if(td>contact && tdur>0.05f) {
@@ -4094,10 +4132,12 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           break;
           strikePhase:
           if(!n.struck && c.t>=mdur(c.cur)*0.45f) {
-            n.struck = true; n.sinceStrike = 0; n.lastMove = 1;
-            // the blow of a character (AssessHit): its strength, from its level grown with the hero's
-            const float dmg = float(g3::rules::npcStrength(g3::rules::npcCurrentLevel(std::max(1,n.level),
-                                                                                       std::max(n.level,n.levelMax),heroLevel)));
+            n.struck = true; n.sinceStrike = 0; n.lastMove = n.blowMove;
+            // the blow of a character (AssessHit): its strength, from its level grown with the hero's; by its move
+            // (OnHit): a quick attack half, a power attack double (in the game on what the protection left; here
+            // before it - the protection is in percent, so the same but for rounding)
+            const float dmg = float(g3::rules::blowByMove(g3::rules::npcStrength(g3::rules::npcCurrentLevel(std::max(1,n.level),
+                                                                                       std::max(n.level,n.levelMax),heroLevel)),n.blowMove));
             if(n.foe==-1) {
               const bool parried = heroAnim && heroAnim->parrying;
               if(combatEnabled && td<230.f)
@@ -4112,7 +4152,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
                 lastHitByBeast = n.e.kind!="orc" && n.e.kind!="goblin";
                 // which way and how hard (OnHit): the viewer makes him reel with it (heroStagger)
                 if(td>1.f) heroHitDir = {-tx/td,0,-tz/td};
-                heroHitStrength = g3::rules::hitStrength(g3::rules::hitForce(n.lastMove==3 ? 3 : 1),
+                heroHitStrength = g3::rules::hitStrength(g3::rules::hitForce(n.blowMove,2),
                                                          g3::rules::fightLevelOfNpc(g3::rules::npcCurrentLevel(std::max(1,n.level),std::max(n.level,n.levelMax),heroLevel)),0);
                 }
               }
@@ -4172,7 +4212,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
               else {
                 // every blow makes it reel (OnHit), as hard as the levels of the two say
                 m.hitReq = 1;
-                m.hitStrength = g3::rules::hitStrength(2,g3::rules::fightLevelOfNpc(std::max(n.level,1)),g3::rules::fightLevelOfNpc(std::max(m.level,1)));
+                m.hitStrength = g3::rules::hitStrength(g3::rules::hitForce(n.blowMove,2),g3::rules::fightLevelOfNpc(std::max(n.level,1)),g3::rules::fightLevelOfNpc(std::max(m.level,1)));
                 if(td>1.f) { m.hitDirX = -tx/td; m.hitDirZ = -tz/td; }
                 // struck by one while its own is out of reach: at once against the one striking it (it does not
                 // stand being beaten)
@@ -4265,9 +4305,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           if(!heBlows && n.fightT>=0.3f) {
             n.blocking = -1;
             if(n.foe!=-2 && td<240.f) {
-              n.fight = 2; n.fightT = 0; c.cur = -1;
-              setMotion(mRaise>=0 ? mRaise : (mHit>=0 ? mHit : mStand));
-              if(mRaise<0) { n.fight = 3; n.struck = false; }
+              startBlow(1);
               }
             else { n.fight = 1; n.cool = 0; }
             }

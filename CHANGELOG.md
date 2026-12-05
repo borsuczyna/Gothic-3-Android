@@ -16,6 +16,16 @@
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
 - Fix 176: Pasek życia wroga u góry ekranu jak paski bohatera: najpierw ramka gry, potem czerwone życie w jej środku (12..188 × 4..16 z 201 × 19) – ramka rysowana na wierzchu zasłaniała życie i pasek wyglądał na pusty.
+- Fix 241: przeciwnicy zadają mocne i szybkie ciosy własnymi animacjami. `SelectCombatMove` wybierał je już wcześniej (w ostatnim logu mocny 9 razy, szybki 10 razy), ale NPC grali zamiast nich zwykły atak.
+  - Gdy dany rodzaj ma animację `PowerAttack`/`QuickAttack` (z bronią jednoręczną, pięścią albo dwuręczną; ludzie z jednoręczną), gra ją.
+  - Ruch liczy się jak w `Script_Game.dll`:
+    - wypad (`GetCombatMoveLength`): mocny 1,8 m, szybki 0,6 m;
+    - obrażenia (`OnHit`): mocny ×2, szybki ½;
+    - siła ciosu: szybki zatacza słabo, mocny mocniej, aż do przewrócenia do siadu.
+  - Rodzaj bez takiej animacji uderza zwykłym atakiem, liczonym jak atak.
+  - Dodatkowo: cios bohatera trafia, gdy ostrze minie ciało o mniej niż 10 cm. Ostrze jest sprawdzane raz na klatkę i między klatkami przelatuje 10–20 cm, więc w logu było kilka „chybień” o 1–10 cm od ciała.
+
+  W logu: `blows of <rodzaj>: power …, quick …` i w trybie testowym `blow of <postać>: power attack / quick attack`.
 - Fix 240: miecz nie zatrzymuje się już na orku. Z nagrania i logu:
   - po trafieniu ostrze bohatera stawało na 0,14 s (animacja zwalniała do 8%), co wyglądało, jakby miecz się o coś zablokował. Na PC cios przechodzi dalej. Teraz w ciele nie ma zatrzymania, a przy paradzie (broń o broń) tylko 0,04 s zamiast 0,09 s;
   - ork po ciosie cofał się najwyżej o 30 cm i stał przy bohaterze (trafienia z 107–114 cm). Teraz odskakuje lekko jak na PC: ork o 80 cm (z 200 cm zapisanych w animacji), człowiek o 40 cm. Odrzut bohatera bez zmian;
