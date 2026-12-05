@@ -178,7 +178,7 @@ public final class LauncherActivity extends Activity {
         m.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1: if (hasAccess()) showPicker(startFolder()); else requestAccess(); return true;
-                case 2: showText("Log", LOG); return true;
+                case 2: showText("Log", logFile()); return true;
                 case 3: showText("Raport awarii", CRASH); return true;
                 case 4: requestAccess(); return true;
             }
@@ -241,6 +241,17 @@ public final class LauncherActivity extends Activity {
             dir = getFilesDir();
         dir.mkdirs();
         return dir;
+    }
+
+    /** The log: in the folder of the game (Gothic3Android next to Data) when the engine could write there, else Download. */
+    private File logFile() {
+        File data = currentData();
+        if (data != null && data.getParentFile() != null) {
+            File f = new File(new File(data.getParentFile(), "Gothic3Android"), "Gothic3-log.txt");
+            if (f.exists())
+                return f;
+        }
+        return LOG;
     }
 
     private File configFile() {
