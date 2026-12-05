@@ -758,6 +758,10 @@ class World {
     void                              armNpc(Npc& n);
     int                               killXp = 0;
     bool                              heroStrikeDone = false;
+    // the blow of the hero going on: how near its blade came to the one before him (for the log when it misses)
+    int                               swingWho = -1;
+    float                             swingBoneGap = 1e9f, swingBodyGap = 1e9f, swingDist = 0;
+    bool                              swingOn = false;
     int                               heroSwing = 0, heroSwingAtt = 0;   // blows of the hero counted (their raising)
     const MotionSet*                  setOf(const NpcChar& c) const;
     void                              placeNpc(Npc& n);
@@ -774,6 +778,7 @@ class World {
     Float3                            bladeFrom{0,0,10}, bladeTo{0,0,110};   // along the weapon (eCStrip_PS)
     bool                              bladeKnown = false;
     bool                              bladeMeets(const Npc& n) const;
+    void                              bladeGaps(const Npc& n, float& boneGap, float& bodyGap) const;
     bool                              debugFight = false;   // the test mode: the fighters written to the log
     int                               heroLevel = 1;        // the characters grow with him (GetCurrentLevel)
     bool                              altBalance = false;   // the alternative balancing of the game's options

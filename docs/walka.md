@@ -234,6 +234,7 @@ W silniku: `g3::motionMoveOf` (liczba z nazwy) i `Motion::move`. Przy zachwianiu
 ## Trafienie ostrzem i kształty kości
 
 - Cios bohatera trafia tylko przy dotknięciu ciała ostrzem (od 10% do 92% ruchu ciosu). Bez dotknięcia jest chybieniem.
+- Ciało to kształty kości albo, zapasowo, cała bryła: pionowa kapsuła od najniższej do najwyższej kości (promień 0,8 promienia postaci). To przybliżenie, bo w grze kształty liczy PhysX.
 - Wypad ciosu sięga dalej, gdy cel jest poza zasięgiem ostrza (cel stoi dalej niż promień ciała + 70 cm); najwyżej 2,2× zwykłego wypadu.
 - Kształty kości (`World::boneShapes`) są budowane w pozie spoczynkowej z siatki postaci:
   - wierzchołek należy do kości o największej wadze;

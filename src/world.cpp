@@ -1333,9 +1333,12 @@ void World::boneShapes(NpcChar& c) {
     }
   }
 
-bool World::bladeMeets(const Npc& n) const {
-  if(!bladeOk) return false;
-  // the blade now and at three moments between the last frame and this one
+// How near the blade of the hero (now and at three moments since the last frame) comes to the body of n: the gap to
+// its bone shapes (boneShapes, posed as it is now; 1e9 when it has none) and the gap to its body taken whole - an
+// upright from its feet to its head, as thick as it is (cm; under 0: they touch).
+void World::bladeGaps(const Npc& n, float& boneGap, float& bodyGap) const {
+  boneGap = bodyGap = 1e9f;
+  if(!bladeOk) return;
   Float3 A[4], B[4];
   int steps = 1;
   A[0] = bladeA; B[0] = bladeB;
@@ -1345,15 +1348,23 @@ bool World::bladeMeets(const Npc& n) const {
       auto mix = [w](const Float3& p, const Float3& q) { return Float3{q.x+(p.x-q.x)*w,q.y+(p.y-q.y)*w,q.z+(p.z-q.z)*w}; };
       A[k] = mix(bladePrevA,bladeA); B[k] = mix(bladePrevB,bladeB); steps = 4;
       }
+  auto gapTo = [&](const Float3& p0, const Float3& p1, float r) {
+    float g = 1e9f;
+    for(int k=0; k<steps; ++k) g = std::min(g,std::sqrt(segSegDist2(A[k],B[k],p0,p1))-r);
+    return g;
+    };
   const bool orc = n.e.kind=="orc";
-  if(n.ch && !n.ch->mats.empty() && n.ch->boneR.size()==n.ch->skeleton.size()) {
-    // the shapes made from its mesh (boneShapes), where they are posed now
+  float lo = n.pos.y+20.f, hi = n.pos.y+(n.e.kind.empty() ? 180.f : orc ? 200.f : 60.f+2.f*bodyReach(n.e.kind)*n.scale);
+  if(n.ch && !n.ch->mats.empty()) {
     const auto& c = *n.ch;
+    const bool shapes = c.boneR.size()==c.skeleton.size();
+    float top = -1e9f, bottom = 1e9f;
     for(int i=0; size_t(i)<c.skeleton.size(); ++i) {
-      const float r = c.boneR[size_t(i)]*n.scale;
-      if(r<=0) continue;
       const g3::Affine gi = c.skeleton.global(c.mats,i);
       const Float3 b0 = n.model.transformPoint({gi.t[0],gi.t[1],gi.t[2]});
+      top = std::max(top,b0.y); bottom = std::min(bottom,b0.y);
+      const float r = shapes ? c.boneR[size_t(i)]*n.scale : 0.f;
+      if(r<=0) continue;
       Float3 b1 = b0;
       if(!c.boneTo[size_t(i)].empty()) {
         float x = 0, y = 0, z = 0;
@@ -1361,39 +1372,20 @@ bool World::bladeMeets(const Npc& n) const {
         const float w = 1.f/float(c.boneTo[size_t(i)].size());
         b1 = n.model.transformPoint({x*w,y*w,z*w});
         }
-      for(int k=0; k<steps; ++k)
-        if(segSegDist2(A[k],B[k],b0,b1)<r*r) return true;
+      boneGap = std::min(boneGap,gapTo(b0,b1,r));
       }
-    return false;
+    // the upright from the bones as they stand now (only where they lie about its place: not a pose gone astray)
+    if(top>bottom && bottom>n.pos.y-80.f && top<n.pos.y+400.f) { lo = bottom; hi = std::max(top,bottom+40.f); }
     }
-  if(n.ch && !n.ch->mats.empty()) {
-    const auto& c = *n.ch;
-    const float thin = (orc ? 14.f : 10.f)*n.scale, thick = (orc ? 30.f : 22.f)*n.scale;
-    for(int i=0; size_t(i)<c.skeleton.size(); ++i) {
-      const int p = c.skeleton.parentOf(i);
-      if(p<0) continue;
-      const std::string nm = c.skeleton.nodeName(i);
-      if(nm.find("Slot")!=std::string::npos || nm.find("Weapon")!=std::string::npos || nm.find("Finger")!=std::string::npos ||
-         nm.find("Nub")!=std::string::npos)
-        continue;
-      const g3::Affine gi = c.skeleton.global(c.mats,i), gp = c.skeleton.global(c.mats,p);
-      const Float3 b0 = n.model.transformPoint({gp.t[0],gp.t[1],gp.t[2]});
-      const Float3 b1 = n.model.transformPoint({gi.t[0],gi.t[1],gi.t[2]});
-      const bool trunk = nm.find("Spine")!=std::string::npos || nm.find("Pelvis")!=std::string::npos ||
-                         nm.find("Neck")!=std::string::npos || nm.find("Head")!=std::string::npos;
-      const float r = trunk ? thick : thin;
-      for(int k=0; k<steps; ++k)
-        if(segSegDist2(A[k],B[k],b0,b1)<r*r) return true;
-      }
-    return false;
-    }
-  // no skeleton at hand: an upright from the feet to the head
-  const float h = n.e.kind.empty() ? 180.f : orc ? 200.f : 60.f+2.f*bodyReach(n.e.kind)*n.scale;
-  const Float3 p0{n.pos.x,n.pos.y+20.f,n.pos.z}, p1{n.pos.x,n.pos.y+h,n.pos.z};
-  const float rad = personRadius(n)*0.8f;
-  for(int k=0; k<steps; ++k)
-    if(segSegDist2(A[k],B[k],p0,p1)<rad*rad) return true;
-  return false;
+  bodyGap = gapTo(Float3{n.pos.x,lo,n.pos.z},Float3{n.pos.x,hi,n.pos.z},personRadius(n)*0.8f);
+  }
+
+bool World::bladeMeets(const Npc& n) const {
+  // the bone shapes (as PhysX in the game) or, where they miss, the body taken whole: a blade through the middle
+  // of an orc between its bones is not let through (the orc looked like a ghost, the blow passing in it)
+  float bone = 0, body = 0;
+  bladeGaps(n,bone,body);
+  return bone<0.f || body<0.f;
   }
 
 bool World::blowTargetAt(Float3& at) const {
@@ -3333,8 +3325,17 @@ void World::resetSectors() {
 void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   frameDt = std::max(dt,0.f);
   int built = 0;
-  if(!heroAnim || heroAnim->attack!=2)
+  if(!heroAnim || heroAnim->attack!=2) {
+    // a blow of the hero over that met nobody though someone stood before him: how near the blade came (the log)
+    if(swingOn && !heroStrikeDone && swingWho>=0 && size_t(swingWho)<npcs.size() && onLog)
+      onLog("blow of the hero missed " + npcs[size_t(swingWho)].e.name + " (" + std::to_string(int(swingDist)) +
+            " cm away): the blade " + (swingBoneGap<1e8f ? std::to_string(int(swingBoneGap)) : std::string("-")) +
+            " cm from its bones, " + std::to_string(int(swingBodyGap)) + " cm from its body" +
+            (npcs[size_t(swingWho)].ch && npcs[size_t(swingWho)].ch->boneR.size()==npcs[size_t(swingWho)].ch->skeleton.size() ? "" : " (no bone shapes)"));
     heroStrikeDone = false;
+    swingOn = false; swingWho = -1; swingBoneGap = swingBodyGap = 1e9f;
+    }
+  else swingOn = true;
   // the blade of the hero in the world (from the hand slot through the middle of the weapon to its tip): a blow
   // lands where it meets a body, not at a fixed moment of the motion
   bladePrevOk = bladeOk; bladePrevA = bladeA; bladePrevB = bladeB;
@@ -3602,6 +3603,16 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       // shapes of a body (a creature not built, no blade known) as before.
       const bool touchOnly = bladeOk && n.ch && !n.ch->mats.empty();
       const float heroDur = heroAnim && heroAnim->cur>=0 ? heroAnim->motions[size_t(heroAnim->cur)]->duration : 1.f;
+      // the one before him in this blow: how near the blade comes (written to the log when the blow misses)
+      if(bladeOk && !heroStrikeDone && (n.hostile || n.battle>=0) && !n.down() && d<350.f &&
+         (int(&n-npcs.data())==blowTarget || (n.pos.x-hero.x)*fwdHero.x+(n.pos.z-hero.z)*fwdHero.z>0.4f*d) &&
+         (swingWho<0 || swingWho==int(&n-npcs.data()) || d<swingDist)) {
+        float bg = 0, dg = 0;
+        bladeGaps(n,bg,dg);
+        if(swingWho!=int(&n-npcs.data())) { swingBoneGap = swingBodyGap = 1e9f; }
+        swingWho = int(&n-npcs.data()); swingDist = d;
+        swingBoneGap = std::min(swingBoneGap,bg); swingBodyGap = std::min(swingBodyGap,dg);
+        }
       if((n.hostile || n.battle>=0) && heroAnim && heroAnim->attack==2 && heroAnim->cur>=0 && !heroStrikeDone && !n.down() &&
          (touchOnly ? (heroAnim->t>=heroDur*0.1f && heroAnim->t<=heroDur*0.92f && bladeMeets(n))
                     : (heroAnim->t>=heroDur*0.6f || (heroAnim->t>=heroDur*0.12f && bladeMeets(n)))) &&
@@ -3612,7 +3623,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           heroStrikeDone = true;
           lastHit = int(&n-npcs.data());
           if(onLog && debugFight)
-            onLog(std::string("blow of the hero on ") + n.e.name + (bladeMeets(n) ? ": the blade met the body" : ": late (the blade did not meet it)") +
+            onLog(std::string("blow of the hero on ") + n.e.name + (bladeMeets(n) ? ": the blade met it" : ": late (the blade did not meet it)") +
                   " " + std::to_string(int(d)) + " cm away" +
                   " at " + std::to_string(int(100.f*heroAnim->t/std::max(0.01f,heroAnim->motions[size_t(heroAnim->cur)]->duration))) + "%");
           // the hero strikes an orc of a town at peace: that one fights him (as in the game: it beats him down);
