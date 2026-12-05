@@ -3473,39 +3473,39 @@ void Viewer::talkChoices() {
 void Viewer::dialogCamera(float dt) {
   if(world==nullptr)
     return;
-  // as in Gothic 3: round the middle of the two at the height of their heads, slowly, kept out of walls
+  // as on the PC (the recording of Gothic 3): still shots, cut from one to the other, no going round
+  //  - the person speaks: over the right shoulder of the hero, the person whole in the picture
+  //  - the hero speaks: over the shoulder of the person, at the hero
+  //  - the choices: the person alone, from the front, at the height of the chest
   const Float3 np = world->npcPos(talk.npc);
-  Float3 mid{(heroPos.x+np.x)*0.5f,std::max(heroPos.y,np.y)+150.f,(heroPos.z+np.z)*0.5f};
   const float  dx = np.x-heroPos.x, dz = np.z-heroPos.z;
-  float        r  = std::max(230.f,std::sqrt(dx*dx+dz*dz)*0.5f+190.f);
-  // the one who speaks: the camera comes closer to his face (the mouth can be seen), back to both for the choices
-  const float goal = talk.focus!=0 ? 1.f : 0.f;
-  talk.focusW += (goal-talk.focusW)*std::min(1.f,dt*1.8f);
-  if(talk.focus!=0) {
-    const Float3 who = talk.focus>0 ? np : heroPos;
-    const Float3 face{who.x,who.y+168.f,who.z};
-    mid = mid + (face-mid)*(0.8f*talk.focusW);
-    r   = r + (160.f-r)*talk.focusW;
+  const float  len = std::max(1.f,std::sqrt(dx*dx+dz*dz));
+  const Float3 fw{dx/len,0,dz/len};                 // from the hero to the person
+  const Float3 rt{fw.z,0,-fw.x};                     // to the right of the hero looking at it
+  Float3 eye, at;
+  if(talk.focus>0) {
+    eye = heroPos + fw*-110.f + rt*55.f + Float3{0,175.f,0};
+    at  = np + Float3{0,135.f,0};
     }
-  else
-    r = r + (160.f-r)*talk.focusW;
-  talk.camA += dt*0.06f;
-  if(talk.camR<=0) talk.camR = r;
-  talk.camR += (r-talk.camR)*std::min(1.f,dt*2.f);
-  r = talk.camR;
-  float a = talk.camA;
-  if(talk.focus!=0) {
-    // in front of the speaker, beside the one who listens (over his shoulder)
-    const Float3 sp = talk.focus>0 ? np : heroPos, li = talk.focus>0 ? heroPos : np;
-    const float  af = std::atan2(li.x-sp.x,li.z-sp.z)+0.55f;
-    a = talk.camA + std::remainder(af-talk.camA,6.2831853f)*talk.focusW;
+  else if(talk.focus<0) {
+    eye = np + fw*110.f - rt*55.f + Float3{0,175.f,0};
+    at  = heroPos + Float3{0,140.f,0};
     }
-  Float3 dir = normalize(Float3{std::sin(a),0.22f,std::cos(a)});
-  float dist = r, t = 0;
-  if(world->raycast(mid,dir,r+20.f,t))
+  else {
+    eye = np + fw*-std::min(260.f,len+60.f) + rt*25.f + Float3{0,160.f,0};
+    eye = Float3{eye.x,np.y+160.f,eye.z};
+    at  = np + Float3{0,125.f,0};
+    }
+  // kept out of walls: from the point looked at back to the eye
+  Float3 back = eye-at;
+  const float bl = std::max(1.f,back.length());
+  back = back*(1.f/bl);
+  float t = 0;
+  float dist = bl;
+  if(world->raycast(at,back,bl+20.f,t))
     dist = std::max(60.f,t-20.f);
-  camPos = mid + dir*dist;
-  const Float3 look = normalize(mid-camPos);
+  camPos = at + back*dist;
+  const Float3 look = normalize(at-camPos);
   yaw   = std::atan2(look.x,look.z);
   pitch = std::asin(std::clamp(look.y,-1.f,1.f));
   // the hero turns to the one he talks to (he talked to a wall)
