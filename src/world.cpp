@@ -2270,8 +2270,7 @@ void World::planDay(Npc& n, float dt, bool near) {
       }
     if(!last && d<35.f) { ++n.routeAt; return; }
     const float step = std::min(150.f*dt,d);
-    n.pos.x += dx/d*step;
-    n.pos.z += dz/d*step;
+    stepNpc(n,dx,dz,step);
     float gy = 0;
     const float yMax = std::max(n.pos.y,goal.y)+120.f;      // up stairs: the height of the path ahead
     if(groundHeight(n.pos.x,n.pos.z,yMax,gy) && gy-n.pos.y<160.f && n.pos.y-gy<2000.f) n.pos.y = gy;
@@ -2302,8 +2301,7 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
     const bool run = dist>600.f && personFight.run>=0;
     n.walk = run ? 3 : 1;
     const float step = std::min((run ? 400.f : 150.f)*dt,dist);
-    n.pos.x += gx/dist*step;
-    n.pos.z += gz/dist*step;
+    stepNpc(n,gx,gz,step);
     ground();
     n.yawTarget = std::atan2(gx,gz);
     n.turning   = true;
@@ -2331,13 +2329,52 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
   else                                  stand();
   }
 
+void World::heroKnockDown() {
+  if(heroAnim) heroAnim->react = 2;
+  // the orcs of a town he provoked have beaten him: they leave it at that (no battle for the town)
+  for(auto& n:npcs)
+    if(n.provoked) {
+      n.provoked = false;
+      n.hostile  = false;
+      n.foe = -2;
+      if(n.fight<5) { n.fight = 0; if(n.ch) n.ch->cur = 0; }
+      }
+  }
+
+bool World::stepNpc(Npc& n, float dx, float dz, float step) {
+  const float len = std::sqrt(dx*dx+dz*dz);
+  if(len<1e-3f || step<=0)
+    return false;
+  const float ux = dx/len, uz = dz/len;
+  for(float a:{0.f,0.7f,-0.7f,1.4f,-1.4f}) {
+    const float c = std::cos(a), s = std::sin(a);
+    const Float3 dir{ux*c-uz*s,0,ux*s+uz*c};
+    bool shut = false;
+    for(float h:{50.f,110.f}) {
+      float t = 0;
+      Float3 nn;
+      if(raycast(n.pos+Float3{0,h,0},dir,step+35.f,t,&nn) && std::fabs(nn.y)<0.6f) { shut = true; break; }
+      }
+    if(shut)
+      continue;
+    // aside: slower (it feels its way along the wall)
+    const float st = a==0.f ? step : step*0.7f;
+    n.pos.x += dir.x*st;
+    n.pos.z += dir.z*st;
+    return true;
+    }
+  return false;
+  }
+
 void World::startBattle(int b) {
   if(b<0 || size_t(b)>=battles.size() || battles[size_t(b)].state!=0)
     return;
   auto& bt = battles[size_t(b)];
   bt.state = 1;
-  for(auto i:bt.orcs)
-    npcs[i].hostile = true;
+  for(auto i:bt.orcs) {
+    npcs[i].hostile  = true;
+    npcs[i].provoked = false;
+    }
   // its slaves and rebels rise with the hero (the others of the town keep out of it)
   for(auto& n:npcs)
     if(n.e.kind.empty() && n.town==bt.town && !n.ally && (n.alignment<0 || n.alignment==3 || n.alignment==8)) {
@@ -2371,6 +2408,11 @@ void World::resetBattles() {
     if(bt.state==0) continue;
     bt.state = 0;
     for(auto i:bt.orcs) { npcs[i].hostile = false; npcs[i].foe = -2; if(npcs[i].fight<5) npcs[i].fight = 0; }
+    }
+  for(auto& n:npcs)
+    if(n.provoked) { n.provoked = false; n.hostile = false; n.foe = -2; if(n.fight<5) n.fight = 0; }
+  for(auto& bt:battles) {
+    if(bt.state!=0) continue;
     for(auto& n:npcs)
       if(n.militia && n.town==bt.town) { n.militia = false; n.ally = false; n.foe = -2; if(n.fight<5) n.fight = 0; }
     }
@@ -2720,12 +2762,14 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         const float ax = n.pos.x-hero.x, az = n.pos.z-hero.z;
         if((ax*fwdHero.x+az*fwdHero.z)>0.4f*d) {
           heroStrikeDone = true;
-          if(!n.hostile && n.battle>=0)
-            startBattle(n.battle);       // the hero strikes an orc of the town: the town rises
+          // the hero strikes an orc of a town at peace: that one fights him (as in the game: it beats him down);
+          // only when an orc of the town is killed does the town rise
+          if(!n.hostile && n.battle>=0 && battles[size_t(n.battle)].state==0) { n.hostile = true; n.provoked = true; n.foe = -1; }
           n.hp -= heroBlow;
           sfx.push_back({"sfx_col_fight_wh_me_fl_",n.pos});
           if(n.hp<=0) {
             n.fight = 5; n.fightT = 0;
+            if(n.battle>=0) startBattle(n.battle);     // an orc of the town killed: the town rises
             if(!n.voice.empty()) shouts.push_back({n.voice,"dead",n.pos});
             killXp += 10*std::max(1,n.level);
             if(onLog) onLog("killed " + n.e.name);
@@ -2742,7 +2786,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         const auto& m = npcs[size_t(t)];
         return m.ch && m.fight<5 && !m.off && (n.hostile ? m.ally : m.hostile);
         };
-      if((n.hostile || n.ally) &&
+      // a friend of the hero keeps to the one it fights until that one is dead (then the next on the list);
+      // the enemies look round for the nearest all the time
+      const bool keep = !n.hostile && alive(n.foe);
+      if((n.hostile || n.ally) && !keep &&
          (n.fight<=1 || n.fight==7 || !alive(n.foe)) && !(n.fight==7 && n.foe==-2 && n.cool>0 && n.hostile)) {
         // the friends of the hero look over all the living enemies near (as far as the hero sees them fight)
         float best = n.hostile ? 1400.f : 3500.f;
@@ -2811,7 +2858,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // not getting nearer (others in the way, a fence): close enough strikes, else another one later
           if(td>n.lastTd-3.f) n.stuck += dt; else n.stuck = 0;
           n.lastTd = td;
-          if(n.stuck>1.2f && td>150.f) {
+          if(n.stuck>(n.hostile ? 1.2f : 4.f) && td>150.f) {
             n.stuck = 0;
             if(td<240.f) { n.fight = 2; n.fightT = 0; c.cur = -1; setMotion(mRaise>=0 ? mRaise : (mHit>=0 ? mHit : mStand)); if(mRaise<0) { n.fight = 3; n.struck = false; } break; }
             // a friend of the hero picks the next one at once (the list of the living), an enemy waits a moment
@@ -2821,8 +2868,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           if(td>150.f) {
             setMotion(mRun>=0 ? mRun : mStand);
             const float step = std::min(runSpeed*dt,td-140.f);
-            n.pos.x -= tx/td*step;
-            n.pos.z -= tz/td*step;
+            stepNpc(n,-tx,-tz,step);
             float gy = 0;
             // up at most a step, down any drop (off a shed it does not float on)
             if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && gy-n.pos.y<120.f && n.pos.y-gy<2000.f) n.pos.y = gy;
@@ -2861,6 +2907,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
               sfx.push_back({"sfx_col_fight_wh_me_fl_",m.pos});
               if(m.hp<=0) {
                 m.hitReq = 2;
+                if(m.battle>=0) startBattle(m.battle);   // an orc of a town killed (by a friend too): the town rises
                 if(m.hostile && !m.voice.empty()) shouts.push_back({m.voice,"dead",m.pos});
                 if(onLog) onLog(n.e.name + " beat " + m.e.name);
                 }

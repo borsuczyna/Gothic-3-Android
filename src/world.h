@@ -178,7 +178,7 @@ class World {
       return any;
       }
     bool           fightingNow() const { for(auto& n:npcs) if(n.fight>=1 && n.fight<=4) return true; return false; }
-    void           heroKnockDown() { if(heroAnim) heroAnim->react = 2; }
+    void           heroKnockDown();
     void           heroGetUp() { if(heroAnim && heroAnim->react==3) heroAnim->react = 4; }
     void           heroDie() { if(heroAnim) heroAnim->react = 5; }
     void           heroRevive() { if(heroAnim) heroAnim->react = 0; }
@@ -465,6 +465,7 @@ class World {
       float                                 stuck = 0, lastTd = 0;   // running at the foe without getting nearer
       bool                                  militia = false;    // a man of Ardea: fights the raiders until they fall
       bool                                  raider = false;     // one of the orcs of the raid on Ardea
+      bool                                  provoked = false;   // an orc of a town at peace struck by the hero
       int                                   battle = -1;        // an orc holding a town: the index of its battle
       std::string                           town;               // the town of a person (from its sector)
       int                                   alignment = -1;     // gEPoliticalAlignment of its template: 1 orc,
@@ -590,6 +591,9 @@ class World {
     std::vector<Battle>               battles;
     std::string                       townFreed;
     void                              startBattle(int b);
+    // a step of a person along (dx,dz): not into a wall (the collision around the hero); turned up to 80 degrees
+    // aside to slide along it; false when every way is shut
+    bool                              stepNpc(Npc& n, float dx, float dz, float step);
     int                               battleGoingOn(const Float3& p) const;   // the battle near p (-1 none)
     bool                              raidersLooked = false;
     void                              separateNpcs(const Float3& hero);
