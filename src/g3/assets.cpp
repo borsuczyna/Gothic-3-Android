@@ -23,7 +23,9 @@ std::string lower(std::string s) {
 
 bool isAuxTexture(const std::string& n) {
   auto l = lower(n);
-  for(auto k:{"normal","specular","cubemap","_nm","_spec","detailmap","dirtmap"})
+  // (detail maps - G3_Misc_Detailmap, G3_Nature_Dunes_Detail, the DirtMaps - are the near-white second picture of
+  // each layer of a terrain material, not a colour of its own)
+  for(auto k:{"normal","specular","cubemap","_nm","_spec","detail","dirtmap"})
     if(l.find(k)!=std::string::npos)
       return true;
   return false;
@@ -90,10 +92,12 @@ MaterialInfo g3::loadMaterial(const std::vector<uint8_t>& d) {
     blendNode   |= (s=="eCColorSrcBlend");
     }
   if(vertexBlend && blendNode) {
-    // the second colour picture: one named _Diffuse_ first (other pictures of these materials can be masks or
-    // gloss: the slopes of Varant came out white), then any that is not a normal or specular map
+    // the second colour picture. The pictures of these materials go by layers - a colour and its detail map, the
+    // next colour and its detail map, then the normal maps (G3_Desert_PlainSand_to_Rock: PlainSand, Dunes_Detail,
+    // Stone_07, Misc_Detailmap) - so it is the next one that is no detail, normal or specular map. (Fix 260 took
+    // the first named _Diffuse_, which the detail maps are too: white patches on the ground, in Myrtana as well)
     for(auto& i:images)
-      if(lower(i).find("diffuse")!=std::string::npos && stem(i)!=ret.diffuse) {
+      if(lower(i).find("diffuse")!=std::string::npos && !isAuxTexture(i) && stem(i)!=ret.diffuse) {
         ret.diffuse2 = stem(i);
         break;
         }
