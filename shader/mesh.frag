@@ -24,7 +24,9 @@ void main() {
   vec4 tex = inCutoff < 0.0 ? texture(diffuse, inUV, -3.0) : texture(diffuse, inUV);
   if(inWater > 1.5 && inWater < 2.5)   // terrain transition: the second texture by the weight of the vertex
     tex.rgb = mix(tex.rgb, texture(diffuse2, inUV).rgb, clamp(inBlend, 0.0, 1.0));
-  if(inWater > 5.5) {
+  if(inWater > 6.5)
+    tex.a = max(tex.r, max(tex.g, tex.b));   // blended by brightness (a picture without alpha: cobwebs)
+  else if(inWater > 5.5) {
     // added light (BlendMode 7 of the material: waterfalls, crystals, the magic barrier): the picture as light,
     // weaker in the fog
     outColor = vec4(tex.rgb * tex.a * (1.0 - inFog), 1.0);
@@ -94,5 +96,5 @@ void main() {
   color = clamp(color, 0.0, 1.0);
   color = color * color * (3.0 - 2.0 * color) * 0.35 + color * 0.65;
   // alpha blended (BlendMode 2 of the material: cobwebs, flags): the alpha of the picture
-  outColor = vec4(mix(color, skyColor, inFog), inWater > 4.5 ? tex.a : 1.0);
+  outColor = vec4(mix(color, skyColor, inFog), (inWater > 4.5 && inWater < 5.5) || inWater > 6.5 ? tex.a : 1.0);
   }

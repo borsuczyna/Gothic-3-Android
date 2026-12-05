@@ -2214,6 +2214,7 @@ void World::loadNpcs() {
   size_t fromSys = 0, hidden = 0, creatures = 0, noBody = 0;
   std::map<std::string,int> offSectors, gothaBodies;
   size_t undeadN = 0, corpsesN = 0;
+  std::map<std::string,size_t> notPeople;     // entities read as people by their strings, but effects or objects
   std::map<std::string,int> noBodyWords;
   std::string noBodyNames;
   std::map<std::string,int> kinds;
@@ -2236,8 +2237,15 @@ void World::loadNpcs() {
         }
       // items of the world (It_GoldRing in SysDyn) are no people: read as one, strings of its neighbours gave it a
       // body and a head (a man standing in Gotha)
-      if(g3::lowerName(e.name).starts_with("it_"))
-        continue;
+      // (nor are the effects and objects: VFX_Env_Fire_Vangard_01, VFX_Env_Smoke_Torch_01, G3_Object_Interact_Animated_BBQ_01
+      // got the body of a mummy and the head of a man from their neighbours - mummies standing in the fires of Vengard)
+      {
+        const std::string ln = g3::lowerName(e.name);
+        if(ln.starts_with("it_") || ln.starts_with("vfx_") || ln.starts_with("sfx_") || ln.starts_with("g3_")) {
+          ++notPeople[ln.substr(0,ln.find('_'))];
+          continue;
+          }
+      }
       // kept out of the world (templates, the dead of other chapters): far below or outside
       if(e.m[13]<-30000.f || e.m[13]>60000.f || std::fabs(e.m[12])>400000.f || std::fabs(e.m[14])>400000.f)
         continue;
@@ -2516,6 +2524,11 @@ void World::loadNpcs() {
           std::to_string(npcMotions.size()));
   if(onLog)
     onLog("undead on the human skeleton (enemies): " + std::to_string(undeadN) + ", the dead lying from the start: " + std::to_string(corpsesN));
+  if(onLog && !notPeople.empty()) {
+    std::string l;
+    for(auto& [k,c]:notPeople) l += " " + k + "_ " + std::to_string(c);
+    onLog("entities with the strings of a person left out (items, effects, objects):" + l);
+    }
   if(onLog && !offSectors.empty()) {
     std::string l;
     for(auto& [k,c]:offSectors) l += " " + k + " " + std::to_string(c);
@@ -5956,6 +5969,14 @@ const World::GpuMesh* World::mesh(const std::string& name) {
         if(!landscape && !part.water && !plant && (mt->second.blendMode==2 || mt->second.blendMode==7)) {
           part.blend  = mt->second.blendMode==7 ? 2 : 1;
           part.cutoff = 0;
+          // a blended picture without alpha (the cobwebs: light threads on black, the whole card came out as a dark
+          // rectangle): its brightness as the alpha (how the shader of the game makes it is not read - a guess)
+          const std::string tk = g3::lowerName(mt->second.texture);
+          if(part.blend==1 && !alphaTextures.count(tk) && !cutoutTextures.count(tk)) {
+            part.blend = 3;
+            if(onLog && blendNoAlpha.insert(tk).second && blendNoAlpha.size()<=20)
+              onLog("blended material " + mk + ": picture " + mt->second.texture + " without alpha, its brightness as the alpha");
+            }
           }
         ++blendParts[mt->second.blendMode];
         // the ground is never cut out: the alpha of terrain pictures is gloss or height, and a BlendMode of the
@@ -6473,10 +6494,10 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
     std::memcpy(push.mvp,mvp.m,64);
     std::memcpy(push.model,in.model.m,64);
     for(auto& part:in.mesh->parts) {
-      if(part.water!=waterPass || part.blend!=blendPass)
+      if(part.water!=waterPass || (part.blend==3 ? 1 : part.blend)!=blendPass)
         continue;
       push.model[3]  = part.cutoff;
-      push.model[15] = part.water ? 1.f : part.blend ? 4.f+float(part.blend) :
+      push.model[15] = part.water ? 1.f : part.blend ? (part.blend==3 ? 7.f : 4.f+float(part.blend)) :
                        (part.tex2!=nullptr ? 2.f : (part.sway ? 2.f+float(part.sway) : 0.f));
       push.model[7] = drawDistance;
       push.model[11] = part.uvScale;

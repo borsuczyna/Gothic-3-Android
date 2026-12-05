@@ -425,7 +425,8 @@ class World {
       float                    uvScale = 1;
       bool                     water   = false;  // drawn translucent, after everything else
       uint8_t                  sway    = 0;      // wind: 1 small plants, 2 leaves of trees
-      uint8_t                  blend   = 0;      // BlendMode of its material: 1 alpha blended, 2 added light;
+      uint8_t                  blend   = 0;      // BlendMode of its material: 1 alpha blended, 2 added light,
+                                                 // 3 blended by the brightness of a picture without alpha;
                                                  // drawn after the solid world, no depth written, no shadow
       };
     struct GpuMesh {
@@ -756,6 +757,7 @@ class World {
     std::unordered_set<std::string> alphaTextures;
     std::map<uint32_t,size_t>       blendParts;    // parts of the world by the BlendMode of their material (log)
     bool                            blendLogged = false;
+    std::set<std::string>           blendNoAlpha;  // blended pictures without alpha (log)
     const Tempest::RenderPipeline*  blendPso = nullptr;   // alpha blended parts
     const Tempest::RenderPipeline*  addPso   = nullptr;   // parts adding light
   public:
