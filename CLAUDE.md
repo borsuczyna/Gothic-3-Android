@@ -51,6 +51,9 @@ Użytkownik gra na telefonie (Adreno 840) i odsyła:
   ```
 
   Wynik: `Download/lista_NAZWA.txt`, same nazwy (bez danych gry). Zawsze podawać pełne polecenie z NAZWĄ.
+- **raport całej gry** z `tools/skan.py` (`python skan.py`, wynik `Download/skan.txt`): klasy i właściwości szablonów,
+  encji i materiałów z wartościami, wyliczenia, ruchy według aktora, nagłówki plików. Najpierw tu szukać, zanim
+  poprosi się o próbki.
 
 ## Układ kodu
 
