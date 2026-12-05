@@ -16,6 +16,7 @@
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
 - Fix 176: Pasek życia wroga u góry ekranu jak paski bohatera: najpierw ramka gry, potem czerwone życie w jej środku (12..188 × 4..16 z 201 × 19) – ramka rysowana na wierzchu zasłaniała życie i pasek wyglądał na pusty.
+- Fix 238: zabity ork nie przeskakuje już po upadku do płasko leżącej pozy. Fix 237 był tu błędny. Zamiast pozy powalonego ustawiał pozę martwego (`LieDead`), a pliki animacji orka pokazują, że to zła para. Koniec upadku `Stand_…_LieKnockDown_Begin`, całe umieranie na ziemi `LieKnockDown_…_Die_Begin` i pętla `LieKnockDown_…_Ambient_Loop` mają tę samą pozę miednicy, także w wersjach od tyłu (`_N_Back`). Poza `LieDead_…_Ambient_Loop` jest inna i pasuje tylko po `Stand_…_LieDead_Begin`. Teraz poza leżenia jest dobierana do rodzaju upadku, który zagrał (`LieKnockDown`, `LieKnockOut` albo `LieDead`).
 - Fix 237: upadanie po śmierci.
   - Po umieraniu na ziemi zabity leży w pozie martwego (`LieDead`). Dotąd silnik przełączał go na pozę powalonego (`LieKnockDown`), w której gra kończy inne ruchy, więc ciało nagle przeskakiwało i kładło się płasko.
   - Zabity ciosem z tyłu pada do przodu, na twarz: ruchy `_N_Back` upadku, umierania i leżenia, gdy rodzaj ma je wszystkie (np. orkowie).

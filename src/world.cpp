@@ -2256,10 +2256,17 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
                            k+"_lieknockdown_none_1h_p0_die_begin_n_fwd_",k+"_lieknockout_none_none_p0_die_begin_n_fwd_",
                            k+"_lieknockout_none_2h_p0_die_begin_n_fwd_"});
     const std::string dieName = lastFound;
-    // lying dead at the end: the pose of the dead (LieDead) first - the dying on the ground ends in it; the pose of
-    // one knocked down (LieKnockDown) only when the kind has no other
-    set.dead       = role({k+"_liedead_none_none_p0_ambient_loop_n_fwd_",k+"_liedead_none_none_p0_ambient_loop_",
-                           k+"_lieknockdown_none_none_p0_ambient_loop_n_fwd_"});
+    // lying dead at the end: the lying of the state the fall ends in. The motions of the game go on one into the
+    // other without a jump (read from the files of the orc: the end of Stand_..._LieKnockDown_Begin, the whole of
+    // LieKnockDown_..._Die_Begin and LieKnockDown_..._Ambient_Loop hold the same pose of the pelvis), but the lying
+    // of the dead (LieDead_..._Ambient_Loop) is another pose: it follows only Stand_..._LieDead_Begin. After a fall
+    // into LieKnockDown the lying of LieDead made the body jump flat onto the ground.
+    std::string state = "liedead";
+    for(const char* st : {"lieknockdown","lieknockout","liedead"})
+      if(fallName.find(std::string("_p0_")+st+"_begin")!=std::string::npos) { state = st; break; }
+    set.dead       = role({k+"_"+state+"_none_none_p0_ambient_loop_n_fwd_",k+"_"+state+"_none_2h_p0_ambient_loop_n_fwd_",
+                           k+"_"+state+"_none_fist_p0_ambient_loop_n_fwd_",k+"_"+state+"_none_none_p0_ambient_loop_",
+                           k+"_liedead_none_none_p0_ambient_loop_",k+"_lieknockdown_none_none_p0_ambient_loop_n_fwd_"});
     const std::string deadName = lastFound;
     // a blow from behind: the same motions ending in _N_Back (down forward, on the face), where the kind has them
     auto backRole = [&](const std::string& fwdFile) -> int {
