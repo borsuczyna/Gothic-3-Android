@@ -1,0 +1,84 @@
+# Walka według skryptów gry (`Script_Game.dll`)
+
+Odczytane narzędziem `tools/dis.py` z `scripts/Script_Game.dll` (wersja z Community Patchem). Plików DLL ani ich
+deasemblacji nie trzymamy w repozytorium. Tu są tylko zasady i liczby, z których piszemy własny kod.
+
+Gra ma dwa zestawy zasad SI, a przełącza je bajt ustawień silnika `eSSetupEngine+0x1EB`. To opcja
+`[Game] AIMode` w `Ini/ge3.ini` („CPT extended A.I. mode”). U gracza jest `AIMode=true`, więc liczy się
+zestaw rozszerzony. Obok `ExtendedContent=true` (prawdopodobnie `+0x1EA`, drugi zestaw wzorów obrażeń).
+
+## Akcje walki (`gEAction`, kolejność z `Game.dll`)
+
+0 None, 1 Attack, 2 PowerAttack, 3 QuickAttack, 4 QuickAttackR, 5 QuickAttackL, 6 SimpleWhirl, 7 TurnLeft,
+8 TurnRight, 9 SprintAttack, 10 WhirlAttack, 11 PierceAttack, 12 JumpAttack, 13 RamAttack, 14 HackAttack,
+15 FinishingAttack, 16 Parade, 17 ParadeR, 18 ParadeL, 19 ExitParade, 20 QuickParadeStumble, 21 ParadeStumble,
+22 ParadeStumbleR, 23 ParadeStumbleL, 24 HeavyParadeStumble, 25 QuickStumble, 26 Stumble, 27 StumbleR,
+28 StumbleL, 29 SitKnockDown, 30 GetUpAttack, 31 GetUpParade, 32 LieKnockDown, 33 LieKnockOut, 34 PierceStumble,
+35 Die, 36 LieDead, 37 LiePiercedKO, 38 LiePiercedDead, 39 AbortAttack, 40 Aim, 41 Shoot, 42 Reload, 43 Cock,
+44 Cast, 45 PowerCast, 46 MagicParade, 47 QuickCast, 48 Summon, 49 Heal, 50 Wait, 51 JumpBack, 52 Fwd, 53 Back,
+54 Left, 55 Right, 56 Move, 57 Jump, 58 Evade, 59 Slide, 60 Fall, 61 Dive.
+
+`SelectCombatMove` zwraca właśnie te numery (np. 50 – czekaj, 51 – odskok, 7/8 – obrót, 9 – atak w sprincie).
+0x10004f80(akcja) sprawdza, czy postać może wykonać daną akcję (np. czy ma do niej ruch).
+
+## Odległości
+
+- `GetCombatMoveLength(akcja)` (0x100aa270): o ile ruch akcji przesuwa postać do przodu (cm).
+  Attack 120, PowerAttack 180, QuickAttack/R/L 60, SimpleWhirl 120, SprintAttack 180, WhirlAttack 180,
+  PierceAttack 120, HackAttack 120, QuickStumble/Stumble/R/L 100, GetUpAttack 120, PierceStumble 100,
+  pozostałe −1 (brak). Zombie w ataku 150.
+- `GetAttackRange(akcja)` (0x1004e940): odległość, z której postać zaczyna akcję =
+  zasięg ciała + `GetCombatMoveLength(akcja)` (przy −1: 120).
+  Zasięg ciała w zestawie rozszerzonym (gatunek): Golem 110, Goblin 140, Troll 300, Minecrawler 170,
+  Scavenger 115, Wolf 170, Boar 180, Sabertooth 200, Shadowbeast 200, Bison 150, Rhino 150, Ripper 170,
+  Lurker i SwampLurker 200 (150 przy akcji 3), Varan 200, Snapper 200, Alligator 200, Trex 300, Bloodfly 110,
+  Gargoyle 200, Ogre 220, FireGolem i IceGolem 110, ScorpionKing 120, Dragon 300.
+  Pozostali, w tym człowiek i ork: 200 z bronią, 50 z gołymi pięściami.
+  W zestawie zwykłym: Troll, Trex, Dragon 300, reszta 200.
+  Przykład: ork z toporem zaczyna zwykły atak z 3,2 m, szybki z 2,6 m, mocny z 3,8 m, a ruch ciosu niesie
+  go do przodu o 1,2 m / 0,6 m / 1,8 m.
+- `GetCloseRange` (0x1004eb70): bliska odległość walki 500 cm (Troll, Trex, Dragon 600).
+- Pomocnicze 0x1000db00: „walczy pięściami” (przedmiot w prawej ręce ma `UseType` Fist 8 albo 55;
+  minecrawler nigdy).
+
+## Sposób poruszania się (`GetCombatWalkMode`, 0x1001b060)
+
+Wynik: 1 chód, 2 bieg, 3 sprint. Powód ataku 14 → sprint. Zombie → chód. Scavenger, Boar, Sabertooth,
+Rhino, Snapper → sprint. Pozostali (człowiek, ork, wilk…) → bieg.
+
+## Parada (`CanParade`, 0x1000d480)
+
+Postać może sparować cios, gdy (po warunkach broni w 0x1000d640 i 0x1000d870):
+- cios nie jest `HackAttack` (14),
+- w zestawie rozszerzonym cios nie jest też `PierceAttack` (11), `WhirlAttack` (10),
+  `FinishingAttack` (15) ani `SprintAttack` (9),
+- broniący widzi atakującego (`IsInFOV`).
+
+## Pętla walki SI (`ZS_Attack_Loop`, 0x10014d70)
+
+Co krok `SelectCombatMove(ja, cel)` zwraca ruch walki, a pętla przechodzi do stanu o tej nazwie:
+`ZS_Attack_Goto`, `_GoBack`, `_StrafeLeft`, `_StrafeRight`, `_Wait`, `_Attack`, `_SimpleWhirl`,
+`_PowerAttack`, `_WhirlAttack`, `_QuickAttack`, `_Parade`, `_PierceAttack`, `_HackAttack`, `_JumpBack`,
+`_Shoot`, `_Cast`, `_DrinkPotion`, `_Sprint`, `_TurnLeft`, `_TurnRight`. W stanie `Goto` postać idzie
+do celu sposobem z `GetCombatWalkMode` (wywołanie zwrotne `OnAttack_Goto`). Gdy cel ma mniej niż
+`GetAttackRange`, idzie atak. Do picia mikstury w walce służy `It_Potion_Health`.
+
+## Wybór ruchu (`SelectCombatMove`, 0x1004ec30)
+
+- Cel w trybie SI 8 albo 9: nic (0).
+- Własny efekt stanu 0x40: osobna funkcja 0x10050a20.
+- Tryb walki postaci (0x10003240): 3 magia → 0x10050550, 2 dystans → 0x10050370.
+- Wręcz: według `CombatState` postaci, 1 → 0x1004ee00 (walka z bliska), 0 → 0x1004ffb0.
+- 0x1004ee00, zestaw rozszerzony (w trakcie odczytu): gdy postać stoi w stanie animacji 15 i cel jest bliżej
+  niż 500 cm – odskok (51), jeśli może; dalej niż 600 – inna gałąź; pomiędzy – czekanie (50). Dalej: odległość do celu, losowanie 0–99, cel gracza, akcja celu (gdy cel
+  zaczyna `SprintAttack`, odpowiedzią jest też akcja 9), czas od ostatniego trafienia (`GetLastHitTimestamp`,
+  próg 120), `ZS_Attack_Sprint`, `CanHit`; osobne gałęzie dla gatunków 0, 1, 2, 4, 5, 8, 41, 50, 51.
+
+## Do odczytania
+
+1. Cała gałąź wręcz `SelectCombatMove` (0x1004ee00 i 0x1004ffb0): kiedy atak, jaki atak, kiedy parada,
+   krążenie, cofanie się i czekanie.
+2. Stany `ZS_Attack_*` (długości, czasy, warunki wyjścia) i `OnAttack_Positioning/Strafe/Turn`.
+3. `OnHit` i `AssessHit`: jaki rodzaj zachwiania po trafieniu i po paradzie (Quick, zwykłe, Heavy, Pierce),
+   kierunek trafienia.
+4. Stany gracza `PS_Melee_*`: kombinacje ciosów bohatera, parada, odskok.

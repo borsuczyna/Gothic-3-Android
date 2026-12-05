@@ -1,4 +1,6 @@
 #pragma once
+#include <string>
+#include <utility>
 
 #include <algorithm>
 
@@ -57,4 +59,36 @@ inline int killXp(int level, bool creature, bool alt) {
   return 5*int(float(xp)*100.f/500.f+0.5f);
   }
 
+
+// ---- distances of fighting (Script_Game.dll; docs/walka.md). Actions as gEAction: 1 Attack, 2 PowerAttack,
+// 3..5 QuickAttack, 6 SimpleWhirl, 9 SprintAttack, 10 WhirlAttack, 11 PierceAttack, 14 HackAttack, 25..28 Stumble
+// GetCombatMoveLength: how far the motion of the action carries the one doing it forward (cm), -1: not at all
+inline int combatMoveLength(int action, bool zombie = false) {
+  if(zombie && action==1) return 150;
+  switch(action) {
+    case 1: case 6: case 11: case 14: case 30: return 120;
+    case 2: case 9: case 10:                   return 180;
+    case 3: case 4: case 5:                    return 60;
+    case 25: case 26: case 27: case 28: case 34: return 100;
+    default:                                   return -1;
+    }
+  }
+// the reach of the body of a kind (GetAttackRange, the extended A.I. of ge3.ini AIMode=true): people and orcs
+// 200 with a weapon, 50 with the fists
+inline int combatBodyRange(const std::string& kind, bool fist) {
+  static const std::pair<const char*,int> t[] = {
+    {"golem",110},{"goblin",140},{"troll",300},{"minecrawler",170},{"scavenger",115},{"wolf",170},{"boar",180},
+    {"sabertooth",200},{"shadowbeast",200},{"bison",150},{"rhino",150},{"ripper",170},{"swamplurker",200},
+    {"lurker",200},{"varan",200},{"snapper",200},{"alligator",200},{"trex",300},{"bloodfly",110},{"gargoyle",200},
+    {"ogre",220},{"scorpionking",120},{"dragon",300}};
+  for(auto& [k,v]:t) if(kind==k) return v;
+  return fist ? 50 : 200;
+  }
+// GetAttackRange: from how far the action is begun
+inline int attackRange(const std::string& kind, bool fist, int action) {
+  const int m = combatMoveLength(action,kind=="zombie");
+  return combatBodyRange(kind,fist) + (m<0 ? 120 : m);
+  }
+// GetCloseRange: near enough to fight (closer it does not run but steps, waits, goes round)
+inline int closeRange(const std::string& kind) { return kind=="troll" || kind=="trex" || kind=="dragon" ? 600 : 500; }
 }

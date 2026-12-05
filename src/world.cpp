@@ -3520,9 +3520,12 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // not getting nearer (others in the way, a fence): close enough strikes, else another one later
           if(far>n.lastTd-3.f) n.stuck += dt; else n.stuck = 0;
           n.lastTd = far;
-          if(n.stuck>(n.hostile ? 1.2f : 4.f) && td>150.f) {
+          // the distance it begins its blow from (GetAttackRange of the scripts: the reach of its body and how far the
+          // blow carries it forward - an orc with an axe 3.2 m), the blow then carries it there (below, the lunge)
+          const float startD = float(g3::rules::attackRange(n.e.kind,n.weapon==nullptr && n.e.kind.empty(),1));
+          if(n.stuck>(n.hostile ? 1.2f : 4.f) && td>startD) {
             n.stuck = 0;
-            if(td<240.f) { n.fight = 2; n.fightT = 0; c.cur = -1; setMotion(mRaise>=0 ? mRaise : (mHit>=0 ? mHit : mStand)); if(mRaise<0) { n.fight = 3; n.struck = false; } break; }
+            if(td<startD+90.f) { n.fight = 2; n.fightT = 0; c.cur = -1; setMotion(mRaise>=0 ? mRaise : (mHit>=0 ? mHit : mStand)); if(mRaise<0) { n.fight = 3; n.struck = false; } break; }
             // a friend of the hero picks the next one at once (the list of the living), an enemy waits a moment;
             // first a few steps round what stopped it
             startDetour(n,goal);
@@ -3530,14 +3533,14 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             n.foe = -2; n.fight = 7; n.cool = n.hostile ? 0.1f+rnd()*0.2f : 0.15f; setMotion(mStand);
             break;
             }
-          if(td>150.f && !(ring && gd<35.f && td<220.f)) {
+          if(td>startD && !(ring && gd<35.f && td<startD+70.f)) {
             // the legs run only while it gets on (against the backs of the others or a crate: it stands ready)
             const bool running = c.cur==mRun ? n.moveSpd>50.f : n.moveSpd>90.f;
             // blocked near the one it fights (the backs of the others): round it, aside, for a while, to find a gap
             if(n.asideT>0) { n.asideT -= dt; if(td<320.f && strafeRound(tp,td)) break; }
             else if(!running && td<320.f && n.moveSpd<20.f && n.fightT>0.4f) { n.asideT = 0.9f; if(strafeRound(tp,td)) break; }
             setMotion(mRun>=0 && running ? mRun : (c.cur==fs->strafe[0] || c.cur==fs->strafe[1] ? c.cur : mStand));
-            const float step = ring ? std::min(runSpeed*dt,gd) : std::min(runSpeed*dt,td-140.f);
+            const float step = ring ? std::min(runSpeed*dt,gd) : std::min(runSpeed*dt,td-startD+10.f);
             moveTo(n,goal,step);
             if(ring && gd<120.f) n.yawTarget = std::atan2(tp.x-n.pos.x,tp.z-n.pos.z);   // at its place: to the one fought
             float gy = 0;
@@ -3553,10 +3556,23 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             }
           break;
           }
-        case 2:
+        case 2: case 3:
+          // the lunge: the blow carries it forward (GetCombatMoveLength: 1.2 m for an attack) until it is at the
+          // body of the one it strikes - over the raising and the blow up to the moment it lands
+          if(n.foe!=-2 && (n.fight==2 || !n.struck)) {
+            const float len = float(std::max(0,g3::rules::combatMoveLength(1,n.e.kind=="zombie")));
+            const float tdur = (mRaise>=0 ? mdur(mRaise) : 0.f) + (mHit>=0 ? mdur(mHit)*0.45f : 0.3f);
+            const float contact = (n.foe==-1 ? 45.f : personRadius(npcs[size_t(n.foe)])) + personRadius(n) + 15.f;
+            if(td>contact && tdur>0.05f) {
+              const float step = std::min(len/tdur*dt,td-contact);
+              moveTo(n,tp,step);
+              placeNpc(n);
+              }
+            }
+          if(n.fight==3) goto strikePhase;
           if(c.t>=mdur(c.cur)) { n.fight = 3; n.struck = false; setMotion(mHit>=0 ? mHit : mStand); }
           break;
-        case 3:
+          strikePhase:
           if(!n.struck && c.t>=mdur(c.cur)*0.45f) {
             n.struck = true;
             // the blow of a character (AssessHit): its strength, from its level grown with the hero's
