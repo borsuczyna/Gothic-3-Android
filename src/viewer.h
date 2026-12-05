@@ -213,7 +213,10 @@ class Viewer final : public Tempest::Window {
       int test    = 0;   // test mode: the strongest sword and a paladin armour
       int videos  = 1;   // the logos at the start and the intro of a new game
       int altBalance = 0;  // the "alternative balancing" of the game's options (other formulas of its scripts)
+      int distance = 2;    // how far the world is drawn: 0 300 m, 1 450 m, 2 600 m (Odległość widzenia)
+      int relief   = 1;    // the normal maps of the textures on/off
       } settings;
+    float drawDistance() const { return settings.distance==0 ? 30000.f : settings.distance==1 ? 45000.f : 60000.f; }
     void                     testKit();
     void                     backKey();      // the back key of the phone: one step back
     // searching a fallen enemy: a small window with what it carries, "Weź wszystko", "Zamknij"

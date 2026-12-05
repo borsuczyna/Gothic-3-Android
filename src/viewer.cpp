@@ -32,7 +32,6 @@
 using namespace Tempest;
 
 namespace {
-constexpr float kDrawDistance = 60000.f; // game units (cm)
 constexpr float kSpeed        = 1500.f;  // units per second at full stick
 constexpr float kWalkSpeed    = 400.f;   // the hero, cm per second: the speeds of the game's run and sprint motions
 constexpr float kRunSpeed     = 600.f;
@@ -546,7 +545,7 @@ void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
   s.params[0] = clock;
   s.params[1] = (world!=nullptr && settings.shadows>0) ? 1.f : 0.f;
   s.params[2] = texel;
-  s.params[3] = kDrawDistance*1.5f;   // far plane (shader/water.frag)
+  s.params[3] = drawDistance()*1.5f;   // far plane (shader/water.frag)
   s.camera[3] = 20.f;                 // near plane
   enc.setFramebuffer({},{shadowMap,1.f,Tempest::Preserve});
   if(world!=nullptr && settings.shadows>0)
@@ -720,7 +719,7 @@ void Viewer::render() {
 
     const float aspect = float(std::max(1,w()))/float(std::max(1,h()));
     Mat4 view = Mat4::lookTo(camPos,forward(),Float3{0,1,0});
-    Mat4 proj = Mat4::perspective(1.0f,aspect,20.f,kDrawDistance*1.5f);
+    Mat4 proj = Mat4::perspective(1.0f,aspect,20.f,drawDistance()*1.5f);
     Mat4 vp   = view*proj;
     lastVp    = vp;
 
@@ -745,7 +744,7 @@ void Viewer::render() {
     if(!film)
       drawSky(enc,aspect);
     if(world!=nullptr && !film)
-      world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[frame],shadowMap,nullptr);
+      world->draw(enc,pso,psoWater,vp,camPos,drawDistance(),sceneUbo[frame],shadowMap,nullptr);
     if(world!=nullptr && !film) {
       const Float3 fw = forward();
       world->drawFires(enc,psoFire,vp,camPos,normalize(cross(Float3{0,1,0},fw)),clock);
@@ -754,7 +753,7 @@ void Viewer::render() {
     enc.setFramebuffer({{swapchain[swapchain.currentImage()],Tempest::Preserve,Tempest::Preserve}},
                        {zbufferWater,0.f,Tempest::Discard});
     if(world!=nullptr && !film)
-      world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[frame],shadowMap,&zbuffer);
+      world->draw(enc,pso,psoWater,vp,camPos,drawDistance(),sceneUbo[frame],shadowMap,&zbuffer);
     // the controls and the menus over everything
     enc.setFramebuffer({{swapchain[swapchain.currentImage()],Tempest::Preserve,Tempest::Preserve}});
     if(screen==Screen::Game)
@@ -790,7 +789,7 @@ void Viewer::screenshot(const std::string& file, int width, int height, const Fl
   auto depth  = device.zbuffer(TextureFormat::Depth32F,uint32_t(width),uint32_t(height));
   auto depthW = device.zbuffer(TextureFormat::Depth32F,uint32_t(width),uint32_t(height));
   const float aspect = float(width)/float(height);
-  Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(1.0f,aspect,20.f,kDrawDistance*1.5f);
+  Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(1.0f,aspect,20.f,drawDistance()*1.5f);
   CommandBuffer cmd;
   {
   auto enc = cmd.startEncoding(device);
@@ -801,10 +800,10 @@ void Viewer::screenshot(const std::string& file, int width, int height, const Fl
   enc.setFramebuffer({{color,Vec4(0.62f,0.72f,0.85f,1),Tempest::Preserve}},{depth,0.f,Tempest::Preserve});
   drawSky(enc,aspect);
   if(world!=nullptr)
-    world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[0],shadowMap,nullptr);
+    world->draw(enc,pso,psoWater,vp,camPos,drawDistance(),sceneUbo[0],shadowMap,nullptr);
   enc.setFramebuffer({{color,Tempest::Preserve,Tempest::Preserve}},{depthW,0.f,Tempest::Discard});
   if(world!=nullptr)
-    world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[0],shadowMap,&depth);
+    world->draw(enc,pso,psoWater,vp,camPos,drawDistance(),sceneUbo[0],shadowMap,&depth);
   }
   device.submit(cmd).wait();
   device.readPixels(color).save(file.c_str());
@@ -1210,6 +1209,8 @@ void Viewer::setSettingsFile(const std::string& file) {
     if(k=="layout") { layout2 = v>=2; layout3 = v>=3; }
     if(k=="grass")   settings.grass   = std::clamp(v,0,2);
     if(k=="shadows") settings.shadows = std::clamp(v,0,2);
+    if(k=="distance") settings.distance = std::clamp(v,0,2);
+    if(k=="relief")  settings.relief  = std::clamp(v,0,1);
     if(k=="day")     settings.day     = std::clamp(v,0,2);
     if(k=="fps")     settings.fps     = std::clamp(v,0,1);
     if(k=="look")    settings.look    = std::clamp(v,0,3);
@@ -1245,6 +1246,8 @@ void Viewer::saveSettings() const {
   std::ofstream out(settingsFile,std::ios::trunc);
   out << "grass="   << settings.grass   << "\n"
       << "shadows=" << settings.shadows << "\n"
+      << "distance=" << settings.distance << "\n"
+      << "relief="  << settings.relief  << "\n"
       << "day="     << settings.day     << "\n"
       << "fps="     << settings.fps     << "\n"
       << "look="    << settings.look    << "\n"
@@ -1266,6 +1269,8 @@ void Viewer::saveSettings() const {
 void Viewer::applySettings() {
   if(world!=nullptr)
     world->setVegetationScale(settings.grass==0 ? 0.55f : (settings.grass==1 ? 1.f : 1.6f));
+  if(world!=nullptr)
+    world->setRelief(settings.relief!=0);
   device.waitIdle();
   const uint32_t res = settings.shadows==2 ? 2048 : (settings.shadows==1 ? 1024 : 16);
   shadowMap = device.zbuffer(TextureFormat::Depth32F,res,res);
@@ -1289,7 +1294,9 @@ void Viewer::orbitCamera(float dt) {
 namespace {
 enum MenuAction {
   ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack, ActSaveMenu, ActLoadMenu,
-  ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos, ActWait, ActOptGroup, ActAltBalance
+  ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos, ActWait, ActAltBalance,
+  ActDistance, ActRelief,
+  ActOptGroup = 100      // + the group (5 of them): before, the next action after it was taken for a group
   };
 }
 
@@ -1486,6 +1493,8 @@ void Viewer::menuAction(int a) {
     case ActExit:     SystemApi::exit(); break;
     case ActGrass:    settings.grass   = (settings.grass+1)%3;   applySettings(); saveSettings(); break;
     case ActShadows:  settings.shadows = (settings.shadows+1)%3; applySettings(); saveSettings(); break;
+    case ActDistance: settings.distance = (settings.distance+1)%3; saveSettings(); break;
+    case ActRelief:   settings.relief  = 1-settings.relief;      applySettings(); saveSettings(); break;
     case ActDay:      settings.day     = (settings.day+1)%3;     saveSettings(); break;
     case ActFps:      settings.fps     = (settings.fps+1)%2;     saveSettings(); break;
     case ActLook:     settings.look    = (settings.look+1)%4;    saveSettings(); break;
@@ -3700,7 +3709,7 @@ void Viewer::saveThumbnail(int i) {
     auto depth  = device.zbuffer(TextureFormat::Depth32F,tw,th);
     auto depthW = device.zbuffer(TextureFormat::Depth32F,tw,th);
     const float aspect = float(tw)/float(th);
-    Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(1.0f,aspect,20.f,kDrawDistance*1.5f);
+    Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(1.0f,aspect,20.f,drawDistance()*1.5f);
     CommandBuffer cmd;
     {
     auto enc = cmd.startEncoding(device);
@@ -3712,9 +3721,9 @@ void Viewer::saveThumbnail(int i) {
     const Light L = lighting();
     enc.setFramebuffer({{color,Vec4(L.horizon[0],L.horizon[1],L.horizon[2],1),Tempest::Preserve}},{depth,0.f,Tempest::Preserve});
     drawSky(enc,aspect);
-    world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[frame],shadowMap,nullptr);
+    world->draw(enc,pso,psoWater,vp,camPos,drawDistance(),sceneUbo[frame],shadowMap,nullptr);
     enc.setFramebuffer({{color,Tempest::Preserve,Tempest::Preserve}},{depthW,0.f,Tempest::Discard});
-    world->draw(enc,pso,psoWater,vp,camPos,kDrawDistance,sceneUbo[frame],shadowMap,&depth);
+    world->draw(enc,pso,psoWater,vp,camPos,drawDistance(),sceneUbo[frame],shadowMap,&depth);
     }
     device.submit(cmd).wait();
     const std::string f = slotFile(i);
@@ -3959,6 +3968,7 @@ void Viewer::paintMenu(Painter& p) {
     case Screen::Options: {
       const char* grass[]   = {"bliski","jak w grze","daleki"};
       const char* shadows[] = {"wyłączone","średnie","wysokie"};
+      const char* dist[]    = {"mała","średnia","duża"};
       const char* day[]     = {"1 godz. / min","1 godz. / 2 min","zatrzymana"};
       const char* onoff[]   = {"wyłączony","włączony"};
       const char* look[]    = {"niska","średnia","wysoka","bardzo wysoka"};
@@ -3977,6 +3987,8 @@ void Viewer::paintMenu(Painter& p) {
           case 1:
             item(std::string("Trawa: ")+grass[settings.grass],y,ActGrass); y += dy;
             item(std::string("Cienie: ")+shadows[settings.shadows],y,ActShadows); y += dy;
+            item(std::string("Odległość widzenia: ")+dist[settings.distance],y,ActDistance); y += dy;
+            item(std::string("Relief tekstur: ")+(settings.relief ? "włączony" : "wyłączony"),y,ActRelief); y += dy;
             break;
           case 2:
             item(std::string("Muzyka: ")+(settings.music ? "włączona" : "wyłączona"),y,ActMusic); y += dy;

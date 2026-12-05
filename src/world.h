@@ -333,6 +333,7 @@ class World {
 
     // settings: how far grass and small plants are drawn (1 = as the game)
     void setVegetationScale(float s) { vegScale = s; }
+    void setRelief(bool on) { reliefOn = on; }
     // a picture of the game for the menus (by its name without .ximg); nullptr: not in the archives
     const Tempest::Texture2d* uiTexture(const std::string& name);
     // any file of the archives (music of the menu); empty: not found
@@ -668,8 +669,9 @@ class World {
     Tempest::Texture2d flatNormal;     // a normal map that changes nothing (128,128,255)
     // the normal map of a picture (<name>_Normal_NN next to <name>_Diffuse_NN), or the flat one
     std::unordered_map<const Tempest::Texture2d*,const Tempest::Texture2d*> normalMaps;
+    bool reliefOn = true;
     const Tempest::Texture2d& normalOf(const Tempest::Texture2d* diffuse) const {
-      if(diffuse==nullptr) return flatNormal;
+      if(diffuse==nullptr || !reliefOn) return flatNormal;
       auto it = normalMaps.find(diffuse);
       return it!=normalMaps.end() ? *it->second : flatNormal;
       }
