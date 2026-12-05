@@ -1218,6 +1218,28 @@ float World::personRadius(const Npc& n) const {
   return std::max(40.f,(30.f+bodyReach(n.e.kind))*n.scale);
   }
 
+// the blade of the hero meets the body of one: the distance of the blade to the upright of the body (from the
+// feet to the head) under the radius of the body
+bool World::bladeMeets(const Npc& n) const {
+  if(!bladeOk) return false;
+  const float h = n.e.kind.empty() ? 180.f : n.e.kind=="orc" ? 200.f : 60.f+2.f*bodyReach(n.e.kind)*n.scale;
+  const Float3 p0{n.pos.x,n.pos.y+20.f,n.pos.z}, p1{n.pos.x,n.pos.y+h,n.pos.z};
+  // closest points of the two segments
+  const Float3 d1{bladeB.x-bladeA.x,bladeB.y-bladeA.y,bladeB.z-bladeA.z}, d2{p1.x-p0.x,p1.y-p0.y,p1.z-p0.z};
+  const Float3 r{bladeA.x-p0.x,bladeA.y-p0.y,bladeA.z-p0.z};
+  auto dot = [](const Float3& a, const Float3& b) { return a.x*b.x+a.y*b.y+a.z*b.z; };
+  const float a = dot(d1,d1), e = dot(d2,d2), f = dot(d2,r), c = dot(d1,r), b = dot(d1,d2);
+  const float den = a*e-b*b;
+  float sA = den>1e-4f ? std::clamp((b*f-c*e)/den,0.f,1.f) : 0.f;
+  float tB = e>1e-4f ? (b*sA+f)/e : 0.f;
+  if(tB<0.f) { tB = 0.f; sA = a>1e-4f ? std::clamp(-c/a,0.f,1.f) : 0.f; }
+  else if(tB>1.f) { tB = 1.f; sA = a>1e-4f ? std::clamp((b-c)/a,0.f,1.f) : 0.f; }
+  const Float3 q1{bladeA.x+d1.x*sA,bladeA.y+d1.y*sA,bladeA.z+d1.z*sA}, q2{p0.x+d2.x*tB,p0.y+d2.y*tB,p0.z+d2.z*tB};
+  const Float3 dd{q1.x-q2.x,q1.y-q2.y,q1.z-q2.z};
+  const float rad = personRadius(n)*0.8f;
+  return dot(dd,dd)<rad*rad;
+  }
+
 bool World::blowTargetAt(Float3& at) const {
   if(blowTarget<0 || size_t(blowTarget)>=npcs.size()) return false;
   const auto& n = npcs[size_t(blowTarget)];
@@ -3075,6 +3097,20 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   int built = 0;
   if(!heroAnim || heroAnim->attack!=2)
     heroStrikeDone = false;
+  // the blade of the hero in the world (from the hand slot through the middle of the weapon to its tip): a blow
+  // lands where it meets a body, not at a fixed moment of the motion
+  bladeOk = false;
+  if(heroAnim && heroWeapon && heroAnim->inHand && heroAnim->attack==2) {
+    const Mat4 wm = heroAnim->weaponLocal*heroModel;
+    const Float3 c = heroWeapon->center;
+    const float cl = std::sqrt(c.x*c.x+c.y*c.y+c.z*c.z);
+    if(cl>1.f) {
+      const float k = (cl+heroWeapon->radius)/cl;
+      bladeA = wm.transformPoint({c.x*0.25f,c.y*0.25f,c.z*0.25f});
+      bladeB = wm.transformPoint({c.x*k,c.y*k,c.z*k});
+      bladeOk = true;
+      }
+    }
   // each blow of the hero (its raising begins): the enemies before him decide at once whether they block it
   {
     const int att = heroAnim ? heroAnim->attack : 0;
@@ -3290,13 +3326,17 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         }
       // the blow of the hero: once, at a third of his striking motion; the nearest enemy before him
       if((n.hostile || n.battle>=0) && heroAnim && heroAnim->attack==2 && heroAnim->cur>=0 && !heroStrikeDone && !n.down() &&
-         heroAnim->t>=heroAnim->motions[size_t(heroAnim->cur)]->duration*0.35f &&
+         (heroAnim->t>=heroAnim->motions[size_t(heroAnim->cur)]->duration*0.6f ||
+          (heroAnim->t>=heroAnim->motions[size_t(heroAnim->cur)]->duration*0.12f && bladeMeets(n))) &&
          d<(int(&n-npcs.data())==blowTarget ? 280.f : 230.f)+bodyReach(n.e.kind) &&
          std::fabs(n.pos.y-hero.y)<150.f+bodyReach(n.e.kind)) {
         const float ax = n.pos.x-hero.x, az = n.pos.z-hero.z;
         if((ax*fwdHero.x+az*fwdHero.z)>0.4f*d || int(&n-npcs.data())==blowTarget) {
           heroStrikeDone = true;
           lastHit = int(&n-npcs.data());
+          if(onLog && debugFight)
+            onLog(std::string("blow of the hero on ") + n.e.name + (bladeMeets(n) ? ": the blade met the body" : ": late (the blade did not meet it)") +
+                  " at " + std::to_string(int(100.f*heroAnim->t/std::max(0.01f,heroAnim->motions[size_t(heroAnim->cur)]->duration))) + "%");
           // the hero strikes an orc of a town at peace: that one fights him (as in the game: it beats him down);
           // only when an orc of the town is killed does the town rise
           if(!n.hostile && n.battle>=0 && battles[size_t(n.battle)].state==0) { n.hostile = true; n.provoked = true; n.foe = -1; }
@@ -3314,7 +3354,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // the blow is felt: the blade halts in the body a moment and the body gives way along the blow, an orc
           // less than a man (about 20 or 30 cm); out of the one striking too, so the blade does not pass in it
           {
-            heroAnim->hitStop = 0.07f;
+            heroAnim->hitStop = 0.11f;     // the blade halts in the body (met there: bladeMeets)
             const float near = std::clamp(1.f-(d-bodyReach(n.e.kind)-60.f)/120.f,0.f,1.f);   // close: more
             const float k = (n.e.kind=="orc" ? 150.f : 210.f)*(1.f+0.6f*near);
             n.knockX = fwdHero.x*k; n.knockZ = fwdHero.z*k; n.knockT = 0.16f;

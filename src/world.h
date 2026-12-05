@@ -662,6 +662,9 @@ class World {
     std::string                       backSlotName = "Slot_MeleeBackRight";   // the one the hero uses            // how many fight each one (this frame); [npcs]: hero
     float                             fightLogT = 0;
   public:
+    Float3                            bladeA, bladeB;       // the blade of the hero in a blow (world)
+    bool                              bladeOk = false;
+    bool                              bladeMeets(const Npc& n) const;
     bool                              debugFight = false;   // the test mode: the fighters written to the log
     int                               heroLevel = 1;        // the characters grow with him (GetCurrentLevel)
     bool                              altBalance = false;   // the alternative balancing of the game's options
