@@ -599,16 +599,30 @@ void World::loadHeroMotions() {
   }
   // knocked down with the weapon in hand (Hero_Stand_None_1H_P0_LieKnockDown_Begin: 150 cm back in 1.2 s), else
   // without one
-  a.knock = motion(sword+"lieknockdown_begin_n_fwd_",true);
-  if(a.knock<0) a.knock = motion(base+"lieknockdown_begin_n_fwd_",true);
-  a.lie   = motion("hero_lieknockdown_none_none_p0_ambient_loop_n_fwd_",false);
-  a.getUp = motion("hero_lieknockdown_none_none_p0_stand_begin_n_fwd_",true);
-  a.die   = motion("hero_lieknockdown_none_none_p0_die_begin_n_fwd_",true);
+  // The whole of it of one weapon and one side: the fall (Stand_None_<w>_P0_LieKnockDown_Begin), the lying, the
+  // getting up and the dying on the ground (LieKnockDown_None_<w>_P0_Ambient_Loop / Stand_Begin / Die_Begin) go on
+  // one into the other without a jump only within the same <w> and the same side (_N_Fwd: a blow from before, down
+  // on the back; _N_Back: from behind, down forward). Before, the fall was with the weapon and the rest without:
+  // the body jumped from one pose to the other.
+  for(int b=0; b<2; ++b) {
+    const std::string side = b==0 ? "_n_fwd_" : "_n_back_";
+    for(const char* w : {"1h","none"}) {
+      const int k = motion(std::string("hero_stand_none_")+w+"_p0_lieknockdown_begin"+side,true);
+      if(k<0) continue;
+      const std::string ly = std::string("hero_lieknockdown_none_")+w+"_p0_";
+      (b==0 ? a.knock : a.knockB) = k;
+      (b==0 ? a.lie   : a.lieB)   = motion(ly+"ambient_loop"+side,false);
+      (b==0 ? a.getUp : a.getUpB) = motion(ly+"stand_begin"+side,true);
+      (b==0 ? a.die   : a.dieB)   = motion(ly+"die_begin"+side,true);
+      break;
+      }
+    }
   heroLog += "hero hit motions: stumble " + std::to_string(a.stumble[0]) + "/" + std::to_string(a.stumble[1]) +
              ", from behind " + std::to_string(a.stumbleBack[0]) + "/" + std::to_string(a.stumbleBack[1]) +
              ", to sitting " + std::to_string(a.sitDown) + "/" + std::to_string(a.sitUp) +
              ", down " + std::to_string(a.knock) + ", lying " + std::to_string(a.lie) + ", up " + std::to_string(a.getUp) +
-             ", death " + std::to_string(a.die) + "\n";
+             ", death " + std::to_string(a.die) + "; from behind down " + std::to_string(a.knockB) + ", lying " +
+             std::to_string(a.lieB) + ", up " + std::to_string(a.getUpB) + ", death " + std::to_string(a.dieB) + "\n";
   a.drawBegin = motion(sword+"holdright_begin_n_fwd_",true);
   a.drawEnd   = motion(sword+"holdright_end_n_fwd_",true);
   // taking an item: from the ground and low places bending down, higher (tables, shelves) reaching with the
@@ -793,10 +807,14 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
         else play(m,0);
         break;
         }
-      case 2: play(a.knock,3); break;
-      case 3: want = a.lie>=0 ? a.lie : a.cur; break;
-      case 4: play(a.getUp,0); if(a.react==0) want = a.stand; break;
-      case 5: play(a.die,6); break;
+      // (the motions of the side he went down on: a.downBack)
+      case 2: play(a.downBack ? a.knockB : a.knock,3); break;
+      case 3: { const int l = a.downBack ? a.lieB : a.lie; want = l>=0 ? l : a.cur; break; }
+      case 4: play(a.downBack ? a.getUpB : a.getUp,0); if(a.react==0) want = a.stand; break;
+      // killed: first the fall from standing, then the dying on the ground (it begins lying: played at once from
+      // standing the body jumped flat onto the ground), then he lies as it ends
+      case 5: play(a.downBack ? a.knockB : a.knock,9); break;
+      case 9: play(a.downBack ? a.dieB : a.die,6); break;
       case 6: want = a.cur; break;
       case 7: play(a.sitDown,8); break;                                // knocked to sitting
       case 8: play(a.sitUp,0); if(a.react==0) want = a.stand; break;  // up from sitting
@@ -2043,12 +2061,23 @@ void World::loadNpcs() {
     }
   // down from the stance with the weapon (Hero_Stand_None_1H_P0_LieKnockDown_Begin), lying with it, up again;
   // the unarmed ones of the game only where those are missing
-  personFight.die    = day("hero_stand_none_1h_p0_lieknockdown_begin_n_fwd_");
-  if(personFight.die<0) personFight.die = day("hero_stand_none_none_p0_lieknockdown_begin_n_fwd_");
-  personFight.dead   = day("hero_lieknockdown_none_1h_p0_ambient_loop_n_fwd_");
-  if(personFight.dead<0) personFight.dead = day("hero_lieknockdown_none_none_p0_ambient_loop_n_fwd_");
-  personFight.getUp  = day("hero_lieknockdown_none_1h_p0_stand_begin_n_fwd_");
-  if(personFight.getUp<0) personFight.getUp = day("hero_lieknockdown_none_none_p0_stand_begin_n_fwd_");
+  // All of one weapon and one side, as with the hero: the fall (Stand_None_<w>_P0_LieKnockDown_Begin), then lying,
+  // getting up, the dying on the ground (LieKnockDown_None_<w>_P0_Ambient_Loop / Stand_Begin / Die_Begin) - they go
+  // on one into the other only within the same <w> and side. Before, the fall itself stood for the dying: a man
+  // killed fell and lay, without the dying on the ground.
+  for(int b=0; b<2; ++b) {
+    const std::string side = b==0 ? "_n_fwd_" : "_n_back_";
+    for(const char* w : {"1h","none"}) {
+      const int k = day(std::string("hero_stand_none_")+w+"_p0_lieknockdown_begin"+side);
+      if(k<0) continue;
+      const std::string ly = std::string("hero_lieknockdown_none_")+w+"_p0_";
+      (b==0 ? personFight.fall  : personFight.fallB)  = k;
+      (b==0 ? personFight.dead  : personFight.deadB)  = day(ly+"ambient_loop"+side);
+      (b==0 ? personFight.getUp : personFight.getUpB) = day(ly+"stand_begin"+side);
+      (b==0 ? personFight.die   : personFight.dieB)   = day(ly+"die_begin"+side);
+      break;
+      }
+    }
   // stepping aside with the weapon ready (as the hero walks left and right with it)
   personFight.strafe[0] = day("hero_stand_none_1h_p0_move_walk_n_left_");
   personFight.strafe[1] = day("hero_stand_none_1h_p0_move_walk_n_right_");
@@ -2252,7 +2281,15 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
           if(set.list.size()>before) { set.fall = int(before); fallName = f; break; }
           }
       }
-    set.die        = role({k+"_lieknockdown_none_none_p0_die_begin_n_fwd_",k+"_lieknockdown_none_2h_p0_die_begin_n_fwd_",
+    // the state and the weapon the fall ends in (..._Stand_None_<w>_P0_<State>_Begin_...): the dying on the ground,
+    // the lying and the getting up of the same, else they do not go on from the fall without a jump
+    std::string state = "liedead", wpn = "none";
+    for(const char* st : {"lieknockdown","lieknockout","liedead"})
+      if(fallName.find(std::string("_p0_")+st+"_begin")!=std::string::npos) { state = st; break; }
+    for(const char* w : {"none","1h","2h","fist","staff","cast"})
+      if(fallName.find(std::string("_stand_none_")+w+"_p")!=std::string::npos) { wpn = w; break; }
+    set.die        = role({k+"_"+state+"_none_"+wpn+"_p0_die_begin_n_fwd_",
+                           k+"_lieknockdown_none_none_p0_die_begin_n_fwd_",k+"_lieknockdown_none_2h_p0_die_begin_n_fwd_",
                            k+"_lieknockdown_none_1h_p0_die_begin_n_fwd_",k+"_lieknockout_none_none_p0_die_begin_n_fwd_",
                            k+"_lieknockout_none_2h_p0_die_begin_n_fwd_"});
     const std::string dieName = lastFound;
@@ -2261,10 +2298,7 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
     // LieKnockDown_..._Die_Begin and LieKnockDown_..._Ambient_Loop hold the same pose of the pelvis), but the lying
     // of the dead (LieDead_..._Ambient_Loop) is another pose: it follows only Stand_..._LieDead_Begin. After a fall
     // into LieKnockDown the lying of LieDead made the body jump flat onto the ground.
-    std::string state = "liedead";
-    for(const char* st : {"lieknockdown","lieknockout","liedead"})
-      if(fallName.find(std::string("_p0_")+st+"_begin")!=std::string::npos) { state = st; break; }
-    set.dead       = role({k+"_"+state+"_none_none_p0_ambient_loop_n_fwd_",k+"_"+state+"_none_2h_p0_ambient_loop_n_fwd_",
+    set.dead       = role({k+"_"+state+"_none_"+wpn+"_p0_ambient_loop_n_fwd_",k+"_"+state+"_none_none_p0_ambient_loop_n_fwd_",k+"_"+state+"_none_2h_p0_ambient_loop_n_fwd_",
                            k+"_"+state+"_none_fist_p0_ambient_loop_n_fwd_",k+"_"+state+"_none_none_p0_ambient_loop_",
                            k+"_liedead_none_none_p0_ambient_loop_",k+"_lieknockdown_none_none_p0_ambient_loop_n_fwd_"});
     const std::string deadName = lastFound;
@@ -2277,6 +2311,9 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
     set.fallB = backRole(fallName);
     set.dieB  = backRole(dieName);
     set.deadB = backRole(deadName);
+    // getting up (a creature only beaten): from the lying of the fall, each side
+    set.getUp  = role({k+"_"+state+"_none_"+wpn+"_p0_stand_begin_n_fwd_"});
+    set.getUpB = backRole(lastFound);
     if(onLog)
       onLog("dying of " + kind + ": fall " + fallName + ", on the ground " + dieName + ", lying " + deadName +
             " (from behind: " + std::to_string(set.fallB) + "/" + std::to_string(set.dieB) + "/" + std::to_string(set.deadB) + ")");
@@ -2818,12 +2855,18 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
   else                                  stand();
   }
 
-void World::heroKnockDown() {
-  if(heroAnim) heroAnim->react = 2;
+void World::heroKnockDown(bool killed) {
+  if(!heroAnim) return;
+  auto& a = *heroAnim;
+  // which side: the blow from behind (it went the way he faces) - down forward, where all of that side is there
+  const bool behind = heroHitDir.x*heroModel.m[8]+heroHitDir.z*heroModel.m[10]>0.3f;
+  a.downBack = behind && a.knockB>=0 && a.lieB>=0 && (killed ? a.dieB>=0 : a.getUpB>=0);
+  a.react = killed ? 5 : 2;
+  if(onLog && debugFight) onLog(std::string(killed ? "hero falls dead" : "hero knocked down") + (a.downBack ? " (forward, from behind)" : ""));
   // beaten down: carried back along the blow as far as the falling motion says (150 cm over 1.2 s), then lies
   heroKnockT = 0;
-  if(heroAnim && heroAnim->knock>=0) {
-    const auto& mo = *heroAnim->motions[size_t(heroAnim->knock)];
+  if(const int k = a.downBack ? a.knockB : a.knock; k>=0) {
+    const auto& mo = *heroAnim->motions[size_t(k)];
     if(mo.move>0 && mo.duration>0.05f) {
       heroKnockV = {heroHitDir.x*fallCarry(mo.move)/mo.duration,0,heroHitDir.z*fallCarry(mo.move)/mo.duration};
       heroKnockT = mo.duration;
@@ -4165,7 +4208,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // blow from behind with the motions ending in _N_Back (down forward, on the face) where the kind has all
           // of them (a fall forward and a lying on the back did not fit)
           const bool bk = n.deathBack;
-          const int fall = bk ? fs->fallB : fs->fall, die = bk ? fs->dieB : fs->die;
+          // (one only beaten - a friend of the hero, a man of a town - gets up later: it falls and lies, no dying)
+          const bool getsUp = n.ally || n.militia || (c.person && !n.hostile);
+          const int fall = bk ? fs->fallB : fs->fall, die = getsUp ? -1 : (bk ? fs->dieB : fs->die);
           if(c.cur==fall && fall>=0) {
             if(c.t>=mdur(fall)) {
               if(die>=0) { c.cur = die; c.t = 0; }
@@ -4178,8 +4223,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           else {
             // falling now: which way (the blow went the way it faces: from behind)
             const bool behind = n.hitDirX*std::sin(n.yaw)+n.hitDirZ*std::cos(n.yaw)>0.3f;
-            n.deathBack = behind && fs->fallB>=0 && (fs->die<0 || fs->dieB>=0) && (fs->dead<0 || fs->deadB>=0);
-            const int f2 = n.deathBack ? fs->fallB : fs->fall, d2 = n.deathBack ? fs->dieB : fs->die;
+            n.deathBack = behind && fs->fallB>=0 && (fs->dead<0 || fs->deadB>=0) &&
+                          (getsUp ? (fs->getUp<0 || fs->getUpB>=0) : (fs->die<0 || fs->dieB>=0));
+            const int f2 = n.deathBack ? fs->fallB : fs->fall, d2 = getsUp ? -1 : (n.deathBack ? fs->dieB : fs->die);
             if(f2>=0)      { c.cur = f2; c.t = 0; }
             else if(d2>=0) { c.cur = d2; c.t = 0; }
             else {
@@ -4202,7 +4248,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // (a man of a town beaten in its battle too: only enemies stay down)
           // getting up: its life back at once (else, still at none, it fell again the moment it began to rise - the
           // slaves of Ardea fell and rose and fell)
-          if((n.ally || n.militia || (c.person && !n.hostile)) && n.fightT>12.f) { n.hp = std::max(n.hp,n.hpMax*0.5f); n.fight = 8; n.fightT = 0; c.cur = -1; setMotion(fs->getUp>=0 ? fs->getUp : 0); }
+          if((n.ally || n.militia || (c.person && !n.hostile)) && n.fightT>12.f) {
+            const int up = n.deathBack && fs->getUpB>=0 ? fs->getUpB : fs->getUp;
+            n.hp = std::max(n.hp,n.hpMax*0.5f); n.fight = 8; n.fightT = 0; c.cur = -1; setMotion(up>=0 ? up : 0);
+            }
           break;
         case 8:
           if(c.t>=mdur(c.cur)) { n.fight = 0; n.hp = n.hpMax*0.5f; n.foe = -2; setMotion(0); }

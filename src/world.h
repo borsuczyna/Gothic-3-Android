@@ -266,9 +266,9 @@ class World {
       return any;
       }
     bool           fightingNow() const { for(auto& n:npcs) if(n.fighting() && n.fight!=7) return true; return false; }
-    void           heroKnockDown();
+    void           heroKnockDown(bool killed = false);
     void           heroGetUp() { if(heroAnim && heroAnim->react==3) heroAnim->react = 4; }
-    void           heroDie() { if(heroAnim) heroAnim->react = 5; }
+    void           heroDie() { heroKnockDown(true); }
     void           heroRevive() { if(heroAnim) heroAnim->react = 0; }
     bool           heroLying() const { return heroAnim && heroAnim->react>=2; }
     // shouts of the fight (SVM of the game): the voice of the one shouting, what, where
@@ -485,9 +485,11 @@ class World {
       std::vector<std::pair<float,int>>     lipKeys;
       float                                 lipT = 0;
       bool                                  speaking = false;
-      // hit and beaten: 1 staggering, 2 falling, 3 lying, 4 getting up, 5 dying, 6 dead
+      // hit and beaten: 1 staggering, 2 falling, 3 lying, 4 getting up, 5 falling dead, 9 dying on the ground, 6 dead
       int                                   react = 0;
       int                                   stumble[2] = {-1,-1}, knock = -1, lie = -1, getUp = -1, die = -1;
+      int                                   knockB = -1, lieB = -1, getUpB = -1, dieB = -1;   // the same from behind
+      bool                                  downBack = false;    // went down from a blow from behind (forward)
       int                                   quick = -1;          // a quick stumble (a weak blow)
       int                                   stumbleBack[2] = {-1,-1};   // reeling from a blow from behind
       int                                   sitDown = -1, sitUp = -1;   // knocked to sitting, up again (react 7, 8)
@@ -745,7 +747,7 @@ class World {
       int stumbleBack[2] = {-1,-1}, stumbleBack2[2] = {-1,-1};   // reeling from a blow from behind (90 cm forward)
       int sitDown = -1, sitDown2 = -1, sitUp = -1, sitUp2 = -1;   // knocked to sitting (strength 4 and more), up again
       int fall = -1;                                        // dying: the fall from standing to the ground (then die)
-      int fallB = -1, dieB = -1, deadB = -1;                // the same for a blow from behind (_N_Back: down on the face)
+      int fallB = -1, dieB = -1, deadB = -1, getUpB = -1;   // the same for a blow from behind (_N_Back: down on the face)
       };
     std::map<std::string,MotionSet>   kindMotions;
     MotionSet                         personFight;        // indices into npcMotions

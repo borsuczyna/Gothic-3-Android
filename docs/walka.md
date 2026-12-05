@@ -275,6 +275,15 @@ stałą: Attack +85, SimpleWhirl +90, QuickAttack +90, WhirlAttack +75, PowerAtt
 Gdzie indziej (0x100b1167) licznik spada o 50 (najniżej 0). Do odczytania: kto ustawia znacznik postaciom
 i jak szybko płynie zegar gry względem sekund.
 
+## Upadek i śmierć: ciągi ruchów
+
+Sprawdzone na plikach `.xmot` orka (położenie i obrót miednicy na początku i końcu):
+- **Ciąg leżenia powalonego:** `<Rodzaj>_Stand_None_<broń>_P0_LieKnockDown_Begin_N_<strona>`, potem `<Rodzaj>_LieKnockDown_None_<broń>_P0_Die_Begin`, `…_Ambient_Loop` i `…_Stand_Begin` tej samej strony. Koniec upadku, całe umieranie i pętla leżenia mają tę samą pozę.
+- **Ciąg martwego:** `…_LieDead_Ambient_Loop` to inna poza (ciało obrócone). Pasuje tylko po `…_Stand_…_LieDead_Begin`.
+- **Strona:** `_N_Fwd` po ciosie z przodu (na plecy), `_N_Back` po ciosie z tyłu (na twarz).
+- **Bez przeskoku:** broń i strona muszą być wspólne dla całego ciągu.
+- **Stwory bez upadku:** większość zwierząt ma tylko `…_LieDead_…_Ambient_Loop`, bo w grze pada je fizyka (`ZS_RagDollDead`). U nas przejście do tej pozy trwa 0,6 s.
+
 ## Trafienie ostrzem i kształty kości
 
 - Cios bohatera trafia tylko przy dotknięciu ciała ostrzem (od 10% do 92% ruchu ciosu). Bez dotknięcia jest chybieniem.
