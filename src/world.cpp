@@ -209,11 +209,12 @@ std::vector<uint32_t> eyeBalls(const g3::ActorMesh& m) {
 }
 
 // A plain wooden-doll figure 180 cm tall made of boxes: the stand-in of the hero (feet at 0, looking along +z)
-std::unique_ptr<World::GpuMesh> World::makeHero() {
+std::unique_ptr<World::GpuMesh> World::makeHero(const std::string& bodyFile, int materialSwitch) {
   std::vector<g3::Vertex> vbo;
   std::vector<uint32_t>   ibo;
   auto gm = std::make_unique<GpuMesh>();
   auto anim = std::make_unique<HeroAnim>();
+  const bool rebuild = heroAnim!=nullptr;   // another body: on the skeleton he has (its motions are bound to it)
   bool weights = true;          // every part has its bone weights
   // the hero of the game (body and head from _compiledAnimation.pak)
   try {
@@ -231,7 +232,7 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
       if(na>0 && na>=np)
         animHead = "g3_head_hero_hero_animated_01.xact";
     }
-    for(std::string f:{std::string("g3_hero_body_player.xact"),animHead,std::string("g3_head_hero_hero_01.xact"),
+    for(std::string f:{bodyFile,animHead,std::string("g3_head_hero_hero_01.xact"),
                        std::string("g3_hero_head_player.xact")}) {
       if(f.empty())
         continue;
@@ -256,7 +257,16 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
           heroLog += std::string("hero mouth: ") + (anim->lip ? "moves" : "no lip motion") + "\n";
           }
         }
-      const auto map = anim->skeleton.addNodes(g3::loadActorNodes(data));
+      std::vector<uint16_t> map;
+      if(rebuild) {
+        // the nodes by name in the skeleton he has (the bodies of the game share G3_Hero_Skeleton)
+        for(auto& nd:g3::loadActorNodes(data)) {
+          const int j = heroAnim->skeleton.find(nd.name);
+          map.push_back(uint16_t(j>=0 ? j : 0));
+          }
+        }
+      else
+        map = anim->skeleton.addNodes(g3::loadActorNodes(data));
       for(auto& m:parts) {
         if(m.influences.size()!=m.vertices.size())
           weights = false;
@@ -285,6 +295,16 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
         for(auto i:m.indices)
           ibo.push_back(base+i);
         part.tex = texture(m.texture);
+        if(!isHead && materialSwitch>0) {
+          // the texture variant of the armour (MaterialSwitch): ..._S1 -> ..._S<1+switch>
+          auto t = m.texture;
+          auto u = t.rfind("_S");
+          if(u!=std::string::npos && u+2<t.size() && std::isdigit(static_cast<unsigned char>(t[u+2]))) {
+            const std::string alt = t.substr(0,u+2) + std::to_string(1+materialSwitch);
+            if(vfs.exists(g3::lowerName(alt)+".ximg")) part.tex = texture(alt);
+            heroLog += "hero body texture " + alt + (part.tex==&white ? ": missing" : "") + "\n";
+            }
+          }
         if(!m.material.empty()) {
           // the alpha of the face picture cuts out the eye openings: the eyes (own submesh) sit behind them.
           // Only with the eyes present, else the head would get holes.
@@ -341,6 +361,21 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
     gm->radius = 110;
     gm->vbo    = device.vbo(vbo);
     gm->ibo    = device.ibo(ibo);
+    if(rebuild) {
+      if(!weights || anim->influences.size()!=vbo.size())
+        return nullptr;     // that body cannot be worn: he keeps his own
+      heroAnim->influences = std::move(anim->influences);
+      heroAnim->bind = vbo;
+      for(auto& f:heroAnim->frames) {
+        f = std::make_unique<GpuMesh>();
+        f->parts  = gm->parts;
+        f->center = gm->center;
+        f->radius = gm->radius;
+        f->vbo    = device.vbo(Tempest::BufferHeap::Upload,vbo);
+        f->ibo    = device.ibo(ibo);
+        }
+      return gm;
+      }
     if(weights && anim->influences.size()==vbo.size() && anim->skeleton.size()>0) {
       anim->skeleton.finish();
       anim->bind = vbo;
@@ -403,6 +438,30 @@ std::unique_ptr<World::GpuMesh> World::makeHero() {
   gm->vbo    = device.vbo(vbo);
   gm->ibo    = device.ibo(ibo);
   return gm;
+  }
+
+bool World::setHeroBody(const std::string& body, int materialSwitch) {
+  if(!heroAnim)
+    return false;
+  std::string f = "g3_hero_body_player.xact";
+  if(!body.empty()) {
+    f = g3::lowerName(body);
+    if(f.ends_with(".fxa")) f.resize(f.size()-4);
+    f += ".xact";
+    }
+  if(!vfs.exists(f)) {
+    if(onLog) onLog("armour body " + f + " missing");
+    return false;
+    }
+  device.waitIdle();       // the frames in flight still draw the old mesh
+  auto gm = makeHero(f,materialSwitch);
+  if(!gm) {
+    if(onLog) onLog("armour body " + f + " not worn (no bone weights)");
+    return false;
+    }
+  heroMesh = std::move(gm);
+  if(onLog) onLog("hero wears " + f + (materialSwitch ? " variant " + std::to_string(materialSwitch) : std::string()));
+  return true;
   }
 
 void World::loadHeroMotions() {
@@ -1061,11 +1120,46 @@ void World::loadItems() {
       }
     ++n;
     }
+  // the armours: the body part templates (HumanBodyParts_Body_*) carry protection, price and body; the items
+  // It_Armor_* of the story share their picture and get them
+  size_t armours = 0;
+  {
+    std::unordered_map<std::string,g3::ItemTemplate> byIcon;
+    for(auto& f:vfs.find("humanbodyparts_body")) {
+      if(!f.ends_with(".tple"))
+        continue;
+      g3::ItemTemplate t;
+      if(!g3::loadItemTemplate(vfs.read(f),f,t) || !t.armor || t.icon.empty())
+        continue;
+      std::string b = g3::lowerName(t.body);
+      if(b.ends_with(".fxa")) b.resize(b.size()-4);
+      if(!vfs.exists(b+".xact"))
+        continue;          // a body that is not there (GFG_Hero_Body_King)
+      auto& cur = byIcon[g3::lowerName(t.icon)];
+      if(cur.icon.empty() || t.gold>cur.gold)   // the item of the armour, not a person's copy (no price)
+        cur = t;
+      }
+    auto fill = [&](g3::ItemTemplate& it) {
+      if(it.armor || it.icon.empty()) return;
+      auto a = byIcon.find(g3::lowerName(it.icon));
+      if(a==byIcon.end()) return;
+      it.armor = true;
+      it.robe  = a->second.robe;
+      std::memcpy(it.prot,a->second.prot,sizeof(it.prot));
+      it.body  = a->second.body;
+      it.materialSwitch = a->second.materialSwitch;
+      if(it.gold<=0) it.gold = a->second.gold;
+      ++armours;
+      };
+    for(auto& [k,it]:itemsByMesh) fill(it);
+    for(auto& [k,it]:itemsByGuid) fill(it);
+  }
   auto data = vfs.read("stringtable.ini");
   if(!data.empty())
     strings.load(data,language);
   if(onLog)
     onLog("items: " + std::to_string(n) + " templates, " + std::to_string(itemsByMesh.size()) + " models, " +
+          std::to_string(armours) + " armours, " +
           std::to_string(strings.size()) + " texts (" + language + ")" +
           (hasWorldMap ? ", world map " + std::to_string(int(worldMapArea[0])) + "," + std::to_string(int(worldMapArea[1])) +
                          " - " + std::to_string(int(worldMapArea[2])) + "," + std::to_string(int(worldMapArea[3])) : std::string()));

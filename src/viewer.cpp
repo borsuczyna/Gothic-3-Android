@@ -1,6 +1,7 @@
 #include <sstream>
 #include <tuple>
 #include "viewer.h"
+#include "g3/rules.h"
 
 #include <Tempest/Application>
 #include <Tempest/Log>
@@ -569,14 +570,17 @@ void Viewer::render() {
       int wd = 0;
       if(!weapon.empty())
         if(auto* t = world->itemByName(weapon)) wd = t->damage;
-      world->heroBlow = 10.f+float(attr.str)+float(wd)/4.f;
+      // the blow of the hero as the scripts of the game (AssessHit): weapon + half the strength; the enemies have no
+      // protection of their own read yet
+      world->heroBlow = float(g3::rules::heroBlow(wd,1.f,attr.str));
       world->hourNow = hour;
       world->talkNpc = screen==Screen::Dialog ? int(talk.npc) : -1;
       world->debugFight = settings.test;
       world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog) ? dt : 0.f,frame);
       if(walk) storyUpdate();
       if(float hurt = world->takeHeroDamage(); hurt>0.f && downMode==0) {
-        if(settings.test) hurt *= 0.25f;       // the paladin armour of the test mode
+        // his armour (GetProtection, AssessHit); the blows of the enemies are blade blows
+        hurt = float(g3::rules::afterProtection(int(hurt+0.5f),heroProtection(g3::rules::Blade),settings.altBalance!=0));
         stats.hp = std::max(0.f,stats.hp-hurt);
         if(stats.hp>0.f) {
           world->heroStagger();
@@ -1132,6 +1136,7 @@ void Viewer::setSettingsFile(const std::string& file) {
     if(k=="speed")   settings.speed   = std::clamp(v,0,3);
     if(k=="test")    settings.test    = std::clamp(v,0,1);
     if(k=="videos")  settings.videos  = std::clamp(v,0,1);
+    if(k=="altbalance") settings.altBalance = std::clamp(v,0,1);
     // place<i>=x y scale (layout of the controls), quick<i>=template (the quick bar)
     if(k.rfind("place",0)==0) {
       int i = std::atoi(k.c_str()+5);
@@ -1164,6 +1169,7 @@ void Viewer::saveSettings() const {
       << "speed="   << settings.speed   << "\n"
       << "test="    << settings.test    << "\n"
       << "videos="  << settings.videos  << "\n"
+      << "altbalance=" << settings.altBalance << "\n"
       << "layout=2\n";
   for(int i=0; i<kPlaces; ++i)
     if(places[size_t(i)].x>=0 || places[size_t(i)].scale!=1.f)
@@ -1199,7 +1205,7 @@ void Viewer::orbitCamera(float dt) {
 namespace {
 enum MenuAction {
   ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack, ActSaveMenu, ActLoadMenu,
-  ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos, ActWait, ActOptGroup
+  ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos, ActWait, ActOptGroup, ActAltBalance
   };
 }
 
@@ -1303,6 +1309,12 @@ void Viewer::menuAction(int a) {
         equipWeapon(weapon==n ? std::string() : n);
         }
       }
+    else if(a==1312) {
+      if(invSel>=0 && size_t(invSel)<inventory.size()) {
+        const auto& n = inventory[size_t(invSel)].tmpl.name;
+        equipArmour(armour==n ? std::string() : n);
+        }
+      }
     else if(a==1310) {
       // on the quick bar: the first free slot; when it is there already, off it
       if(invSel>=0 && size_t(invSel)<inventory.size()) {
@@ -1395,6 +1407,7 @@ void Viewer::menuAction(int a) {
       break;
       }
     case ActVideos:   settings.videos  = 1-settings.videos; saveSettings(); break;
+    case ActAltBalance: settings.altBalance = 1-settings.altBalance; saveSettings(); break;
     case ActTest:     settings.test    = 1-settings.test; saveSettings(); if(settings.test && started) testKit(); break;
     }
   }
@@ -1786,7 +1799,7 @@ void Viewer::paintInventory(Painter& p) {
     const char* fall[6] = {"Ochrona przed ostrzami","Ochrona przed uderzeniami","Ochrona przed pociskami",
                            "Ochrona przed ogniem","Ochrona przed lodem","Ochrona przed energią"};
     for(int i=0; i<6; ++i)
-      row(tops[i],text(keys[i],fall[i]),"0");
+      row(tops[i],text(keys[i],fall[i]),i<3 ? std::to_string(heroProtection(i)) + "%" : std::string("0%"));
   }
 
   // ---- the bag (IDD_VIEW_INVENTORY at 634,16): the category, its five tabs, the list, the gold
@@ -1928,6 +1941,8 @@ void Viewer::paintInventory(Painter& p) {
     button(vx,vy+358,140,onBar>=0 ? "Zdejmij z paska" : "Na pasek",1310);
     if(e.tmpl.category==1 && g3::lowerName(e.tmpl.name).find("_1h_")!=std::string::npos)
       button(vx+147,vy+358,140,weapon==e.tmpl.name ? "Zdejmij" : "Załóż",1311);
+    else if(e.tmpl.armor)
+      button(vx+147,vy+358,140,armour==e.tmpl.name ? "Zdejmij" : "Załóż",1312);
     }
 
   }   // the inventory page
@@ -2030,6 +2045,8 @@ bool Viewer::saveGame(int i) {
         out << "item=" << e.count << " " << e.tmpl.name << "\n";
       if(!weapon.empty())
         out << "weapon=" << weapon << "\n";
+      if(!armour.empty())
+        out << "armour=" << armour << "\n";
       for(int q=0; q<10; ++q)
         if(!quick[size_t(q)].empty())
           out << "quick" << q << "=" << quick[size_t(q)] << "\n";
@@ -2068,6 +2085,7 @@ void Viewer::resetGame() {
     world->setTakenItems({});
   // the hero begins with a plain one-handed sword (until the beginning of the story is played)
   weapon.clear();
+  if(!armour.empty()) equipArmour(std::string());
   if(world!=nullptr) {
     world->setHeroWeapon("");
     if(auto* t = world->itemByName("It_1H_Sword_01"))
@@ -2077,8 +2095,7 @@ void Viewer::resetGame() {
     }
   }
 
-// Test mode: the strongest paladin sword (else the strongest one-handed one) in the hand, a paladin armour in the
-// pack (armour is not worn yet: a quarter of the damage stands for it)
+// Test mode: the strongest paladin sword (else the strongest one-handed one) in the hand, a paladin armour worn
 void Viewer::testKit() {
   if(world==nullptr)
     return;
@@ -2092,15 +2109,17 @@ void Viewer::testKit() {
   const g3::ItemTemplate* sword = world->findItem({"it_1h_","paladin"},true);
   if(sword==nullptr) sword = world->findItem({"it_1h_"},true);
   const std::string s = add(sword);
-  const g3::ItemTemplate* armour = world->findItem({"armor","paladin"},false);
-  add(armour);
+  const g3::ItemTemplate* arm = world->findItem({"armor","paladin"},false);
+  const std::string a = add(arm);
   if(!s.empty())
     equipWeapon(s);
+  if(!a.empty())
+    equipArmour(a);
   toast = "Tryb testowy: " + (sword ? world->itemTitle(*sword) + " (" + std::to_string(sword->damage) + ")" : std::string("brak miecza")) +
-          (armour ? ", " + world->itemTitle(*armour) : std::string());
+          (arm ? ", " + world->itemTitle(*arm) : std::string());
   toastUntil = Application::tickCount()+4000;
   if(world->onLog)
-    world->onLog("test kit: " + (sword ? sword->name : std::string("-")) + ", " + (armour ? armour->name : std::string("-")));
+    world->onLog("test kit: " + (sword ? sword->name : std::string("-")) + ", " + (arm ? arm->name : std::string("-")));
   }
 
 bool Viewer::loadGame(int i) {
@@ -2120,7 +2139,7 @@ bool Viewer::loadGame(int i) {
   std::vector<std::pair<std::string,bool>> secs;   // sectors switched by the story
   std::vector<size_t> dead, looted;                 // the fallen, the searched
   std::vector<std::tuple<int,Float3,std::string>> story;   // going with the hero, staying elsewhere
-  std::string wpn;
+  std::string wpn, arm;
   Stats st;
   while(std::getline(in,line)) {
     auto eq = line.find('=');
@@ -2161,6 +2180,7 @@ bool Viewer::loadGame(int i) {
     if(k=="taken")  taken.insert(std::strtoull(v.c_str(),nullptr,10));
     if(k=="end")    complete = true;
     if(k=="weapon") wpn = v;
+    if(k=="armour") arm = v;
     if(k=="stats")  std::sscanf(v.c_str(),"%f %f %f %f %f %f",&st.hp,&st.hpMax,&st.mana,&st.manaMax,&st.sta,&st.staMax);
     if(k=="item") {
       auto sp = v.find(' ');
@@ -2207,6 +2227,7 @@ bool Viewer::loadGame(int i) {
   placed = false; onGround = false; fallSpeed = 0; walk = true; started = true;
   world->setTakenItems(taken);
   equipWeapon(wpn);
+  equipArmour(arm);
   if(world->onLog)
     world->onLog("loaded game " + std::to_string(i+1) + ": " + std::to_string(inventory.size()) + " items, " +
                  std::to_string(taken.size()) + " taken from the world");
@@ -2220,6 +2241,30 @@ void Viewer::equipWeapon(const std::string& name) {
     if(!name.empty() && e.tmpl.name==name) { weapon = name; mesh = e.tmpl.mesh; }
   if(world!=nullptr)
     world->setHeroWeapon(mesh);
+  }
+
+void Viewer::equipArmour(const std::string& name) {
+  const g3::ItemTemplate* t = nullptr;
+  for(auto& e:inventory)
+    if(!name.empty() && e.tmpl.name==name && e.tmpl.armor) t = &e.tmpl;
+  if(world==nullptr)
+    return;
+  if(t!=nullptr && world->setHeroBody(t->body,t->materialSwitch))
+    armour = name;
+  else {
+    if(!armour.empty() || t!=nullptr)
+      world->setHeroBody(std::string(),0);
+    armour.clear();
+    }
+  }
+
+int Viewer::heroProtection(int type) const {
+  if(armour.empty() || type<0 || type>2)
+    return 0;
+  for(auto& e:inventory)
+    if(e.tmpl.name==armour)
+      return g3::rules::heroProtection(e.tmpl.prot[type],e.tmpl.robe,false,false,settings.altBalance!=0);
+  return 0;
   }
 
 void Viewer::useQuick(int i) {
@@ -3450,6 +3495,7 @@ void Viewer::paintMenu(Painter& p) {
             break;
           case 5:
             item(std::string("Doba: ")+day[settings.day],y,ActDay); y += dy;
+            item(std::string("Alternatywny balans: ")+(settings.altBalance ? "włączony" : "wyłączony"),y,ActAltBalance); y += dy;
             item(std::string("Tryb testowy: ")+(settings.test ? "włączony" : "wyłączony"),y,ActTest); y += dy;
             break;
           }

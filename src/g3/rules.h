@@ -1,0 +1,39 @@
+#pragma once
+
+#include <algorithm>
+
+// Rules of the game as its scripts compute them (Script_Game.dll, read with tools/dis.py; docs/formats.md).
+// alt: the "alternative balancing" of the game's options.
+namespace g3::rules {
+
+enum DamageType { Blade = 0, Impact = 1, Missile = 2 };
+
+// The protection of the hero against a kind of damage, in percent (GetProtection): from the armour he wears
+// (ModAttrib PROT_*), x0.4 (alternative: /5), at most 80; a robe with the skill LightArmor x2, another armour with
+// HeavyArmor + 1/4; at most 90.
+inline int heroProtection(int armour, bool robe, bool lightArmorSkill, bool heavyArmorSkill, bool alt) {
+  int p = alt ? armour/5 : int(float(armour)*0.4f);
+  p = std::min(p,80);
+  if(robe && lightArmorSkill)
+    p *= 2;
+  else if(!robe && heavyArmorSkill)
+    p += p/4;
+  return std::clamp(p,0,90);
+  }
+
+// A blow of the hero (AssessHit, the hero hitting): the damage of the weapon x its hit multiplier (doubled at the
+// head), plus the bonus of the quality and of his skills, plus half his strength (half his dexterity with a bow).
+inline int heroBlow(int weaponDamage, float hitMultiplier, int strength, int qualityBonus = 0, int skillBonus = 0) {
+  const int base = int(float(weaponDamage)*hitMultiplier);
+  return std::max(0,base + qualityBonus + skillBonus + std::max(0,strength/2));
+  }
+
+// What the protection of the one hit leaves of a blow (AssessHit): in percent (alternative: the protection is
+// taken off as a number; a blow it stops wholly still does 1 or 2 % with a strong or power attack).
+inline int afterProtection(int damage, int protection, bool alt) {
+  if(!alt)
+    return std::max(0,damage - damage*protection/100);
+  return std::max(0,damage - protection);
+  }
+
+}

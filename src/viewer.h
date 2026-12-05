@@ -110,6 +110,9 @@ class Viewer final : public Tempest::Window {
     // the quick bar: 10 slots with items of the inventory (by template name)
     std::array<std::string,10> quick;
     std::string              weapon;               // template of the weapon he wears (empty: none)
+    std::string              armour;               // template of the armour he wears (empty: none)
+    void                     equipArmour(const std::string& name);
+    int                      heroProtection(int type) const;   // percent (g3::rules), 0 blade, 1 impact, 2 missile
     void                     equipWeapon(const std::string& name);
     int                      quickAssign = -1;     // inventory: the entry being put on the bar
     float                    quickSlot() const;    // size of a slot (pixels)
@@ -197,8 +200,9 @@ class Viewer final : public Tempest::Window {
       int music   = 1;   // music of the menu on/off
       int ui      = 1;   // size of the controls: 0 small, 1 medium, 2 large, 3 very large
       int speed   = 1;   // fast-forward: 0 x1.5, 1 x2, 2 x2.5, 3 x3
-      int test    = 0;   // test mode: a strong sword and paladin armour, a quarter of the damage taken
+      int test    = 0;   // test mode: the strongest sword and a paladin armour
       int videos  = 1;   // the logos at the start and the intro of a new game
+      int altBalance = 0;  // the "alternative balancing" of the game's options (other formulas of its scripts)
       } settings;
     void                     testKit();
     void                     backKey();      // the back key of the phone: one step back

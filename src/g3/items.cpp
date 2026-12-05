@@ -11,6 +11,7 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
   if(!readStringTable(d,S,end))
     return false;
   bool item = false;
+  int  modTag = -1;
   out = ItemTemplate{};
   out.guids = templateGuids(d,14,std::min<size_t>(end,1200));
   scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
@@ -35,6 +36,29 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         std::memcpy(&v,pr.data,4);
         out.damage = std::max<int>(out.damage,v);
         }
+      else if(pr.name.size()==13 && pr.name.starts_with("ModAttrib") && pr.name.ends_with("Tag") && pr.type=="bCString" &&
+              pr.u16(id) && id<S.size()) {
+        auto tag = S[id];
+        std::transform(tag.begin(),tag.end(),tag.begin(),[](unsigned char c){ return char(std::toupper(c)); });
+        modTag = tag=="PROT_BLADE" ? 0 : tag=="PROT_IMPACT" ? 1 : tag=="PROT_MISSILE" ? 2 : -1;
+        }
+      else if(pr.name.size()==15 && pr.name.starts_with("ModAttrib") && pr.name.ends_with("Value") && pr.size==4) {
+        int32_t v = 0;
+        std::memcpy(&v,pr.data,4);
+        if(modTag>=0 && v>0) { out.prot[modTag] = v; out.armor = true; }
+        modTag = -1;
+        }
+      else if(pr.name=="Robe" && pr.size==1)
+        out.robe = pr.data[0]!=0;
+      else if(pr.name=="MaterialSwitch" && pr.size==4)
+        std::memcpy(&out.materialSwitch,pr.data,4);
+      else if(pr.name=="ResourceFilePath" && pr.type=="bCAnimationResourceString" && pr.u16(id) && id<S.size()) {
+        auto b = S[id];
+        auto low = b;
+        std::transform(low.begin(),low.end(),low.begin(),[](unsigned char c){ return char(std::tolower(c)); });
+        if(low.find("_body_")!=std::string::npos && low.ends_with(".fxa"))
+          out.body = b;
+        }
       else if((pr.name=="WorldTopLeft" || pr.name=="WorldBottomRight") && pr.type=="bCVector" && pr.size==12) {
         float v[3];
         std::memcpy(v,pr.data,12);
@@ -45,7 +69,9 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         }
       }
     });
-  if(!item || out.mesh.empty())
+  if(!out.armor)
+    out.body.clear();       // a body without protection: a person's body part, not an armour
+  if(!item || (out.mesh.empty() && out.body.empty()))
     return false;
   // the name of the template: the file is <group>_<subgroup>_It_Name.tple
   std::string f = fileName;

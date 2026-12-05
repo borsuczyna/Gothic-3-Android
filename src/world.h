@@ -136,6 +136,8 @@ class World {
     int            talkNpc = -1;            // the person the hero talks to (stays where it is)   // set by the viewer: in the game, not in talks or menus
     float          heroBlow = 20.f;         // the damage of a blow of the hero
     float          takeHeroDamage() { float d = heroDamage; heroDamage = 0; return d; }
+    // armour: the body of an armour template (G3_Hero_Body_Paladin.fxa) with its texture variant; empty: his own
+    bool           setHeroBody(const std::string& body, int materialSwitch);
     int            takeKillXp() { int x = killXp; killXp = 0; return x; }
     // the fallen (indices of npcs, the same order on every load): kept in saves
     std::vector<size_t> deadNpcs() const { std::vector<size_t> v; for(size_t i=0; i<npcs.size(); ++i) if(npcs[i].fight>=5) v.push_back(i); return v; }
@@ -310,7 +312,9 @@ class World {
     std::unique_ptr<GpuMesh>  heroMesh;
     Mat4                      heroModel;
     bool                      heroVisible = false;
-    std::unique_ptr<GpuMesh>  makeHero();
+    // body: the .xact of the body (an armour puts on another one), materialSwitch: its texture variant. With the hero
+    // already built, only his mesh and skin are made anew (on his skeleton: the motions stay bound)
+    std::unique_ptr<GpuMesh>  makeHero(const std::string& body = "g3_hero_body_player.xact", int materialSwitch = 0);
     struct HeroAnim {
       g3::Skeleton                          skeleton;
       std::vector<g3::Vertex>               bind;

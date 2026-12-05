@@ -20,6 +20,13 @@ struct ItemTemplate {
   std::vector<std::string> guids; // GUIDs near the beginning (hex): the template is referred to by one (treasure sets)     // gCDamage_PS DamageAmount (the largest of its blocks)
   bool        map      = false;
   float       mapArea[4] = {};
+  // armour (HumanBodyParts_Body_*.tple: the wearable one; It_Armor_* of Items_Story are empty stand-ins that share
+  // its picture): ModAttrib PROT_BLADE / PROT_IMPACT / PROT_MISSILE, the body it puts on, the texture variant
+  bool        armor    = false;
+  bool        robe     = false;
+  int         prot[3]  = {};          // blade, impact, missile
+  std::string body;                   // G3_Hero_Body_Paladin.fxa
+  int         materialSwitch = 0;
   };
 // false when the template is not an item
 bool loadItemTemplate(const std::vector<uint8_t>& data, const std::string& fileName, ItemTemplate& out);
