@@ -3713,7 +3713,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         swingBoneGap = std::min(swingBoneGap,bg); swingBodyGap = std::min(swingBodyGap,dg);
         }
       if((n.hostile || n.battle>=0) && heroAnim && heroAnim->attack==2 && heroAnim->cur>=0 && !heroStrikeDone && !n.down() &&
-         (touchOnly ? (heroAnim->t>=heroDur*0.1f && heroAnim->t<=heroDur*0.92f && bladeMeets(n))
+         (touchOnly ? (heroAnim->t>=heroDur*0.3f && heroAnim->t<=heroDur*0.92f && bladeMeets(n))
                     : (heroAnim->t>=heroDur*0.6f || (heroAnim->t>=heroDur*0.12f && bladeMeets(n)))) &&
          d<(int(&n-npcs.data())==blowTarget ? 280.f : 230.f)+bodyReach(n.e.kind) &&
          std::fabs(n.pos.y-hero.y)<150.f+bodyReach(n.e.kind)) {
@@ -3737,7 +3737,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             n.blocking = heroSwing;
             ++n.parries; n.parryT = 0;
             n.fightT = 0;
-            heroAnim->hitStop = 0.09f;
+            // (weapon on weapon: only the barest halt of his blade - longer it looked stuck on the orc's weapon)
+            heroAnim->hitStop = 0.04f;
             // weapon on weapon: pushed back holding the parade (ZS_ParadeStumble, 90 cm), then free again
             n.hitDirX = fwdHero.x; n.hitDirZ = fwdHero.z;
             if(fs->paradeStumble>=0) { n.fight = 4; n.fightT = 0; n.blocking = -1; c.cur = -1; setMotion(fs->paradeStumble); }
@@ -3746,10 +3747,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             }
           else {
           n.parries = 0;
-          // the blow is felt: the blade halts in the body a moment and the body gives way along the blow, an orc
-          // less than a man (about 20 or 30 cm); out of the one striking too, so the blade does not pass in it
+          // the blow is felt by the body giving way along it (reeling back, below); the blade does not halt in it:
+          // it halted 0.14 s at 8% speed and looked stuck on something - in the game on the PC the blow goes
+          // through and the orc jumps back a little
           {
-            heroAnim->hitStop = 0.14f;     // the blade halts in the body (met there: bladeMeets)
             // which way and how hard (OnHit): the hero's blows are attacks (force 2), his level with the one-handed
             // weapon 0 (no Perk_1H_2/3 yet), the orc's by its level
             n.hitDirX = fwdHero.x; n.hitDirZ = fwdHero.z;
@@ -3795,7 +3796,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       if((n.fight==4 || n.fight==5) && c.cur>=0 && size_t(c.cur)<motions.size() && (n.hitDirX!=0 || n.hitDirZ!=0)) {
         const auto& mo = *motions[size_t(c.cur)];
         if(mo.move>0 && mo.duration>0.05f && c.t<mo.duration) {
-          const float carry = n.fight==4 ? reelCarry(mo.move) : fallCarry(mo.move);
+          const float carry = n.fight==4 ? npcReelCarry(mo.move) : fallCarry(mo.move);
           const float v = carry/mo.duration*std::min(dt,mo.duration-c.t+dt);
           if(shove(n,n.hitDirX*v,n.hitDirZ*v)) {
             float gy = 0;

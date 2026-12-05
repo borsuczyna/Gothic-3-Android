@@ -16,6 +16,10 @@
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
 - Fix 176: Pasek życia wroga u góry ekranu jak paski bohatera: najpierw ramka gry, potem czerwone życie w jej środku (12..188 × 4..16 z 201 × 19) – ramka rysowana na wierzchu zasłaniała życie i pasek wyglądał na pusty.
+- Fix 240: miecz nie zatrzymuje się już na orku. Z nagrania i logu:
+  - po trafieniu ostrze bohatera stawało na 0,14 s (animacja zwalniała do 8%), co wyglądało, jakby miecz się o coś zablokował. Na PC cios przechodzi dalej. Teraz w ciele nie ma zatrzymania, a przy paradzie (broń o broń) tylko 0,04 s zamiast 0,09 s;
+  - ork po ciosie cofał się najwyżej o 30 cm i stał przy bohaterze (trafienia z 107–114 cm). Teraz odskakuje lekko jak na PC: ork o 80 cm (z 200 cm zapisanych w animacji), człowiek o 40 cm. Odrzut bohatera bez zmian;
+  - z bliska ostrze „trafiało” już przy 10% ruchu ciosu, zaraz po zamachu. Teraz trafienie liczy się od 30% ruchu.
 - Fix 239: wszyscy upadają jednym ciągiem ruchów: upadek ze stania, umieranie na ziemi albo leżenie, wstawanie. Każdy element jest z tej samej broni i z tej samej strony, bo tylko wtedy animacje gry przechodzą jedna w drugą bez przeskoku (sprawdzone na plikach orka).
   - Bohater:
     - zabity najpierw upada, potem umiera na ziemi. Dotąd umieranie (`Die_Begin`, zaczyna się na leżąco) grało od razu ze stania, więc ciało w ułamku sekundy lądowało płasko na ziemi;

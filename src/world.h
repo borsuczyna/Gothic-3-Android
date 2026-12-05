@@ -49,6 +49,9 @@ struct SceneUbo {
 // goes in the game: an orc reeling 2 m, a man 1 m looked as thrown. In the game the body gives way some 30 cm under a
 // blow; falling down a little more.
 inline float reelCarry(float move) { return std::min(30.f,move*0.3f); }
+// the others reeling from a blow: they jump back a little, as on the PC (an orc 80 cm of the 200 of its motion, a
+// man 40 of 100); 30 cm left the orc standing at the hero, the next blow struck it at the very start of the swing
+inline float npcReelCarry(float move) { return std::min(80.f,move*0.4f); }
 inline float fallCarry(float move) { return std::min(60.f,move*0.4f); }
 
 class World {

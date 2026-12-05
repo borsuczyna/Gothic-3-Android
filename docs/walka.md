@@ -286,7 +286,7 @@ Sprawdzone na plikach `.xmot` orka (położenie i obrót miednicy na początku i
 
 ## Trafienie ostrzem i kształty kości
 
-- Cios bohatera trafia tylko przy dotknięciu ciała ostrzem (od 10% do 92% ruchu ciosu). Bez dotknięcia jest chybieniem.
+- Cios bohatera trafia tylko przy dotknięciu ciała ostrzem (od 30% do 92% ruchu ciosu; wcześniej od 10%, co z bliska dawało trafienie zaraz po zamachu). Bez dotknięcia jest chybieniem. Ostrze nie zatrzymuje się w ciele.
 - Ciało to kształty kości albo, zapasowo, cała bryła: pionowa kapsuła od najniższej do najwyższej kości (promień 0,8 promienia postaci). To przybliżenie, bo w grze kształty liczy PhysX.
 - Wypad ciosu sięga dalej, gdy cel jest poza zasięgiem ostrza (cel stoi dalej niż promień ciała + 70 cm); najwyżej 2,2× zwykłego wypadu.
 - Kształty kości (`World::boneShapes`) są budowane w pozie spoczynkowej z siatki postaci:
