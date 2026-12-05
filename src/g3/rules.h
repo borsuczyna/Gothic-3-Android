@@ -48,4 +48,13 @@ inline int npcStrength(int currentLevel)   { return 10 + int(1.5f*float(currentL
 // the protection of a character against every kind of blow, in percent
 inline int npcProtection(int levelMax)     { return std::min(80,int(1.5f*float(levelMax))); }
 
+// GiveXP: the experience for a kill - ten a level of the one killed (its template Level), at least 50 (a creature:
+// 25); scaled by the experience setting (here 100%) in steps of five. The second set: creatures 10, otherwise as above.
+inline int killXp(int level, bool creature, bool alt) {
+  int xp = 10*std::max(0,level);
+  if(alt && creature) xp = 10;
+  else                xp = std::max(xp,creature ? 25 : 50);
+  return 5*int(float(xp)*100.f/500.f+0.5f);
+  }
+
 }

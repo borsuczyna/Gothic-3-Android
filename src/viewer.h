@@ -240,6 +240,8 @@ class Viewer final : public Tempest::Window {
     int                      gold = 0;
     std::string              toast;
     uint64_t                 toastUntil = 0;
+    std::string              xpPopup;              // "Doświadczenie + 50" in the middle of the screen after a kill
+    uint64_t                 xpPopupAt = 0;
     void                     takeFocused();
     void                     takeItem(const World::Focus& what);
     World::Focus             takeWhat;          // being taken: leaves the world when his hand reaches it

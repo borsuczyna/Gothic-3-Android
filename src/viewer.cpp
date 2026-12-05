@@ -2611,6 +2611,21 @@ void Viewer::paintHud(Painter& p) {
     p.setBrush(Brush(takePressed ? goldC : light));
     p.drawText(int(W*0.5f-tw*0.5f),int(y+th*0.72f),s);
     }
+  // the experience of a kill: small, white, a little under the middle, up and out in two seconds
+  if(walk && !xpPopup.empty()) {
+    const float age = float(Application::tickCount()-xpPopupAt)/1000.f;
+    if(age<2.f) {
+      const float a = age<1.4f ? 1.f : 1.f-(age-1.4f)/0.6f;
+      p.setFont(fontSmall);
+      const float tw = textW(fontSmall,xpPopup);
+      const float y = H*0.60f-age*H*0.03f;
+      p.setBrush(Brush(Color(0,0,0,0.7f*a)));
+      p.drawText(int((W-tw)*0.5f)+1,int(y)+1,xpPopup);
+      p.setBrush(Brush(Color(0.95f,0.93f,0.88f,a)));
+      p.drawText(int((W-tw)*0.5f),int(y),xpPopup);
+      }
+    else xpPopup.clear();
+    }
   // the pictures of the buttons over their rings (drawControls), the gold under the bag
   for(int b=0; b<BtnCount; ++b) {
     static const char* names[BtnCount] = {"jump","walk",nullptr,"fast_forward","pause","interact","sprint","inventory",
@@ -2734,6 +2749,11 @@ void Viewer::giveItem(const std::string& name, int n) {
 
 void Viewer::giveXp(int amount) {
   attr.xp += std::max(0,amount);
+  if(amount>0) {
+    // as the game: a small line in the middle of the screen, rising and fading
+    xpPopup   = text("GO_XP","Doświadczenie") + " + " + std::to_string(amount);
+    xpPopupAt = Application::tickCount();
+    }
   // the threshold of the next level: 500 (L+1)(L+2)/2; ten learning points a level
   while(attr.xp>=500*(attr.level+1)*(attr.level+2)/2) {
     ++attr.level;

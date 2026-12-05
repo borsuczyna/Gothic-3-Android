@@ -3144,7 +3144,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             n.fight = 5; n.fightT = 0;
             if(n.battle>=0) startBattle(n.battle);     // an orc of the town killed: the town rises
             if(!n.voice.empty()) shouts.push_back({n.voice,"dead",n.pos});
-            killXp += 10*std::max(1,n.level);
+            killXp += g3::rules::killXp(n.level,!n.e.kind.empty() && n.e.kind!="orc" && n.e.kind!="goblin",altBalance);
             if(onLog) onLog("killed " + n.e.name);
             }
           else
