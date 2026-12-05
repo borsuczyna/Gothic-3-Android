@@ -2537,11 +2537,19 @@ void Viewer::paintHud(Painter& p) {
     if(world->enemyBar(heroPos,en,life)) {
       const float bw = 201*H/768.f*1.5f, bh = 19*H/768.f*1.5f;
       const float bx = (W-bw)*0.5f, by = H*0.035f;
-      p.setBrush(Brush(Color(0.05f,0.02f,0.02f,0.85f)));
-      p.drawRect(int(bx+bh*0.35f),int(by+bh*0.25f),int(bw-bh*0.7f),int(bh*0.5f));
+      // as the bars of the hero: the frame of the game first, the life inside it (12..188 x 4..16 of 201 x 19);
+      // the frame drawn over the life hid it
+      const float k = bw/201.f;
+      if(world->uiTexture(hud::statusbar.file)!=nullptr)
+        sprite(p,hud::statusbar,bx,by,bw,bh);
+      else {
+        p.setBrush(Brush(Color(0.05f,0.02f,0.02f,0.85f)));
+        p.drawRect(int(bx+10.f*k),int(by+2.f*k),int(180.f*k),int(16.f*k));
+        }
       p.setBrush(Brush(Color(0.72f,0.07f,0.05f,1.f)));
-      p.drawRect(int(bx+bh*0.35f),int(by+bh*0.25f),int((bw-bh*0.7f)*life),int(bh*0.5f));
-      sprite(p,hud::statusbar,bx,by,bw,bh);
+      p.drawRect(int(bx+12.f*k),int(by+4.f*k),int(176.f*k*life),int(12.f*k));
+      p.setBrush(Brush(Color(1.f,1.f,1.f,0.18f)));
+      p.drawRect(int(bx+12.f*k),int(by+4.f*k),int(176.f*k*life),int(4.f*k));
       if(!en.empty()) {
         p.setFont(fontSmall);
         const float tw = textW(fontSmall,en);

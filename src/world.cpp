@@ -2426,6 +2426,13 @@ bool World::stepNpc(Npc& n, float dx, float dz, float step) {
       if(raycast(n.pos+Float3{0,h,0},dir,step+35.f,t,&nn) && std::fabs(nn.y)<0.6f) { shut = true; break; }
       }
     if(!shut) {
+      // nor under a floor at the height of the body (a platform of planks with no sides in the collision: the
+      // chief of the orcs walked under it, into the ground of the hero)
+      const float nx2 = n.pos.x+dir.x*step, nz2 = n.pos.z+dir.z*step;
+      float gy = 0;
+      if(groundHeight(nx2,nz2,n.pos.y+170.f,gy) && gy-n.pos.y>75.f) shut = true;
+      }
+    if(!shut) {
       // nor into another one (it goes round): only a step that brings it nearer to a body in its room
       const float nx2 = n.pos.x+dir.x*step, nz2 = n.pos.z+dir.z*step;
       const float rn = personRadius(n);
