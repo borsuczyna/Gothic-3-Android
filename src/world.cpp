@@ -2793,7 +2793,7 @@ void World::heroKnockDown() {
   if(heroAnim && heroAnim->knock>=0) {
     const auto& mo = *heroAnim->motions[size_t(heroAnim->knock)];
     if(mo.move>0 && mo.duration>0.05f) {
-      heroKnockV = {heroHitDir.x*mo.move/mo.duration,0,heroHitDir.z*mo.move/mo.duration};
+      heroKnockV = {heroHitDir.x*fallCarry(mo.move)/mo.duration,0,heroHitDir.z*fallCarry(mo.move)/mo.duration};
       heroKnockT = mo.duration;
       }
     }
@@ -3664,7 +3664,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       if((n.fight==4 || n.fight==5) && c.cur>=0 && size_t(c.cur)<motions.size() && (n.hitDirX!=0 || n.hitDirZ!=0)) {
         const auto& mo = *motions[size_t(c.cur)];
         if(mo.move>0 && mo.duration>0.05f && c.t<mo.duration) {
-          const float v = mo.move/mo.duration*std::min(dt,mo.duration-c.t+dt);
+          const float carry = n.fight==4 ? reelCarry(mo.move) : fallCarry(mo.move);
+          const float v = carry/mo.duration*std::min(dt,mo.duration-c.t+dt);
           if(shove(n,n.hitDirX*v,n.hitDirZ*v)) {
             float gy = 0;
             if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && std::fabs(gy-n.pos.y)<120.f) n.pos.y = gy;

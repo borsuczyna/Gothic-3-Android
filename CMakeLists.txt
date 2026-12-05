@@ -45,6 +45,12 @@ else()
 endif()
 target_include_directories(gothic3 PRIVATE src lib "${G3_TEMPEST_DIR}/Engine/include")
 target_link_libraries(gothic3 PRIVATE g3formats G3Shaders AppIcons Tempest)
+# the decoder of the game's music (minivorbis of Tempest): a piece is decoded to cut the silence at its beginning
+if(TARGET minivorbis)
+  target_link_libraries(gothic3 PRIVATE minivorbis)
+  target_include_directories(gothic3 PRIVATE "${G3_TEMPEST_DIR}/Engine/thirdparty/minivorbis")
+  target_compile_definitions(gothic3 PRIVATE G3_HAVE_VORBIS=1)
+endif()
 
 # command line test of the readers (desktop): g3check <Data folder>
 if(NOT ANDROID)

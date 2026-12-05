@@ -45,6 +45,12 @@ struct SceneUbo {
   };
 
 // GPU side of the loaded part of the world: unique meshes, their textures and the placed instances.
+// How far a blow carries the one it struck. The number in the name of a motion (Fix 214) is far more than the body
+// goes in the game: an orc reeling 2 m, a man 1 m looked as thrown. In the game the body gives way some 30 cm under a
+// blow; falling down a little more.
+inline float reelCarry(float move) { return std::min(30.f,move*0.3f); }
+inline float fallCarry(float move) { return std::min(60.f,move*0.4f); }
+
 class World {
   public:
     World(Tempest::Device& device, const g3::Vfs& vfs);
@@ -200,7 +206,7 @@ class World {
         a.react = 7; a.attack = 0; a.parrying = false; a.reactMotion = a.sitDown;
         const auto& mo = *a.motions[size_t(a.sitDown)];
         if(mo.move>0 && mo.duration>0.05f) {
-          heroKnockV = {heroHitDir.x*mo.move/mo.duration,0,heroHitDir.z*mo.move/mo.duration};
+          heroKnockV = {heroHitDir.x*reelCarry(mo.move)/mo.duration,0,heroHitDir.z*reelCarry(mo.move)/mo.duration};
           heroKnockT = mo.duration;
           }
         if(onLog && debugFight) onLog("hero knocked to sitting (strength " + std::to_string(heroHitStrength) + ")");
@@ -214,7 +220,7 @@ class World {
       a.attack = 0; a.parrying = false;
       const auto& mo = *a.motions[size_t(m)];
       if(mo.move>0 && mo.duration>0.05f) {
-        heroKnockV = {heroHitDir.x*mo.move/mo.duration,0,heroHitDir.z*mo.move/mo.duration};
+        heroKnockV = {heroHitDir.x*reelCarry(mo.move)/mo.duration,0,heroHitDir.z*reelCarry(mo.move)/mo.duration};
         heroKnockT = mo.duration;
         }
       if(onLog && debugFight)

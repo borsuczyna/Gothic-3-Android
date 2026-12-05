@@ -1,3 +1,7 @@
+#if defined(G3_HAVE_VORBIS)
+#include <stdint.h>
+#include <minivorbis/minivorbis.h>
+#endif
 #include <sstream>
 #include <tuple>
 #include "viewer.h"
@@ -406,8 +410,10 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       heroJumped = true;
       }
     jumpReq = false;
-    if(onGround && hasGround && g>=heroPos.y-40.f) {
-      heroPos.y = g;            // on the ground: follows steps up and slopes down
+    // on the ground: follows steps up and slopes down - down a step of stairs too (up to 65 cm, after a jump 40):
+    // before, every step down over 40 cm was a little fall, he dropped, landed, and the camera shook going down
+    if(onGround && hasGround && g>=heroPos.y-(heroJumped ? 40.f : 65.f)) {
+      heroPos.y = g;
       fallSpeed = 0;
       } else {
       fallSpeed += kGravity*dt;
@@ -482,12 +488,20 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     heroSpeed = heroSpeed + (v-heroSpeed)*std::min(1.f,dt*12.f);
   }
   // camera behind the hero, pulled in front of walls and rocks
-  const Float3 target = heroPos + Float3{0,kEyeHeight,0};
+  // the height followed smoothly (a step of stairs is 30-60 cm at once: the picture jolted at every one); a fall or
+  // a jump far at once
+  if(std::fabs(heroPos.y-camEyeY)>150.f || !placed) camEyeY = heroPos.y;
+  else camEyeY += (heroPos.y-camEyeY)*std::min(1.f,dt*12.f);
+  const Float3 target = Float3{heroPos.x,camEyeY+kEyeHeight,heroPos.z};
   float dist = kCamDistance;
   float t = 0;
   if(world->raycast(target,f*-1.f,kCamDistance+20.f,t))
     dist = std::max(40.f,t-20.f);
-  camPos = target - f*dist;
+  // in before a wall at once, out again slowly (on stairs the ray behind him touched the steps every other frame:
+  // the camera jumped in and out)
+  if(camDistS<0 || dist<camDistS) camDistS = dist;
+  else camDistS += (dist-camDistS)*std::min(1.f,dt*3.f);
+  camPos = target - f*camDistS;
   world->setHero(true,heroPos,heroYaw);
   if(takeWhat.valid && world->heroGrabs()!=takeGrab) {
     takeItem(takeWhat);
@@ -4072,6 +4086,53 @@ void Viewer::playDeathMusic() {
   catch(const std::exception&) {}
   }
 
+#if defined(G3_HAVE_VORBIS)
+// A piece of music decoded, the quiet at its beginning cut off (the piece of the won town began some seconds after
+// the victory: its first seconds are near silence), as a WAV in memory; empty when it cannot be read
+static std::vector<uint8_t> trimmedWav(const std::vector<uint8_t>& ogg, float& cut) {
+  struct Src { const std::vector<uint8_t>* d; size_t at = 0; } src{&ogg};
+  ov_callbacks cb = {};
+  cb.read_func = [](void* ptr, size_t size, size_t n, void* s) -> size_t {
+    auto& r = *static_cast<Src*>(s);
+    const size_t want = size*n, left = r.d->size()-r.at, k = std::min(want,left);
+    std::memcpy(ptr,r.d->data()+r.at,k); r.at += k;
+    return size ? k/size : 0;
+    };
+  OggVorbis_File vf = {};
+  if(ov_open_callbacks(&src,&vf,nullptr,0,cb)!=0) return {};
+  const vorbis_info info = *ov_info(&vf,-1);
+  std::vector<int16_t> pcm;
+  char buf[16*1024];
+  for(;;) {
+    int sec = 0;
+    const long b = ov_read(&vf,buf,sizeof(buf),0,2,1,&sec);
+    if(b<=0) break;
+    const size_t o = pcm.size();
+    pcm.resize(o+size_t(b)/2);
+    std::memcpy(pcm.data()+o,buf,size_t(b)/2*2);
+    }
+  ov_clear(&vf);
+  const size_t ch = size_t(std::max(1,info.channels));
+  if(pcm.empty()) return {};
+  // the first sound louder than -40 dB, a twentieth of a second before it
+  size_t first = 0;
+  while(first<pcm.size() && std::abs(int(pcm[first]))<330) ++first;
+  size_t frame = first/ch;
+  frame = frame>size_t(info.rate/20) ? frame-size_t(info.rate/20) : 0;
+  cut = float(frame)/float(info.rate);
+  const size_t begin = frame*ch, samples = pcm.size()-std::min(begin,pcm.size());
+  std::vector<uint8_t> wav(44+samples*2);
+  auto put32 = [&](size_t at, uint32_t v) { std::memcpy(wav.data()+at,&v,4); };
+  auto put16 = [&](size_t at, uint16_t v) { std::memcpy(wav.data()+at,&v,2); };
+  std::memcpy(wav.data(),"RIFF",4); put32(4,uint32_t(36+samples*2)); std::memcpy(wav.data()+8,"WAVEfmt ",8);
+  put32(16,16); put16(20,1); put16(22,uint16_t(ch)); put32(24,uint32_t(info.rate));
+  put32(28,uint32_t(info.rate*ch*2)); put16(32,uint16_t(ch*2)); put16(34,16);
+  std::memcpy(wav.data()+36,"data",4); put32(40,uint32_t(samples*2));
+  std::memcpy(wav.data()+44,pcm.data()+begin,samples*2);
+  return wav;
+  }
+#endif
+
 void Viewer::preloadJingle(const std::string& file) {
   if(world==nullptr || jingleFile==file) return;
   jingleFile = file;
@@ -4079,6 +4140,16 @@ void Viewer::preloadJingle(const std::string& file) {
   try {
     auto data = world->readFile(file);
     if(data.empty()) { if(world->onLog) world->onLog("music " + file + ": none"); return; }
+#if defined(G3_HAVE_VORBIS)
+    float cut = 0;
+    auto wav = trimmedWav(data,cut);
+    if(!wav.empty()) {
+      MemReader rw(wav.data(),wav.size());
+      jingleSnd = std::make_unique<Sound>(rw);
+      if(world->onLog) world->onLog("music " + file + ": " + std::to_string(int(cut*10.f+0.5f)/10.f).substr(0,4) + " s of quiet at its beginning cut");
+      return;
+      }
+#endif
     MemReader rd(data.data(),data.size());
     jingleSnd = std::make_unique<Sound>(rd);
     }

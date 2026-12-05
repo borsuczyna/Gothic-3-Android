@@ -361,6 +361,8 @@ class Viewer final : public Tempest::Window {
     bool     turning    = false;
     float    fallSpeed = 0;       // > 0: down
     bool     onGround  = false;
+    float    camEyeY   = 0;       // the height the camera follows (smoothed: steps of stairs do not jolt it)
+    float    camDistS  = -1;      // the distance of the camera (smoothed: it comes back slowly after a wall)
     bool     runToggle = false;   // the run button
     bool     jumpReq   = false;
     uint64_t lastWalkLog = 0, lastBodyLog = 0;
