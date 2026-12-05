@@ -507,6 +507,9 @@ class World {
       float                                 dayStuck = 0;       // walking its day without getting on
       int                                   dayStuckN = 0;      // how often in a row
       float                                 detourT = 0;        // going round what stopped it (s left)
+      float                                 strafeT = 0;        // stepping aside round the one it fights (s left)
+      int                                   strafeDir = 0;      // -1 left, 1 right, 0 standing
+      float                                 asideT = 0;         // blocked: stepping aside instead of pushing on
       Float3                                detourDir;
       int                                   detourSide = 0;
       size_t                                pathAt = 0;
@@ -606,6 +609,7 @@ class World {
       int stand2 = -1, run2 = -1, raise2 = -1, hit2 = -1;   // with a two-handed weapon (orcs)
       int getUp = -1;                                       // getting up after a knock-down (people)
       int parade = -1, parade2 = -1;                        // the weapon raised against a blow (1h, 2h)
+      int strafe[2] = {-1,-1};                              // stepping aside round the one fought (left, right)
       };
     std::map<std::string,MotionSet>   kindMotions;
     MotionSet                         personFight;        // indices into npcMotions

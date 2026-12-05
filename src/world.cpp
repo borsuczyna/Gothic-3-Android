@@ -1775,6 +1775,9 @@ void World::loadNpcs() {
   personFight.die    = day("hero_stand_none_none_p0_lieknockdown_begin_n_fwd_");
   personFight.dead   = day("hero_lieknockdown_none_none_p0_ambient_loop_n_fwd_");
   personFight.getUp  = day("hero_lieknockdown_none_none_p0_stand_begin_n_fwd_");
+  // stepping aside with the weapon ready (as the hero walks left and right with it)
+  personFight.strafe[0] = day("hero_stand_none_1h_p0_move_walk_n_left_");
+  personFight.strafe[1] = day("hero_stand_none_1h_p0_move_walk_n_right_");
   if(onLog)
     onLog("talk gestures: " + std::to_string(npcGestureEnd-npcIdleEnd) + gest + "; day motions: walk " +
           std::to_string(npcWalk) + ", bench " + std::to_string(npcSitBench) + ", ground " + std::to_string(npcSitGround) +
@@ -1908,6 +1911,11 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
     set.run2       = role({k+"_stand_none_2h_p0_move_run_n_fwd_"});
     set.raise2     = role({k+"_stand_none_2h_p0_attack_raise_n_fwd_"});
     set.hit2       = role({k+"_stand_none_2h_p0_attack_hit_n_fwd_"});
+    // stepping aside (left, right): with the two-handed weapon, without, of the kind at all
+    set.strafe[0]  = role({k+"_stand_none_2h_p0_move_walk_n_left_",k+"_stand_none_1h_p0_move_walk_n_left_",
+                           k+"_stand_none_none_p0_move_walk_n_left_",pre+"move_walk_n_left_"});
+    set.strafe[1]  = role({k+"_stand_none_2h_p0_move_walk_n_right_",k+"_stand_none_1h_p0_move_walk_n_right_",
+                           k+"_stand_none_none_p0_move_walk_n_right_",pre+"move_walk_n_right_"});
     // the parade: into it from standing, else the pose of holding it
     set.parade     = role({k+"_stand_none_1h_p0_parade_begin_n_fwd_",k+"_stand_none_fist_p0_parade_begin_n_fwd_",
                            k+"_parade_none_1h_p0_move_stand_n_fwd_",k+"_parade_none_fist_p0_move_stand_n_fwd_"});
@@ -1934,7 +1942,8 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
   if(onLog)
     onLog("motions of " + kind + ": " + std::to_string(set.list.size()) + " (run " + std::to_string(set.run) +
           ", blow " + std::to_string(set.raise) + "/" + std::to_string(set.hit) + ", death " + std::to_string(set.die) +
-          "/" + std::to_string(set.dead) + ", parade " + std::to_string(set.parade) + "/" + std::to_string(set.parade2) + ")");
+          "/" + std::to_string(set.dead) + ", parade " + std::to_string(set.parade) + "/" + std::to_string(set.parade2) +
+          ", aside " + std::to_string(set.strafe[0]) + "/" + std::to_string(set.strafe[1]) + ")");
   return set.list.empty() ? nullptr : &set;
   }
 
@@ -3211,6 +3220,34 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       const int mRun   = two && fs->run2>=0 ? fs->run2 : fs->run;
       const int mRaise = two ? fs->raise2 : fs->raise;
       const int mHit   = two ? fs->hit2 : fs->hit;
+      // waiting for its turn near the one it fights: not standing like a post, small steps to the side round it
+      // (now this way, now that, now a moment still), keeping about a blow away; the legs step aside only when it
+      // really moves
+      auto strafeRound = [&](const Float3& at, float dist) -> bool {
+        if(n.foe==-2 || dist>320.f || dist<1.f) return false;
+        n.strafeT -= dt;
+        if(n.strafeT<=0) {
+          const float r = rnd();
+          n.strafeDir = r<0.3f ? 0 : (r<0.65f ? -1 : 1);
+          n.strafeT   = 0.6f+rnd()*0.9f;
+          }
+        if(n.strafeDir==0) return false;
+        const float ux = (at.x-n.pos.x)/dist, uz = (at.z-n.pos.z)/dist;
+        // the side (right of it facing the one fought: x of the forward z), and in or out to about a blow away
+        const float sx = uz*float(n.strafeDir), sz = -ux*float(n.strafeDir);
+        const float in = std::clamp((dist-150.f)/150.f,-0.5f,0.5f);
+        const float mx = sx+ux*in, mz = sz+uz*in;
+        const Float3 before = n.pos;
+        if(!stepNpc(n,mx,mz,110.f*dt)) { n.strafeDir = -n.strafeDir; return false; }
+        float gy = 0;
+        if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && gy-n.pos.y<120.f && n.pos.y-gy<300.f) n.pos.y = gy;
+        n.yawTarget = std::atan2(at.x-n.pos.x,at.z-n.pos.z);
+        n.turning = true;
+        placeNpc(n);
+        const int ms = fs->strafe[n.strafeDir<0 ? 0 : 1];
+        if(ms>=0 && (n.pos.x!=before.x || n.pos.z!=before.z)) setMotion(ms);
+        return true;
+        };
       const float runSpeed = n.e.kind=="lurker" ? 220.f : 330.f;
       switch(n.fight) {
         case 0:
@@ -3225,7 +3262,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             }
           if(n.fight==7) {
             n.cool -= dt;
-            setMotion(mStand);
+            if(!strafeRound(tp,td)) setMotion(mStand);
             if(n.cool<=0) { n.fight = n.foe==-2 ? 0 : 1; n.stuck = 0; n.lastTd = 1e9f; }
             break;
             }
@@ -3283,7 +3320,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           if(td>150.f && !(ring && gd<35.f && td<220.f)) {
             // the legs run only while it gets on (against the backs of the others or a crate: it stands ready)
             const bool running = c.cur==mRun ? n.moveSpd>50.f : n.moveSpd>90.f;
-            setMotion(mRun>=0 && running ? mRun : mStand);
+            // blocked near the one it fights (the backs of the others): round it, aside, for a while, to find a gap
+            if(n.asideT>0) { n.asideT -= dt; if(td<320.f && strafeRound(tp,td)) break; }
+            else if(!running && td<320.f && n.moveSpd<20.f && n.fightT>0.4f) { n.asideT = 0.9f; if(strafeRound(tp,td)) break; }
+            setMotion(mRun>=0 && running ? mRun : (c.cur==fs->strafe[0] || c.cur==fs->strafe[1] ? c.cur : mStand));
             const float step = ring ? std::min(runSpeed*dt,gd) : std::min(runSpeed*dt,td-140.f);
             moveTo(n,goal,step);
             if(ring && gd<120.f) n.yawTarget = std::atan2(tp.x-n.pos.x,tp.z-n.pos.z);   // at its place: to the one fought
