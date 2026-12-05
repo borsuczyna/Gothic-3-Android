@@ -168,6 +168,20 @@ class Viewer final : public Tempest::Window {
     void                     dialogCamera(float dt);
     void                     talkBegin(size_t npc, const std::string& title);
     void                     talkStart(const g3::Info* in);
+    bool                     scriptCommand(const g3::InfoLine& l);
+    // the console of the test mode (console.cpp)
+    std::vector<std::pair<std::string,int>> conLines;    // text, kind: 0 plain, 1 typed, 2 done, 3 error
+    std::vector<std::string> conHistory;
+    int                      conHistPos = -1;
+    std::string              conInput;
+    bool                     conShift = false;
+    bool                     conGod   = false;           // the hero takes no damage
+    void                     openConsole();
+    void                     conPrint(const std::string& s, int kind);
+    void                     conExec(const std::string& line);
+    void                     conKey(int action);
+    std::vector<std::string> conSuggestions() const;
+    void                     paintConsole(Tempest::Painter& p);
     void                     talkNext();                 // the next line of the info, its commands; then the choices
     void                     talkChoices();
     void                     talkEnd();
@@ -192,8 +206,9 @@ class Viewer final : public Tempest::Window {
     void                     paintEditor(Tempest::Painter& p);
 
     // menus: the main menu at the start (the world turns slowly behind it), the pause menu, the options
-    enum class Screen { Main, Game, Pause, Options, About, Inventory, Save, Load, Loading, Dialog, Video, Loot, Trade, Hint };
+    enum class Screen { Main, Game, Pause, Options, About, Inventory, Save, Load, Loading, Dialog, Video, Loot, Trade, Hint, Console };
     Screen   screen    = Screen::Main;
+    Screen   conBack   = Screen::Game;      // where the console goes back to
     Screen   optionsBack = Screen::Main;
     int      optionsPage = 0;      // 0: the groups of the settings, 1..5: Grafika, Dźwięk, Wydajność, Sterowanie, Inne
     Screen   saveBack    = Screen::Main;

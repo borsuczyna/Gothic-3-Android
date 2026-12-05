@@ -42,6 +42,8 @@ class Dialogs {
       };
     void            loadQuest(const std::string& ini);
     size_t          questCount() const { return quests.size(); }
+    std::vector<std::string> questNames() const { std::vector<std::string> v; for(auto& [k,q]:quests) v.push_back(q.name); return v; }
+    std::vector<std::string> infoNames() const  { std::vector<std::string> v; for(auto& i:infos) v.push_back(i.name); return v; }
     const QuestDef* quest(const std::string& name) const;
 
     void   load(std::vector<g3::Info> all);

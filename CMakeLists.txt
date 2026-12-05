@@ -37,7 +37,7 @@ add_library(g3formats STATIC
   lib/miniz/miniz.c)
 target_include_directories(g3formats PUBLIC src lib/miniz)
 
-set(APP_SOURCES src/main.cpp src/viewer.cpp src/world.cpp src/ambience.cpp src/dialog.cpp src/video.cpp
+set(APP_SOURCES src/main.cpp src/viewer.cpp src/console.cpp src/world.cpp src/ambience.cpp src/dialog.cpp src/video.cpp
                 lib/bink/video.cpp lib/bink/frame.cpp)
 if(ANDROID)
   add_library(gothic3 SHARED ${APP_SOURCES})

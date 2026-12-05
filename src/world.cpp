@@ -5196,6 +5196,29 @@ std::unique_ptr<World::GpuMesh> World::makeTree(const std::string& spt) {
   return gm;
   }
 
+std::vector<std::string> World::itemNames() const {
+  std::vector<std::string> v;
+  for(auto& [g,t]:itemsByGuid) if(!t.name.empty()) v.push_back(t.name);
+  std::sort(v.begin(),v.end());
+  v.erase(std::unique(v.begin(),v.end()),v.end());
+  return v;
+  }
+
+std::vector<std::string> World::cityNames() const {
+  std::vector<std::string> v;
+  for(auto& [c,x]:cityCentres) v.push_back(c);
+  return v;
+  }
+
+void World::killNpc(size_t i) {
+  if(i>=npcs.size() || npcs[i].down()) return;
+  auto& n = npcs[i];
+  n.hp = 0;
+  if(n.hpMax<=0) n.hpMax = 1;
+  if(n.ch) n.hitReq = 2;      // it falls (and dies) as from a blow
+  else     n.fight  = 6;      // not built (far): lying dead
+  }
+
 const Texture2d* World::textureIfAny(const std::string& name) {
   // the name a model gives is often not the file (the picture is named by its material): tried without
   // counting it as missing

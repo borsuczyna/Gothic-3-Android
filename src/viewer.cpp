@@ -674,7 +674,7 @@ void Viewer::render() {
       world->altBalance = settings.altBalance!=0;
       world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint) ? dt : 0.f,frame);
       if(walk) storyUpdate();
-      if(float hurt = world->takeHeroDamage(); hurt>0.f && downMode==0) {
+      if(float hurt = world->takeHeroDamage(); hurt>0.f && downMode==0 && !conGod) {
         // his armour (GetProtection, AssessHit); the blows of the enemies are blade blows
         hurt = float(g3::rules::afterProtection(int(hurt+0.5f),heroProtection(g3::rules::Blade),settings.altBalance!=0));
         stats.hp = std::max(0.f,stats.hp-hurt);
@@ -1214,6 +1214,18 @@ void Viewer::keyDownEvent(KeyEvent& e) {
     nextVideo();
     return;
     }
+  if(screen==Screen::Console && e.key!=KeyEvent::K_ESCAPE) {
+    // a keyboard of the computer types into the console
+    if(e.key==KeyEvent::K_Back)        conKey(7300);
+    else if(e.key==KeyEvent::K_Return) conKey(7301);
+    else if(e.key==KeyEvent::K_Up)     conKey(7303);
+    else if(e.code>=32 && e.code<127)  conInput += char(e.code);
+    return;
+    }
+  if(e.key==KeyEvent::K_F2 && settings.test && world!=nullptr) {
+    openConsole();
+    return;
+    }
   // the back key of the phone (Escape): back one step in the menus; in the game: the pause menu
   if(e.key==KeyEvent::K_Back || e.key==KeyEvent::K_ESCAPE) {
     backKey();
@@ -1335,7 +1347,7 @@ namespace {
 enum MenuAction {
   ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack, ActSaveMenu, ActLoadMenu,
   ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos, ActWait, ActAltBalance,
-  ActDistance, ActRelief, ActTextures, ActHints,
+  ActDistance, ActRelief, ActTextures, ActHints, ActConsole,
   ActOptGroup = 100      // + the group (5 of them): before, the next action after it was taken for a group
   };
 }
@@ -1348,6 +1360,7 @@ void Viewer::backKey() {
   else if(screen==Screen::Loot) menuAction(2801);
   else if(screen==Screen::Trade) menuAction(5400);
   else if(screen==Screen::Hint) menuAction(6000);
+  else if(screen==Screen::Console) conKey(7302);
   }
 
 void Viewer::showHint(const char* key) {
@@ -1364,6 +1377,7 @@ void Viewer::showHint(const char* key) {
   }
 
 void Viewer::menuAction(int a) {
+  if(a>=7000 && a<7500) { conKey(a); return; }      // the console
   if(a==6000) {
     // the hint closed: the game goes on (and no more hints when so chosen)
     if(hintNoMore) { settings.hints = 0; saveSettings(); }
@@ -1577,6 +1591,7 @@ void Viewer::menuAction(int a) {
       }
     case ActVideos:   settings.videos  = 1-settings.videos; saveSettings(); break;
     case ActAltBalance: settings.altBalance = 1-settings.altBalance; saveSettings(); break;
+    case ActConsole:  openConsole(); conBack = Screen::Game; break;
     case ActHints:    settings.hints   = 1-settings.hints; saveSettings(); break;
     case ActTest:     settings.test    = 1-settings.test; saveSettings(); if(settings.test && started) testKit(); break;
     }
@@ -3378,6 +3393,51 @@ void Viewer::talkStart(const g3::Info* in) {
   talkNext();
   }
 
+// A command of the script of an info (InfoScriptLines) that does not belong to a talk: items, experience, game
+// events, sectors, quests. True when it was one of them (the dialogues and the console run them)
+bool Viewer::scriptCommand(const g3::InfoLine& l) {
+  if(world==nullptr)
+    return false;
+  auto lowerEq = [](const std::string& a, const char* b) { return g3::lowerName(a)==b; };
+  const std::string c = g3::lowerName(l.command);
+  if(c=="give" || c=="giveall") {
+    // Entity1 gives ID1 (ID2 pieces) to Entity2
+    const int n = std::max(1,std::atoi(l.id2.c_str()));
+    if(lowerEq(l.entity2,"player") || lowerEq(l.entity2,"pc_hero")) {
+      giveItem(l.id1,n);
+      const auto* t = world->itemByName(l.id1);
+      const std::string name = g3::lowerName(l.id1)=="it_gold" ? text("HUD_GoldAmount","Złoto") : t!=nullptr ? world->itemTitle(*t) : l.id1;
+      toast = "Otrzymano " + std::to_string(n) + " x " + name;
+      toastUntil = Application::tickCount()+2500;
+      }
+    else if(lowerEq(l.entity1,"player") || lowerEq(l.entity1,"pc_hero"))
+      giveItem(l.id1,-n);
+    }
+  else if(c=="givexp")
+    giveXp(std::atoi(l.id1.c_str()));
+  else if(c=="setgameevent" && !l.id1.empty())
+    talkState.known.insert(l.id1);
+  else if(c=="cleargameevent")
+    talkState.known.erase(l.id1);
+  else if(c=="setsectorstatus" && !l.id1.empty())
+    world->setSector(l.id1,!lowerEq(l.id2,"false") && l.id2!="0");
+  else if(c=="runquest" && talkState.quest(l.id1)==Dialogs::NotStarted) {
+    talkState.quests[l.id1] = Dialogs::Running;
+    questChanged(l.id1,Dialogs::Running);
+    }
+  else if(c=="succeedquest" && talkState.quest(l.id1)!=Dialogs::Success) {
+    talkState.quests[l.id1] = Dialogs::Success;
+    questChanged(l.id1,Dialogs::Success);
+    }
+  else if((c=="closequest" || c=="failquest" || c=="cancelquest") && talkState.quest(l.id1)==Dialogs::Running) {
+    talkState.quests[l.id1] = Dialogs::Closed;
+    questChanged(l.id1,Dialogs::Closed);
+    }
+  else
+    return false;
+  return true;
+  }
+
 void Viewer::talkNext() {
   talk.speaking = false;
   if(world!=nullptr)
@@ -3460,39 +3520,7 @@ void Viewer::talkNext() {
       talk.speaking = true;
       return;
       }
-    if(c=="give" || c=="giveall") {
-      // Entity1 gives ID1 (ID2 pieces) to Entity2
-      const int n = std::max(1,std::atoi(l.id2.c_str()));
-      if(lowerEq(l.entity2,"player") || lowerEq(l.entity2,"pc_hero")) {
-        giveItem(l.id1,n);
-        const auto* t = world->itemByName(l.id1);
-        const std::string name = g3::lowerName(l.id1)=="it_gold" ? text("HUD_GoldAmount","Złoto") : t!=nullptr ? world->itemTitle(*t) : l.id1;
-        toast = "Otrzymano " + std::to_string(n) + " x " + name;
-        toastUntil = Application::tickCount()+2500;
-        }
-      else if(lowerEq(l.entity1,"player") || lowerEq(l.entity1,"pc_hero"))
-        giveItem(l.id1,-n);
-      }
-    else if(c=="givexp")
-      giveXp(std::atoi(l.id1.c_str()));
-    else if(c=="setgameevent" && !l.id1.empty())
-      talkState.known.insert(l.id1);
-    else if(c=="cleargameevent")
-      talkState.known.erase(l.id1);
-    else if(c=="setsectorstatus" && !l.id1.empty())
-      world->setSector(l.id1,!lowerEq(l.id2,"false") && l.id2!="0");
-    else if(c=="runquest" && talkState.quest(l.id1)==Dialogs::NotStarted) {
-      talkState.quests[l.id1] = Dialogs::Running;
-      questChanged(l.id1,Dialogs::Running);
-      }
-    else if(c=="succeedquest" && talkState.quest(l.id1)!=Dialogs::Success) {
-      talkState.quests[l.id1] = Dialogs::Success;
-      questChanged(l.id1,Dialogs::Success);
-      }
-    else if((c=="closequest" || c=="failquest" || c=="cancelquest") && talkState.quest(l.id1)==Dialogs::Running) {
-      talkState.quests[l.id1] = Dialogs::Closed;
-      questChanged(l.id1,Dialogs::Closed);
-      }
+    if(scriptCommand(l)) {}      // items, experience, events, sectors, quests (also the console)
     else if(c=="joinplayer" && !lowerEq(l.id1,"false")) {
       // goes with the hero from now on
       world->setFollow(talk.npc,1);
@@ -3961,6 +3989,10 @@ void Viewer::paintMenu(Painter& p) {
     paintHint(p);
     return;
     }
+  if(screen==Screen::Console) {
+    paintConsole(p);
+    return;
+    }
   if(screen==Screen::Trade) {
     paintTrade(p);
     return;
@@ -4050,6 +4082,7 @@ void Viewer::paintMenu(Painter& p) {
       item("Zapisz grę",y,ActSaveMenu); y += dy;
       item("Wczytaj grę",y,ActLoadMenu); y += dy;
       item("Opcje",y,ActOptions); y += dy;
+      if(settings.test) { item("Konsola",y,ActConsole); y += dy; }
       item("Menu główne",y,ActMainMenu);
       break;
     case Screen::Options: {
