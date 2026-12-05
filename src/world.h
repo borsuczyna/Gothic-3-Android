@@ -115,7 +115,7 @@ class World {
     void           heroSpeak(std::vector<std::pair<float,int>> keys);
     // fighting: the enemies run at the hero and strike; his blows hurt them (World::updateNpcs)
     bool           combatEnabled = false;
-    bool           orcsHostile = false;     // the raiders of Ardea attack (off for now)
+    bool           orcsHostile = true;      // the raiders of Ardea attack (the beginning of the story)
     float          hourNow = 9.f;           // the hour of the day (the plans of the people)
     int            talkNpc = -1;            // the person the hero talks to (stays where it is)   // set by the viewer: in the game, not in talks or menus
     float          heroBlow = 20.f;         // the damage of a blow of the hero
@@ -396,6 +396,9 @@ class World {
       int                                   fight = 0;
       float                                 fightT = 0, cool = 0;
       bool                                  struck = false;
+      bool                                  ally = false;       // fights the enemies with the hero
+      int                                   foe = -2;           // fights: -1 the hero, >=0 another, -2 none
+      int                                   hitReq = 0;         // hit by another this frame: 1 staggers, 2 falls
       const GpuMesh*                        weapon = nullptr;   // in its right hand (from its treasure sets)
       int                                   weaponDamage = 0;
       Mat4                                  weaponLocal;
@@ -506,8 +509,11 @@ class World {
       // the motions of fighting (indices into list, -1: none)
       int run = -1, raise = -1, hit = -1, stumble[2] = {-1,-1}, die = -1, dead = -1;
       int stand2 = -1, run2 = -1, raise2 = -1, hit2 = -1;   // with a two-handed weapon (orcs)
+      int getUp = -1;                                       // getting up after a knock-down (people)
       };
     std::map<std::string,MotionSet>   kindMotions;
+    MotionSet                         personFight;        // indices into npcMotions
+    std::vector<int>                  nearFighters;
     float                             heroDamage = 0;     // taken since the viewer last asked
     std::vector<Shout>                shouts;
     float                             staggerCool = 0;

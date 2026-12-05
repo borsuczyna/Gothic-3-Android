@@ -1170,7 +1170,7 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
   // (FocusNameBone Head_Head_End). An item right before him still comes first.
   for(size_t i=0; i<npcs.size(); ++i) {
     const auto& n = npcs[i];
-    if(n.ch && n.fight>=5 && !n.looted) {
+    if(n.ch && n.fight>=5 && n.fight<=6 && !n.looted && !n.ally) {
       // a fallen enemy: searched like an item lying there
       Float3 d = n.pos-feet;
       if(std::fabs(d.y)>200.f) continue;
@@ -1492,6 +1492,11 @@ void World::loadNpcs() {
       n.homeYaw = n.yaw;
       n.off   = !on;
       if(!e.kind.empty()) { ++creatures; ++kinds[e.kind]; }
+      // the friends of the hero at the beginning: they fight the enemies with him
+      if(e.kind.empty()) {
+        const std::string ln = g3::lowerName(e.name);
+        n.ally = ln=="gorn" || ln=="diego" || ln=="milten" || ln=="lester";
+        }
       // enemies: the creatures, but of the orcs only the raiders of Ardea at the beginning (the others are at peace)
       if(!e.kind.empty()) {
         const std::string ln = g3::lowerName(e.name);
@@ -1550,6 +1555,19 @@ void World::loadNpcs() {
   npcSitGround   = day("hero_sitground_none_none_p0_ambient_loop_n_fwd_");
   npcSleepBed    = day("hero_sleepbed_none_none_p0_ambient_loop_n_right_");
   npcSleepGround = day("hero_sleepground_none_none_p0_ambient_loop_n_fwd_");
+  // fighting (the allies of the hero): with a one-handed weapon as the hero, knocked down and getting up
+  personFight.stand2 = day("hero_stand_none_1h_p0_move_stand_n_fwd_");
+  personFight.run    = day("hero_stand_none_1h_p0_move_run_n_fwd_");
+  personFight.run2   = personFight.run;
+  personFight.raise  = day("hero_stand_none_1h_p0_attack_raise_n_fwd_");
+  personFight.hit    = day("hero_stand_none_1h_p0_attack_hit_n_fwd_");
+  personFight.raise2 = personFight.raise;
+  personFight.hit2   = personFight.hit;
+  personFight.stumble[0] = day("hero_stand_none_1h_p0_stumblel_hit_n_fwd_");
+  personFight.stumble[1] = day("hero_stand_none_1h_p0_stumbler_hit_n_fwd_");
+  personFight.die    = day("hero_stand_none_none_p0_lieknockdown_begin_n_fwd_");
+  personFight.dead   = day("hero_lieknockdown_none_none_p0_ambient_loop_n_fwd_");
+  personFight.getUp  = day("hero_lieknockdown_none_none_p0_stand_begin_n_fwd_");
   if(onLog)
     onLog("talk gestures: " + std::to_string(npcGestureEnd-npcIdleEnd) + gest + "; day motions: walk " +
           std::to_string(npcWalk) + ", bench " + std::to_string(npcSitBench) + ", ground " + std::to_string(npcSitGround) +
@@ -2152,6 +2170,14 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   if(!heroAnim || heroAnim->attack!=2)
     heroStrikeDone = false;
   staggerCool = std::max(0.f,staggerCool-dt);
+  // those who may fight near the hero (enemies, allies): the targets are looked for among them
+  nearFighters.clear();
+  for(size_t i=0; i<npcs.size(); ++i) {
+    const auto& n = npcs[i];
+    if(!n.ch || n.off || (!n.hostile && !n.ally)) continue;
+    const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z;
+    if(dx*dx+dz*dz<3500.f*3500.f) nearFighters.push_back(int(i));
+    }
   // the sword of the hero swishing at the beginning of each blow
   if(heroAnim) {
     if(heroAnim->attack==2 && heroAttackPrev!=2)
@@ -2191,19 +2217,31 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     c.t += dt;
     c.talkLeft = std::max(0.f,c.talkLeft-dt);
     // fighting: an enemy near the hero runs at him and strikes; hit, it staggers; at no life left it falls
-    const MotionSet* fs = c.person ? nullptr : setOf(c);
-    if(fs && n.hostile && dt>0) {
+    const MotionSet* fs = c.person ? (n.ally && personFight.hit>=0 ? &personFight : nullptr) : setOf(c);
+    if(fs && (n.hostile || n.ally) && dt>0) {
+      const int self = int(&n-npcs.data());
       if(n.hpMax<=0) {
         if(!n.armed)
           armNpc(n);
-        if(n.level<0) n.level = n.e.kind=="orc" ? 10 : 5;
+        if(n.level<0) n.level = n.e.kind=="orc" ? 10 : (n.ally ? 20 : 5);
         n.hpMax = n.hp = 40.f+12.f*float(n.level);
         }
       auto setMotion = [&](int m) { if(m>=0 && c.cur!=m) { c.cur = m; c.t = 0; } };
       auto mdur = [&](int m) { return m>=0 ? motions[size_t(m)]->duration : 0.5f; };
       const Float3 fwdHero{heroModel.m[8],0,heroModel.m[10]};
+      auto stagger = [&]() {
+        n.fight = 4; n.fightT = 0;
+        if(!n.voice.empty() && rnd()<0.6f) shouts.push_back({n.voice,"aargh",n.pos});
+        c.cur = -1;
+        setMotion(fs->stumble[rnd()<0.5f ? 0 : 1]);
+        if(c.cur<0) c.cur = 0;
+        };
+      // hit by someone else (an ally, an enemy): staggering or falling, asked for in their turn
+      if(n.hitReq==1 && n.fight<5) { n.hitReq = 0; stagger(); }
+      if(n.hitReq==2 && n.fight<5) { n.hitReq = 0; n.fight = 5; n.fightT = 0; }
+      n.hitReq = 0;
       // the blow of the hero: once, at a third of his striking motion; the nearest enemy before him
-      if(heroAnim && heroAnim->attack==2 && heroAnim->cur>=0 && !heroStrikeDone && n.fight<5 &&
+      if(n.hostile && heroAnim && heroAnim->attack==2 && heroAnim->cur>=0 && !heroStrikeDone && n.fight<5 &&
          heroAnim->t>=heroAnim->motions[size_t(heroAnim->cur)]->duration*0.35f && d<230.f && std::fabs(n.pos.y-hero.y)<150.f) {
         const float ax = n.pos.x-hero.x, az = n.pos.z-hero.z;
         if((ax*fwdHero.x+az*fwdHero.z)>0.4f*d) {
@@ -2216,33 +2254,49 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             killXp += 10*std::max(1,n.level);
             if(onLog) onLog("killed " + n.e.name);
             }
-          else {
-            n.fight = 4; n.fightT = 0;
-            if(!n.voice.empty() && rnd()<0.6f) shouts.push_back({n.voice,"aargh",n.pos});
-            c.cur = -1;
-            setMotion(fs->stumble[rnd()<0.5f ? 0 : 1]);
-            if(c.cur<0) c.cur = 0;
-            }
+          else
+            stagger();
           }
         }
       n.fightT += dt;
-      // with a weapon in the hands: the two-handed motions where the kind has them
+      // the one it fights: the enemies go for the hero or an ally, the allies for the enemies; the nearest
+      auto alive = [&](int t) {
+        if(t==-1) return combatEnabled && n.hostile;
+        if(t<0 || size_t(t)>=npcs.size()) return false;
+        const auto& m = npcs[size_t(t)];
+        return m.ch && m.fight<5 && !m.off && (n.hostile ? m.ally : m.hostile);
+        };
+      if(n.fight<=1 || n.fight==7 || !alive(n.foe)) {
+        float best = n.hostile ? 1400.f : 1500.f;
+        int pick = -2;
+        if(n.hostile && combatEnabled && std::fabs(n.pos.y-hero.y)<400.f && d<best) { best = d; pick = -1; }
+        for(int k:nearFighters) {
+          if(k==self || !alive(k)) continue;
+          const auto& m = npcs[size_t(k)];
+          const float ex = m.pos.x-n.pos.x, ez = m.pos.z-n.pos.z, e = std::sqrt(ex*ex+ez*ez);
+          if(e<best*0.95f) { best = e; pick = k; }
+          }
+        if(n.foe!=pick && n.fight==0 && pick!=-2 && !n.voice.empty())
+          shouts.push_back({n.voice,n.hostile ? (rnd()<0.5f ? "dieenemy" : "intruder") : "thereisafight",n.pos});
+        n.foe = pick;
+        }
+      const Float3 tp = n.foe==-1 ? hero : (n.foe>=0 ? npcs[size_t(n.foe)].pos : n.pos);
+      const float tx = n.pos.x-tp.x, tz = n.pos.z-tp.z, td = std::sqrt(tx*tx+tz*tz);
+      // with a weapon in the hands: the motions with it where the kind has them
       const bool two = n.weapon!=nullptr && fs->hit2>=0;
-      const int mStand = two && fs->stand2>=0 ? fs->stand2 : 0;
+      const int mStand = two && fs->stand2>=0 ? fs->stand2 : (fs==&personFight && fs->stand2>=0 ? fs->stand2 : 0);
       const int mRun   = two && fs->run2>=0 ? fs->run2 : fs->run;
       const int mRaise = two ? fs->raise2 : fs->raise;
       const int mHit   = two ? fs->hit2 : fs->hit;
       const float runSpeed = n.e.kind=="lurker" ? 220.f : 330.f;
       switch(n.fight) {
         case 0:
-          if(c.cur==0 && n.weapon && mStand!=0) setMotion(mStand);
-          if(combatEnabled && d<1400.f && std::fabs(n.pos.y-hero.y)<400.f) {
-            n.fight = 1;
-            if(!n.voice.empty()) shouts.push_back({n.voice,rnd()<0.5f ? "dieenemy" : "intruder",n.pos});
-            }
+          if(c.cur==0 && n.weapon && mStand!=0 && n.hostile) setMotion(mStand);
+          if(n.foe!=-2) n.fight = 1;
           break;
         case 1: case 7: {
-          n.yawTarget = std::atan2(hero.x-n.pos.x,hero.z-n.pos.z);
+          if(n.foe==-2) { n.fight = 0; setMotion(0); break; }
+          n.yawTarget = std::atan2(tp.x-n.pos.x,tp.z-n.pos.z);
           n.turning = true;
           if(n.fight==7) {
             n.cool -= dt;
@@ -2250,12 +2304,12 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             if(n.cool<=0) n.fight = 1;
             break;
             }
-          if(!combatEnabled || d>3000.f) { n.fight = 0; setMotion(mStand); break; }
-          if(d>150.f) {
+          if(td>3000.f) { n.fight = 0; n.foe = -2; setMotion(mStand); break; }
+          if(td>150.f) {
             setMotion(mRun>=0 ? mRun : mStand);
-            const float step = std::min(runSpeed*dt,d-140.f);
-            n.pos.x -= dx/d*step;
-            n.pos.z -= dz/d*step;
+            const float step = std::min(runSpeed*dt,td-140.f);
+            n.pos.x -= tx/td*step;
+            n.pos.z -= tz/td*step;
             float gy = 0;
             if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && std::fabs(gy-n.pos.y)<120.f) n.pos.y = gy;
             placeNpc(n);
@@ -2274,15 +2328,33 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         case 3:
           if(!n.struck && c.t>=mdur(c.cur)*0.45f) {
             n.struck = true;
-            const bool parried = heroAnim && heroAnim->parrying;
-            if(combatEnabled && d<230.f)
-              sfx.push_back({parried ? "sfx_col_fight_wh_me_me_" : (n.weapon ? "sfx_col_fight_wh_me_fl_" : "sfx_col_fight_hit_staff_"),n.pos});
+            const float dmg = 8.f+float(std::max(1,n.level))+float(n.weaponDamage)/10.f;
+            if(n.foe==-1) {
+              const bool parried = heroAnim && heroAnim->parrying;
+              if(combatEnabled && td<230.f)
+                sfx.push_back({parried ? "sfx_col_fight_wh_me_me_" : (n.weapon ? "sfx_col_fight_wh_me_fl_" : "sfx_col_fight_hit_staff_"),n.pos});
+              else
+                sfx.push_back({n.weapon ? "sfx_ani_fight_whoosh_axe_" : "sfx_ani_fight_whoosh_light_",n.pos});
+              if(combatEnabled && td<230.f && !parried) {
+                heroDamage += dmg;
+                lastHitByBeast = n.e.kind!="orc" && n.e.kind!="goblin";
+                }
+              }
+            else if(n.foe>=0 && td<230.f && alive(n.foe)) {
+              // a blow at another: an ally (falls down, gets up later) or an enemy (dies)
+              auto& m = npcs[size_t(n.foe)];
+              m.hp -= dmg;
+              sfx.push_back({"sfx_col_fight_wh_me_fl_",m.pos});
+              if(m.hp<=0) {
+                m.hitReq = 2;
+                if(m.hostile && !m.voice.empty()) shouts.push_back({m.voice,"dead",m.pos});
+                if(onLog) onLog(n.e.name + " beat " + m.e.name);
+                }
+              else if(rnd()<0.5f)
+                m.hitReq = 1;
+              }
             else
               sfx.push_back({n.weapon ? "sfx_ani_fight_whoosh_axe_" : "sfx_ani_fight_whoosh_light_",n.pos});
-            if(combatEnabled && d<230.f && !parried) {
-              heroDamage += 8.f+float(std::max(1,n.level))+float(n.weaponDamage)/10.f;
-              lastHitByBeast = n.e.kind!="orc" && n.e.kind!="goblin";
-              }
             }
           if(c.t>=mdur(c.cur)) { n.fight = 7; n.cool = 0.5f+rnd()*1.0f; setMotion(mStand); }
           break;
@@ -2296,6 +2368,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         case 6:
           if(fs->dead>=0) setMotion(fs->dead);
           else if(fs->die>=0) { c.cur = fs->die; c.t = mdur(fs->die); }
+          // an ally is only beaten: it gets up again after a while
+          if(n.ally && n.fightT>12.f) { n.fight = 8; n.fightT = 0; c.cur = -1; setMotion(fs->getUp>=0 ? fs->getUp : 0); }
+          break;
+        case 8:
+          if(c.t>=mdur(c.cur)) { n.fight = 0; n.hp = n.hpMax*0.5f; n.foe = -2; setMotion(0); }
           break;
         }
       }
