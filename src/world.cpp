@@ -4420,6 +4420,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             }
           else {
           n.parries = 0;
+          // the blade bites: on the PC recording it stays at the body two frames running (~0.05 s) while the
+          // swing otherwise goes a long way each frame - the barest halt (the 0.14 s of before looked stuck)
+          heroAnim->hitStop = 0.05f;
           // the blow is felt by the body giving way along it (reeling back, below); the blade does not halt in it:
           // it halted 0.14 s at 8% speed and looked stuck on something - in the game on the PC the blow goes
           // through and the orc jumps back a little
