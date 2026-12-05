@@ -3475,10 +3475,15 @@ void Viewer::talkChoices() {
   talk.choices = D.choices(talk.owner,talkState,items);
   // trading with one who trades (SetTradeEnabled in a talk before): "Pokaż mi swoje towary"
   // (in the test mode: with everyone who has goods, to try it before the story allows it)
-  if(D.tradeChoice()!=nullptr && (talkState.known.count("G3A_Trade_" + g3::lowerName(talk.owner)) ||
+  // (only one of each, as RemoveDuplicatedInfos of Game.dll: not when the person has its own trade or end info)
+  auto hasCond = [&](int c) {
+    return std::any_of(talk.choices.begin(),talk.choices.end(),[c](const g3::Info* in){ return in!=nullptr && in->cond==c; });
+    };
+  if(D.tradeChoice()!=nullptr && !hasCond(17) && (talkState.known.count("G3A_Trade_" + g3::lowerName(talk.owner)) ||
                                   (settings.test && !world->tradeGoods(talk.npc).empty())))
     talk.choices.push_back(D.tradeChoice());
-  talk.choices.push_back(D.endChoice());   // nullptr: our own "Koniec"
+  if(!hasCond(51))
+    talk.choices.push_back(D.endChoice());   // nullptr: our own "Koniec"
   talk.scroll  = 0;
   }
 

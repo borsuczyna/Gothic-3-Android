@@ -191,6 +191,28 @@ std::vector<const g3::Info*> Dialogs::choices(const std::string& owner, const St
     if((in.type==3 || in.type==4) && open(in,st,items) && !label(in).empty())
       out.push_back(&in);
     }
+  // gCInfoManager_PS::GetInfoList (Game.dll 0x101ce2f0) sorts the choices with SortInfosCbk (0x101cde00): by the
+  // ConditionType first (General 3 before Open 5, Running 7, Delivery 8, ..., Trade 17, End 51 last), then the infos
+  // of the player himself after the person's, then by SortID
+  auto heroOwn = [](const g3::Info* a) { return lower(a->owner)=="pc_hero"; };
+  std::stable_sort(out.begin(),out.end(),[&](const g3::Info* a, const g3::Info* b) {
+    if(a->cond!=b->cond)         return a->cond<b->cond;
+    if(heroOwn(a)!=heroOwn(b))   return !heroOwn(a);
+    return uint32_t(a->sort)<uint32_t(b->sort);
+    });
+  // RemoveDuplicatedInfos (0x101cdfc0) for End 51, Trade 17, MasterThief 23, NothingToSay 50: only the first of each
+  for(int c:{51,17,23,50}) {
+    bool seen = false;
+    out.erase(std::remove_if(out.begin(),out.end(),[&](const g3::Info* in) {
+      if(in->cond!=c) return false;
+      if(!seen) { seen = true; return false; }
+      return true;
+      }),out.end());
+    }
+  // NothingToSay (50) only when there is nothing else than it and End
+  const bool other = std::any_of(out.begin(),out.end(),[](const g3::Info* in){ return in->cond!=50 && in->cond!=51; });
+  if(other)
+    out.erase(std::remove_if(out.begin(),out.end(),[](const g3::Info* in){ return in->cond==50; }),out.end());
   return out;
   }
 
