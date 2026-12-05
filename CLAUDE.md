@@ -55,6 +55,28 @@ Użytkownik gra na telefonie (Adreno 840) i odsyła:
   encji i materiałów z wartościami, wyliczenia, ruchy według aktora, nagłówki plików. Najpierw tu szukać, zanim
   poprosi się o próbki.
 
+## Szybsza praca: najpierw dane, potem DLL
+
+Cel: w jednej turze przenieść cały system gry (kilka–kilkanaście poprawek w jednym commicie), a nie jedną rzecz na
+jeden test. Kolejność:
+
+1. **Raport danych gry – `tools/skan.py`** (Termux: `cd ~/Gothic-3-Android/tools && python skan.py`, wynik
+   `Download/skan.txt`; szybka próba `--only REGEX`, luźne pliki `--dir FOLDER`). Jeden przebieg po wszystkich
+   archiwach: klasy `*_PS` z właściwościami, typami i wartościami (szablony, encje, materiały), wszystkie wartości
+   wyliczeń, klasy encji według regionu, materiały według `BlendMode`/`MaskReference`, ruchy według aktora, nagłówki
+   plików (nietypowe z nazwami). Same nazwy i liczby, teksty gry jako `<text>`. Z raportu wynika, **czego** jeszcze
+   nie czytamy (klasy, właściwości, wartości wyliczeń, nieczytane modele). Najpierw szukać tutaj, zanim poprosi się
+   o próbki albo log; o świeży raport prosić po większych zmianach czytników.
+2. **Dekompilacja DLL** (`Script_Game.dll`, `Game.dll`, `Engine.dll`) – **jak** gra to robi. Pseudokod C zamiast
+   czytania asemblera funkcja po funkcji: w środowisku Claude dekompilator z PyPI (angr; Ghidry nie da się pobrać,
+   GitHub poza repozytorium jest zablokowany), `Game.dll` ma eksportowane nazwy klas i metod. DLL i wynik dekompilacji
+   tylko w scratchpadzie, **nigdy w repozytorium** (scratchpad bywa czyszczony – wtedy poprosić o DLL ponownie). Do
+   repozytorium trafia nasza implementacja i opis w `docs/walka.md` / `docs/formats.md` (adresy funkcji, wzory,
+   wyliczenia), jak dotąd.
+
+Z obu naraz: plan paczki (np. zamki z minigrą wytrycha, perki, stany SI `ZS_*`, handel), implementacja całego
+systemu, jeden commit, jeden test użytkownika. Nowe rzeczy zostawiają ślad w logu, żeby jeden test wystarczył.
+
 ## Układ kodu
 
 - `src/world.cpp/.h` – świat, postacie, SI i walka (`updateNpcs`), animacje bohatera, kolizje, rysowanie.
