@@ -15,8 +15,9 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 170: Zderzenia postaci: ciała zajmują więcej miejsca (człowiek 42 cm, ork 62 cm, duże stwory według rozmiaru), krok postaci nie wchodzi w inną walczącą postać (obchodzi ją jak ścianę), bohater zatrzymuje się na ciele według jego rozmiaru.
+- Fix 171: Trafianie: wróg wybrany przy ciosie (najbliższy przed bohaterem do 4 m) jest celem całego ciosu – bohater obraca się za nim w trakcie (8 rad/s), a ten cel trafia bez sprawdzania kąta i z 50 cm dalej. Pasek życia u góry ekranu pokazuje najpierw tego wroga albo ostatnio trafionego, jak skupienie w grze; paski nad głowami usunięte (w grze ich nie ma).
 - Fix 167: Życie, siła i ochrona postaci według skryptów gry (`g3/rules.h`): życie = max(100, 20 × `LevelMax` szablonu), cios = siła = 10 + 1,5 × poziom (poziom z szablonu + poziom bohatera, najwyżej `LevelMax` – postacie rosną z bohaterem), ochrona = 1,5 × `LevelMax` %, najwyżej 80% (także przy ciosach bohatera i między postaciami). Zamiast własnego 40 + 12 × poziom.
-- Fix 168: Paski życia nad głowami walczących i rannych (do 25 m): czerwone wrogowie, zielone towarzysze, mniejsze z daleka.
 - Fix 169: Celowanie: przy ciosie bohater obraca się do najbliższego wroga przed sobą (do 4 m, ±75°), jak skupienie w grze; duże ciała (orkowie, ogry, trolle, cieniostwory…) trafiane i przeszukiwane z dalszej odległości i przy większej różnicy wysokości – leżący ork sięga 2,5 m od stóp.
 - Fix 164: Szukanie drogi: postacie biegnące do wroga, idące za bohaterem albo prowadzące go omijają domy i płoty – droga szukana A* po siatce 75 cm wokół nich (ziemia z siatki świata, ściany z kolizji, stopnie do 70 cm), wyprostowana po liniach widoczności; odświeżana co 1,5 s albo gdy cel się przesunie, najwyżej dwie na klatkę. Bez przeszkody – prosto.
 - Fix 165: Rozmowa: postać, z którą bohater rozmawia, przestaje walczyć i biegać (Gorn zaczynał rozmowę i odbiegał do orków).

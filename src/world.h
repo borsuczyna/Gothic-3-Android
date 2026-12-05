@@ -106,7 +106,10 @@ class World {
     float                bodyReach(const std::string& kind) const;   // how far past its middle a body reaches (cm)
     // the focus of a blow (as the game turns the hero to the enemy he attacks): the nearest one fighting within
     // 4 m and 75 degrees of where he looks
-    bool                 blowFocus(const Float3& hero, float yaw, Float3& at) const;
+    bool                 blowFocus(const Float3& hero, float yaw, Float3& at);
+    bool                 blowTargetAt(Float3& at) const;    // the one his blow going on is meant for
+    int                  blowTarget = -1;
+    int                  lastHit = -1;                       // the one his last blow struck
     // takes it out of the world; false when it is no more there
     bool  takeItem(const Focus& f, g3::ItemTemplate& out);
     std::string itemTitle(const g3::ItemTemplate& t) const;
@@ -176,7 +179,16 @@ class World {
         }
       }
     // the enemy to show the life of (top of the screen): the nearest one fighting the hero
+    // (the one he last struck or aims at comes first: as the focus of the game)
     bool           enemyBar(const Float3& hero, std::string& title, float& life) const {
+      for(int k:{blowTarget,lastHit})
+        if(k>=0 && size_t(k)<npcs.size()) {
+          const auto& n = npcs[size_t(k)];
+          const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z;
+          if(n.ch && n.fight<5 && n.hpMax>0 && dx*dx+dz*dz<900.f*900.f) {
+            title = n.title; life = std::clamp(n.hp/n.hpMax,0.f,1.f); return true;
+            }
+          }
       float best = 900.f*900.f; bool any = false;
       for(auto& n:npcs) {
         if(!n.ch || !n.hostile || n.fight<1 || (n.fight>4 && n.fight!=7) || n.hpMax<=0) continue;
@@ -272,6 +284,7 @@ class World {
     // the hero bends down and takes something: false when the motions are missing (take at once then)
     // height: of the item above his feet (cm): low ones he bends down for, higher ones he reaches with his hand
     bool startHeroTake(float height);
+    bool heroStriking() const { return heroAnim && heroAnim->attack!=0; }
     bool heroBusy() const { return heroAnim && (heroAnim->taking!=0 || heroAnim->drawing!=0 || heroAnim->attack!=0 ||
                                                 heroAnim->parrying); }
     // fighting with the weapon drawn: a blow (tapped again during it: the next one of the combo), the parade
@@ -610,6 +623,7 @@ class World {
     // a step of a person along (dx,dz): not into a wall (the collision around the hero); turned up to 80 degrees
     // aside to slide along it; false when every way is shut
     bool                              stepNpc(Npc& n, float dx, float dz, float step);
+    float                             personRadius(const Npc& n) const;   // how much room a body takes (cm)
     // a way between two points over the ground around the hero (A* on a grid of 75 cm, walls from the collision,
     // steps up to 70 cm), straightened; empty: none found (or no collision there)
     std::vector<Float3>               findPath(const Float3& from, const Float3& to, int budget = 5000) const;

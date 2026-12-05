@@ -628,6 +628,18 @@ void Viewer::render() {
       if(const int xp = world->takeKillXp(); xp>0)
         giveXp(xp);
       }
+    if(world!=nullptr && walk && screen==Screen::Game && world->heroStriking()) {
+      // during a blow he keeps turned to the one it is meant for (it moves): the focus of the game
+      Float3 at;
+      if(world->blowTargetAt(at)) {
+        const float want = std::atan2(at.x-heroPos.x,at.z-heroPos.z);
+        float dyaw = std::remainder(want-heroYaw,6.2831853f);
+        const float maxTurn = 8.f*dt;
+        heroYaw += std::clamp(dyaw,-maxTurn,maxTurn);
+        }
+      }
+    else if(world!=nullptr && !world->heroStriking())
+      world->blowTarget = -1;
     if(world!=nullptr && walk && (screen==Screen::Game || screen==Screen::Dialog))
       {
       World::HeroState st;
@@ -2514,26 +2526,6 @@ void Viewer::paintHud(Painter& p) {
         }
       }
   }
-  if(walk && world!=nullptr && screen==Screen::Game) {
-    // the life bars over the heads of those fighting (red the enemies, green the friends)
-    const float* m = lastVp.m;
-    const float bw = H*0.11f, bh = std::max(3.f,H*0.009f);
-    for(auto& b:world->lifeBars(heroPos)) {
-      const Float3 q = b.head;
-      const float cx = q.x*m[0]+q.y*m[4]+q.z*m[8]+m[12];
-      const float cy = q.x*m[1]+q.y*m[5]+q.z*m[9]+m[13];
-      const float cw = q.x*m[3]+q.y*m[7]+q.z*m[11]+m[15];
-      if(cw<=1.f) continue;
-      const float sx = (cx/cw*0.5f+0.5f)*W, sy = (cy/cw*0.5f+0.5f)*H;
-      const float s = std::clamp(600.f/cw,0.45f,1.f);      // smaller far off
-      const float w = bw*s, h = bh*s;
-      if(sx<-w || sx>W+w || sy<0 || sy>H) continue;
-      p.setBrush(Brush(Color(0,0,0,0.7f)));
-      p.drawRect(int(sx-w*0.5f)-1,int(sy)-1,int(w)+2,int(h)+2);
-      p.setBrush(Brush(b.ally ? Color(0.25f,0.7f,0.25f,0.95f) : Color(0.75f,0.12f,0.1f,0.95f)));
-      p.drawRect(int(sx-w*0.5f),int(sy),int(w*b.frac),int(h));
-      }
-    }
   if(walk && focus.valid && focus.talk) {
     // the name of the person over its head (FocusNameBone of the game), with a dark shadow
     const Float3 q = focus.pos;

@@ -1182,7 +1182,21 @@ float World::bodyReach(const std::string& kind) const {
   return 0.f;
   }
 
-bool World::blowFocus(const Float3& hero, float yaw, Float3& at) const {
+float World::personRadius(const Npc& n) const {
+  if(n.e.kind.empty()) return 42.f;
+  if(n.e.kind=="orc")  return 62.f;
+  return std::max(40.f,(30.f+bodyReach(n.e.kind))*n.scale);
+  }
+
+bool World::blowTargetAt(Float3& at) const {
+  if(blowTarget<0 || size_t(blowTarget)>=npcs.size()) return false;
+  const auto& n = npcs[size_t(blowTarget)];
+  if(!n.ch || n.fight>=5) return false;
+  at = n.pos;
+  return true;
+  }
+
+bool World::blowFocus(const Float3& hero, float yaw, Float3& at) {
   const float fx = std::sin(yaw), fz = std::cos(yaw);
   float best = 1e30f;
   bool found = false;
@@ -1193,8 +1207,9 @@ bool World::blowFocus(const Float3& hero, float yaw, Float3& at) const {
     const float c = (dx*fx+dz*fz)/d;
     if(c<0.26f) continue;
     const float score = d*(2.f-c);
-    if(score<best) { best = score; at = n.pos; found = true; }
+    if(score<best) { best = score; at = n.pos; found = true; blowTarget = int(&n-npcs.data()); }
     }
+  if(!found) blowTarget = -1;
   return found;
   }
 
@@ -2410,6 +2425,18 @@ bool World::stepNpc(Npc& n, float dx, float dz, float step) {
       Float3 nn;
       if(raycast(n.pos+Float3{0,h,0},dir,step+35.f,t,&nn) && std::fabs(nn.y)<0.6f) { shut = true; break; }
       }
+    if(!shut) {
+      // nor into another one (it goes round): only a step that brings it nearer to a body in its room
+      const float nx2 = n.pos.x+dir.x*step, nz2 = n.pos.z+dir.z*step;
+      const float rn = personRadius(n);
+      for(int k:nearFighters.empty() ? std::vector<int>{} : nearFighters) {
+        const auto& m = npcs[size_t(k)];
+        if(&m==&n || !m.ch || m.fight>=5 || std::fabs(m.pos.y-n.pos.y)>170.f) continue;
+        const float r = rn+personRadius(m);
+        const float ox = m.pos.x-n.pos.x, oz = m.pos.z-n.pos.z, qx = m.pos.x-nx2, qz = m.pos.z-nz2;
+        if(qx*qx+qz*qz<r*r && qx*qx+qz*qz<ox*ox+oz*oz) { shut = true; break; }
+        }
+      }
     if(shut)
       continue;
     // aside: slower (it feels its way along the wall)
@@ -2661,7 +2688,7 @@ void World::separateNpcs(const Float3& hero) {
     const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z;
     if(dx*dx+dz*dz<2500.f*2500.f) near.push_back(&n);
     }
-  auto radius = [](const Npc& n) { return n.e.kind.empty() ? 38.f : (n.e.kind=="orc" ? 48.f : 60.f*n.scale); };
+  auto radius = [&](const Npc& n) { return personRadius(n); };
   auto still = [&](const Npc& n) { return n.e.kind.empty() && n.walk==2 && n.action>0; };   // sitting, sleeping
   for(size_t a=0; a<near.size(); ++a) {
     Npc& p = *near[a];
@@ -2685,7 +2712,7 @@ void World::separateNpcs(const Float3& hero) {
     // the hero: pushed off him
     if(!still(p) && std::fabs(p.pos.y-hero.y)<170.f) {
       float dx = p.pos.x-hero.x, dz = p.pos.z-hero.z;
-      const float r = radius(p)+35.f, d2 = dx*dx+dz*dz;
+      const float r = radius(p)+40.f, d2 = dx*dx+dz*dz;
       if(d2<r*r && d2>1.f) {
         const float d = std::sqrt(d2);
         p.pos.x += dx/d*(r-d); p.pos.z += dz/d*(r-d);
@@ -2952,11 +2979,13 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       if(n.hpMax>0 && n.hp<=0 && n.fight<5) { n.fight = 5; n.fightT = 0; }   // no life left: down, whatever it did
       // the blow of the hero: once, at a third of his striking motion; the nearest enemy before him
       if((n.hostile || n.battle>=0) && heroAnim && heroAnim->attack==2 && heroAnim->cur>=0 && !heroStrikeDone && n.fight<5 &&
-         heroAnim->t>=heroAnim->motions[size_t(heroAnim->cur)]->duration*0.35f && d<230.f+bodyReach(n.e.kind) &&
+         heroAnim->t>=heroAnim->motions[size_t(heroAnim->cur)]->duration*0.35f &&
+         d<(int(&n-npcs.data())==blowTarget ? 280.f : 230.f)+bodyReach(n.e.kind) &&
          std::fabs(n.pos.y-hero.y)<150.f+bodyReach(n.e.kind)) {
         const float ax = n.pos.x-hero.x, az = n.pos.z-hero.z;
-        if((ax*fwdHero.x+az*fwdHero.z)>0.4f*d) {
+        if((ax*fwdHero.x+az*fwdHero.z)>0.4f*d || int(&n-npcs.data())==blowTarget) {
           heroStrikeDone = true;
+          lastHit = int(&n-npcs.data());
           // the hero strikes an orc of a town at peace: that one fights him (as in the game: it beats him down);
           // only when an orc of the town is killed does the town rise
           if(!n.hostile && n.battle>=0 && battles[size_t(n.battle)].state==0) { n.hostile = true; n.provoked = true; n.foe = -1; }
@@ -3204,7 +3233,8 @@ bool World::npcBlocks(const Float3& p, float radius) const {
   for(auto& n:npcs) {
     if(!n.ch || n.fight>=5) continue;
     const float dx = n.pos.x-p.x, dz = n.pos.z-p.z;
-    if(dx*dx+dz*dz<(radius+35.f)*(radius+35.f) && std::fabs(n.pos.y-p.y)<180.f)
+    const float r = radius+personRadius(n);
+    if(dx*dx+dz*dz<r*r && std::fabs(n.pos.y-p.y)<180.f)
       return true;
     }
   return false;
