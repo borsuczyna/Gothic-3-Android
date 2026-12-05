@@ -751,6 +751,7 @@ class World {
     std::unordered_map<std::string, MaterialRef> materials;
     std::unordered_set<std::string> cutoutTextures;
     std::unordered_set<std::string> alphaTextures;
+    std::set<std::string>           webLogged;     // cobwebs: their materials, once in the log
     // the world is a grid of 10000 x 10000 cells, named by their centre (G3_World_01_x-55000y0z45000_CStat.node)
     struct Cell {
       int                              x = 0, z = 0;

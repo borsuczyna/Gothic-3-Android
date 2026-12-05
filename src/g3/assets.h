@@ -14,6 +14,8 @@ struct MaterialInfo {
   float       uvScale     = 1;  // eCTexCoordSrcScale of the material (terrain: UVs are in metres)
   std::string diffuse2;         // terrain transitions: second texture, mixed by the vertex weight (eCColorSrcBlend)
   std::vector<std::string> images;  // all ImageFilePath of the material, in file order (log)
+  uint32_t    blendMode = 0;    // BlendMode (its enum value as read; the meaning of the values is not decoded)
+  uint32_t    mask      = 0;    // MaskReference
   };
 MaterialInfo loadMaterial(const std::vector<uint8_t>& data);
 

@@ -106,6 +106,8 @@ MaterialInfo g3::loadMaterial(const std::vector<uint8_t>& d) {
         ret.diffuse2 = stem(i);
     }
   ret.images = images;
+  ret.blendMode   = blend;
+  ret.mask        = mask;
   ret.alphaCutoff = mask>0 ? float(mask)/255.f : (blend!=0 ? 0.5f : 0.f);
   ret.uvScale     = scale>0 ? scale : 1.f;
   return ret;

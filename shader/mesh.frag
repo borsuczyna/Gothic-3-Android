@@ -24,7 +24,13 @@ void main() {
   vec4 tex = inCutoff < 0.0 ? texture(diffuse, inUV, -3.0) : texture(diffuse, inUV);
   if(inWater > 1.5 && inWater < 2.5)   // terrain transition: the second texture by the weight of the vertex
     tex.rgb = mix(tex.rgb, texture(diffuse2, inUV).rgb, clamp(inBlend, 0.0, 1.0));
-  if(inCutoff > 2.0) {
+  if(inCutoff > 3.0) {
+    // cobwebs (cutoff + 3): pictures of light threads without alpha, black around them: cut by the brightness,
+    // the threads kept as they are
+    if(max(tex.r, max(tex.g, tex.b)) < inCutoff - 3.0)
+      discard;
+    }
+  else if(inCutoff > 2.0) {
     // the eye openings of a face (cutoff + 2): the alpha of the full picture (at most one mip level down). Smaller
     // levels average the light, transparent texels of the openings into the skin around them, and the lift of the
     // leaves closed the openings with light patches: white eyes from a few metres on

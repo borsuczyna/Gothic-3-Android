@@ -5949,6 +5949,32 @@ const World::GpuMesh* World::mesh(const std::string& name) {
           }
         if(part.cutoff<=0 && cutoutTextures.count(g3::lowerName(mt->second.texture)))
           part.cutoff = 0.5f;
+        // cobwebs (white streaks: drawn as solid cards). Their pictures are light threads; by the alpha of the
+        // picture where it has one, otherwise by its brightness (a picture for adding light, black around the threads -
+        // a guess: the blend modes of the materials are not decoded; the log names the material)
+        {
+          const std::string names = key + " " + mk + " " + g3::lowerName(mt->second.texture);
+          const bool web = (names.find("spiderweb")!=std::string::npos || names.find("cobweb")!=std::string::npos ||
+                            names.find("spinnweb")!=std::string::npos || names.find("_web")!=std::string::npos) &&
+                           names.find("webstuhl")==std::string::npos;
+          if(web) {
+            const bool alpha = alphaTextures.count(g3::lowerName(mt->second.texture))>0 ||
+                               cutoutTextures.count(g3::lowerName(mt->second.texture))>0;
+            const float before = part.cutoff;
+            part.cutoff = alpha ? std::max(part.cutoff,0.5f) : 3.25f;   // 3 + the threshold: by brightness (mesh.frag)
+            if(onLog && webLogged.insert(mk).second && webLogged.size()<=20) {
+              g3::MaterialInfo info;
+              if(auto md = vfs.read(mk); !md.empty()) info = g3::loadMaterial(md);
+              std::string l;
+              for(auto& im:info.images) l += " " + im;
+              onLog("cobweb " + key + ": material " + mk + ", blend " + std::to_string(info.blendMode) + ", mask " +
+                    std::to_string(info.mask) + ", pictures" + (l.empty() ? std::string(" -") : l) + ", diffuse " +
+                    mt->second.texture + (part.tex==&white ? " (white: not found)" : "") +
+                    (alpha ? ", has alpha: cut by it" : ", no alpha: cut by brightness") +
+                    " (cutoff " + std::to_string(before) + " -> " + std::to_string(part.cutoff) + ")");
+              }
+            }
+        }
         // the ground is never cut out: the alpha of terrain pictures is gloss or height, and a BlendMode of the
         // material read as masked made holes in the landscape of Varant (the sky seen through, the hero fell
         // through, since alpha-tested parts have no collision). Guess from the screenshots, not from the shader.
