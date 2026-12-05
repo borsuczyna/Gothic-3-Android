@@ -44,6 +44,7 @@ Texture2d solid(Device& device, uint8_t r, uint8_t g, uint8_t b) {
 
 World::World(Device& device, const g3::Vfs& vfs) : device(device), vfs(vfs) {
   white  = solid(device,128,128,128);
+  flatNormal = solid(device,128,128,255);
   bark   = solid(device,92,70,52);
   leaves = solid(device,58,82,38);
   cloth  = solid(device,96,74,52);
@@ -4756,6 +4757,20 @@ const Texture2d* World::texture(const std::string& name) {
     }
   auto* ret = tex ? tex.get() : &white;
   textures[key] = std::move(tex);
+  // its normal map (the game draws the relief of stones, wood and cloth with it): _diffuse_ -> _normal_
+  if(ret!=&white) {
+    const auto d = key.rfind("_diffuse");
+    if(d!=std::string::npos) {
+      const std::string nk = key.substr(0,d) + "_normal" + key.substr(d+8);
+      if(vfs.exists(nk + ".ximg")) {
+        const Texture2d* n = texture(nk);
+        if(n!=&white) {
+          normalMaps[ret] = n;
+          if(normalLogged<3 && onLog) { ++normalLogged; onLog("normal map " + nk + " for " + key); }
+          }
+        }
+      }
+    }
   return ret;
   }
 
@@ -5260,6 +5275,7 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
       push.model[11] = part.uvScale;
       enc.setBinding(0,*part.tex);
       enc.setBinding(1,part.tex2!=nullptr ? *part.tex2 : *part.tex);
+      if(!waterPass) enc.setBinding(4,normalOf(part.tex));   // (the water has no normal map)
       enc.setPushData(push);
       enc.draw(in.mesh->vbo,in.mesh->ibo,part.first,part.count);
       }

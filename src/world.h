@@ -665,6 +665,14 @@ class World {
     Tempest::Device&  device;
     const g3::Vfs&    vfs;
     Tempest::Texture2d white;
+    Tempest::Texture2d flatNormal;     // a normal map that changes nothing (128,128,255)
+    // the normal map of a picture (<name>_Normal_NN next to <name>_Diffuse_NN), or the flat one
+    std::unordered_map<const Tempest::Texture2d*,const Tempest::Texture2d*> normalMaps;
+    const Tempest::Texture2d& normalOf(const Tempest::Texture2d* diffuse) const {
+      if(diffuse==nullptr) return flatNormal;
+      auto it = normalMaps.find(diffuse);
+      return it!=normalMaps.end() ? *it->second : flatNormal;
+      }
 
     std::unordered_map<std::string, std::unique_ptr<GpuMesh>>            meshes;
     std::unordered_map<std::string, std::unique_ptr<Tempest::Texture2d>> textures;
@@ -778,7 +786,8 @@ class World {
     bool                              clearLine(const Float3& a, const Float3& b) const;
     bool                              shove(Npc& n, float dx, float dz);
     void                              boneShapes(NpcChar& c);
-    std::set<std::string>             shapesLogged;       // the kinds whose bone shapes are in the log
+    std::set<std::string>             shapesLogged;
+    int                               normalLogged = 0;       // the kinds whose bone shapes are in the log
     void                              startDetour(Npc& n, const Float3& goal);
     float                             frameDt = 0.016f;
     // a person goes towards goal along a found way (looked for again every 1.5 s or when the goal moved)

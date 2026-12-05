@@ -3,6 +3,7 @@
 
 layout(binding = 0) uniform sampler2D diffuse;
 layout(binding = 1) uniform sampler2D diffuse2;   // blended terrain: second texture
+layout(binding = 4) uniform sampler2D normalMap;  // relief of the picture (flat when it has none)
 
 layout(location = 0) in vec3  inNormal;
 layout(location = 1) in vec2  inUV;
@@ -48,6 +49,22 @@ void main() {
     tex.rgb = clamp(tex.rgb / max(tex.a, 0.3), 0.0, 1.0);
     }
   vec3  n     = normalize(inNormal);
+  // the normal map of the game (no tangents in our vertices: the frame comes from the derivatives of the position
+  // and of the texture coordinates). DXT5 normal maps keep x in the alpha; DirectX y points down the picture
+  if(inCutoff >= 0.0 && inWater < 2.5) {
+    vec4  nm = texture(normalMap, inUV);
+    vec2  xy = (nm.a < 0.98 ? vec2(nm.a, nm.g) : nm.rg) * 2.0 - 1.0;
+    xy.y = -xy.y;
+    vec3  tn = vec3(xy * 0.8, sqrt(max(0.0, 1.0 - dot(xy, xy))));
+    vec3  dp1 = dFdx(inWorld), dp2 = dFdy(inWorld);
+    vec2  du1 = dFdx(inUV),    du2 = dFdy(inUV);
+    vec3  p2  = cross(dp2, n), p1 = cross(n, dp1);
+    vec3  T   = p2 * du1.x + p1 * du2.x;
+    vec3  B   = p2 * du1.y + p1 * du2.y;
+    float m   = max(dot(T, T), dot(B, B));
+    if(m > 1e-12)
+      n = normalize(mat3(T * inversesqrt(m), B * inversesqrt(m), n) * tn);
+    }
   // wrapped (half-Lambert) light: slopes turned away from the sun stay readable instead of black
   float light = dot(n, sunDir) * 0.5 + 0.5;
   light = light * light;
