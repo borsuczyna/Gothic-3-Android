@@ -1620,7 +1620,7 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
         }
       continue;
       }
-    if(!n.ch || n.title.empty() || n.down())
+    if(!n.ch || n.title.empty() || n.down() || n.undead)      // (the undead do not talk)
       continue;
     Float3 d = n.pos-feet;
     if(std::fabs(d.y)>200.f)
@@ -4015,7 +4015,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     if(n.ally && !n.armed) armNpc(n);      // the friends carry their weapon on the back from the start
     // (the people of a town after its battle too: those lying get up with the motions of fighting)
     const bool downPerson = c.person && (n.fight==5 || n.fight==6 || n.fight==8);   // lying or getting up
-    const MotionSet* fs = c.person ? ((n.ally || n.militia || downPerson) && personFight.hit>=0 ? &personFight : nullptr) : setOf(c);
+    // (the undead on the human skeleton fight with the motions of a person: their templates name hero motions - the
+    // zombies and skeletons of the game have only standing ones of their own; before, being enemies but no friends
+    // nor men of a town, they got no motions of fighting and only stood)
+    const MotionSet* fs = c.person ? ((n.ally || n.militia || n.undead || downPerson) && personFight.hit>=0 ? &personFight : nullptr) : setOf(c);
     // (an orc of a town at peace too: the hero may strike it, which starts the battle for the town)
     // the one the hero talks to: it stops fighting and running (Gorn ran off in the middle of his talk)
     if(int(&n-npcs.data())==talkNpc && n.fight!=5 && n.fight!=6 && n.fight!=8 && n.fight!=0) {
