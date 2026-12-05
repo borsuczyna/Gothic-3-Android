@@ -163,6 +163,20 @@ int g3::npcTemplateLevel(const std::vector<uint8_t>& d) {
   return level;
   }
 
+int g3::npcTemplateEnum(const std::vector<uint8_t>& d, const char* name) {
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return -1;
+  int v = -1;
+  scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
+    for(auto& pr:props)
+      if(v<0 && pr.name==name && pr.type.rfind("bTPropertyContainer<enum",0)==0)
+        v = int(pr.enumValue());
+    });
+  return v;
+  }
+
 std::vector<std::string> g3::templateGuids(const std::vector<uint8_t>& d, size_t from, size_t to) {
   std::vector<std::string> out;
   to = std::min(to,d.size());

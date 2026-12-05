@@ -268,3 +268,20 @@ Głowy w dwóch wersjach: zwykła (`G3_Head_Fat_Myrtana_02.xact`) i z kośćmi t
 Pliki źródłowe `Quests/G3_World_01/<Name>_quest_G3_World_01.quest` (ok. 590, bez wersji skompilowanej), tekst INI z sekcją `[Quest]`: `Name`, `Type` (`gEQuestType`, z nazw zadań testowych: 0 przynieś przedmioty, 1 zanieś wiadomość, 2 zabij, 3 pokonaj, 4 przegoń, 6 przyprowadź postać, 7 idź za postacią, 8 dojdź na miejsce, 10 wyzwól miasto), `LogTopic` (tytuł w dzienniku: klucz `stringtable.ini`, np. `QUEST_FILLER5` „Znajdź Xardasa!”), `ExperiencePoints` (nagroda), `PoliticalSuccess` + `PoliticalSuccessAmount` (reputacja), `EnclaveSuccess`, `AttribSuccess`, `Folder` (np. `Myrtana/Ardea_City/`), `DeliveryEntities` + `DeliveryAmounts` (przedmioty, postacie, cel), `DestinationEntity` (komu oddać / dokąd), `RunningTimeDays` (limit czasu), `FinishedQuests`.
 
 Zadanie zaczyna się rozmową z warunkiem 6 (albo poleceniem `RunQuest`), kończy rozmową z warunkiem 8/9 – dla typu 1 rozmową z postacią z `DeliveryEntities` (Hamlar_gotoReddock: Javier „Hamlar przysłał mnie”), dla typu 0 gdy gracz ma przedmioty. Dziennik gry pokazuje przy zadaniu kwestie rozmów z tym zadaniem (`Quest`, bez `SuppressLog`). Teksty: `HUD_Quests`, `HUD_Quest_Running/Success/Failed`, `HUD_NoQuestSelected`, `GO_QuestRunning` („Nowe zadanie”), `GO_QuestSuccess`, `GO_QuestFailure`, `GO_PoliticalFame_PAL_*` (reputacja). Strona: `IDD_VIEW_QUESTS` (tło: atlas 09, mapa świata `g3_hud_maps_03.dds` – 1024 × 512, dwie mapy 510 × 510: ze znakami miast od 1,1 i czysta od 513,1; `g3_hud_maps_00..02` – mapy okolic 512 × 512), obrazki pory dnia w atlasie 17 (158 × 34: 573,606 dzień, 733,606 świt, 774,501 zmierzch, 774,537 noc).
+
+## Postacie: wyliczenia gCNPC_PS
+
+Kolejność wartości wyliczeń jest taka, jak kolejność ich nazw w napisach `Game.dll` (sprawdzone na szablonie
+Hamlara: `PoliticalAlignment = 8` to niewolnik, `Species = 0` to człowiek).
+
+- `gEPoliticalAlignment`: 0 None, 1 Orc, 2 Nrd, 3 Reb, 4 Mid, 5 Ass, 6 Nom, 7 Out, 8 Slave, 9 Pirate
+- `gEAttitude`: 0 None, 1 Friendly, 2 Neutral, 3 Angry, 4 Hostile, 5 Predator, 6 Panic
+- `gESpecies`: 0 Human, 1 Skeleton, 2 Zombie, 3 Golem, 4 Demon, 5 Orc, 6 Goblin, 7 Troll, 8 Minecrawler,
+  9 Scavenger, 10 Wolf, 11 Boar, 12 Sabertooth, 13 Shadowbeast, 14 Bison, 15 Rhino, 16 Ripper, 17 Lurker, 18 Varan,
+  19 Snapper, 20 Alligator, 21 Trex, 22 FireVaran, 23 Bloodfly, 24 Lizard, 25 Fish, 26 Meatbug, 27 Vulture,
+  28 Rabbit, 29 Deer, 30 Chicken, 31 Molerat, 32 Snake, 33 Pig, 34 Cow, 35 Spider, 36 Turtle, 37 Bird,
+  38 Gargoyle, 39 SwampLurker, 40 EMPTY_B, 41 Ogre, 42 Ray, 43 Scorpion, 44 Seagull, 45 Walrus, 46 Whale,
+  47 Eagle, 48 FireGolem, 49 IceGolem, 50 ScorpionKing, 51 Stalker, 52 Dragon
+- `gEAIMode`, `gEAttackReason` (m.in. `Revolution`), `gEEnclaveStatus` (Routine, Attack, Flee): nazwy w `Game.dll`.
+  `gCEnclave_PS` ma pola `Raid` i `Revolution`: powstanie miasta (Ardea_Revolution), w którym niewolnicy
+  i rebelianci walczą z orkami.

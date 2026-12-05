@@ -448,6 +448,8 @@ class World {
       bool                                  arrived = false;    // led him there
       bool                                  stayed = false;     // stays where it was left (SetRoutine)
       bool                                  militia = false;    // a man of Ardea: fights the raiders until they fall
+      int                                   alignment = -1;     // gEPoliticalAlignment of its template: 1 orc,
+                                                                // 3 rebel, 8 slave (see docs/formats.md)
       Float3                                start;              // where it stood in the file
       };
     std::vector<Npc>                        npcs;

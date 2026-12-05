@@ -1525,7 +1525,7 @@ void World::loadNpcs() {
         // peaceful animals never attack (birds, sheep, deer, rabbits, chickens, meatbugs...)
         bool peaceful = false;
         for(const char* w:{"bird","gull","seagull","chicken","hen","sheep","rabbit","hare","deer","pig","cow","meatbug",
-                           "ostrich","fish","crow","eagle","butterfly"})
+                           "ostrich","fish","crow","eagle","butterfly","turtle","whale"})
           if(e.kind.find(w)!=std::string::npos) peaceful = true;
         n.hostile = !peaceful &&
                     (e.kind!="orc" || (orcsHostile && (ln.find("gamestartraider")!=std::string::npos || ln.find("orkboss")!=std::string::npos)));
@@ -1921,6 +1921,10 @@ void World::armNpc(Npc& n) {
     return;
   if(n.level<0) n.level = g3::npcTemplateLevel(tdata);
   n.voice = g3::templateText(tdata,"Voice");
+  n.alignment = g3::npcTemplateEnum(tdata,"PoliticalAlignment");
+  // the revolution of a town (gEAttackReason_Revolution of the game): its slaves and rebels rise against the orcs;
+  // the others of the town (orc friends, merchants, nomads...) stay out of it
+  if(n.militia && n.alignment>=0 && n.alignment!=3 && n.alignment!=8) { n.militia = false; n.ally = false; }
   n.treasure = g3::npcTemplateTreasure(tdata);
   for(auto& ts:g3::npcTemplateTreasure(tdata)) {
     const std::string lts = g3::lowerName(ts);

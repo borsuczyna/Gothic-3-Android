@@ -38,6 +38,9 @@ class StringTable {
 
 // the level of a character template (gCNPC_PS Level); -1 when it has none
 int npcTemplateLevel(const std::vector<uint8_t>& data);
+// an enum of gCNPC_PS (PoliticalAlignment, Species, AttitudeToPlayer2...): its value, -1 if not there. The orders
+// of the enums (from the names in Game.dll): docs/formats.md, "Postacie"
+int npcTemplateEnum(const std::vector<uint8_t>& data, const char* name);
 // a text property of a template (bCString), e.g. "Voice" (Orc_Warrior_Dumb); empty when missing
 std::string templateText(const std::vector<uint8_t>& data, const char* name);
 // its treasure sets (TreasureSet1..5: TS_Weaponry_Orc_Axe, ...)
