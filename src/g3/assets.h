@@ -47,6 +47,8 @@ struct PlacedObject {
 struct SectorScan {
   size_t meshBlocks = 0;                  // property blocks with a mesh or a tree
   size_t placed     = 0;                  // of them given to an entity (the others are lost)
+  size_t entities   = 0;                  // matrix pairs taken for entities
+  size_t empty      = 0;                  // of them with no mesh, effect or light (maybe not entities at all)
   std::vector<std::string> notVisual;     // ResourceFileName of blocks without StaticLightingType (not drawn)
   };
 std::vector<PlacedObject> loadSectorObjects(const std::vector<uint8_t>& data, SectorScan* scan = nullptr);

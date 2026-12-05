@@ -418,7 +418,11 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
       std::memcpy(o.m,ents[i].second.data(),64);
       out.push_back(std::move(o));
       }
+    else if(scan!=nullptr)
+      ++scan->empty;
     }
+  if(scan!=nullptr)
+    scan->entities += ents.size();
   return out;
   }
 

@@ -5638,8 +5638,28 @@ void World::loadCell(int64_t key, Cell& c) {
   if(!c.file.empty()) {
     auto data = vfs.read(c.file);
     g3::SectorScan scan;
-    for(auto& o:g3::loadSectorObjects(data,&scan))
+    // objects that look misplaced (the world showed holes and ground upside down over the head in Varant): the
+    // up axis pointing down, mirrored, or far outside the cell - by name in the log, a few per cell
+    std::string odd;
+    int oddN = 0;
+    for(auto& o:g3::loadSectorObjects(data,&scan)) {
       addObject(c,o.mesh,o.m,o.vegetation ? kVegetationRange : 0.f);
+      if(o.vegetation || o.mesh.empty()) continue;
+      const float* m = o.m;
+      const float det = m[0]*(m[5]*m[10]-m[6]*m[9])-m[1]*(m[4]*m[10]-m[6]*m[8])+m[2]*(m[4]*m[9]-m[5]*m[8]);
+      const float upY = m[5]/std::max(1e-6f,std::sqrt(m[4]*m[4]+m[5]*m[5]+m[6]*m[6]));
+      const bool far = std::fabs(m[12]-float(c.x))>9000.f || std::fabs(m[14]-float(c.z))>9000.f;
+      if(upY<-0.3f || det<0 || far) {
+        ++oddN;
+        if(oddN<=4)
+          odd += " " + o.mesh + "@" + std::to_string(int(m[12])) + "," + std::to_string(int(m[13])) + "," + std::to_string(int(m[14])) +
+                 (upY<-0.3f ? " upside-down" : "") + (det<0 ? " mirrored" : "") + (far ? " outside" : "");
+        }
+      }
+    if(onLog && (oddN>0 || scan.empty*4>scan.entities+4))
+      onLog("cell " + std::to_string(c.x) + "," + std::to_string(c.z) + " check: " + std::to_string(scan.entities) + " entities, " +
+            std::to_string(scan.empty) + " without anything, " + std::to_string(scan.meshBlocks) + " meshes, " + std::to_string(oddN) +
+            " odd:" + odd);
     st.lostMeshes += scan.meshBlocks-std::min(scan.meshBlocks,scan.placed);
     for(auto& f:scan.notVisual) {
       const auto dot = f.find_last_of('.');
