@@ -112,8 +112,11 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
   // 12 Failed, 13 Cancelled, 16 Teach, 17 Trade, 19 Ready, 20 Lost, 21 Reactivator, 22 Won, 50 NothingToSay, 51 End
   switch(in.cond) {
     case 3:                     // General: no condition of a quest
-    case 2:                     // Hello: the person greets (first meeting)
       return itemsOk;
+    case 2:                     // Hello: only while the person has not talked to the player yet (a flag of its
+                                // gCDialog_PS in Game.dll; here set by any of its infos told - when the original
+                                // sets it is not read yet)
+      return itemsOk && st.known.count("G3A_Talked_"+lower(in.owner))==0;
     case 5: case 6:             // Open, Activator: the quest open and its FinishedQuests over
       return itemsOk && (q<0 || (q==NotStarted && prerequisitesDone(in.quest,st)));
     case 19:                    // Ready: the quest open or running (not over yet)
@@ -194,6 +197,8 @@ std::vector<const g3::Info*> Dialogs::choices(const std::string& owner, const St
 
 int Dialogs::told(const g3::Info& in, State& st) {
   st.known.insert(in.name);
+  if(lower(in.owner)!="pc_hero")
+    st.known.insert("G3A_Talked_"+lower(in.owner));
   if(in.quest.empty())
     return -1;
   if(in.cond==6 && st.quest(in.quest)==NotStarted) {
