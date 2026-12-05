@@ -15,6 +15,7 @@
 
 #include "g3/assets.h"
 #include "g3/actor.h"
+#include "g3/rules.h"
 
 using namespace Tempest;
 
@@ -1174,6 +1175,43 @@ bool World::worldMap(float area[4]) const {
   return true;
   }
 
+float World::bodyReach(const std::string& kind) const {
+  if(kind=="orc")                                                     return 60.f;
+  if(kind=="ogre" || kind=="troll" || kind=="trex" || kind=="dragon") return 140.f;
+  if(kind=="shadowbeast" || kind=="rhino" || kind=="golem" || kind=="bison" || kind=="demon") return 90.f;
+  return 0.f;
+  }
+
+bool World::blowFocus(const Float3& hero, float yaw, Float3& at) const {
+  const float fx = std::sin(yaw), fz = std::cos(yaw);
+  float best = 1e30f;
+  bool found = false;
+  for(const auto& n:npcs) {
+    if(!n.ch || n.off || n.fight>=5 || !(n.hostile || n.battle>=0)) continue;
+    const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z, d = std::sqrt(dx*dx+dz*dz);
+    if(d>400.f+bodyReach(n.e.kind) || d<1.f || std::fabs(n.pos.y-hero.y)>200.f) continue;
+    const float c = (dx*fx+dz*fz)/d;
+    if(c<0.26f) continue;
+    const float score = d*(2.f-c);
+    if(score<best) { best = score; at = n.pos; found = true; }
+    }
+  return found;
+  }
+
+std::vector<World::LifeBar> World::lifeBars(const Float3& hero) const {
+  std::vector<LifeBar> out;
+  for(const auto& n:npcs) {
+    if(!n.ch || n.off || n.hpMax<=0 || n.fight>=5) continue;
+    const bool fighting = (n.fight>=1 && n.fight<=4) || n.fight==7;
+    if(!fighting && n.hp>=n.hpMax) continue;
+    const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z;
+    if(dx*dx+dz*dz>2500.f*2500.f) continue;
+    const float top = n.e.kind.empty() ? 215.f : n.e.kind=="orc" ? 265.f : 120.f+bodyReach(n.e.kind)*1.2f;
+    out.push_back({n.pos+Float3{0,top,0},std::clamp(n.hp/n.hpMax,0.f,1.f),n.ally && !n.hostile});
+    }
+  return out;
+  }
+
 std::string World::itemTitle(const g3::ItemTemplate& t) const {
   auto s = strings.get("FO_"+t.name);
   return s.empty() ? t.name : s;
@@ -1272,9 +1310,11 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
       if(std::fabs(d.y)>200.f) continue;
       d.y = 0;
       const float dist = d.length();
-      if(dist>230.f) continue;
+      // a big body lies long (an orc is 2.5 m from feet to head): reached farther
+      const float reach = 230.f+bodyReach(n.e.kind)*1.5f;
+      if(dist>reach) continue;
       const float ahead = dist>1.f ? dot(d*(1.f/dist),dir) : 1.f;
-      if(dist>90.f && ahead<0.35f) continue;
+      if(dist>90.f+bodyReach(n.e.kind) && ahead<0.2f) continue;
       const float score = dist*(1.6f-ahead);
       if(score<best) {
         best = score;
@@ -2052,6 +2092,7 @@ void World::armNpc(Npc& n) {
   if(tdata.empty())
     return;
   if(n.level<0) n.level = g3::npcTemplateLevel(tdata);
+  if(n.levelMax<0) n.levelMax = g3::templateLong(tdata,"LevelMax");
   n.voice = g3::templateText(tdata,"Voice");
   n.alignment = g3::npcTemplateEnum(tdata,"PoliticalAlignment");
   // the revolution of a town (gEAttackReason_Revolution of the game): its slaves and rebels rise against the orcs;
@@ -2890,7 +2931,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         if(!n.armed)
           armNpc(n);
         if(n.level<0) n.level = n.e.kind=="orc" ? 10 : (n.ally ? 20 : 5);
-        n.hpMax = n.hp = 40.f+12.f*float(n.level);
+        if(n.levelMax<n.level) n.levelMax = n.level;
+        // the life of the scripts of the game (GetHitPointsMax): 20 a level of its LevelMax, at least 100
+        n.hpMax = n.hp = float(g3::rules::npcHitPointsMax(n.levelMax));
         }
       auto setMotion = [&](int m) { if(m>=0 && c.cur!=m) { c.cur = m; c.t = 0; } };
       auto mdur = [&](int m) { return m>=0 ? motions[size_t(m)]->duration : 0.5f; };
@@ -2909,14 +2952,15 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       if(n.hpMax>0 && n.hp<=0 && n.fight<5) { n.fight = 5; n.fightT = 0; }   // no life left: down, whatever it did
       // the blow of the hero: once, at a third of his striking motion; the nearest enemy before him
       if((n.hostile || n.battle>=0) && heroAnim && heroAnim->attack==2 && heroAnim->cur>=0 && !heroStrikeDone && n.fight<5 &&
-         heroAnim->t>=heroAnim->motions[size_t(heroAnim->cur)]->duration*0.35f && d<230.f && std::fabs(n.pos.y-hero.y)<150.f) {
+         heroAnim->t>=heroAnim->motions[size_t(heroAnim->cur)]->duration*0.35f && d<230.f+bodyReach(n.e.kind) &&
+         std::fabs(n.pos.y-hero.y)<150.f+bodyReach(n.e.kind)) {
         const float ax = n.pos.x-hero.x, az = n.pos.z-hero.z;
         if((ax*fwdHero.x+az*fwdHero.z)>0.4f*d) {
           heroStrikeDone = true;
           // the hero strikes an orc of a town at peace: that one fights him (as in the game: it beats him down);
           // only when an orc of the town is killed does the town rise
           if(!n.hostile && n.battle>=0 && battles[size_t(n.battle)].state==0) { n.hostile = true; n.provoked = true; n.foe = -1; }
-          n.hp -= heroBlow;
+          n.hp -= float(g3::rules::afterProtection(int(heroBlow+0.5f),g3::rules::npcProtection(n.levelMax),altBalance));
           sfx.push_back({"sfx_col_fight_wh_me_fl_",n.pos});
           if(n.hp<=0) {
             n.fight = 5; n.fightT = 0;
@@ -3039,7 +3083,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         case 3:
           if(!n.struck && c.t>=mdur(c.cur)*0.45f) {
             n.struck = true;
-            const float dmg = 8.f+float(std::max(1,n.level))+float(n.weaponDamage)/10.f;
+            // the blow of a character (AssessHit): its strength, from its level grown with the hero's
+            const float dmg = float(g3::rules::npcStrength(g3::rules::npcCurrentLevel(std::max(1,n.level),
+                                                                                       std::max(n.level,n.levelMax),heroLevel)));
             if(n.foe==-1) {
               const bool parried = heroAnim && heroAnim->parrying;
               if(combatEnabled && td<230.f)
@@ -3054,7 +3100,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             else if(n.foe>=0 && td<230.f && alive(n.foe)) {
               // a blow at another: an ally (falls down, gets up later) or an enemy (dies)
               auto& m = npcs[size_t(n.foe)];
-              m.hp -= dmg;
+              m.hp -= float(g3::rules::afterProtection(int(dmg+0.5f),g3::rules::npcProtection(std::max(m.level,m.levelMax)),altBalance));
               sfx.push_back({"sfx_col_fight_wh_me_fl_",m.pos});
               if(m.hp<=0) {
                 m.hitReq = 2;

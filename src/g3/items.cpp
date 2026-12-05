@@ -189,6 +189,23 @@ int g3::npcTemplateLevel(const std::vector<uint8_t>& d) {
   return level;
   }
 
+int g3::templateLong(const std::vector<uint8_t>& d, const char* name) {
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return -1;
+  int v = -1;
+  scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
+    for(auto& pr:props)
+      if(v<0 && pr.name==name && (pr.type=="long" || pr.type=="int") && pr.size==4) {
+        int32_t x = 0;
+        std::memcpy(&x,pr.data,4);
+        v = x;
+        }
+    });
+  return v;
+  }
+
 int g3::npcTemplateEnum(const std::vector<uint8_t>& d, const char* name) {
   std::vector<std::string> S;
   size_t end = 0;

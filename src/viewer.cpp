@@ -576,6 +576,8 @@ void Viewer::render() {
       world->hourNow = hour;
       world->talkNpc = screen==Screen::Dialog ? int(talk.npc) : -1;
       world->debugFight = settings.test;
+      world->heroLevel  = attr.level;
+      world->altBalance = settings.altBalance!=0;
       world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog) ? dt : 0.f,frame);
       if(walk) storyUpdate();
       if(float hurt = world->takeHeroDamage(); hurt>0.f && downMode==0) {
@@ -978,6 +980,9 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       // a blow (it costs stamina; too tired: none); the weapon still on his back: drawn first
       if(walk && world!=nullptr && !world->heroLying()) {
         if(world->heroArmed()) {
+          // turned to the enemy he means (the focus of the game): a blow need not be aimed to the degree
+          if(Float3 at; world->blowFocus(heroPos,heroYaw,at))
+            heroYaw = std::atan2(at.x-heroPos.x,at.z-heroPos.z);
           if(stats.sta>=8.f && world->heroAttack())
             stats.sta -= 8.f;
           }
@@ -2509,6 +2514,26 @@ void Viewer::paintHud(Painter& p) {
         }
       }
   }
+  if(walk && world!=nullptr && screen==Screen::Game) {
+    // the life bars over the heads of those fighting (red the enemies, green the friends)
+    const float* m = lastVp.m;
+    const float bw = H*0.11f, bh = std::max(3.f,H*0.009f);
+    for(auto& b:world->lifeBars(heroPos)) {
+      const Float3 q = b.head;
+      const float cx = q.x*m[0]+q.y*m[4]+q.z*m[8]+m[12];
+      const float cy = q.x*m[1]+q.y*m[5]+q.z*m[9]+m[13];
+      const float cw = q.x*m[3]+q.y*m[7]+q.z*m[11]+m[15];
+      if(cw<=1.f) continue;
+      const float sx = (cx/cw*0.5f+0.5f)*W, sy = (cy/cw*0.5f+0.5f)*H;
+      const float s = std::clamp(600.f/cw,0.45f,1.f);      // smaller far off
+      const float w = bw*s, h = bh*s;
+      if(sx<-w || sx>W+w || sy<0 || sy>H) continue;
+      p.setBrush(Brush(Color(0,0,0,0.7f)));
+      p.drawRect(int(sx-w*0.5f)-1,int(sy)-1,int(w)+2,int(h)+2);
+      p.setBrush(Brush(b.ally ? Color(0.25f,0.7f,0.25f,0.95f) : Color(0.75f,0.12f,0.1f,0.95f)));
+      p.drawRect(int(sx-w*0.5f),int(sy),int(w*b.frac),int(h));
+      }
+    }
   if(walk && focus.valid && focus.talk) {
     // the name of the person over its head (FocusNameBone of the game), with a dark shadow
     const Float3 q = focus.pos;

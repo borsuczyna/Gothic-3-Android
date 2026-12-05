@@ -99,6 +99,14 @@ class World {
       bool        corpse = false; // a fallen enemy to search (npc)
       };
     Focus focusItem(const Float3& feet, const Float3& dir) const;
+    // the life bars over the heads of those fighting near the hero (or hurt): the top of the head, the part of
+    // life left, a friend of the hero
+    struct LifeBar { Float3 head; float frac = 1; bool ally = false; };
+    std::vector<LifeBar> lifeBars(const Float3& hero) const;
+    float                bodyReach(const std::string& kind) const;   // how far past its middle a body reaches (cm)
+    // the focus of a blow (as the game turns the hero to the enemy he attacks): the nearest one fighting within
+    // 4 m and 75 degrees of where he looks
+    bool                 blowFocus(const Float3& hero, float yaw, Float3& at) const;
     // takes it out of the world; false when it is no more there
     bool  takeItem(const Focus& f, g3::ItemTemplate& out);
     std::string itemTitle(const g3::ItemTemplate& t) const;
@@ -427,6 +435,7 @@ class World {
       // 7 waiting between blows
       bool                                  hostile = false;
       int                                   level = -1;
+      int                                   levelMax = -1;      // LevelMax of its template (it grows up to it)
       float                                 hp = 0, hpMax = 0;
       int                                   fight = 0;
       float                                 fightT = 0, cool = 0;
@@ -586,6 +595,8 @@ class World {
     float                             fightLogT = 0;
   public:
     bool                              debugFight = false;   // the test mode: the fighters written to the log
+    int                               heroLevel = 1;        // the characters grow with him (GetCurrentLevel)
+    bool                              altBalance = false;   // the alternative balancing of the game's options
   private:
     std::vector<size_t>               raiders;              // the orcs of the raid on Ardea
     struct Battle {

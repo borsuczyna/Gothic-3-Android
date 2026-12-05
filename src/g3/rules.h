@@ -36,4 +36,16 @@ inline int afterProtection(int damage, int protection, bool alt) {
   return std::max(0,damage - protection);
   }
 
+// The characters (GetLevel, GetLevelMax, GetCurrentLevel, GetHitPointsMax, GetStrength, GetProtection* of the
+// scripts): the template has Level and LevelMax (difficulty: hard +10, easy -10; normal as given). They grow with
+// the hero: the current level is Level + the hero's level, at most LevelMax.
+inline int npcCurrentLevel(int level, int levelMax, int heroLevel) {
+  return std::max(1,std::min(level+heroLevel,levelMax));
+  }
+inline int npcHitPointsMax(int levelMax) { return std::max(100,20*levelMax); }
+// the strength, which is also the damage of its blow (the weapon in its hand does not count)
+inline int npcStrength(int currentLevel)   { return 10 + int(1.5f*float(currentLevel)+0.5f); }
+// the protection of a character against every kind of blow, in percent
+inline int npcProtection(int levelMax)     { return std::min(80,int(1.5f*float(levelMax))); }
+
 }
