@@ -22,7 +22,8 @@ nie kopiowana.
 
 - Pracujemy na gałęzi `dev`. Wysyłanie: `git -c push.negotiate=true push -q origin dev`.
 - Najpierw `git pull --rebase origin dev`: zmiany przychodzą też z innych sesji.
-- Jeden commit na poprawkę, opis po angielsku w stylu `Fix NNN: ...`, zakończony liniami atrybucji sesji.
+- Kilka poprawek z jednej tury idzie w **jednym commicie** (każda nadal ma swój numer w `CHANGELOG.md`). Opis po
+  angielsku: tytuł `Fix NNN-MMM: ...`, w treści po linii na poprawkę (`Fix NNN: ...`), na końcu linie atrybucji sesji.
 - `CHANGELOG.md`: każda poprawka jako kolejny numer (`- Fix NNN: ...`, na górze sekcji `## Historia`), opis
   neutralny, po polsku, co się zmieniło i dlaczego. Numer = ostatni + 1.
 
