@@ -1984,6 +1984,23 @@ void Viewer::paintInventory(Painter& p) {
     if(weapon==e.tmpl.name)
       stat("Założone","",green);
     stat(text("HUD_GoldValue","Wartość w złocie"),thousands(e.tmpl.gold),goldC);
+    // what it does: the damage of a weapon, the protection of armour, what eating or drinking gives
+    if(e.tmpl.damage>0) stat("Obrażenia",std::to_string(e.tmpl.damage),light);
+    if(e.tmpl.armor) {
+      static const char* pn[3] = {"Ochrona przed ostrzem","Ochrona przed obuchem","Ochrona przed pociskami"};
+      for(int k=0; k<3; ++k) if(e.tmpl.prot[k]>0) stat(pn[k],std::to_string(e.tmpl.prot[k]),light);
+      }
+    if(e.tmpl.category==4)
+      for(auto& m:e.tmpl.mods) {
+        const std::string nm = m.tag=="HP" ? text("ATTRIB_HP","Energia życiowa") : m.tag=="SP" ? text("ATTRIB_SP","Wytrzymałość") :
+                               m.tag=="MP" ? text("ATTRIB_MP","Mana") : m.tag;
+        const std::string v  = m.op==0 ? "+" + std::to_string(m.value) :
+                               m.op==1 ? "+" + std::to_string(m.value) + " maks." :
+                               m.op==2 ? "+" + std::to_string(m.value) + "%" :
+                               m.op==3 ? "+" + std::to_string(m.value) + "% maks." :
+                               "= " + std::to_string(m.value) + (m.op==6 ? "%" : "");
+        stat(nm,v,green);
+        }
     // buttons of the touch screen (the game uses the mouse): on the quick bar, wear
     int onBar = -1;
     for(int i=0; i<10; ++i)
