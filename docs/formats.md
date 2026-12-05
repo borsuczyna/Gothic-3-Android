@@ -285,3 +285,15 @@ Hamlara: `PoliticalAlignment = 8` to niewolnik, `Species = 0` to człowiek).
 - `gEAIMode`, `gEAttackReason` (m.in. `Revolution`), `gEEnclaveStatus` (Routine, Attack, Flee): nazwy w `Game.dll`.
   `gCEnclave_PS` ma pola `Raid` i `Revolution`: powstanie miasta (Ardea_Revolution), w którym niewolnicy
   i rebelianci walczą z orkami.
+
+## Biblioteki gry (same nazwy, bez kodu – `tools/eksporty.py`)
+
+- `scripts/Script_Game.dll` nie eksportuje nic: to skrypty gry, które korzystają z API `Script.dll`. Ich logika (wzory obrażeń, ceny, nauka) jest skompilowana – nie odtwarzamy jej z kodu maszynowego, wartości bierzemy z danych (szablony), a wzory są własne. Same napisy pokazują, co skrypty robią:
+  - stany AI `ZS_*` (np. `ZS_Attack`, `ZS_Attack_Parade`, `ZS_Flee`, `ZS_FollowPlayer`, `ZS_GuidePlayer`, `ZS_Trader_*`, `ZS_HealSelf`, `ZS_RansackBody`, `ZS_EatBody`, `ZS_Arena`),
+  - zdarzenia `On*` (`OnDamage`, `OnHit`, `OnPlayerGetDamage`, `OnPlayerPotionQuickUse`, `OnAttack_*`), funkcje `Get*`/`Is*`/`Can*` (`GetAttitude`, `GetAttackRange`, `IsBoss`, `IsGuard`, `CanParade`, `WantToFlee`),
+  - ochrony: `PROT_BLADE`, `PROT_IMPACT`, `PROT_MISSILE`, `PROT_FIRE`, `PROT_ICE`, `PROT_LIGHTNING` (`Get/Set/AddProtection*`),
+  - umiejętności (perki): przedmioty `It_Perk_*` (np. `1H_1..3`, `Shield_1..2`, `LightArmor`, `HeavyArmor`, `Barter`, `Smith_1..3`, `PotionHP`, `Sneak_1..2`, `Acrobatic`, `Sprinter`, `Hunter_1..2`, `Paladin`, `Firemage`…), nauka `TeachSkill`/`SetTeachEnabled`, handel `DoTrade`/`SetTradeEnabled`/`GenerateTradeInvFromTreasureSets`,
+  - komunikaty `GO_*` (`GO_LevelUp`, `GO_Learned`, `GO_XP`, `GO_NoLearnRequirements`) i `HUD_MissingAttrib`/`HUD_MissingSkill`.
+- `Script.dll` eksportuje API skryptów (2141 nazw): klasy `Entity`, `PSNpc`, `PSInventory` (np. `EquipStack`, `UseStack`, `TeachSkill`, `HasLearnedSkill`, `GenerateTradeInvFromTreasureSets`), `PSItem` (`IsFullBody`, `IsRobe`, `GetQuality`, `GetSkill`), `PSSkill` (`GetRequiredSkill`), `PSDamage`, `PSDamageReceiver`, `PSRoutine`, `PSParty`, `PSQuestManager`…
+- `Game.dll`: zestawy własności `gC*_PS` (m.in. `gCArmorSet_PS`, `gCDamage_PS`, `gCDamageReceiver_PS`, `gCSkill_PS`, `gCRecipe_PS`, `gCLock_PS`, `gCArena_PS`), wyliczenia `gEAction_*`, `gEAniState_*`, `gEAttackReason_*`, `gEAIMode_*`; pola szablonów przedmiotów: `Damage`, `DamageType`, `DamageAmount`, `DamageHitMultiplier`, `Modifiers`, `ReqAttrib1..4Tag/Op/Value`, `RequiredSkill1..2`; napisy atrybutów w tabeli napisów: `ATTRIB_*`, `ATTRIBTAG_*`, `ATTRIBDESC_*`; plik `data/workspace/skilladmin.txt`.
+- `GUI.dll`, `Dialogs.dll`, `SCM.dll`: okna, okna błędów edytora, moduł SCM – bez znaczenia dla rozgrywki.
