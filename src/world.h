@@ -525,6 +525,9 @@ class World {
       int                                   stepGait = 0;
       float                                 airTime = 0;
       float                                 hitStop = 0;     // the blow met a body: it halts there a moment (s)
+      // the blade stuck in the body it struck (the player's idea, a test): held there, then pulled back
+      bool                                  stuck = false;
+      float                                 stickT = 0;
       int                                   takeBegin = -1, takeEnd = -1;     // the current way of taking
       int                                   bendBegin = -1, bendEnd = -1;     // down to the ground (whole body)
       int                                   reachBegin = -1, reachEnd = -1;   // the right hand reaches out
@@ -626,6 +629,7 @@ class World {
       float                                 staggerCool = 0;    // reeled lately: blows do not stagger it now
       float                                 reelT0 = 0;         // the reeling began this far into its motion (s)
       float                                 impX = 0, impZ = 0;  // thrown by a blow: speed (cm/s), dying away
+      bool                                  thrown = false;      // this reeling: carried by impX/Z only
       float                                 hitDirX = 0, hitDirZ = 0;   // the way the last blow carries the body
       int                                   hitStrength = 2;    // of the last blow (OnHit): under 2 a quick stumble
       int                                   sitPhase = 0;       // knocked to sitting: 1 going down, 2 getting up
