@@ -1331,6 +1331,16 @@ std::vector<std::pair<std::string,int>> World::lootNpc(size_t i) {
       break;
       }
     }
+  // what it carries itself (the map of the world on the leader of the orcs of Ardea...): added, the same thing once
+  for(auto& [g,amount]:n.e.inventory) {
+    auto it = itemsByGuid.find(g);
+    if(it==itemsByGuid.end()) continue;
+    const auto& t = it->second;
+    if(t.mesh.empty() && g3::lowerName(t.name)!="it_gold") continue;
+    bool have = false;
+    for(auto& o:out) if(g3::lowerName(o.first)==g3::lowerName(t.name)) { o.second = std::max(o.second,amount); have = true; }
+    if(!have) out.emplace_back(t.name,amount);
+    }
   n.loot = out;
   if(onLog) {
     std::string t;
@@ -2277,7 +2287,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           if(e<best*0.95f) { best = e; pick = k; }
           }
         if(n.foe!=pick && n.fight==0 && pick!=-2 && !n.voice.empty())
-          shouts.push_back({n.voice,n.hostile ? (rnd()<0.5f ? "dieenemy" : "intruder") : "thereisafight",n.pos});
+          shouts.push_back({n.voice,n.hostile ? (rnd()<0.5f ? "dieenemy" : "intruder")
+                                              : (pick>=0 && npcs[size_t(pick)].e.kind=="orc" ? "thereareorcs" : "diemonster"),n.pos});
         n.foe = pick;
         }
       const Float3 tp = n.foe==-1 ? hero : (n.foe>=0 ? npcs[size_t(n.foe)].pos : n.pos);
@@ -3476,7 +3487,7 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
       in.center = n.model.transformPoint(in.mesh->center);
       in.radius = in.mesh->radius;
       one(in);
-      if(n.weapon && n.ch->handSlot>=0) {
+      if(n.weapon && n.ch->handSlot>=0 && (!n.ally || (n.fight>=1 && n.fight<=4) || n.fight==7)) {
         Instance w;
         w.mesh = n.weapon; w.model = n.weaponLocal*n.model;
         w.center = w.model.transformPoint(n.weapon->center); w.radius = n.weapon->radius;
@@ -3574,7 +3585,7 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
           in.center = n.model.transformPoint(in.mesh->center);
           in.radius = in.mesh->radius;
           people.push_back(in);
-          if(n.weapon && n.ch->handSlot>=0) {
+          if(n.weapon && n.ch->handSlot>=0 && (!n.ally || (n.fight>=1 && n.fight<=4) || n.fight==7)) {
             Instance w;
             w.mesh = n.weapon; w.model = n.weaponLocal*n.model;
             w.center = w.model.transformPoint(n.weapon->center); w.radius = n.weapon->radius;

@@ -58,6 +58,8 @@ struct NpcEntry {
   std::string kind;          // a creature (orc, goblin, lurker, wolf, ...): the word of G3_<Kind>_Body_*; empty: a person
   // its places of the day (gCNavigation_PS WorkingPoints, RelaxingPoints, SleepingPoints): GUIDs (hex) of entities
   std::vector<std::string> points[3];
+  // what it carries itself (gCInventory_PS of the entity: Ardea_Orkboss has It_Map_World): template GUID, amount
+  std::vector<std::pair<std::string,int>> inventory;
   };
 // Navigation of a place (…_NavZones_01_SHyb.node): zones (gCNavZone_PS: a polygon on the ground, e.g. the inside
 // of a house) and paths (gCNavPath_PS: a line of points, e.g. through a door); points in world coordinates (cm)

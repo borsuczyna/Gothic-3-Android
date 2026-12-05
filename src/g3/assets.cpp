@@ -474,6 +474,33 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
           }
         }
     }
+    // its own things: eCTemplateEntityProxy (17 00 00 00 01 00 01 GUID) of its inventory stacks, the Amount before
+    {
+      static const char* hx = "0123456789abcdef";
+      static const uint8_t pre[7] = {0x17,0,0,0,1,0,1};
+      const size_t own0 = i+1<nx ? ents[i+1].first : s1;
+      const auto am = std::find(S.begin(),S.end(),std::string("Amount"));
+      const uint16_t amId = am!=S.end() ? uint16_t(am-S.begin()) : uint16_t(0xFFFF);
+      for(size_t q=s0; q+23<=own0; ++q) {
+        if(std::memcmp(d.data()+q,pre,7)!=0) continue;
+        std::string g;
+        for(int b=0; b<16; ++b) { const uint8_t v = d[q+7+size_t(b)]; g += hx[v>>4]; g += hx[v&15]; }
+        int amount = 1;
+        for(size_t r=q; r>s0 && r+200>q; --r) {
+          uint16_t x = 0; uint32_t sz = 0;
+          std::memcpy(&x,d.data()+r,2);
+          if(x!=amId) continue;
+          std::memcpy(&sz,d.data()+r+6,4);
+          if(sz!=4) continue;
+          int32_t v = 0;
+          std::memcpy(&v,d.data()+r+10,4);
+          if(v>0 && v<100000) amount = v;
+          break;
+          }
+        e.inventory.emplace_back(g,amount);
+        q += 22;
+        }
+    }
     std::vector<std::string> variants;
     auto nameOf = [&](size_t at) {
       uint16_t x = 0;
@@ -565,6 +592,7 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
         }
       if(c.body.empty())
         continue;
+      c.inventory = e.inventory;
       std::transform(c.kind.begin(),c.kind.end(),c.kind.begin(),[](unsigned char ch){ return char(std::tolower(ch)); });
       if(c.head.empty()) c.headAnim.clear();
       std::memcpy(c.m,m.data(),64);
