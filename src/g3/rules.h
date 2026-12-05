@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 #include <string>
 #include <utility>
 
@@ -91,4 +92,59 @@ inline int attackRange(const std::string& kind, bool fist, int action) {
   }
 // GetCloseRange: near enough to fight (closer it does not run but steps, waits, goes round)
 inline int closeRange(const std::string& kind) { return kind=="troll" || kind=="trex" || kind=="dragon" ? 600 : 500; }
+
+// ---- the choice of a combat move by the extended A.I. (Script_Game.dll; docs/walka.md "Wybór ruchu").
+// Kept for the brain of a fight (0x10007460, 0x10006b30, 0x100074e0): the chance of a "mistake" (of 55) -
+// 5, normal difficulty +10 (easy +20, hard 0), level under 2: +5 and at least 20, over 30: -5, over 70: -5 more,
+// a friend of the hero (its party leader is the hero) -10, never under 0
+inline int combatMistake(int level, bool heroParty) {
+  int b = 5+10;
+  if(level<2) b = std::max(b+5,20);
+  else { if(level>30) b -= 5; if(level>70) b -= 5; }
+  if(heroParty) b -= 10;
+  return std::max(b,0);
+  }
+// What one fighting the hero face to face does the moment he raises a blow (his blow coming, it inside the reach
+// of his move, he facing it). Scored (0x100057d0) per move in the order of 0x100067c0: an attack is -35 while it
+// still recovers from its own (CanHit) or when it is the move it did last; Attack and QuickAttack +65 when it
+// reaches him (its attack range - 25), PowerAttack +mistake when it reaches, forward +mistake, the parade +65 (people,
+// skeletons, zombies, orcs, minecrawlers - CanParade), back +45+mistake; jumping back and aside nothing.
+// Kept (0x10006560): above the mistake and at most 35 under the best, ordered, at most 12; the rest of the scored
+// (not above the mistake) apart. Picked (0x100063c0): with the chance of the mistake (of 55) the rest join at the
+// best score; then by lot, the best weighing 3, the last 1, the others 2. Returns gEAction (0: none of them).
+struct DuelChoice { bool reach = true, recovering = false, canParade = true; int lastMove = 0, mistake = 15; };
+template<class Rnd> int duelMove(const DuelChoice& c, Rnd&& rnd) {   // rnd(n): 0..n-1
+  static const int order[] = {52,2,1,3,16,51,54,55,53};
+  struct E { int move, score; };
+  std::vector<E> top, rest;
+  int best = 0;
+  for(int a : order) {
+    if(a==16 && !c.canParade) continue;
+    const bool attack = a>=1 && a<=14;
+    int s = attack && (c.recovering || a==c.lastMove) ? -35 : 0;
+    switch(a) {
+      case 1: case 3: if(c.reach) s += 65; break;
+      case 2:         if(c.reach) s += c.mistake; break;
+      case 52:        s += c.mistake; break;
+      case 16:        s += 65; break;
+      case 53:        s += 45+c.mistake; break;
+      default:        break;
+      }
+    if(s<=0) continue;
+    if(top.empty() ? s>c.mistake : (s>=best-35 && s>c.mistake)) {
+      size_t i = 0;
+      while(i<top.size() && top[i].score>=s) ++i;
+      top.insert(top.begin()+long(i),{a,s});
+      if(i==0) { best = s; while(!top.empty() && top.back().score<best-35) top.pop_back(); }
+      }
+    else if(s<=c.mistake) rest.push_back({a,s});
+    }
+  if(top.size()>12) top.resize(12);
+  if(rnd(55)<c.mistake) for(auto& e : rest) top.push_back({e.move,best});
+  if(top.empty()) return 0;
+  std::vector<int> lot;
+  const int last = top.back().score;
+  for(auto& e : top) { const int w = e.score==best ? 3 : (e.score!=last ? 2 : 1); for(int k=0;k<w;++k) lot.push_back(e.move); }
+  return lot[size_t(rnd(int(lot.size())))];
+  }
 }

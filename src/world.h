@@ -480,6 +480,8 @@ class World {
       bool                                  weaponInHand() const { return fighting() || hostile || !e.kind.empty(); }
       int                                   parries = 0;        // the blows of the hero it parried one after another
       float                                 parryT = 0;         // since the last of them
+      int                                   lastMove = 0;       // the move it chose last (gEAction): not the same attack twice
+      float                                 sinceStrike = 9;    // since its own blow landed (CanHit: still recovering)
       float                                 staggerCool = 0;    // reeled lately: blows do not stagger it now
       int                                   blockSwing = -1;    // the blow of the hero it decided about
       int                                   blocking = -1;      // the blow of the hero its weapon is up against

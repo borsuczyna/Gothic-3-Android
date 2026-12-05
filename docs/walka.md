@@ -76,8 +76,9 @@ do celu sposobem z `GetCombatWalkMode` (wywołanie zwrotne `OnAttack_Goto`). Gdy
 
 ### Gałąź wręcz w rozszerzonej SI (0x1004ee00), co już wiadomo
 
-- Pomija gatunki 0, 1, 2, 4, 5, 8, 41, 50, 51 (człowiek, szkielet, zombie, demon, ork, minecrawler, ogr,
-  ScorpionKing, Stalker): one idą osobną drogą (0x1004fd00).
+- Gatunki 0, 1, 2, 4, 5, 8, 41, 50, 51 (człowiek, szkielet, zombie, demon, ork, minecrawler, ogr,
+  ScorpionKing, Stalker) idą do 0x1004fd00: najpierw pełny zestaw z punktacją (0x100067c0, niżej). Gdy da 0,
+  a cel atakuje i postać jest w zasięgu jego ruchu, zestaw obronny (0x10007030). Potem zestaw ataku (0x10006e60).
 - Dla reszty najpierw liczy obraz walki: 0x10007460 i 0x10006b30 wypełniają globalną strukturę 0x10118AF0
   (pola +0x3C, +0x40, +0x43, +0x48). Na niej opierają się dalsze decyzje: czy cel atakuje, czy jest w paradzie,
   jak dawno trafił.
@@ -92,10 +93,74 @@ do celu sposobem z `GetCombatWalkMode` (wywołanie zwrotne `OnAttack_Goto`). Gdy
 - Zapasy: wynik 52 (`Fwd`, podejdź), 53 (`Back`, cofnij się) i 50 (`Wait`).
 - Unik (`Entity::CanEvade`, kierunek 2): wynik 53.
 
+## Punktowany wybór ruchu (rozszerzona SI, `AIMode=true`)
+
+Struktura walki 0x10118AF0 jest liczona od nowa przy każdym wyborze.
+
+- 0x10007460 zeruje strukturę, ustawia +0x38 = 3 (ile ruchów zostaje) i +0x3C = 5. Pole +0x41 (wolna linia
+  wzroku) dostaje 1.
+- 0x10006b30 wypełnia pola stanu:
+
+  | Pole | Znaczenie |
+  |---|---|
+  | +0x40 | cel wykonuje atak (akcja 1–14) |
+  | +0x44 | cel atakuje, a postać jest w zasięgu jego ruchu (`GetAttackRange` akcji celu) |
+  | +0x43 | postać sięga celu: odległość ≤ swój `GetAttackRange(Attack)` − 25 |
+  | +0x42 | cel to gracz |
+  | +0x46 | postać jest w polu widzenia gracza |
+  | +0x41 | wolna linia wzroku (`IsFreeLOS`) |
+  | +0x47 | klasa postaci = 1 (`gEClass_Mage`) |
+  | +0x48 | tryb: 2 domyślnie; 1, gdy 0x100019a0 i cel nie zajmuje się postacią. Gracz: jego `Focus` albo `CurrentAttacker` to nie ona; inny cel: jego `CurrentTarget` to nie ona |
+
+- 0x100074e0 liczy +0x3C, szansę „błędu” (losowanie 0–54):
+  - punkt wyjścia 5;
+  - poziom trudności: łatwy +20, normalny +10, trudny 0;
+  - poziom postaci < 2: +5 i najmniej 20; > 30: −5; > 70: jeszcze −5;
+  - `AttackReason` 0x12: −10; mag: −5; drużyna, której przywódcą jest gracz: −10;
+  - nigdy poniżej 0.
+- Punktacja ruchu (0x100057d0). Ruch niedostępny (0x10004f80) dostaje 0.
+  - Atak (1–14) zaczyna od −35, gdy `!CanHit(30)` albo gdy to bieżąca akcja.
+  - Tryb 2, cel atakuje, postać w zasięgu jego ruchu, a gracz ją widzi:
+    - parada i obroty +65;
+    - zwykły, szybki, `SimpleWhirl` i `Whirl` +65, gdy sięga;
+    - inne ataki +B, gdy sięga;
+    - `Fwd` +B, `Back` +45+B (B = +0x3C);
+    - `JumpBack`, `Left`, `Right` 0;
+    - +0x38 = 12.
+  - Tryb 2, cel nie atakuje albo postać poza zasięgiem jego ruchu: zwykły, szybki i obroty +75, gdy sięga, a parada 0.
+    Gdy cel stoi w paradzie (akcja 16), osobna tablica.
+  - Tryb 1 (cel zajęty kimś innym):
+    - zwykły +65, szybki i `SimpleWhirl` +55, mocny i inne ataki +45, `Whirl` +45;
+    - obroty +40+B (−10, gdy gracz jej nie widzi), `Back` +B;
+    - parada 0.
+- Dostępność parady (0x10005414): gatunki 0, 1, 2, 5, 8 (człowiek, szkielet, zombie, ork, minecrawler).
+  Przeciw graczowi zawsze. Przeciw innym celom, gdy cel nie jest w stanie animacji 4 i skrypt `CanParadeMoveOf` się zgodzi.
+- Ataki przeciw postaci niebędącej graczem wymagają `CanHit(MinHitDuration)` (`ge3.ini`: 6).
+- Zachowanie (0x10006560):
+  - zostaje ruch z punktami > B i ≥ najlepszy − 35, posortowany malejąco;
+  - nowy najlepszy wyrzuca ruchy poniżej nowego progu;
+  - ruchy z punktami 0 < p ≤ B idą na osobną listę „słabych”.
+- Losowanie (0x100063c0):
+  1. lista zostaje skrócona do +0x38 ruchów;
+  2. z szansą B/55 dołączają słabe ruchy, z punktami najlepszego;
+  3. waga 3 dla ruchu z punktami najlepszego, 1 dla ostatniego, 2 dla pozostałych; los.
+  4. Gdy nic nie wyszło, brak linii wzroku i +0x45: `Back` (gdy `CanEvade`), inaczej `Fwd`.
+- `GetLevelMax` (0x10036db0): `LevelMax` szablonu, trudny +10, łatwy −10, najmniej 1. W 0x100071b0 służy
+  jako „spryt” (zombie 85, ±10 za poziom trudności, 0–100): w starszym wyborze (0x10007116) los < sprytu bierze
+  najlepszy ruch, inaczej dowolny.
+- Kolejność ocenianych ruchów:
+  - pełny zestaw: `Fwd`, obroty, `Pierce`, `Power`, `Whirl`, `Hack`, `SimpleWhirl`, `Attack`, `Quick`, `Parade`, `JumpBack`, `Left`, `Right`, `Back`;
+  - obronny: `Parade`, `JumpBack`, `Left`, `Right`, `Back`.
+- W silniku: `g3::rules::combatMistake` i `g3::rules::duelMove` (gałąź „cel atakuje”). Wynik dla
+  normalnego poziomu trudności:
+  - zwykle: parada 27%, cios 53%, mocny cios i podejście po 5%, krok w tył 10%;
+  - tuż po własnym ciosie: parada 38%;
+  - poza zasięgiem własnego ciosu: parada 65%.
+
 ## Do odczytania
 
-1. Cała gałąź wręcz `SelectCombatMove` (0x1004ee00 i 0x1004ffb0): kiedy atak, jaki atak, kiedy parada,
-   krążenie, cofanie się i czekanie.
+1. Reszta gałęzi wręcz `SelectCombatMove` (0x1004ffb0, zestaw ataku 0x10006e60, tablice dla celu w paradzie),
+   dostępność obrotów, wirów, `Pierce` i `Hack`.
 2. Stany `ZS_Attack_*` (długości, czasy, warunki wyjścia) i `OnAttack_Positioning/Strafe/Turn`.
 3. `OnHit` i `AssessHit`: jaki rodzaj zachwiania po trafieniu i po paradzie (Quick, zwykłe, Heavy, Pierce),
    kierunek trafienia.

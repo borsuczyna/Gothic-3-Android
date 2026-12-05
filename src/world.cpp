@@ -3240,10 +3240,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       if(n.hitReq==2 && !n.down()) { n.hitReq = 0; n.fight = 5; n.fightT = 0; }
       n.hitReq = 0;
       if(n.hpMax>0 && n.hp<=0 && !n.down() && n.fight!=8) { n.fight = 5; n.fightT = 0; }   // no life left: down, whatever it did
-      // the parade (Script_Game.dll, CanParade and OnHit): one with a weapon who sees the hero (in its field of view)
-      // and is not in a blow of its own holds its weapon against his. Decided the moment he raises it (it does not
-      // wait for the blow to land: the weapon is up before), and held while his blow lasts. Each parade one after
-      // another is less likely: a run of blows breaks through at last.
+      // the answer to his blow (Script_Game.dll, the extended A.I.: SelectCombatMove, scored and picked as
+      // g3::rules::duelMove reads them): one with a weapon face to face with the hero - the one he goes for, he facing
+      // it, it inside the reach of his move - and standing ready (not in a blow of its own nor reeling: only then does
+      // ZS_Attack_Loop choose) chooses the moment he raises his weapon: the parade, its own blow at once, a step back
+      // or nothing. A blow that lands makes it reel, so the next of his combination comes through.
       if((n.hostile || n.battle>=0) && n.weapon && heroAnim && heroAnim->attack==1 && n.blockSwing!=heroSwing && !n.down() &&
          d<330.f+bodyReach(n.e.kind) && std::fabs(n.pos.y-hero.y)<150.f+bodyReach(n.e.kind) &&
          (n.hostile ? (n.foe==-1 || int(&n-npcs.data())==blowTarget) : true)) {
@@ -3253,22 +3254,37 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         const float hf = (ax*fwdHero.x+az*fwdHero.z)/std::max(d,1.f);     // he faces it
         const float fx = std::sin(n.yaw), fz = std::cos(n.yaw);
         const bool sees = -(ax*fx+az*fz)>0.f;
-        // not while it raises its own blow nor while it reels from his last one: so a blow that lands opens the way
-        // for the next of his combination (CanParade of the scripts: only one standing ready parades)
         const bool free = n.fight==0 || n.fight==1 || n.fight==7 || n.fight==9;
         if(hf>0.5f && sees && free) {
           n.blockSwing = heroSwing;
-          if(n.parryT>2.5f) n.parries = 0;
-          // the blow that comes next in a combination (the second, the third) is parried less: the hero who keeps his
-          // rhythm gets through
-          const float chance = (n.e.kind=="orc" ? 0.45f : 0.3f)*std::pow(0.5f,float(n.parries))*(heroAnim->combo>0 ? 0.5f : 1.f);
-          if(rnd()<chance) {
+          g3::rules::DuelChoice ch;
+          ch.reach      = d<=float(g3::rules::attackRange(n.e.kind,false,1))-25.f;
+          ch.recovering = n.sinceStrike<0.6f;
+          ch.lastMove   = n.lastMove;
+          ch.mistake    = g3::rules::combatMistake(std::max(1,n.level),n.ally);
+          const int mv = g3::rules::duelMove(ch,[&](int k){ return std::min(k-1,int(rnd()*float(k))); });
+          if(mv!=0) n.lastMove = mv;
+          if(onLog && debugFight) onLog("choice of " + n.e.name + ": " + std::to_string(mv));
+          if(mv==16) {
             n.blocking = heroSwing;
             n.fight = 9; n.fightT = 0;
             if(n.hostile) n.foe = -1;
             const bool two = fs->hit2>=0;
             const int pm = two && fs->parade2>=0 ? fs->parade2 : fs->parade>=0 ? fs->parade : (two ? fs->raise2 : fs->raise);
             c.cur = -1; setMotion(pm>=0 ? pm : 0);
+            }
+          else if((mv==1 || mv==2 || mv==3) && n.fight!=9) {
+            // its own blow straight away: the one landing first wins
+            if(n.hostile) n.foe = -1;
+            const bool two = fs->hit2>=0;
+            const int r = two ? fs->raise2 : fs->raise, h = two ? fs->hit2 : fs->hit;
+            n.fight = 2; n.fightT = 0; c.cur = -1;
+            setMotion(r>=0 ? r : (h>=0 ? h : 0));
+            if(r<0) { n.fight = 3; n.struck = false; }
+            }
+          else if(mv==53 && d>1.f) {
+            // a step back (out of the reach of his blow: it goes by)
+            n.knockX = ax/d*260.f; n.knockZ = az/d*260.f; n.knockT = 0.4f;
             }
           }
         }
@@ -3336,7 +3352,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           }
         }
       n.fightT += dt;
-      n.parryT += dt;
+      n.parryT += dt; n.sinceStrike += dt;
       n.avoidT = std::max(0.f,n.avoidT-dt);
       // pushed by a blow: along it while the push lasts, slowing; walls and steps stop it (shove)
       if(n.knockT>0 && !n.down()) {
@@ -3585,7 +3601,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           break;
           strikePhase:
           if(!n.struck && c.t>=mdur(c.cur)*0.45f) {
-            n.struck = true;
+            n.struck = true; n.sinceStrike = 0; n.lastMove = 1;
             // the blow of a character (AssessHit): its strength, from its level grown with the hero's
             const float dmg = float(g3::rules::npcStrength(g3::rules::npcCurrentLevel(std::max(1,n.level),
                                                                                        std::max(n.level,n.levelMax),heroLevel)));
@@ -3606,11 +3622,20 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             else if(n.foe>=0 && td<230.f && alive(n.foe)) {
               // a blow at another: an ally (falls down, gets up later) or an enemy (dies)
               auto& m = npcs[size_t(n.foe)];
-              // the other parries it (an orc often, a man now and then): weapon against weapon, nothing taken
+              // the other parries it when it chooses so (g3::rules::duelMove, as against the hero): weapon against
+              // weapon, nothing taken
               const float mfx = std::sin(m.yaw), mfz = std::cos(m.yaw);
               const bool mSees = (n.pos.x-m.pos.x)*mfx+(n.pos.z-m.pos.z)*mfz>0.f;
               const bool mFree = m.fight==1 || m.fight==7 || m.fight==9 || m.fight==0;
-              if(m.weapon && m.ch && mSees && mFree && rnd()<(m.e.kind=="orc" ? 0.35f : 0.2f)) {
+              g3::rules::DuelChoice mch;
+              mch.reach      = td<=float(g3::rules::attackRange(m.e.kind,false,1))-25.f;
+              mch.recovering = m.sinceStrike<0.6f;
+              mch.lastMove   = m.lastMove;
+              mch.mistake    = g3::rules::combatMistake(std::max(1,m.level),m.ally);
+              const bool mParades = m.weapon && m.ch && mSees && mFree &&
+                                    g3::rules::duelMove(mch,[&](int k){ return std::min(k-1,int(rnd()*float(k))); })==16;
+              if(mParades) m.lastMove = 16;
+              if(mParades) {
                 const MotionSet* ms = m.ch->person ? (m.ally && personFight.hit>=0 ? &personFight : nullptr) : setOf(*m.ch);
                 if(ms!=nullptr) {
                   const bool two = ms->hit2>=0;
