@@ -2532,11 +2532,15 @@ void Viewer::paintHud(Painter& p) {
   const Color goldC(0.92f,0.80f,0.52f,1.f), light(0.95f,0.92f,0.85f,1.f);
   fontItem.setPixelSize(H*0.042f*uiScale());
   fontSmall.setPixelSize(H*0.030f*uiScale());
-  // the life of the enemy fighting him: its name and a red bar at the top of the screen
+  // the life of the enemy fighting him: a red bar at the top of the screen, its name red over its head
+  bool enemyShown = false;
+  Float3 enemyHead;
   if(walk && world!=nullptr) {
     std::string en;
     float life = 0;
-    if(world->enemyBar(heroPos,en,life)) {
+    Float3 head;
+    if(world->enemyBar(heroPos,en,life,head)) {
+      enemyShown = true; enemyHead = head;
       const float bw = 201*H/768.f*1.5f, bh = 19*H/768.f*1.5f;
       const float bx = (W-bw)*0.5f, by = H*0.035f;
       // as the bars of the hero: the frame of the game first, the life inside it (12..188 x 4..16 of 201 x 19);
@@ -2552,17 +2556,27 @@ void Viewer::paintHud(Painter& p) {
       p.drawRect(int(bx+12.f*k),int(by+4.f*k),int(176.f*k*life),int(12.f*k));
       p.setBrush(Brush(Color(1.f,1.f,1.f,0.18f)));
       p.drawRect(int(bx+12.f*k),int(by+4.f*k),int(176.f*k*life),int(4.f*k));
-      if(!en.empty()) {
+      // its name over its head, small and red, as in the game (not under the bar)
+      const float* m = lastVp.m;
+      const float cx = head.x*m[0]+head.y*m[4]+head.z*m[8]+m[12];
+      const float cy = head.x*m[1]+head.y*m[5]+head.z*m[9]+m[13];
+      const float cw = head.x*m[3]+head.y*m[7]+head.z*m[11]+m[15];
+      if(!en.empty() && cw>1.f) {
+        const float sx = (cx/cw*0.5f+0.5f)*W, sy = (cy/cw*0.5f+0.5f)*H;
         p.setFont(fontSmall);
         const float tw = textW(fontSmall,en);
-        p.setBrush(Brush(Color(0,0,0,0.8f)));
-        p.drawText(int((W-tw)*0.5f+1),int(by+bh+H*0.035f+1),en);
-        p.setBrush(Brush(light));
-        p.drawText(int((W-tw)*0.5f),int(by+bh+H*0.035f),en);
+        if(sx>-tw && sx<W+tw && sy>0 && sy<H) {
+          p.setBrush(Brush(Color(0,0,0,0.75f)));
+          p.drawText(int(sx-tw*0.5f)+1,int(sy)+1,en);
+          p.setBrush(Brush(Color(0.85f,0.10f,0.08f,1.f)));
+          p.drawText(int(sx-tw*0.5f),int(sy),en);
+          }
         }
       }
   }
-  if(walk && focus.valid && focus.talk) {
+  const bool sameAsEnemy = enemyShown && focus.valid &&
+                           std::fabs(focus.pos.x-enemyHead.x)<80.f && std::fabs(focus.pos.z-enemyHead.z)<80.f;
+  if(walk && focus.valid && focus.talk && !sameAsEnemy) {
     // the name of the person over its head (FocusNameBone of the game), with a dark shadow
     const Float3 q = focus.pos;
     const float* m = lastVp.m;

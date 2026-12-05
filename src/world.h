@@ -181,20 +181,25 @@ class World {
       }
     // the enemy to show the life of (top of the screen): the nearest one fighting the hero
     // (the one he last struck or aims at comes first: as the focus of the game)
-    bool           enemyBar(const Float3& hero, std::string& title, float& life) const {
-      for(int k:{blowTarget,lastHit})
+    // the enemy of the bar at the top: its name, life and where its head is (the game writes the name there, in red)
+    bool           enemyBar(const Float3& hero, std::string& title, float& life, Float3& head) const {
+      auto headOf = [](const Npc& n) {
+        const float h = n.e.kind.empty() ? 195.f : n.e.kind=="orc" ? 225.f : 130.f;
+        return Float3{n.pos.x,n.pos.y+h*n.scale,n.pos.z};
+        };
+      for(int k:{focusNpc,blowTarget,lastHit})
         if(k>=0 && size_t(k)<npcs.size()) {
           const auto& n = npcs[size_t(k)];
           const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z;
           if(n.ch && !n.down() && n.hpMax>0 && dx*dx+dz*dz<900.f*900.f) {
-            title = n.title; life = std::clamp(n.hp/n.hpMax,0.f,1.f); return true;
+            title = n.title; life = std::clamp(n.hp/n.hpMax,0.f,1.f); head = headOf(n); return true;
             }
           }
       float best = 900.f*900.f; bool any = false;
       for(auto& n:npcs) {
         if(!n.ch || !n.hostile || n.fight<1 || (n.fight>4 && n.fight!=7) || n.hpMax<=0) continue;
         const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z, d = dx*dx+dz*dz;
-        if(d<best) { best = d; title = n.title; life = std::clamp(n.hp/n.hpMax,0.f,1.f); any = true; }
+        if(d<best) { best = d; title = n.title; life = std::clamp(n.hp/n.hpMax,0.f,1.f); head = headOf(n); any = true; }
         }
       return any;
       }
