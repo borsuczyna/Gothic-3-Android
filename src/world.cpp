@@ -1736,11 +1736,12 @@ void World::loadNpcs() {
   // the gestures of talks (hands moving while speaking): the standing motions named for talking
   std::string gest;
   // (all motions of people, not only those standing unarmed: none of these had the gestures of talks)
-  for(auto& f:vfs.find("hero_")) {
+  for(auto& f:vfs.find("hero_stand_none_none_p0_say_")) {
     if(!f.ends_with(".xmot") || f.find("lipsync")!=std::string::npos || f.find("_none_none_")==std::string::npos)
       continue;
-    if(f.find("dialog")==std::string::npos && f.find("talk")==std::string::npos && f.find("_conv")==std::string::npos &&
-       f.find("gesture")==std::string::npos && f.find("_sd_")==std::string::npos && f.find("_explain")==std::string::npos)
+    // the gestures of talking are the Say motions (Say_Ambient, _Angry, _Approve, _Beg, _Nervous, _Point, _Preach,
+    // _Proud, _Sad, _Thoughtful, _Threaten); standing unarmed
+    if(f.find("_say_")==std::string::npos || f.find("hero_stand_none_none_p0_")!=0)
       continue;
     const size_t before = npcMotions.size();
     add(f);
