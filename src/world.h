@@ -212,8 +212,9 @@ class World {
     bool           lastHitByBeast = false;   // the last blow taken came from a beast (they kill; orcs knock down)
     void           heroDown() {
       bool said = false;
-      for(auto& n:npcs) if(n.fight>=1 && n.fight<=4) {
-        n.fight = 7; n.cool = 9.f;
+      // only those fighting him leave him (and wait a while); the others go on with their fights
+      for(auto& n:npcs) if(n.fight>=1 && n.fight<=4 && n.foe==-1) {
+        n.fight = 7; n.cool = 9.f; n.foe = -2;
         if(!said && !n.voice.empty()) { shouts.push_back({n.voice,"battlewon",n.pos}); said = true; }
         }
       }
@@ -638,6 +639,7 @@ class World {
     void                              moveTo(Npc& n, const Float3& goal, float step);
     int                               pathsThisFrame = 0;
     float                             overlapLog = 0;
+    Float3                            heroAt;
     int                               battleGoingOn(const Float3& p) const;   // the battle near p (-1 none)
     bool                              raidersLooked = false;
     void                              separateNpcs(const Float3& hero);

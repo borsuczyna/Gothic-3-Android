@@ -1668,8 +1668,8 @@ void World::loadNpcs() {
         n.ally = ln=="gorn" || ln=="diego" || ln=="milten" || ln=="lester";
         // the people of Ardea (the smith Hamlar, the slaves...) defend their village against the raid too: the
         // original does it in its code (Script_Game.dll), here they are allies until the raiders are dead
-        if(!n.ally && sector.find("ardea")!=std::string::npos) { n.militia = true; n.ally = true; }
-        n.defender = ln=="hamlar";      // the smith of Ardea fights the raid too, whatever his template says
+        n.defender = ln=="hamlar";      // the smith of Ardea fights the raid too, whatever his template or sector
+        if(!n.ally && (sector.find("ardea")!=std::string::npos || n.defender)) { n.militia = true; n.ally = true; }
         }
       // enemies: the creatures, but of the orcs only the raiders of Ardea at the beginning (the others are at peace)
       if(!e.kind.empty()) {
@@ -2436,6 +2436,12 @@ bool World::stepNpc(Npc& n, float dx, float dz, float step) {
         const float ox = m.pos.x-n.pos.x, oz = m.pos.z-n.pos.z, qx = m.pos.x-nx2, qz = m.pos.z-nz2;
         if(qx*qx+qz*qz<r*r && qx*qx+qz*qz<ox*ox+oz*oz) { shut = true; break; }
         }
+      // nor into the hero (the orcs walked into him and the pushing apart shook them)
+      if(!shut && heroVisible && std::fabs(heroAt.y-n.pos.y)<170.f) {
+        const float r = rn+40.f;
+        const float ox = heroAt.x-n.pos.x, oz = heroAt.z-n.pos.z, qx = heroAt.x-nx2, qz = heroAt.z-nz2;
+        if(qx*qx+qz*qz<r*r && qx*qx+qz*qz<ox*ox+oz*oz) shut = true;
+        }
       }
     if(shut)
       continue;
@@ -2667,6 +2673,13 @@ bool World::ardeaFreed() {
     if(npcs[i].fight>=5) ++dead;
     }
   freed = all>0 && dead==all;
+  if(freed && onLog) {
+    std::string l = "raid over: " + std::to_string(dead) + " of " + std::to_string(all) + " raiders down;";
+    for(auto i:raiders)
+      l += " " + npcs[i].e.name + "[" + std::to_string(npcs[i].fight) + (npcs[i].off ? " off" : "") +
+           " hp " + std::to_string(int(npcs[i].hp)) + "]";
+    onLog(l);
+    }
   if(freed) {
     // the people of the village are done fighting: back to their day
     for(auto& n:npcs)
@@ -2877,6 +2890,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   // (while the raid on Ardea goes on, all who fight in it: the friends hunt the raiders over the whole village)
   // (the same for the battle of a town held by the orcs: its orcs, the friends, its risen people)
   pathsThisFrame = 0;
+  heroAt = hero;
   for(auto& n:npcs) if(n.pathT>0) n.pathT -= dt;
   const bool ardeaRaid = !ardeaFreed() && !raiders.empty();
   const int  townBattle = battleGoingOn(hero);
