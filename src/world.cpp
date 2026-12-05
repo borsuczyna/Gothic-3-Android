@@ -3110,7 +3110,15 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       auto setMotion = [&](int m) { if(m>=0 && c.cur!=m) { c.cur = m; c.t = 0; } };
       auto mdur = [&](int m) { return m>=0 ? motions[size_t(m)]->duration : 0.5f; };
       const Float3 fwdHero{heroModel.m[8],0,heroModel.m[10]};
+      // reeling from a blow: not again and again (several beating one held it reeling the whole time, it never
+      // struck back; under the blows of the hero it jumped at each one). After it reels it shrugs blows off for a
+      // while - an orc longer than a man - and in its own blow it is not stopped at all.
       auto stagger = [&]() {
+        if(n.staggerCool>0 || n.fight==3) {
+          if(!n.voice.empty() && rnd()<0.15f) shouts.push_back({n.voice,"aargh",n.pos});
+          return;
+          }
+        n.staggerCool = n.e.kind=="orc" ? 2.2f : (n.e.kind.empty() ? 1.2f : 1.6f);
         n.fight = 4; n.fightT = 0;
         if(!n.voice.empty() && rnd()<0.6f) shouts.push_back({n.voice,"aargh",n.pos});
         c.cur = -1;
@@ -3165,13 +3173,21 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             killXp += g3::rules::killXp(n.level,!n.e.kind.empty() && n.e.kind!="orc" && n.e.kind!="goblin",altBalance);
             if(onLog) onLog("killed " + n.e.name);
             }
-          else
+          else {
             stagger();
+            // struck by the hero while its own one is out of reach: it turns on him at once
+            if(n.hostile && n.foe!=-1) {
+              const Float3 mt = n.foe>=0 && size_t(n.foe)<npcs.size() ? npcs[size_t(n.foe)].pos : n.pos;
+              const float ox = mt.x-n.pos.x, oz = mt.z-n.pos.z;
+              if(n.foe==-2 || ox*ox+oz*oz>260.f*260.f) { n.foe = -1; if(n.fight==0 || n.fight==7) { n.fight = 1; n.cool = 0; } }
+              }
+            }
           }
           }
         }
       n.fightT += dt;
       n.parryT += dt;
+      n.staggerCool = std::max(0.f,n.staggerCool-dt);
       // the one it fights: the enemies go for the hero or an ally, the allies for the enemies; the nearest
       auto alive = [&](int t) {
         if(t==-1) return combatEnabled && n.hostile;
@@ -3334,7 +3350,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             // a friend of the hero picks the next one at once (the list of the living), an enemy waits a moment;
             // first a few steps round what stopped it
             startDetour(n,goal);
-            n.foe = -2; n.fight = 7; n.cool = n.hostile ? 0.6f+rnd() : 0.15f; setMotion(mStand);
+            n.foe = -2; n.fight = 7; n.cool = n.hostile ? 0.25f+rnd()*0.35f : 0.15f; setMotion(mStand);
             break;
             }
           if(td>150.f && !(ring && gd<35.f && td<220.f)) {
@@ -3406,14 +3422,27 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
                 if(m.hostile && !m.voice.empty()) shouts.push_back({m.voice,"dead",m.pos});
                 if(onLog) onLog(n.e.name + " beat " + m.e.name);
                 }
-              else if(rnd()<0.5f)
-                m.hitReq = 1;
+              else {
+                if(rnd()<(m.e.kind=="orc" ? 0.3f : 0.5f))
+                  m.hitReq = 1;
+                // struck by one while its own is out of reach: at once against the one striking it (it does not
+                // stand being beaten)
+                const int mi = int(&m-npcs.data());
+                {
+                  const Float3 mt = m.foe==-1 ? hero : (m.foe>=0 && size_t(m.foe)<npcs.size() ? npcs[size_t(m.foe)].pos : m.pos);
+                  const float ox = mt.x-m.pos.x, oz = mt.z-m.pos.z;
+                  if((m.foe==-2 || ox*ox+oz*oz>260.f*260.f) && (m.hostile ? n.ally : n.hostile) && mi!=self) {
+                    m.foe = self;
+                    if(m.fight==0 || m.fight==7) { m.fight = 1; m.cool = 0; }
+                    }
+                  }
+                }
               }
               }
             else
               sfx.push_back({n.weapon ? "sfx_ani_fight_whoosh_axe_" : "sfx_ani_fight_whoosh_light_",n.pos});
             }
-          if(c.t>=mdur(c.cur)) { n.fight = 7; n.cool = 0.5f+rnd()*1.0f; setMotion(mStand); }
+          if(c.t>=mdur(c.cur)) { n.fight = 7; n.cool = n.hostile ? 0.2f+rnd()*0.45f : 0.15f+rnd()*0.4f; setMotion(mStand); }
           break;
         case 4:
           if(c.t>=mdur(c.cur)) { n.fight = 1; setMotion(mStand); }

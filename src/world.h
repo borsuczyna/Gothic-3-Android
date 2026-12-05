@@ -462,6 +462,7 @@ class World {
       bool                                  fighting() const { return (fight>=1 && fight<=4) || fight==7 || fight==9; }
       int                                   parries = 0;        // the blows of the hero it parried one after another
       float                                 parryT = 0;         // since the last of them
+      float                                 staggerCool = 0;    // reeled lately: blows do not stagger it now
       float                                 fightT = 0, cool = 0;
       bool                                  struck = false;
       bool                                  ally = false;       // fights the enemies with the hero
