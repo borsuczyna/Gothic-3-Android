@@ -901,6 +901,8 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     rate = 0.65f;     // the flight of a jump lasts ~0.55 s: the motion past its crouch fills it
   if(combat(a.cur))
     rate = 0.8f;      // the blows a little slower than their keys: as heavy as in the game
+  // the blade met a body (or a weapon): the blow halts there a moment, it is felt (it passed through as if air)
+  if(a.hitStop>0) { a.hitStop -= dt; if(combat(a.cur)) rate *= 0.08f; }
   const float tOld = a.t;
   a.t += dt*rate;
   for(float c:a.contacts[size_t(a.cur)]) {
@@ -3142,7 +3144,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       // another is less likely: a run of blows breaks through at last.
       if((n.hostile || n.battle>=0) && n.weapon && heroAnim && heroAnim->attack==1 && n.blockSwing!=heroSwing && !n.down() &&
          d<330.f+bodyReach(n.e.kind) && std::fabs(n.pos.y-hero.y)<150.f+bodyReach(n.e.kind) &&
-         (n.hostile ? (n.foe==-1 || d<260.f+bodyReach(n.e.kind)) : true)) {
+         (n.hostile ? (n.foe==-1 || int(&n-npcs.data())==blowTarget) : true)) {
+        // (only the one he goes for, or one fighting him: before, every orc near him dropped the friend it fought
+        // to hold its weapon against the hero, and turned on him - with many about they all stood blocking)
         const float ax = n.pos.x-hero.x, az = n.pos.z-hero.z;
         const float hf = (ax*fwdHero.x+az*fwdHero.z)/std::max(d,1.f);     // he faces it
         const float fx = std::sin(n.yaw), fz = std::cos(n.yaw);
@@ -3178,11 +3182,21 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           if(n.fight==9 && n.blocking==heroSwing) {
             ++n.parries; n.parryT = 0;
             n.fightT = 0;
+            heroAnim->hitStop = 0.09f;
+            n.knockX = fwdHero.x*90.f; n.knockZ = fwdHero.z*90.f; n.knockT = 0.14f;    // weapon on weapon: back a little
             sfx.push_back({"sfx_col_fight_wh_me_me_",n.pos});
             if(onLog) onLog("parade: " + n.e.name + " (" + std::to_string(n.parries) + " in a row)");
             }
           else {
           n.parries = 0;
+          // the blow is felt: the blade halts in the body a moment and the body gives way along the blow, an orc
+          // less than a man (about 20 or 30 cm); out of the one striking too, so the blade does not pass in it
+          {
+            heroAnim->hitStop = 0.07f;
+            const float near = std::clamp(1.f-(d-bodyReach(n.e.kind)-60.f)/120.f,0.f,1.f);   // close: more
+            const float k = (n.e.kind=="orc" ? 150.f : 210.f)*(1.f+0.6f*near);
+            n.knockX = fwdHero.x*k; n.knockZ = fwdHero.z*k; n.knockT = 0.16f;
+          }
           n.hp -= float(g3::rules::afterProtection(int(heroBlow+0.5f),g3::rules::npcProtection(n.levelMax),altBalance));
           sfx.push_back({"sfx_col_fight_wh_me_fl_",n.pos});
           if(n.hp<=0) {
@@ -3206,6 +3220,20 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         }
       n.fightT += dt;
       n.parryT += dt;
+      n.avoidT = std::max(0.f,n.avoidT-dt);
+      // pushed by a blow: along it while the push lasts, slowing; walls and steps stop it (shove)
+      if(n.knockT>0 && !n.down()) {
+        const float f = std::min(dt,n.knockT);
+        if(!shove(n,n.knockX*f,n.knockZ*f)) n.knockT = 0;
+        else {
+          float gy = 0;
+          if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && std::fabs(gy-n.pos.y)<120.f) n.pos.y = gy;
+          placeNpc(n);
+          }
+        n.knockT -= dt;
+        n.knockX *= 0.85f; n.knockZ *= 0.85f;
+        }
+      else n.knockT = 0;
       n.staggerCool = std::max(0.f,n.staggerCool-dt);
       // the one it fights: the enemies go for the hero or an ally, the allies for the enemies; the nearest
       auto alive = [&](int t) {
@@ -3223,7 +3251,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         float best = n.hostile ? 1400.f : 3500.f;
         int pick = -2;
         if(n.hostile && combatEnabled && std::fabs(n.pos.y-hero.y)<400.f && d<best) { best = d; pick = -1; }
-        if(pick==-1) best += 250.f*float(std::max(0,attackers[npcs.size()]-(n.foe==-1 ? 1 : 0)));
+        if(pick==-1) {
+          best += 250.f*float(std::max(0,attackers[npcs.size()]-(n.foe==-1 ? 1 : 0)));
+          if(n.foe==-1) best -= 200.f;                          // the one it fights: not dropped for a nearly as near
+          if(n.avoidFoe==-1 && n.avoidT>0) best += 900.f;       // could not get to him lately: another rather
+          }
         for(int k:nearFighters) {
           if(k==self || !alive(k)) continue;
           const auto& m = npcs[size_t(k)];
@@ -3235,7 +3267,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // crowded one than stands about
           const int others = attackers[size_t(k)]-(n.foe==k ? 1 : 0);
           if(others>=3 && n.hostile) continue;
-          const float score = e+250.f*float(others)+(others>=3 ? 1500.f : 0.f);
+          // the one it fights kept (else, two near alike, it turned from one to the other each moment and stood);
+          // one it could not get to lately (the backs of the others before it) only when there is no other
+          const float score = e+250.f*float(others)+(others>=3 ? 1500.f : 0.f)-(k==n.foe ? 200.f : 0.f)
+                              +(k==n.avoidFoe && n.avoidT>0 ? 900.f : 0.f);
           if(score<best*0.95f) { best = score; pick = k; }
           }
         if(pick==-2 && !n.hostile && raid) {
@@ -3369,7 +3404,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             // a friend of the hero picks the next one at once (the list of the living), an enemy waits a moment;
             // first a few steps round what stopped it
             startDetour(n,goal);
-            n.foe = -2; n.fight = 7; n.cool = n.hostile ? 0.25f+rnd()*0.35f : 0.15f; setMotion(mStand);
+            n.avoidFoe = n.foe; n.avoidT = 3.f;
+            n.foe = -2; n.fight = 7; n.cool = n.hostile ? 0.1f+rnd()*0.2f : 0.15f; setMotion(mStand);
             break;
             }
           if(td>150.f && !(ring && gd<35.f && td<220.f)) {
@@ -3429,12 +3465,14 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
                   const int pm = two && ms->parade2>=0 ? ms->parade2 : ms->parade>=0 ? ms->parade : (two ? ms->raise2 : ms->raise);
                   m.fight = 9; m.fightT = 0;
                   if(pm>=0) { m.ch->cur = pm; m.ch->t = 0; }
+                  if(td>1.f) { m.knockX = -tx/td*80.f; m.knockZ = -tz/td*80.f; m.knockT = 0.12f; }
                   sfx.push_back({"sfx_col_fight_wh_me_me_",m.pos});
                   }
                 }
               else {
               m.hp -= float(g3::rules::afterProtection(int(dmg+0.5f),g3::rules::npcProtection(std::max(m.level,m.levelMax)),altBalance));
               sfx.push_back({"sfx_col_fight_wh_me_fl_",m.pos});
+              if(td>1.f) { const float k = m.e.kind=="orc" ? 130.f : 180.f; m.knockX = -tx/td*k; m.knockZ = -tz/td*k; m.knockT = 0.15f; }
               if(m.hp<=0) {
                 m.hitReq = 2;
                 if(m.battle>=0) startBattle(m.battle);   // an orc of a town killed (by a friend too): the town rises

@@ -392,6 +392,7 @@ class World {
       uint32_t                              steps = 0;
       int                                   stepGait = 0;
       float                                 airTime = 0;
+      float                                 hitStop = 0;     // the blow met a body: it halts there a moment (s)
       int                                   takeBegin = -1, takeEnd = -1;     // the current way of taking
       int                                   bendBegin = -1, bendEnd = -1;     // down to the ground (whole body)
       int                                   reachBegin = -1, reachEnd = -1;   // the right hand reaches out
@@ -513,6 +514,10 @@ class World {
       float                                 strafeT = 0;        // stepping aside round the one it fights (s left)
       int                                   strafeDir = 0;      // -1 left, 1 right, 0 standing
       float                                 asideT = 0;         // blocked: stepping aside instead of pushing on
+      float                                 knockX = 0, knockZ = 0;  // pushed by a blow that struck it (cm/s)
+      float                                 knockT = 0;         // how long the push lasts yet (s)
+      int                                   avoidFoe = -2;      // one it could not get to lately
+      float                                 avoidT = 0;         // how long it rather takes another (s)
       Float3                                detourDir;
       int                                   detourSide = 0;
       size_t                                pathAt = 0;
