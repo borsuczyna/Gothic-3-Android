@@ -897,6 +897,7 @@ class World {
     // chests opened: what is left in them (made from their treasure sets and stacks when first opened)
     std::unordered_map<uint64_t,std::vector<std::pair<std::string,int>>> chestLoot;
     int                               chestLogged = 0;
+    int                               actorObjLogged = 0;
     void                              loadItems();
     float                             loadRadius = 20000.f;
     float                             vegScale   = 1.f;

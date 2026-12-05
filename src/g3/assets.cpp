@@ -319,6 +319,17 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
         }
       if(pr.name=="StaticLightingType")
         visual = true;
+      // animated things (eCVisualAnimation_PS, ResourceFilePath bCAnimationResourceString = *.fxa): chests with their
+      // lids, wells, levers - drawn in the pose of their file (.xact of the same name); not the bodies and heads of
+      // characters and creatures (G3_*_Body_*, *_Head_*, skeletons: built as people)
+      if(pr.name=="ResourceFilePath" && pr.type=="bCAnimationResourceString" && pr.u16(id) && id<S.size()) {
+        const std::string l = lower(S[id]);
+        if(l.ends_with(".fxa") && l.find("_body_")==std::string::npos && l.find("_head_")==std::string::npos &&
+           l.find("skeleton")==std::string::npos && l.find("hero")==std::string::npos) {
+          mesh   = S[id].substr(0,S[id].size()-4) + ".xact";
+          visual = true;
+          }
+        }
       }
     if(visual && !mesh.empty())
       meshes.emplace_back(at,mesh);

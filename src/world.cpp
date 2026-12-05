@@ -5620,7 +5620,38 @@ const World::GpuMesh* World::mesh(const std::string& name) {
     loadProblem("mesh " + key + (key.ends_with(".xlmsh") ? ": none of its levels found" : ": no file") + " (not drawn)");
     } else {
     try {
-      g3::Mesh m = g3::loadMesh(data);
+      g3::Mesh m;
+      if(key.ends_with(".xact")) {
+        // an animated thing of the world (a chest, a well): its meshes in the pose of the file, as a static mesh; the
+        // material by the names the hero's parts are found by (<material>.xshmat, <texture>_a / _b / .xshmat)
+        for(auto& am:g3::loadActor(data)) {
+          g3::SubMesh sm;
+          sm.vertices = am.vertices;
+          sm.indices  = am.indices;
+          sm.material = g3::lowerName(am.material) + ".xshmat";
+          for(std::string mn:{g3::lowerName(am.material)+".xshmat",g3::lowerName(am.texture)+"_a.xshmat",
+                              g3::lowerName(am.texture)+"_b.xshmat",g3::lowerName(am.texture)+".xshmat"})
+            if(vfs.exists(mn)) { sm.material = mn; break; }
+          for(auto& v:sm.vertices)
+            for(int k=0; k<3; ++k) {
+              if(m.subMeshes.empty() && &v==&sm.vertices.front()) { m.bboxMin[k] = m.bboxMax[k] = v.pos[k]; }
+              m.bboxMin[k] = std::min(m.bboxMin[k],v.pos[k]);
+              m.bboxMax[k] = std::max(m.bboxMax[k],v.pos[k]);
+              }
+          if(!sm.indices.empty())
+            m.subMeshes.push_back(std::move(sm));
+          }
+        m.declared = uint32_t(m.subMeshes.size());
+        if(onLog && actorObjLogged<12) {
+          ++actorObjLogged;
+          onLog("animated object " + key + ": " + std::to_string(m.subMeshes.size()) + " meshes" +
+                (m.subMeshes.empty() ? std::string() : ", material " + m.subMeshes[0].material));
+          }
+        if(m.subMeshes.empty())
+          throw std::runtime_error("no meshes in the actor");
+        }
+      else
+        m = g3::loadMesh(data);
       if(m.fileBoxOff>100.f && onLog && boxLogged<20) {
         ++boxLogged;
         onLog("mesh " + key + ": its vertices reach " + std::to_string(int(m.fileBoxOff)) + " cm out of the box in the file (box from the vertices)");
