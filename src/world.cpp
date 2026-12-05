@@ -2813,6 +2813,8 @@ void World::separateNpcs(const Float3& hero) {
     if(dx*dx+dz*dz<2500.f*2500.f) near.push_back(&n);
     }
   auto radius = [&](const Npc& n) { return personRadius(n); };
+  // bodies part at most about as fast as one walks (an orc a metre in the hero was put out of him at once: it jumped)
+  const float maxPush = std::max(4.f,260.f*std::max(frameDt,0.016f));
   auto still = [&](const Npc& n) { return n.e.kind.empty() && n.walk==2 && n.action>0; };   // sitting, sleeping
   for(size_t a=0; a<near.size(); ++a) {
     Npc& p = *near[a];
@@ -2828,8 +2830,10 @@ void World::separateNpcs(const Float3& hero) {
       const bool ps = still(p), qs = still(q);
       if(ps && qs) continue;
       const float wp = ps ? 0.f : (qs ? 1.f : 0.5f), wq = 1.f-wp;
-      if(wp>0 && shove(p,-dx/d*push*wp,-dz/d*push*wp)) placeNpc(p);
-      if(wq>0 && shove(q, dx/d*push*wq, dz/d*push*wq)) placeNpc(q);
+      // a little a frame (no jump of the whole overlap at once)
+      const float pmax = std::min(push,maxPush);
+      if(wp>0 && shove(p,-dx/d*pmax*wp,-dz/d*pmax*wp)) placeNpc(p);
+      if(wq>0 && shove(q, dx/d*pmax*wq, dz/d*pmax*wq)) placeNpc(q);
       }
     // the hero: pushed off him
     if(!still(p) && std::fabs(p.pos.y-hero.y)<170.f) {
@@ -2842,7 +2846,8 @@ void World::separateNpcs(const Float3& hero) {
           onLog("bodies: " + (p.title.empty() ? p.e.name : p.title) + " pushed off the hero, " +
                 std::to_string(int(d)) + " cm apart of " + std::to_string(int(r)));
           }
-        if(shove(p,dx/d*(r-d),dz/d*(r-d))) placeNpc(p);
+        const float pmax = std::min(r-d,maxPush);
+        if(shove(p,dx/d*pmax,dz/d*pmax)) placeNpc(p);
         }
       }
     }

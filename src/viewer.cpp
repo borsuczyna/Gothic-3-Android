@@ -356,7 +356,7 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     // round it (before, the slide forgot the body and he walked through the orcs)
     std::string bodyWho;
     auto body = [&](const Float3& dir, Float3& away) {
-      return world->bodyInWay(heroPos,heroPos+dir*(step+5.f),kRadius*0.8f,away,bodyWho);
+      return world->bodyInWay(heroPos,heroPos+dir*(step+5.f),40.f,away,bodyWho);   // as far as the bodies are pushed off him
       };
     Float3 wn;
     bool   blocked = wall(n,wn);
@@ -449,7 +449,11 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
         wall = true;
     float g = 0;
     const Float3 next = heroPos+fwd*step;
-    if(!wall && world->groundHeight(next.x,next.z,next.y+kStepHeight,g))
+    // nor into the one he strikes: the step of a blow ends at its body (the orc was pushed a metre off him at once)
+    Float3 away;
+    std::string who;
+    const bool body = world->bodyInWay(heroPos,next+fwd*5.f,40.f,away,who);
+    if(!wall && !body && world->groundHeight(next.x,next.z,next.y+kStepHeight,g))
       heroPos = next;
     }
   // how fast he really went (walls stop him): the motions follow it
@@ -2711,10 +2715,17 @@ void Viewer::paintHud(Painter& p) {
     p.drawText(int(bp.x-textW(fontSmall,g)*0.5f),int(bp.y+bp.z+H*0.04f),g);
     }
   if(!toast.empty() && Application::tickCount()<toastUntil) {
+    // the messages of the game as the line of the experience: gold with a dark shadow, fading out at the end
+    // (under the experience while that one shows)
+    const float left = float(toastUntil-Application::tickCount())/1000.f;
+    const float a = std::clamp(left/0.6f,0.f,1.f);
     const float tw = textW(fontSmall,toast);
+    const float y = H*(xpPopup.empty() ? 0.60f : 0.65f);
     p.setFont(fontSmall);
-    p.setBrush(Brush(goldC));
-    p.drawText(int(W*0.5f-tw*0.5f),int(H*0.62f),toast);
+    p.setBrush(Brush(Color(0,0,0,0.7f*a)));
+    p.drawText(int(W*0.5f-tw*0.5f)+1,int(y)+1,toast);
+    p.setBrush(Brush(Color(1.f,0.82f,0.28f,a)));
+    p.drawText(int(W*0.5f-tw*0.5f),int(y),toast);
     }
   }
 
