@@ -574,7 +574,8 @@ void World::loadHeroMotions() {
     // is played so fast that it lasts as long; which recorded blow is which of ours (fwd, left, right) is the
     // order of the combo - a guess. Before, all of them were played at 0.8 of their keys.
     {
-      const float want[3] = {0.63f,0.53f,0.80f};
+      // (the player found them a little too fast on the phone: 15% longer than measured)
+      const float want[3] = {0.63f*1.15f,0.53f*1.15f,0.80f*1.15f};
       std::string line = "hero blows played at:";
       for(int k=0; k<3; ++k) {
         const int r = a.atkRaise[k]>=0 ? a.atkRaise[k] : a.atkRaise[0];
@@ -4423,6 +4424,17 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // the blade bites: on the PC recording it stays at the body two frames running (~0.05 s) while the
           // swing otherwise goes a long way each frame - the barest halt (the 0.14 s of before looked stuck)
           heroAnim->hitStop = 0.05f;
+          // TEST (asked for by the player, not from the game): the blade met the body - the orc is pushed 50 cm
+          // along the blow at once, to see whether the blow then reads as landing. Walls stop it.
+          if(bladeMeets(n)) {
+            const Float3 was = n.pos;
+            if(shove(n,fwdHero.x*50.f,fwdHero.z*50.f)) {
+              float gy = 0;
+              if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && std::fabs(gy-n.pos.y)<120.f) n.pos.y = gy;
+              placeNpc(n);
+              }
+            if(onLog) onLog("test push of " + n.e.name + ": " + std::to_string(int(std::hypot(n.pos.x-was.x,n.pos.z-was.z))) + " cm (of 50)");
+            }
           // the blow is felt by the body giving way along it (reeling back, below); the blade does not halt in it:
           // it halted 0.14 s at 8% speed and looked stuck on something - in the game on the PC the blow goes
           // through and the orc jumps back a little
