@@ -1335,7 +1335,7 @@ namespace {
 enum MenuAction {
   ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack, ActSaveMenu, ActLoadMenu,
   ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos, ActWait, ActAltBalance,
-  ActDistance, ActRelief, ActTextures,
+  ActDistance, ActRelief, ActTextures, ActHints,
   ActOptGroup = 100      // + the group (5 of them): before, the next action after it was taken for a group
   };
 }
@@ -1352,7 +1352,11 @@ void Viewer::backKey() {
 
 void Viewer::showHint(const char* key) {
   // the window of a hint (the world goes on behind it)
-  if(world==nullptr || settings.hints==0) return;
+  if(world==nullptr) return;
+  if(settings.hints==0) {
+    if(world->onLog) world->onLog(std::string("hint ") + key + ": hints off (options: Wskazówki)");
+    return;
+    }
   hintText   = world->gameText(key);
   hintNoMore = false;
   if(!hintText.empty() && screen==Screen::Game) screen = Screen::Hint;
@@ -1573,6 +1577,7 @@ void Viewer::menuAction(int a) {
       }
     case ActVideos:   settings.videos  = 1-settings.videos; saveSettings(); break;
     case ActAltBalance: settings.altBalance = 1-settings.altBalance; saveSettings(); break;
+    case ActHints:    settings.hints   = 1-settings.hints; saveSettings(); break;
     case ActTest:     settings.test    = 1-settings.test; saveSettings(); if(settings.test && started) testKit(); break;
     }
   }
@@ -4090,6 +4095,7 @@ void Viewer::paintMenu(Painter& p) {
             break;
           case 5:
             item(std::string("Doba: ")+day[settings.day],y,ActDay); y += dy;
+            item(std::string("Wskazówki: ")+(settings.hints ? "włączone" : "wyłączone"),y,ActHints); y += dy;
             item(std::string("Alternatywny balans: ")+(settings.altBalance ? "włączony" : "wyłączony"),y,ActAltBalance); y += dy;
             item(std::string("Tryb testowy: ")+(settings.test ? "włączony" : "wyłączony"),y,ActTest); y += dy;
             break;
@@ -4458,7 +4464,7 @@ void Viewer::startNewGame() {
   placed = false; fallSpeed = 0; walk = true; hour = 9.f;
   started = true;
   stats = Stats{};
-  hintPending = settings.hints!=0;     // TUT_Start once the loading screen is over (as on the PC: first the window)
+  hintPending = true;     // TUT_Start once the loading screen is over (as on the PC: first the window)
   hintFight   = false;
   startLoading(Vec3(startPos.x,startPos.y,startPos.z),Screen::Game);
   }

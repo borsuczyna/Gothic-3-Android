@@ -566,21 +566,7 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
       if(e.body.empty() || e.head.empty())
         e.head.clear(), e.headAnim.clear(), e.body.clear(), e.motion.clear();
       }
-    // otherwise (records not followed by the slots): the first strings of that shape in its range
-    for(size_t q=s0; q+2<=s1 && (e.body.empty() || e.head.empty()); ++q) {
-      uint16_t x = 0;
-      std::memcpy(&x,d.data()+q,2);
-      if(x<3 || x>=S.size())
-        continue;
-      const std::string& t = S[x];
-      if(e.body.empty() && begins(t,"G3_Hero_Body_") && ends(t,".fxa"))
-        e.body = t;
-      else if(e.head.empty() && begins(t,"G3_Head_") && ends(t,".fxa") && t.find("Animated")==std::string::npos)
-        e.head = t;
-      else if(e.motion.empty() && ends(t,".xmot"))
-        e.motion = t;
-      }
-    if(e.body.empty() || e.head.empty()) {
+    auto creature = [&]() -> bool {
       // a creature: G3_Orc_Body_Warrior.fxa (with G3_Orc_Head_Head01.fxa), G3_Wolf_Body_01.fxa, G3_Lurker_Body_01.fxa
       // A character only (gCNPC_PS), its files after its animation block (eCVisualAnimation_PS): the indices of strings
       // are looked for in raw bytes, and the items of the world (chests, cups) gave false bodies otherwise
@@ -614,14 +600,34 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
           }
         }
       if(c.body.empty())
-        continue;
+        return false;
       c.inventory = e.inventory;
       std::transform(c.kind.begin(),c.kind.end(),c.kind.begin(),[](unsigned char ch){ return char(std::tolower(ch)); });
       if(c.head.empty()) c.headAnim.clear();
       std::memcpy(c.m,m.data(),64);
       out.push_back(std::move(c));
+      return true;
+      };
+    // not a person by its slots: a creature by the files after its animation block (before the loose search below:
+    // its raw bytes matched strings of people by chance - deer and lurkers came out as women with Lee's head)
+    if(e.body.empty() && creature())
       continue;
+    // otherwise (records not followed by the slots): the first strings of that shape in its range
+    for(size_t q=s0; q+2<=s1 && (e.body.empty() || e.head.empty()); ++q) {
+      uint16_t x = 0;
+      std::memcpy(&x,d.data()+q,2);
+      if(x<3 || x>=S.size())
+        continue;
+      const std::string& t = S[x];
+      if(e.body.empty() && begins(t,"G3_Hero_Body_") && ends(t,".fxa"))
+        e.body = t;
+      else if(e.head.empty() && begins(t,"G3_Head_") && ends(t,".fxa") && t.find("Animated")==std::string::npos)
+        e.head = t;
+      else if(e.motion.empty() && ends(t,".xmot"))
+        e.motion = t;
       }
+    if(e.body.empty() || e.head.empty())
+      continue;      // neither a person nor a creature
     if(e.body=="G3_Hero_Body_Player.fxa") {
       // the hero himself, kept among the entities of the world: given out only for where he stands (PC_Hero, the
       // beginning of the game), the caller does not make a person of him

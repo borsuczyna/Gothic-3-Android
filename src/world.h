@@ -428,6 +428,7 @@ class World {
 
     const GpuMesh*            mesh(const std::string& name);
     const Tempest::Texture2d* texture(const std::string& name);
+    const Tempest::Texture2d* textureIfAny(const std::string& name);   // white when no such file, not logged
     std::unique_ptr<GpuMesh>  makeTree(const std::string& sptName);
     // leaf atlas of SpeedTree: the texture and the rectangles (uv) of its leaf clusters
     struct LeafAtlas { const Tempest::Texture2d* tex = nullptr; std::vector<std::array<float,4>> clusters; };

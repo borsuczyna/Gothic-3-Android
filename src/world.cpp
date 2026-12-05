@@ -310,7 +310,7 @@ std::unique_ptr<World::GpuMesh> World::makeHero(const std::string& bodyFile, int
           }
         for(auto i:m.indices)
           ibo.push_back(base+i);
-        part.tex = texture(m.texture);
+        part.tex = textureIfAny(m.texture);   // (a first guess: its other names below)
         if(!isHead && materialSwitch>0) {
           // the texture variant of the armour (MaterialSwitch): ..._S1 -> ..._S<1+switch>
           auto t = m.texture;
@@ -1869,7 +1869,7 @@ bool World::heroWeaponInstance(Instance& out) const {
 const Tempest::Texture2d* World::actorTexture(const g3::ActorMesh& m, const std::vector<g3::ActorMesh>& all,
                                               float& cutoff, std::string& log) {
   cutoff = 0;
-  const Tempest::Texture2d* tex = texture(m.texture);
+  const Tempest::Texture2d* tex = textureIfAny(m.texture);   // a first guess: its material and its prefix below
   if(!m.material.empty()) {
     bool eyes = false;
     for(auto& o:all)
@@ -5196,6 +5196,14 @@ std::unique_ptr<World::GpuMesh> World::makeTree(const std::string& spt) {
   return gm;
   }
 
+const Texture2d* World::textureIfAny(const std::string& name) {
+  // the name a model gives is often not the file (the picture is named by its material): tried without
+  // counting it as missing
+  if(name.empty() || !vfs.exists(g3::lowerName(name)+".ximg"))
+    return &white;
+  return texture(name);
+  }
+
 const Texture2d* World::texture(const std::string& name) {
   if(name.empty())
     return &white;
@@ -5461,6 +5469,8 @@ int World::cellCentre(float v) {
   }
 
 void World::addObject(Cell& cell, const std::string& name, const float* m, float maxDist) {
+  if(name.empty())
+    return;           // an entity with only a light or an effect
   const GpuMesh* gm = mesh(name);
   if(gm==nullptr)
     return;
