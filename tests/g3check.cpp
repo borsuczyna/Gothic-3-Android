@@ -72,8 +72,8 @@ int main(int argc, char** argv) {
         const std::string who = i+1<argc ? argv[i+1] : "";
         for(auto& in:all) {
           if(in.owner!=who) continue;
-          std::printf("  %s type %u cond %u quest %s parent %s permanent %d\n",in.name.c_str(),in.type,in.cond,
-                      in.quest.c_str(),in.parent.c_str(),int(in.permanent));
+          std::printf("  %s type %u cond %u quest %s parent %s permanent %d near [%s] second [%s] folder [%s] knows %zu not %zu\n",in.name.c_str(),in.type,in.cond,
+                      in.quest.c_str(),in.parent.c_str(),int(in.permanent),in.nearEntity.c_str(),in.secondNpc.c_str(),in.folder.c_str(),in.knows.size(),in.knowsNot.size());
           for(auto& l:in.lines)
             std::printf("    %s %s %s %s %s %s\n",l.command.c_str(),l.entity1.c_str(),l.entity2.c_str(),l.id1.c_str(),
                         l.id2.c_str(),l.text.c_str());

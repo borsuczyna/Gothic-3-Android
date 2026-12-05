@@ -157,6 +157,8 @@ class Viewer final : public Tempest::Window {
     void                     talkNext();                 // the next line of the info, its commands; then the choices
     void                     talkChoices();
     void                     talkEnd();
+    void                     storyUpdate();      // Ardea after the battle: the friends come to speak; leading
+    uint64_t                 storyAt = 0;
     void                     talkUpdate(float dt);
     void                     questChanged(const std::string& quest, int state);   // toast, experience, the log
     std::string              questTitle(const std::string& quest) const;

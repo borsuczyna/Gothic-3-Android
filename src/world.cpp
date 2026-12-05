@@ -1499,6 +1499,14 @@ void World::loadNpcs() {
       n.title = strings.get("FO_"+e.name);
       n.sector = sector;
       n.home   = n.pos;
+      n.start  = n.pos;
+      {
+        const auto a = sector.find("_01_"), b = sector.find("_npc");
+        if(a!=std::string::npos && b!=std::string::npos && b>a+4) {
+          auto& cc = cityCentres[sector.substr(a+4,b-a-4)];
+          cc.first = cc.first+n.pos; ++cc.second;
+          }
+      }
       n.homeYaw = n.yaw;
       n.off   = !on;
       if(!e.kind.empty()) { ++creatures; ++kinds[e.kind]; }
@@ -2012,6 +2020,18 @@ void World::resolvePlaces(const std::string& city) {
           " found, " + std::to_string(placed) + " given to " + std::to_string(who.size()) + " people");
   }
 
+std::string World::cityAt(const Float3& p) const {
+  std::string best;
+  float bd = 6000.f*6000.f;
+  for(auto& [c,v]:cityCentres) {
+    if(v.second<=0) continue;
+    const Float3 m = v.first*(1.f/float(v.second));
+    const float dx = m.x-p.x, dz = m.z-p.z, d = dx*dx+dz*dz;
+    if(d<bd) { bd = d; best = c; }
+    }
+  return best;
+  }
+
 int World::navRoomOf(const Float3& p) const {
   int best = -1;
   for(size_t i=0; i<navRooms.size(); ++i) {
@@ -2125,6 +2145,127 @@ void World::planDay(Npc& n, float dt, bool near) {
     }
   }
 
+// The story: going with the hero (1), coming to him to speak (2), leading him somewhere (3, waiting when he stays
+// behind). Walking near, running farther; straight over the ground (no navigation outside the towns).
+void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
+  const float hx = hero.x-n.pos.x, hz = hero.z-n.pos.z, dh = std::sqrt(hx*hx+hz*hz);
+  auto ground = [&]() {
+    float gy = 0;
+    if(groundHeight(n.pos.x,n.pos.z,n.pos.y+250.f,gy) && std::fabs(gy-n.pos.y)<300.f) n.pos.y = gy;
+    else if(groundHeight(n.pos.x,n.pos.z,hero.y+250.f,gy)) n.pos.y = gy;
+    };
+  auto stand = [&]() {
+    n.walk = 2; n.action = 0;
+    if(dh>1.f) {
+      const float y = std::atan2(hx,hz);
+      if(std::fabs(std::remainder(y-n.yaw,6.2831853f))>0.15f) { n.yawTarget = y; n.turning = true; }
+      }
+    placeNpc(n);
+    };
+  auto go = [&](float gx, float gz, float dist) {
+    const bool run = dist>600.f && personFight.run>=0;
+    n.walk = run ? 3 : 1;
+    const float step = std::min((run ? 400.f : 150.f)*dt,dist);
+    n.pos.x += gx/dist*step;
+    n.pos.z += gz/dist*step;
+    ground();
+    n.yawTarget = std::atan2(gx,gz);
+    n.turning   = true;
+    placeNpc(n);
+    };
+  n.phase = -1;                     // the plan of the day again afterwards
+  if(n.follow==3) {
+    const float gx = n.guideTo.x-n.pos.x, gz = n.guideTo.z-n.pos.z, dg = std::sqrt(gx*gx+gz*gz);
+    if(dg<1200.f)       { n.arrived = true; stand(); return; }
+    if(!near)           return;     // far from the hero: it waits for him
+    if(dh>1500.f)       { stand(); return; }
+    go(gx,gz,dg);
+    return;
+    }
+  const float stop = n.follow==2 ? 170.f : 320.f;
+  if(!near || dh>4000.f) {
+    // left far behind (a teleport, a long run): beside the hero again
+    if(dh>1.f) { n.pos.x = hero.x-hx/dh*300.f; n.pos.z = hero.z-hz/dh*300.f; }
+    n.pos.y = hero.y;
+    ground();
+    stand();
+    return;
+    }
+  if(dh>stop+(n.walk==2 ? 120.f : 0.f)) go(hx,hz,dh);
+  else                                  stand();
+  }
+
+bool World::ardeaFreed() {
+  if(freed)
+    return true;
+  int all = 0, dead = 0;
+  for(auto& n:npcs) {
+    const std::string nm = g3::lowerName(n.e.name);
+    if(!n.off && (nm.rfind("orc_gamestartraider",0)==0 || nm.rfind("ardea_orkboss",0)==0)) {
+      ++all;
+      if(n.fight>=5) ++dead;
+      }
+    }
+  freed = all>0 && dead==all;
+  return freed;
+  }
+
+int World::npcByEntity(const std::string& name) const {
+  const std::string k = g3::lowerName(name);
+  for(size_t i=0; i<npcs.size(); ++i)
+    if(g3::lowerName(npcs[i].e.name)==k)
+      return int(i);
+  return -1;
+  }
+
+bool World::cityCentre(const std::string& city, Float3& out) const {
+  auto it = cityCentres.find(g3::lowerName(city));
+  if(it==cityCentres.end() || it->second.second<=0)
+    return false;
+  out = it->second.first*(1.f/float(it->second.second));
+  return true;
+  }
+
+void World::setFollow(size_t i, int mode, const Float3& to) {
+  if(i>=npcs.size())
+    return;
+  auto& n = npcs[i];
+  n.follow  = mode;
+  n.guideTo = to;
+  if(mode!=3) n.arrived = false;
+  if(mode==1) n.ally = true;        // with the hero: fights at his side
+  if(mode==0) { n.phase = -1; n.walk = 0; }
+  }
+
+void World::stayHere(size_t i) {
+  if(i>=npcs.size())
+    return;
+  auto& n = npcs[i];
+  n.follow = 0;
+  n.home = n.pos; n.homeYaw = n.yaw;
+  for(auto& p:n.place) p.ok = false;
+  n.placesLooked = true;
+  n.phase = -1;
+  n.stayed = true;
+  }
+
+void World::stayAt(size_t i, const Float3& p) {
+  if(i>=npcs.size())
+    return;
+  npcs[i].pos = p;
+  stayHere(i);
+  placeNpc(npcs[i]);
+  }
+
+std::vector<std::pair<size_t,int>> World::storyNpcs() const {
+  std::vector<std::pair<size_t,int>> out;
+  for(size_t i=0; i<npcs.size(); ++i) {
+    if(npcs[i].follow==1) out.push_back({i,1});
+    else if(npcs[i].stayed) out.push_back({i,-1});
+    }
+  return out;
+  }
+
 void World::placeNpc(Npc& n) {
   const float c = std::cos(n.yaw)*n.scale, s = std::sin(n.yaw)*n.scale;
   Mat4 m;   // rotation about y (row vectors): +z turns to (sin, 0, cos), as the hero
@@ -2217,8 +2358,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       else n.yaw += diff>0 ? step : -step;
       placeNpc(n);
       }
-    if(n.e.kind.empty() && n.fight==0 && int(&n-npcs.data())!=talkNpc && dt>0)
-      planDay(n,dt,n.ch && d<=3500.f);
+    if(n.e.kind.empty() && n.fight==0 && int(&n-npcs.data())!=talkNpc && dt>0) {
+      if(n.follow!=0) followHero(n,hero,dt,n.ch && d<=3500.f);
+      else            planDay(n,dt,n.ch && d<=3500.f);
+      }
     if(!n.ch || d>3500.f)
       continue;            // far: the last pose stays
     auto& c = *n.ch;
@@ -2392,9 +2535,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       // the motions of fighting: looped while running or dead, held at their end otherwise
       if(n.fight==1 || n.fight==6 || n.fight==7) c.t = std::fmod(c.t,std::max(dur,0.05f));
       }
-    else if(c.person && (n.walk==1 || (n.walk==2 && n.action>0))) {
-      // walking to its place, or sitting or sleeping there: looped
-      const int m = n.walk==1 ? (npcWalk>=0 ? npcWalk : 0) : n.action;
+    else if(c.person && (n.walk==1 || n.walk==3 || (n.walk==2 && n.action>0))) {
+      // walking to its place (running after the hero), or sitting or sleeping there: looped
+      const int m = n.walk==3 && personFight.run>=0 ? personFight.run : n.walk!=2 ? (npcWalk>=0 ? npcWalk : 0) : n.action;
       if(c.cur!=m) { c.cur = m; c.t = 0; }
       c.t = std::fmod(c.t,std::max(motions[size_t(m)]->duration,0.05f));
       }

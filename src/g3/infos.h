@@ -29,6 +29,9 @@ struct Info {
   bool        clearChildren = false;
   bool        suppressLog = false;    // its lines stay out of the log of the quest
   std::vector<std::string> knows, knowsNot;          // game events / dialogues the player must (not) know
+  std::string nearEntity;   // ConditionOwnerNearEntity: the owner must be near it (a place of the story)
+  std::string secondNpc;    // CondSecondaryNPC: another person who must be there
+  std::string folder;       // Folder: where it belongs (Myrtana/Ardea_City/)
   std::vector<std::string> items;                    // items the player must have
   std::vector<uint32_t>    itemAmounts;
   std::vector<InfoLine>    lines;

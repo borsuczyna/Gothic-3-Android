@@ -1,3 +1,5 @@
+#include <sstream>
+#include <tuple>
 #include "viewer.h"
 
 #include <Tempest/Application>
@@ -571,6 +573,7 @@ void Viewer::render() {
       world->hourNow = hour;
       world->talkNpc = screen==Screen::Dialog ? int(talk.npc) : -1;
       world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog) ? dt : 0.f,frame);
+      if(walk) storyUpdate();
       if(float hurt = world->takeHeroDamage(); hurt>0.f && downMode==0) {
         if(settings.test) hurt *= 0.25f;       // the paladin armour of the test mode
         stats.hp = std::max(0.f,stats.hp-hurt);
@@ -2013,6 +2016,11 @@ bool Viewer::saveGame(int i) {
         for(auto i:world->deadNpcs())
           out << (world->npcLooted(i) ? "looted=" : "dead=") << i << "\n";
       if(world!=nullptr)
+        for(auto& [i,m]:world->storyNpcs()) {
+          const Float3 p = world->npcPos(i);
+          out << "story=" << m << " " << p.x << " " << p.y << " " << p.z << " " << world->npcEntity(i) << "\n";
+          }
+      if(world!=nullptr)
         for(auto& [sec,on]:world->sectorChanges())
           out << "sector=" << (on ? 1 : 0) << " " << sec << "\n";
       out << "stats=" << stats.hp << " " << stats.hpMax << " " << stats.mana << " " << stats.manaMax << " "
@@ -2110,6 +2118,7 @@ bool Viewer::loadGame(int i) {
   std::unordered_set<uint64_t> taken;
   std::vector<std::pair<std::string,bool>> secs;   // sectors switched by the story
   std::vector<size_t> dead, looted;                 // the fallen, the searched
+  std::vector<std::tuple<int,Float3,std::string>> story;   // going with the hero, staying elsewhere
   std::string wpn;
   Stats st;
   while(std::getline(in,line)) {
@@ -2143,6 +2152,11 @@ bool Viewer::loadGame(int i) {
     if(k=="dead") dead.push_back(size_t(std::strtoull(v.c_str(),nullptr,10)));
     if(k=="looted") { dead.push_back(size_t(std::strtoull(v.c_str(),nullptr,10))); looted.push_back(dead.back()); }
     if(k=="sector" && v.size()>2) secs.emplace_back(v.substr(2),v[0]=='1');
+    if(k=="story") {
+      std::istringstream ss(v);
+      int m = 0; Float3 p; std::string e;
+      if(ss >> m >> p.x >> p.y >> p.z >> e) story.push_back({m,p,e});
+      }
     if(k=="taken")  taken.insert(std::strtoull(v.c_str(),nullptr,10));
     if(k=="end")    complete = true;
     if(k=="weapon") wpn = v;
@@ -2174,6 +2188,12 @@ bool Viewer::loadGame(int i) {
     world->setNpcDead(i);
   for(auto i:looted)
     world->setNpcLooted(i);
+  for(auto& [m,p,e]:story)
+    if(int i = world->npcByEntity(e); i>=0) {
+      if(m==1) { world->stayAt(size_t(i),p); world->setFollow(size_t(i),1); }
+      else       world->stayAt(size_t(i),p);
+      }
+  storyAt = 0;
   world->heroRevive();
   downMode = 0;
   toastUntil = 0;
@@ -2619,6 +2639,10 @@ void Viewer::questChanged(const std::string& quest, int state) {
     toast = text("GO_QuestRunning","Nowe zadanie") + ": " + questTitle(quest);
     }
   else if(state==Dialogs::Success) {
+    // a guide stops leading
+    if(d!=nullptr && d->type==7)
+      for(auto& e:d->delivery)
+        if(int i = world->npcByEntity(e); i>=0 && world->followMode(size_t(i))==3) world->setFollow(size_t(i),0);
     toast = text("GO_QuestSuccess","Zadanie wypełnione") + ": " + questTitle(quest);
     if(d!=nullptr && d->xp>0) {
       giveXp(d->xp);
@@ -2632,6 +2656,74 @@ void Viewer::questChanged(const std::string& quest, int state) {
     world->onLog("quest " + quest + ": " + std::to_string(state));
   }
 
+// The beginning of the story in Ardea: when all the orcs of the raid are dead, the four friends come one after
+// another to the hero and speak (their infos that they begin themselves: Gorn, Diego, Milten, Lester). A quest of
+// leading (type 7: Gorn_ShowReddock) sends its person ahead to the place (FP_Reddock: the middle of Reddock); once
+// there it comes to him again to finish it.
+void Viewer::storyUpdate() {
+  if(world==nullptr || screen!=Screen::Game || downMode!=0 || stats.hp<=0.f)
+    return;
+  const auto& D = world->dialogs();
+  auto items = [this](const std::string& n) { return itemCount(n); };
+  // leading: the guides of the running quests
+  for(auto& [q,st]:talkState.quests) {
+    if(st!=Dialogs::Running) continue;
+    const auto* d = D.quest(q);
+    if(d==nullptr || d->type!=7 || d->delivery.empty()) continue;
+    const int i = world->npcByEntity(d->delivery[0]);
+    if(i<0 || !world->npcAlive(size_t(i))) continue;
+    const std::string arrived = "G3A_Arrived_" + q;
+    if(talkState.known.count(arrived)) continue;
+    if(world->guideArrived(size_t(i))) {
+      talkState.known.insert(arrived);
+      world->setFollow(size_t(i),2);
+      continue;
+      }
+    if(world->followMode(size_t(i))!=3) {
+      std::string city = g3::lowerName(d->destination);
+      if(city.rfind("fp_",0)==0) city = city.substr(3);
+      Float3 to;
+      if(world->cityCentre(city,to))
+        world->setFollow(size_t(i),3,to);
+      else if(world->onLog)
+        world->onLog("story: no place for " + d->destination);
+      }
+    }
+  const uint64_t now = Application::tickCount();
+  if(!talkState.known.count("G3A_ArdeaFreed")) {
+    if(!world->ardeaFreed())
+      return;
+    talkState.known.insert("G3A_ArdeaFreed");
+    toast = text("G3A_ArdeaFreed","Ardea jest wolna!");
+    toastUntil = now+3500;
+    storyAt = now+4000;
+    if(world->onLog) world->onLog("story: Ardea freed");
+    }
+  if(now<storyAt)
+    return;
+  // the friends: one at a time comes to speak
+  for(const char* who : {"Gorn","Diego","Milten","Lester"}) {
+    const int i = world->npcByEntity(who);
+    if(i<0 || !world->npcAlive(size_t(i))) continue;
+    const int mode = world->followMode(size_t(i));
+    if(mode==3) continue;
+    talkState.place = world->cityAt(world->npcPos(size_t(i)));
+    const bool has = D.important(who,talkState,items)!=nullptr;
+    if(!has) {
+      if(mode==2) world->setFollow(size_t(i),0);
+      continue;
+      }
+    if(mode==0) world->setFollow(size_t(i),2);
+    const Float3 p = world->npcPos(size_t(i));
+    const float dx = p.x-heroPos.x, dz = p.z-heroPos.z;
+    if(dx*dx+dz*dz<280.f*280.f) {
+      storyAt = now+1500;           // a moment before the next one
+      talkBegin(size_t(i),world->npcTitle(size_t(i)));
+      }
+    return;
+    }
+  }
+
 void Viewer::talkBegin(size_t npc, const std::string& title) {
   if(world==nullptr)
     return;
@@ -2641,6 +2733,7 @@ void Viewer::talkBegin(size_t npc, const std::string& title) {
   talk.title = title;
   auto items = [this](const std::string& n) { return itemCount(n); };
   const auto& D = world->dialogs();
+  talkState.place = world->cityAt(world->npcPos(npc));
   const g3::Info* first = D.important(talk.owner,talkState,items);
   if(first==nullptr && D.choices(talk.owner,talkState,items).empty()) {
     toast = title + ": nie ma nic do powiedzenia";
@@ -2787,6 +2880,14 @@ void Viewer::talkNext() {
       talkState.quests[l.id1] = Dialogs::Closed;
       questChanged(l.id1,Dialogs::Closed);
       }
+    else if(c=="joinplayer" && !lowerEq(l.id1,"false")) {
+      // goes with the hero from now on
+      world->setFollow(talk.npc,1);
+      toast = talk.title + " " + text("G3A_JoinsYou","idzie z tobą");
+      toastUntil = Application::tickCount()+3000;
+      }
+    else if(c=="setroutine")
+      world->stayHere(talk.npc);      // a new routine (Reddock, Gotha): it stays there
     else if(c=="end")
       talk.endAfter = true;
     // the other commands (trade, teaching, routines, fights, ...) wait for their parts of the game

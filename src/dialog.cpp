@@ -1,3 +1,4 @@
+#include <cctype>
 #include "dialog.h"
 
 #include <algorithm>
@@ -30,6 +31,19 @@ bool Dialogs::has(const std::string& owner) const {
   }
 
 bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) const {
+  // the place of the info (Folder: Myrtana/Ardea_City/, Varant/Braga/), when it must be said near something there:
+  // only in that city. The same person talks of other
+  // things elsewhere (Gorn in Ardea, in the prison of Gotha); PC_Hero/: everywhere
+  if(!in.nearEntity.empty() && !in.folder.empty() && !st.place.empty() && in.folder.rfind("PC_Hero",0)!=0) {
+    std::string f = in.folder;
+    if(!f.empty() && f.back()=='/') f.pop_back();
+    const auto sl = f.find('/');
+    std::string city = sl==std::string::npos ? f : f.substr(sl+1);
+    for(auto& ch:city) ch = char(std::tolower(uint8_t(ch)));
+    if(city.size()>5 && city.compare(city.size()-5,5,"_city")==0) city.resize(city.size()-5);
+    if(city!=st.place)
+      return false;
+    }
   // told already (unless it can be told again)
   if(!in.permanent && st.known.count(in.name))
     return false;
@@ -75,7 +89,9 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
           if(items(d->delivery[i])<(i<d->amounts.size() ? std::max(1,d->amounts[i]) : 1)) return false;
         return !d->delivery.empty();
         }
-      return false;             // kill, follow, reach a place, ...: not checked yet
+      if(d->type==7)            // lead (him) somewhere: when they are there
+        return st.known.count("G3A_Arrived_"+in.quest)>0;
+      return false;             // kill, follow, ...: not checked yet
       }
     case 10:                    // after the quest succeeded
       return itemsOk && q==Success;

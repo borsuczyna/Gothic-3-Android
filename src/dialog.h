@@ -24,6 +24,8 @@ class Dialogs {
       std::map<std::string,std::pair<int,float>>                          began;
       std::map<std::string,std::vector<std::pair<std::string,std::string>>> log;
       std::vector<std::string>                                            order;   // quests by the time they began
+      std::string                                                         place;   // where the talk is (ardea): the
+                                                                                   // Folder of an info must be there
       int quest(const std::string& q) const { auto i = quests.find(q); return i==quests.end() ? NotStarted : i->second; }
       };
     using ItemCount = std::function<int(const std::string&)>;   // how many of an item the player has (It_Gold: gold)

@@ -117,6 +117,9 @@ std::vector<g3::Info> g3::loadInfos(const std::vector<uint8_t>& d) {
       else if(p.name=="ConditionPlayerKnows")       in.knows       = rd.strings(p);
       else if(p.name=="ConditionPlayerKnowsNot")    in.knowsNot    = rd.strings(p);
       else if(p.name=="CondItems")                  in.items       = rd.strings(p);
+      else if(p.name=="ConditionOwnerNearEntity" && p.size==2) in.nearEntity = rd.str(o);
+      else if(p.name=="CondSecondaryNPC" && p.size==2)         in.secondNpc  = rd.str(o);
+      else if(p.name=="Folder" && p.size==2)                   in.folder     = rd.str(o);
       else if(p.name=="CondItemAmounts")            in.itemAmounts = rd.values(p);
       }
     if(script && !in.name.empty())

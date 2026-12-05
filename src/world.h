@@ -113,6 +113,19 @@ class World {
     // the person moves its mouth: (time, pose of the mouth) from the .xlip of the line; empty keys: silent
     void           npcSpeak(size_t i, std::vector<std::pair<float,int>> keys);
     void           heroSpeak(std::vector<std::pair<float,int>> keys);
+    // the city a point is in (ardea, geldern, braga...): the nearest middle of its people, up to 60 m; else empty
+    std::string    cityAt(const Float3& p) const;
+    // the story (Ardea): all orcs of the beginning dead; the persons by entity; following, leading, staying
+    bool           ardeaFreed();
+    int            npcByEntity(const std::string& name) const;
+    bool           cityCentre(const std::string& city, Float3& out) const;
+    void           setFollow(size_t i, int mode, const Float3& to = Float3{});
+    int            followMode(size_t i) const { return i<npcs.size() ? npcs[i].follow : 0; }
+    bool           guideArrived(size_t i) const { return i<npcs.size() && npcs[i].arrived; }
+    void           stayHere(size_t i);       // SetRoutine: its places become where it stands now
+    void           stayAt(size_t i, const Float3& p);
+    std::vector<std::pair<size_t,int>> storyNpcs() const;   // following (1) or staying (-1): for saving
+    bool           npcAlive(size_t i) const { return i<npcs.size() && !npcs[i].off && npcs[i].fight<5; }
     // fighting: the enemies run at the hero and strike; his blows hurt them (World::updateNpcs)
     bool           combatEnabled = false;
     bool           orcsHostile = true;      // the raiders of Ardea attack (the beginning of the story)
@@ -126,7 +139,13 @@ class World {
     void           setNpcDead(size_t i) { if(i<npcs.size()) { npcs[i].fight = 6; npcs[i].hp = 0; npcs[i].hpMax = 1; } }
     bool           npcLooted(size_t i) const { return i<npcs.size() && npcs[i].looted; }
     void           setNpcLooted(size_t i) { if(i<npcs.size()) { npcs[i].looted = true; npcs[i].weapon = nullptr; } }
-    void           reviveAll() { for(auto& n:npcs) { n.fight = 0; n.hp = n.hpMax = 0; n.looted = false; n.armed = false; } }
+    void           reviveAll() {
+      freed = false;
+      for(auto& n:npcs) {
+        n.fight = 0; n.hp = n.hpMax = 0; n.looted = false; n.armed = false;
+        if(n.follow!=0 || n.stayed) { n.follow = 0; n.arrived = false; n.stayed = false; n.pos = n.home = n.start; n.phase = -1; n.walk = 0; placeNpc(n); }
+        }
+      }
     // a blow taken staggers him only now and then and not in the middle of his own blow (several enemies would
     // keep him staggering: he could never strike back)
     void           heroStagger() {
@@ -422,6 +441,12 @@ class World {
       int                                   action = 0;         // motion (npcMotions) at the place, 0: standing
       std::vector<Float3>                   route;              // the points of the navigation on the way there
       size_t                                routeAt = 0;
+      // the story: 1 goes with the hero (JoinPlayer), 2 comes to the hero to speak, 3 leads him to guideTo
+      int                                   follow = 0;
+      Float3                                guideTo;
+      bool                                  arrived = false;    // led him there
+      bool                                  stayed = false;     // stays where it was left (SetRoutine)
+      Float3                                start;              // where it stood in the file
       };
     std::vector<Npc>                        npcs;
     std::vector<std::unique_ptr<g3::Motion>> npcMotions;   // 0: standing, then idle ones
@@ -526,6 +551,10 @@ class World {
     const MotionSet*                  setOf(const NpcChar& c) const;
     void                              placeNpc(Npc& n);
     const MotionSet*                  motionsOf(const std::string& kind);
+    std::map<std::string,std::pair<Float3,int>> cityCentres;   // the middle of the people of each city (ardea)
+    bool                              freed = false;
+    float                             freedCheck = 0;
+    void                              followHero(Npc& n, const Float3& hero, float dt, bool near);
     float                             worldMapArea[4] = {};
     bool                              hasWorldMap = false;
     std::vector<Instance>             horizon;      // low detail world, drawn beyond the loaded cells
