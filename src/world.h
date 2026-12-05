@@ -623,6 +623,12 @@ class World {
     // a step of a person along (dx,dz): not into a wall (the collision around the hero); turned up to 80 degrees
     // aside to slide along it; false when every way is shut
     bool                              stepNpc(Npc& n, float dx, float dz, float step);
+  public:
+    // the hero stepping from 'from' to 'to': a body in the way he would come nearer to (out of one he may walk);
+    // away: the side of it facing him, to slide along; who: its name (for the log)
+    bool                              bodyInWay(const Float3& from, const Float3& to, float radius, Float3& away,
+                                                std::string& who) const;
+  private:
     float                             personRadius(const Npc& n) const;   // how much room a body takes (cm)
     // a way between two points over the ground around the hero (A* on a grid of 75 cm, walls from the collision,
     // steps up to 70 cm), straightened; empty: none found (or no collision there)
@@ -631,6 +637,7 @@ class World {
     // a person goes towards goal along a found way (looked for again every 1.5 s or when the goal moved)
     void                              moveTo(Npc& n, const Float3& goal, float step);
     int                               pathsThisFrame = 0;
+    float                             overlapLog = 0;
     int                               battleGoingOn(const Float3& p) const;   // the battle near p (-1 none)
     bool                              raidersLooked = false;
     void                              separateNpcs(const Float3& hero);

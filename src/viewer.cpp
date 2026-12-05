@@ -352,19 +352,30 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       }
       return false;
       };
+    // a person in the way: the step may not bring him nearer to its body (out of one he may walk); he slides
+    // round it (before, the slide forgot the body and he walked through the orcs)
+    std::string bodyWho;
+    auto body = [&](const Float3& dir, Float3& away) {
+      return world->bodyInWay(heroPos,heroPos+dir*(step+5.f),kRadius*0.8f,away,bodyWho);
+      };
     Float3 wn;
     bool   blocked = wall(n,wn);
-    if(!blocked && world->npcBlocks(heroPos+n*(step+5.f),kRadius*0.8f) && !world->npcBlocks(heroPos,kRadius*0.8f))
-      blocked = true;          // a person stands there (once in one: he can walk out)
+    bool   byBody  = false;
+    if(!blocked && body(n,wn)) { blocked = true; byBody = true; }
     if(blocked) {
       Float3 h = normalize(Float3{wn.x,0,wn.z});
       Float3 s = n - h*dot(n,h);
-      if(s.length()>0.2f) {
+      if(s.length()>0.2f && h.length()>0.5f) {
         n = normalize(s);
-        blocked = wall(n,wn);
+        Float3 w2;
+        blocked = wall(n,wn) || body(n,w2);
         }
       }
-    std::string why = blocked ? "wall" : "";
+    std::string why = blocked ? (byBody ? "body " + bodyWho : std::string("wall")) : "";
+    if(byBody && world->onLog && Application::tickCount()-lastBodyLog>1000) {
+      lastBodyLog = Application::tickCount();
+      world->onLog("walk: " + bodyWho + " in the way" + (blocked ? ", stopped" : ", sliding round"));
+      }
     if(!blocked) {
       // no ground at all (edge of the loaded world, a hole): stay
       Float3 next = heroPos + n*step;

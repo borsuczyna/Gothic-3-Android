@@ -2715,6 +2715,11 @@ void World::separateNpcs(const Float3& hero) {
       const float r = radius(p)+40.f, d2 = dx*dx+dz*dz;
       if(d2<r*r && d2>1.f) {
         const float d = std::sqrt(d2);
+        if(onLog && r-d>15.f && overlapLog<=0) {
+          overlapLog = 1.f;
+          onLog("bodies: " + (p.title.empty() ? p.e.name : p.title) + " pushed off the hero, " +
+                std::to_string(int(d)) + " cm apart of " + std::to_string(int(r)));
+          }
         p.pos.x += dx/d*(r-d); p.pos.z += dz/d*(r-d);
         placeNpc(p);
         }
@@ -2845,6 +2850,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   if(!heroAnim || heroAnim->attack!=2)
     heroStrikeDone = false;
   staggerCool = std::max(0.f,staggerCool-dt);
+  overlapLog  = std::max(0.f,overlapLog-dt);
   if(dt>0)
     separateNpcs(hero);
   // the fights going on: who is fought by how many (no more than three on one; the others pick another or wait)
@@ -3227,6 +3233,26 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     fr->vbo.update(c.out);
     c.drawFrame = int(frame%c.frames.size());
     }
+  }
+
+bool World::bodyInWay(const Float3& from, const Float3& to, float radius, Float3& away, std::string& who) const {
+  float best = 1e30f;
+  bool found = false;
+  for(auto& n:npcs) {
+    if(!n.ch || n.off || n.fight>=5 || std::fabs(n.pos.y-to.y)>180.f) continue;
+    const float r = radius+personRadius(n);
+    const float tx = to.x-n.pos.x, tz = to.z-n.pos.z, t2 = tx*tx+tz*tz;
+    if(t2>=r*r) continue;
+    const float fx = from.x-n.pos.x, fz = from.z-n.pos.z, f2 = fx*fx+fz*fz;
+    if(t2>=f2) continue;                 // going away from it (out of it)
+    if(t2<best) {
+      best = t2; found = true;
+      const float f = std::sqrt(std::max(f2,1.f));
+      away = Float3{fx/f,0,fz/f};
+      who = n.title.empty() ? n.e.name : n.title;
+      }
+    }
+  return found;
   }
 
 bool World::npcBlocks(const Float3& p, float radius) const {
