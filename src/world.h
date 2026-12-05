@@ -742,6 +742,7 @@ class World {
       int paradeStumble = -1;                               // pushed back holding the parade (90 cm)
       int stumbleBack[2] = {-1,-1}, stumbleBack2[2] = {-1,-1};   // reeling from a blow from behind (90 cm forward)
       int sitDown = -1, sitDown2 = -1, sitUp = -1, sitUp2 = -1;   // knocked to sitting (strength 4 and more), up again
+      int fall = -1;                                        // dying: the fall from standing to the ground (then die)
       };
     std::map<std::string,MotionSet>   kindMotions;
     MotionSet                         personFight;        // indices into npcMotions

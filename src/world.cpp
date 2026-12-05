@@ -2168,13 +2168,15 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
       if(f.starts_with(pre) && f.ends_with(".xmot")) add(f);
   set.idleEnd = set.list.size();
   // fighting: the first motion found by each of the beginnings of names
+  std::string lastFound;                  // the file the last role was found in (the log)
   auto role = [&](std::initializer_list<std::string> starts) {
+    lastFound = "-";
     for(auto& st:starts)
       for(auto& f:vfs.find(st))
         if(f.starts_with(st) && f.ends_with(".xmot")) {
           const size_t before = set.list.size();
           add(f);
-          if(set.list.size()>before) return int(before);
+          if(set.list.size()>before) { lastFound = f; return int(before); }
           }
     return -1;
     };
@@ -2230,28 +2232,37 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
     set.parade     = role({k+"_stand_none_1h_p0_parade_begin_n_fwd_",k+"_stand_none_fist_p0_parade_begin_n_fwd_",
                            k+"_parade_none_1h_p0_move_stand_n_fwd_",k+"_parade_none_fist_p0_move_stand_n_fwd_"});
     set.parade2    = role({k+"_stand_none_2h_p0_parade_begin_n_fwd_",k+"_parade_none_2h_p0_move_stand_n_fwd_"});
-    // dying: the fall from standing (stand -> lying), else the end of dying from lying
-    set.die        = role({k+"_stand_none_none_p0_lieknockdown_begin_n_fwd_",k+"_stand_none_2h_p0_lieknockdown_begin_n_fwd_",
-                           k+"_stand_none_1h_p0_lieknockdown_begin_n_fwd_",k+"_stand_none_none_p0_liedead_begin_n_fwd_",
-                           k+"_stand_none_none_p0_die_"});
-    if(set.die<0) {
+    // dying (ZS_Dead of the scripts, the motions of the game): first the fall from standing to the ground
+    // (LieKnockDown/LieKnockOut/LieDead _Begin from _Stand_), then, where the kind has it, the dying on the ground
+    // (_LieKnockDown_..._Die_Begin). Before, a kind without the first of the names of the fall got the dying on the
+    // ground alone: it was lying at once when killed (the orcs).
+    set.fall       = role({k+"_stand_none_none_p0_lieknockdown_begin_n_fwd_",k+"_stand_none_2h_p0_lieknockdown_begin_n_fwd_",
+                           k+"_stand_none_1h_p0_lieknockdown_begin_n_fwd_",k+"_stand_none_2h_p0_lieknockout_begin_n_fwd_",
+                           k+"_stand_none_none_p0_lieknockout_begin_n_fwd_",k+"_stand_none_1h_p0_lieknockout_begin_n_fwd_",
+                           k+"_stand_none_none_p0_liedead_begin_n_fwd_",k+"_stand_none_none_p0_die_"});
+    std::string fallName = lastFound;
+    if(set.fall<0) {
       // any fall of the kind: from standing into lying or dead
       for(auto& f:vfs.find(k+"_stand_"))
         if(f.starts_with(k+"_stand_") && f.ends_with(".xmot") &&
-           (f.find("lieknockdown_begin")!=std::string::npos || f.find("liedead_begin")!=std::string::npos ||
-            f.find("_die_")!=std::string::npos)) {
+           (f.find("lieknockdown_begin")!=std::string::npos || f.find("lieknockout_begin")!=std::string::npos ||
+            f.find("liedead_begin")!=std::string::npos || f.find("_die_")!=std::string::npos)) {
           const size_t before = set.list.size();
           add(f);
-          if(set.list.size()>before) { set.die = int(before); break; }
+          if(set.list.size()>before) { set.fall = int(before); fallName = f; break; }
           }
       }
-    if(set.die<0)
-      set.die      = role({k+"_lieknockdown_none_none_p0_die_begin_n_fwd_"});
+    set.die        = role({k+"_lieknockdown_none_none_p0_die_begin_n_fwd_",k+"_lieknockdown_none_2h_p0_die_begin_n_fwd_",
+                           k+"_lieknockdown_none_1h_p0_die_begin_n_fwd_",k+"_lieknockout_none_none_p0_die_begin_n_fwd_",
+                           k+"_lieknockout_none_2h_p0_die_begin_n_fwd_"});
+    const std::string dieName = lastFound;
+    if(onLog)
+      onLog("dying of " + kind + ": fall " + fallName + ", on the ground " + dieName);
     set.dead       = role({k+"_lieknockdown_none_none_p0_ambient_loop_n_fwd_",k+"_liedead_none_none_p0_ambient_loop_"});
     }
   if(onLog)
     onLog("motions of " + kind + ": " + std::to_string(set.list.size()) + " (run " + std::to_string(set.run) +
-          ", blow " + std::to_string(set.raise) + "/" + std::to_string(set.hit) + ", death " + std::to_string(set.die) +
+          ", blow " + std::to_string(set.raise) + "/" + std::to_string(set.hit) + ", death " + std::to_string(set.fall) + "+" + std::to_string(set.die) +
           "/" + std::to_string(set.dead) + ", parade " + std::to_string(set.parade) + "/" + std::to_string(set.parade2) +
           ", aside " + std::to_string(set.strafe[0]) + "/" + std::to_string(set.strafe[1]) +
           ", from behind " + std::to_string(set.stumbleBack[0]) + "/" + std::to_string(set.stumbleBack2[0]) +
@@ -4098,12 +4109,24 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             }
           break;
         case 5:
-          if(fs->die>=0) { if(c.cur!=fs->die) { c.cur = fs->die; c.t = 0; } if(c.t>=mdur(fs->die)) n.fight = 6; }
+          // the fall from standing, then the dying on the ground (each where the kind has it), then lying dead
+          if(c.cur==fs->fall && fs->fall>=0) {
+            if(c.t>=mdur(fs->fall)) {
+              if(fs->die>=0) { c.cur = fs->die; c.t = 0; }
+              else n.fight = 6;
+              }
+            }
+          else if(c.cur==fs->die && fs->die>=0) {
+            if(c.t>=mdur(fs->die)) n.fight = 6;
+            }
+          else if(fs->fall>=0) { c.cur = fs->fall; c.t = 0; }
+          else if(fs->die>=0)  { c.cur = fs->die;  c.t = 0; }
           else n.fight = 6;
           break;
         case 6:
           if(fs->dead>=0) setMotion(fs->dead);
-          else if(fs->die>=0) { c.cur = fs->die; c.t = mdur(fs->die); }
+          else if(fs->die>=0)  { c.cur = fs->die;  c.t = mdur(fs->die); }
+          else if(fs->fall>=0) { c.cur = fs->fall; c.t = mdur(fs->fall); }
           // an ally is only beaten: it gets up again after a while
           // (a man of a town beaten in its battle too: only enemies stay down)
           // getting up: its life back at once (else, still at none, it fell again the moment it began to rise - the
