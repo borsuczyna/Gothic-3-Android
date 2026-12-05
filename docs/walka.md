@@ -74,6 +74,24 @@ do celu sposobem z `GetCombatWalkMode` (wywołanie zwrotne `OnAttack_Goto`). Gdy
   zaczyna `SprintAttack`, odpowiedzią jest też akcja 9), czas od ostatniego trafienia (`GetLastHitTimestamp`,
   próg 120), `ZS_Attack_Sprint`, `CanHit`; osobne gałęzie dla gatunków 0, 1, 2, 4, 5, 8, 41, 50, 51.
 
+### Gałąź wręcz w rozszerzonej SI (0x1004ee00), co już wiadomo
+
+- Pomija gatunki 0, 1, 2, 4, 5, 8, 41, 50, 51 (człowiek, szkielet, zombie, demon, ork, minecrawler, ogr,
+  ScorpionKing, Stalker): one idą osobną drogą (0x1004fd00).
+- Dla reszty najpierw liczy obraz walki: 0x10007460 i 0x10006b30 wypełniają globalną strukturę 0x10118AF0
+  (pola +0x3C, +0x40, +0x43, +0x48). Na niej opierają się dalsze decyzje: czy cel atakuje, czy jest w paradzie,
+  jak dawno trafił.
+- Jeśli cel to gracz i robi atak w sprincie (9), odpowiedzią też jest atak w sprincie. Atak w sprincie jest też
+  wtedy, gdy postać ostatnio trafiono przynajmniej 120 jednostek czasu temu.
+- `PSNpc::CanHit(eSSetupEngine+0x1EC)`: próg z ustawień silnika, prawdopodobnie `MinHitDuration=6` z `ge3.ini`.
+  Od niego zależy, czy wolno już uderzyć.
+- Wybór ataku: kolejno sprawdza, czy postać umie wykonać akcję (0x10004f80) i czy cel jest w jej zasięgu
+  (`GetAttackRange` danej akcji). Kolejność prób: szybki atak (3), zwykły (1), mocny (2). Losowania: 0–99
+  z progami 50, 70 i 40, a jeden próg zmienia się z polem +0x3C struktury walki.
+- Stan animacji 2 lub 3 (faza ruchu 3) z dostępną akcją 56 (`Move`): ruch zamiast ataku.
+- Zapasy: wynik 52 (`Fwd`, podejdź), 53 (`Back`, cofnij się) i 50 (`Wait`).
+- Unik (`Entity::CanEvade`, kierunek 2): wynik 53.
+
 ## Do odczytania
 
 1. Cała gałąź wręcz `SelectCombatMove` (0x1004ee00 i 0x1004ffb0): kiedy atak, jaki atak, kiedy parada,
