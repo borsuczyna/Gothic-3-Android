@@ -70,6 +70,7 @@ class Viewer final : public Tempest::Window {
     void                     resizeBuffers();
     Tempest::RenderPipeline  pso;
     Tempest::RenderPipeline  psoWater;
+    Tempest::RenderPipeline  psoBlend, psoAdd;   // parts blended by their material (BlendMode 2, 7)
     Tempest::RenderPipeline  psoFire;
     Tempest::RenderPipeline  psoSky;
     Tempest::RenderPipeline  psoUi;

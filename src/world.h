@@ -425,6 +425,8 @@ class World {
       float                    uvScale = 1;
       bool                     water   = false;  // drawn translucent, after everything else
       uint8_t                  sway    = 0;      // wind: 1 small plants, 2 leaves of trees
+      uint8_t                  blend   = 0;      // BlendMode of its material: 1 alpha blended, 2 added light;
+                                                 // drawn after the solid world, no depth written, no shadow
       };
     struct GpuMesh {
       Tempest::VertexBuffer<g3::Vertex> vbo;
@@ -747,11 +749,18 @@ class World {
     std::map<std::string,size_t>          cellClasses;         // classes (*_PS) in the cells loaded: in how many
     std::map<std::string,size_t>          notVisualKinds;      // files of blocks not drawn, by their extension
     size_t                                censusCells = 0;
-    struct MaterialRef { std::string texture; float cutoff = 0; float uvScale = 1; bool water = false; std::string texture2; };
+    struct MaterialRef { std::string texture; float cutoff = 0; float uvScale = 1; bool water = false; std::string texture2;
+                         uint32_t blendMode = 0; };
     std::unordered_map<std::string, MaterialRef> materials;
     std::unordered_set<std::string> cutoutTextures;
     std::unordered_set<std::string> alphaTextures;
-    std::set<std::string>           webLogged;     // cobwebs: their materials, once in the log
+    std::map<uint32_t,size_t>       blendParts;    // parts of the world by the BlendMode of their material (log)
+    bool                            blendLogged = false;
+    const Tempest::RenderPipeline*  blendPso = nullptr;   // alpha blended parts
+    const Tempest::RenderPipeline*  addPso   = nullptr;   // parts adding light
+  public:
+    void setBlendPipelines(const Tempest::RenderPipeline* alpha, const Tempest::RenderPipeline* add) { blendPso = alpha; addPso = add; }
+  private:
     // the world is a grid of 10000 x 10000 cells, named by their centre (G3_World_01_x-55000y0z45000_CStat.node)
     struct Cell {
       int                              x = 0, z = 0;

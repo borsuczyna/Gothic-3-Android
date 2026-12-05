@@ -28,7 +28,7 @@ from probki import find_data
 
 STORAGE = "/storage/emulated/0"
 MAXKEYS = 3000            # distinct values kept per property (positions and the like have endless values)
-NAMEISH = re.compile(r"^[\w.\-/\\:{}()\[\]#+,&']*$")
+NAMEISH = re.compile(r"^[\w.\-/\\:{}()\[\]#+,&'%]*$")   # (% in the names of motions)
 OBJ = b"\xde\xc0\xad\xde"   # each archived object of Genome begins with 0xDEADC0DE
 CLASSMARK = b"\x01\x00\x01\x01\x00\x01"   # ... and then (in a few bytes) this, followed by the index of its class
 

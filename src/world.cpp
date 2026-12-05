@@ -5928,7 +5928,7 @@ const World::GpuMesh* World::mesh(const std::string& name) {
           // water: the shaders of water are not decoded, the name tells it (lakes, rivers, waterfalls)
           const bool water = mk.find("water")!=std::string::npos || mk.find("ocean")!=std::string::npos ||
                              mk.find("river")!=std::string::npos && mk.find("riverstone")==std::string::npos;
-          mt = materials.emplace(mk,MaterialRef{info.diffuse,info.alphaCutoff,info.uvScale,water,info.diffuse2}).first;
+          mt = materials.emplace(mk,MaterialRef{info.diffuse,info.alphaCutoff,info.uvScale,water,info.diffuse2,info.blendMode}).first;
           if(onLog && landscape && !md.empty()) {
             std::string l = "terrain material " + mk + ": pictures";
             for(auto& i:info.images) l += " " + i;
@@ -5949,32 +5949,15 @@ const World::GpuMesh* World::mesh(const std::string& name) {
           }
         if(part.cutoff<=0 && cutoutTextures.count(g3::lowerName(mt->second.texture)))
           part.cutoff = 0.5f;
-        // cobwebs (white streaks: drawn as solid cards). Their pictures are light threads; by the alpha of the
-        // picture where it has one, otherwise by its brightness (a picture for adding light, black around the threads -
-        // a guess: the blend modes of the materials are not decoded; the log names the material)
-        {
-          const std::string names = key + " " + mk + " " + g3::lowerName(mt->second.texture);
-          const bool web = (names.find("spiderweb")!=std::string::npos || names.find("cobweb")!=std::string::npos ||
-                            names.find("spinnweb")!=std::string::npos || names.find("_web")!=std::string::npos) &&
-                           names.find("webstuhl")==std::string::npos;
-          if(web) {
-            const bool alpha = alphaTextures.count(g3::lowerName(mt->second.texture))>0 ||
-                               cutoutTextures.count(g3::lowerName(mt->second.texture))>0;
-            const float before = part.cutoff;
-            part.cutoff = alpha ? std::max(part.cutoff,0.5f) : 3.25f;   // 3 + the threshold: by brightness (mesh.frag)
-            if(onLog && webLogged.insert(mk).second && webLogged.size()<=20) {
-              g3::MaterialInfo info;
-              if(auto md = vfs.read(mk); !md.empty()) info = g3::loadMaterial(md);
-              std::string l;
-              for(auto& im:info.images) l += " " + im;
-              onLog("cobweb " + key + ": material " + mk + ", blend " + std::to_string(info.blendMode) + ", mask " +
-                    std::to_string(info.mask) + ", pictures" + (l.empty() ? std::string(" -") : l) + ", diffuse " +
-                    mt->second.texture + (part.tex==&white ? " (white: not found)" : "") +
-                    (alpha ? ", has alpha: cut by it" : ", no alpha: cut by brightness") +
-                    " (cutoff " + std::to_string(before) + " -> " + std::to_string(part.cutoff) + ")");
-              }
-            }
-        }
+        // the BlendMode of the material (eEShaderMaterialBlendMode, values from skan.py over all materials): 2 alpha
+        // blended (cobwebs, flags, the gradients), 7 added light (waterfalls, crystals, the magic barrier). They were
+        // drawn solid or cut by their alpha: the cobwebs came out as white streaks. Now drawn after the solid world,
+        // blended, without writing the depth (the water keeps its own way)
+        if(!landscape && !part.water && !plant && (mt->second.blendMode==2 || mt->second.blendMode==7)) {
+          part.blend  = mt->second.blendMode==7 ? 2 : 1;
+          part.cutoff = 0;
+          }
+        ++blendParts[mt->second.blendMode];
         // the ground is never cut out: the alpha of terrain pictures is gloss or height, and a BlendMode of the
         // material read as masked made holes in the landscape of Varant (the sky seen through, the hero fell
         // through, since alpha-tested parts have no collision). Guess from the screenshots, not from the shader.
@@ -5999,7 +5982,7 @@ const World::GpuMesh* World::mesh(const std::string& name) {
           }
         gm->parts.push_back(part);
         // collision: everything solid (not water, not alpha-tested foliage, fences, banners)
-        if(!plant && !part.water && part.cutoff<=0) {
+        if(!plant && !part.water && part.cutoff<=0 && part.blend==0) {
           gm->solidIdx.insert(gm->solidIdx.end(),ibo.begin()+part.first,ibo.end());
           gm->solidSurf.resize(gm->solidIdx.size()/3,surfaceOf(mt->second.texture+" "+key));
           }
@@ -6401,7 +6384,7 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
     std::memcpy(push.mvp,mvp.m,64);
     std::memcpy(push.model,in.model.m,64);
     for(auto& part:in.mesh->parts) {
-      if(part.water)
+      if(part.water || part.blend)
         continue;
       push.model[3]  = part.cutoff;
       push.model[7]  = 1.f;
@@ -6468,7 +6451,8 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
 
   Push push;
   st.drawn = 0;
-  bool waterPass = false;
+  bool    waterPass = false;
+  uint8_t blendPass = 0;      // 0 solid, 1 alpha blended, 2 added light
   auto drawList = [&](const std::vector<Instance>& list, bool isHorizon) {
   for(auto& in:list) {
     const float dist = (in.center-camPos).length();
@@ -6489,10 +6473,11 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
     std::memcpy(push.mvp,mvp.m,64);
     std::memcpy(push.model,in.model.m,64);
     for(auto& part:in.mesh->parts) {
-      if(part.water!=waterPass)
+      if(part.water!=waterPass || part.blend!=blendPass)
         continue;
       push.model[3]  = part.cutoff;
-      push.model[15] = part.water ? 1.f : (part.tex2!=nullptr ? 2.f : (part.sway ? 2.f+float(part.sway) : 0.f));
+      push.model[15] = part.water ? 1.f : part.blend ? 4.f+float(part.blend) :
+                       (part.tex2!=nullptr ? 2.f : (part.sway ? 2.f+float(part.sway) : 0.f));
       push.model[7] = drawDistance;
       push.model[11] = part.uvScale;
       enc.setBinding(0,*part.tex);
@@ -6545,6 +6530,28 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
           }
       if(!people.empty())
         drawList(people,false);
+      // the parts blended by their material (cobwebs, flags; waterfalls, crystals adding light): after the solid
+      // world, tested against its depth, not written
+      for(uint8_t b=1; b<=2; ++b) {
+        const RenderPipeline* bp = b==1 ? blendPso : addPso;
+        if(bp==nullptr)
+          continue;
+        blendPass = b;
+        enc.setPipeline(*bp);
+        enc.setBinding(2,scene);
+        enc.setBinding(3,shadowMap,shadowSampler);
+        for(auto& [k,c]:cells)
+          if(c.loaded)
+            drawList(c.instances,false);
+        }
+      blendPass = 0;
       }
+    }
+  if(onLog && !blendLogged && !blendParts.empty() && st.drawn>0) {
+    blendLogged = true;
+    std::string l;
+    for(auto& [m,n]:blendParts) l += " " + std::to_string(m) + ":" + std::to_string(n);
+    onLog(std::string("parts of the world by the BlendMode of their material:") + l +
+          " (2 blended, 7 adding light: drawn after the solid world" + (blendPso ? "" : ", NO PIPELINE") + ")");
     }
   }

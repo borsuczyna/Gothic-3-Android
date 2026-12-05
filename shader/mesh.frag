@@ -24,13 +24,13 @@ void main() {
   vec4 tex = inCutoff < 0.0 ? texture(diffuse, inUV, -3.0) : texture(diffuse, inUV);
   if(inWater > 1.5 && inWater < 2.5)   // terrain transition: the second texture by the weight of the vertex
     tex.rgb = mix(tex.rgb, texture(diffuse2, inUV).rgb, clamp(inBlend, 0.0, 1.0));
-  if(inCutoff > 3.0) {
-    // cobwebs (cutoff + 3): pictures of light threads without alpha, black around them: cut by the brightness,
-    // the threads kept as they are
-    if(max(tex.r, max(tex.g, tex.b)) < inCutoff - 3.0)
-      discard;
+  if(inWater > 5.5) {
+    // added light (BlendMode 7 of the material: waterfalls, crystals, the magic barrier): the picture as light,
+    // weaker in the fog
+    outColor = vec4(tex.rgb * tex.a * (1.0 - inFog), 1.0);
+    return;
     }
-  else if(inCutoff > 2.0) {
+  if(inCutoff > 2.0) {
     // the eye openings of a face (cutoff + 2): the alpha of the full picture (at most one mip level down). Smaller
     // levels average the light, transparent texels of the openings into the skin around them, and the lift of the
     // leaves closed the openings with light patches: white eyes from a few metres on
@@ -93,5 +93,6 @@ void main() {
   color = mix(vec3(lum), color, 1.35) * 1.1;
   color = clamp(color, 0.0, 1.0);
   color = color * color * (3.0 - 2.0 * color) * 0.35 + color * 0.65;
-  outColor = vec4(mix(color, skyColor, inFog), 1.0);
+  // alpha blended (BlendMode 2 of the material: cobwebs, flags): the alpha of the picture
+  outColor = vec4(mix(color, skyColor, inFog), inWater > 4.5 ? tex.a : 1.0);
   }

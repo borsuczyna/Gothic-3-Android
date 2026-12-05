@@ -7,12 +7,6 @@ layout(location = 1) in vec2  inUV;
 layout(location = 2) in float inCutoff;
 
 void main() {
-  if(inCutoff > 3.0) {
-    // cobwebs: by the brightness of the picture (mesh.frag)
-    vec3 c = texture(diffuse, inUV).rgb;
-    if(max(c.r, max(c.g, c.b)) < inCutoff - 3.0)
-      discard;
-    }
-  else if(inCutoff > 0.0 && texture(diffuse, inUV).a < (inCutoff > 2.0 ? inCutoff - 2.0 : inCutoff > 1.0 ? inCutoff - 1.0 : inCutoff))
+  if(inCutoff > 0.0 && texture(diffuse, inUV).a < (inCutoff > 2.0 ? inCutoff - 2.0 : inCutoff > 1.0 ? inCutoff - 1.0 : inCutoff))
     discard;
   }

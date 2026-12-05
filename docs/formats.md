@@ -112,6 +112,19 @@ GENOMFLE z grafem węzłów: shader (`eCShaderDefault`, `eCShaderSkin` z rim lig
 samplery tekstur (`eCColorSrcSampler` – diffuse, normal, specular), cubemapy
 (`eCColorSrcCubeSampler`), stałe kolory, combinery. Węzły łączone przez GUID.
 
+Z 1150 materiałów 651 to GENOMFLE (tablica napisów), 499 ma właściwości zapisane wprost (`u16` długość + nazwa,
+`u16` długość + typ, `u16 0x1E`, `u32` rozmiar, dane) – nagłówek `01 00 01 01`. Tryb mieszania `BlendMode`
+(`eEShaderMaterialBlendMode`, wartości z `tools/skan.py` po wszystkich materiałach):
+
+| wartość | liczba | znaczenie (z nazw materiałów) |
+|---|---|---|
+| 0 | 562 | zwykły, nieprzezroczysty |
+| 1 | 71 | wycinany: próg `MaskReference`/255 (liście, flagi, płoty, strzechy, trawa) |
+| 2 | 15 | przezroczysty (alfa): pajęczyny, flagi, gradienty, mgiełka gorąca, woda (woda rysowana osobno) |
+| 7 | 3 | dodający światło: wodospady, kryształ, bariera magiczna |
+
+`MaskReference` bywa też przy trybie 0 (twarze, mikstury) – tam służy do wycięcia oczu w twarzy, nie całej części.
+
 ## `.ximg` – tekstura
 
 ```

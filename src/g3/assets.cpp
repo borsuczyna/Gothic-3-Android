@@ -59,6 +59,25 @@ MaterialInfo g3::loadMaterial(const std::vector<uint8_t>& d) {
       cur.clear();
       }
     ret.diffuse = pickDiffuse(images);
+    // the properties inline (u16 length + name, u16 length + type, u16 0x1E, u32 size, data): BlendMode and
+    // MaskReference as in the other serialization (499 of the 1150 materials are written this way)
+    auto prop = [&](const char* name) -> const uint8_t* {
+      const size_t nl = std::strlen(name);
+      for(size_t i=0; i+2+nl+2<=d.size(); ++i) {
+        if(d[i]!=uint8_t(nl) || d[i+1]!=0 || std::memcmp(d.data()+i+2,name,nl)!=0) continue;
+        size_t q = i+2+nl;
+        const size_t tl = size_t(d[q]) | size_t(d[q+1])<<8;
+        q += 2+tl;
+        if(q+6>d.size()) return nullptr;
+        return d.data()+q;          // u16 0x1E, u32 size, data
+        }
+      return nullptr;
+      };
+    if(const uint8_t* b = prop("BlendMode"); b && b+12<=d.data()+d.size() && b[0]==0x1E && b[2]==6)
+      std::memcpy(&ret.blendMode,b+6+2,4);
+    if(const uint8_t* b = prop("MaskReference"); b && b+7<=d.data()+d.size() && b[0]==0x1E && b[2]==1)
+      ret.mask = b[6];
+    ret.alphaCutoff = ret.mask>0 ? float(ret.mask)/255.f : (ret.blendMode!=0 ? 0.5f : 0.f);
     return ret;
     }
 

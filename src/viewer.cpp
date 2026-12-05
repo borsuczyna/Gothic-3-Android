@@ -91,6 +91,19 @@ Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw
   sw.setBlendDest(RenderState::BlendMode::OneMinusSrcAlpha);
   auto wfs = device.shader(AppShader::water_frag_sprv.data,AppShader::water_frag_sprv.len);
   psoWater = device.pipeline(Topology::Triangles,sw,vs,wfs);
+  // the parts blended by the BlendMode of their material: tested against the depth, not written
+  RenderState sbl = st;
+  sbl.setZWriteEnabled(false);
+  sbl.setBlendSource(RenderState::BlendMode::SrcAlpha);
+  sbl.setBlendDest(RenderState::BlendMode::OneMinusSrcAlpha);
+  psoBlend = device.pipeline(Topology::Triangles,sbl,vs,fs);
+  RenderState sad = st;
+  sad.setZWriteEnabled(false);
+  sad.setBlendSource(RenderState::BlendMode::One);
+  sad.setBlendDest(RenderState::BlendMode::One);
+  psoAdd = device.pipeline(Topology::Triangles,sad,vs,fs);
+  if(world!=nullptr)
+    world->setBlendPipelines(&psoBlend,&psoAdd);
 
   RenderState ss;
   ss.setCullFaceMode(RenderState::CullMode::NoCull);
