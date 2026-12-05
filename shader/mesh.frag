@@ -49,21 +49,26 @@ void main() {
     tex.rgb = clamp(tex.rgb / max(tex.a, 0.3), 0.0, 1.0);
     }
   vec3  n     = normalize(inNormal);
+  float cavity = 1.0;     // the relief also in the shade: where the normal map leans away, darker
   // the normal map of the game (no tangents in our vertices: the frame comes from the derivatives of the position
   // and of the texture coordinates). DXT5 normal maps keep x in the alpha; DirectX y points down the picture
   if(inCutoff >= 0.0 && inWater < 2.5) {
     vec4  nm = texture(normalMap, inUV);
     vec2  xy = (nm.a < 0.98 ? vec2(nm.a, nm.g) : nm.rg) * 2.0 - 1.0;
     xy.y = -xy.y;
-    vec3  tn = vec3(xy * 1.2, sqrt(max(0.0, 1.0 - dot(xy, xy))));
+    vec3  tn = vec3(xy * 1.6, sqrt(max(0.0, 1.0 - dot(xy, xy))));
     vec3  dp1 = dFdx(inWorld), dp2 = dFdy(inWorld);
     vec2  du1 = dFdx(inUV),    du2 = dFdy(inUV);
     vec3  p2  = cross(dp2, n), p1 = cross(n, dp1);
     vec3  T   = p2 * du1.x + p1 * du2.x;
     vec3  B   = p2 * du1.y + p1 * du2.y;
     float m   = max(dot(T, T), dot(B, B));
-    if(m > 1e-12)
+    if(m > 1e-12) {
+      vec3 ng = n;
       n = normalize(mat3(T * inversesqrt(m), B * inversesqrt(m), n) * tn);
+      float c = clamp(dot(n, ng), 0.0, 1.0);
+      cavity = mix(1.0, c * c, 0.7);
+      }
     }
   // wrapped (half-Lambert) light: slopes turned away from the sun stay readable instead of black; half of it plain
   // Lambert, so the relief of the normal maps shows (the wrapped light alone flattened it)
@@ -71,7 +76,7 @@ void main() {
   float light = nl * 0.5 + 0.5;
   light = mix(light * light, max(nl, 0.0), 0.5);
   // a little more light from the sky above than from below
-  float sky   = 0.75 + 0.25 * n.y;
+  float sky   = (0.65 + 0.35 * n.y) * cavity;
   // baked ambient occlusion of the game darkens corners; the textures of Gothic 3 are dark, lift them a bit
   float ao    = mix(0.45, 1.0, inAO);
   float shadow = sunShadow(inWorld, n);
