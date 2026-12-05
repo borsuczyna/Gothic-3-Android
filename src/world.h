@@ -118,6 +118,14 @@ class World {
     // the story (Ardea): all orcs of the beginning dead; the persons by entity; following, leading, staying
     bool           ardeaFreed();
     bool           raidGoesOn() { return !ardeaFreed() && !raiders.empty(); }
+    // the freeing of a town held by the orcs (Geldern, Montera...): the hero strikes one of its orcs and the town
+    // rises: all its orcs fight, its slaves and rebels with him, the friends hunt the orcs over the town until the
+    // last falls. The town of the battle going on near p ("" none); a town just freed (once)
+    std::string    battleAt(const Float3& p) const;
+    std::string    takeTownFreed() { auto s = townFreed; townFreed.clear(); return s; }
+    std::vector<std::pair<std::string,int>> battleStates() const;   // town, 1 going on / 2 won (for the saves)
+    void           setBattleState(const std::string& town, int state);
+    void           resetBattles();                                   // all towns at peace again (new game, loading)
     int            nearestFriend(const Float3& p) const;      // an ally with a voice near p (-1: none)
     std::string    npcVoice(size_t i) const { return i<npcs.size() ? npcs[i].voice : std::string(); }
     int            npcByEntity(const std::string& name) const;
@@ -457,6 +465,8 @@ class World {
       float                                 stuck = 0, lastTd = 0;   // running at the foe without getting nearer
       bool                                  militia = false;    // a man of Ardea: fights the raiders until they fall
       bool                                  raider = false;     // one of the orcs of the raid on Ardea
+      int                                   battle = -1;        // an orc holding a town: the index of its battle
+      std::string                           town;               // the town of a person (from its sector)
       int                                   alignment = -1;     // gEPoliticalAlignment of its template: 1 orc,
                                                                 // 3 rebel, 8 slave (see docs/formats.md)
       Float3                                start;              // where it stood in the file
@@ -572,6 +582,15 @@ class World {
     bool                              debugFight = false;   // the test mode: the fighters written to the log
   private:
     std::vector<size_t>               raiders;              // the orcs of the raid on Ardea
+    struct Battle {
+      std::string         town;
+      std::vector<size_t> orcs;
+      int                 state = 0;     // 0 at peace, 1 going on, 2 won
+      };
+    std::vector<Battle>               battles;
+    std::string                       townFreed;
+    void                              startBattle(int b);
+    int                               battleGoingOn(const Float3& p) const;   // the battle near p (-1 none)
     bool                              raidersLooked = false;
     void                              separateNpcs(const Float3& hero);
     float                             freedCheck = 0;

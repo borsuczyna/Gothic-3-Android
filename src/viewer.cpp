@@ -2039,6 +2039,9 @@ bool Viewer::saveGame(int i) {
       if(world!=nullptr)
         for(auto& [sec,on]:world->sectorChanges())
           out << "sector=" << (on ? 1 : 0) << " " << sec << "\n";
+      if(world!=nullptr)
+        for(auto& [town,st]:world->battleStates())
+          out << "battle=" << st << " " << town << "\n";
       out << "stats=" << stats.hp << " " << stats.hpMax << " " << stats.mana << " " << stats.manaMax << " "
           << stats.sta << " " << stats.staMax << "\n";
       for(auto& e:inventory)
@@ -2074,7 +2077,7 @@ void Viewer::resetGame() {
   gameDay = 1;
   attr = Attributes{};
   talkState = Dialogs::State{};
-  if(world!=nullptr) { world->resetSectors(); world->reviveAll(); world->heroRevive(); }
+  if(world!=nullptr) { world->resetSectors(); world->resetBattles(); world->reviveAll(); world->heroRevive(); }
   downMode = 0;
   inventory.clear();
   quick = {};
@@ -2140,6 +2143,7 @@ bool Viewer::loadGame(int i) {
   std::vector<size_t> dead, looted;                 // the fallen, the searched
   std::vector<std::tuple<int,Float3,std::string>> story;   // going with the hero, staying elsewhere
   std::string wpn, arm;
+  std::vector<std::pair<std::string,int>> battlesSaved;
   Stats st;
   while(std::getline(in,line)) {
     auto eq = line.find('=');
@@ -2172,6 +2176,7 @@ bool Viewer::loadGame(int i) {
     if(k=="dead") dead.push_back(size_t(std::strtoull(v.c_str(),nullptr,10)));
     if(k=="looted") { dead.push_back(size_t(std::strtoull(v.c_str(),nullptr,10))); looted.push_back(dead.back()); }
     if(k=="sector" && v.size()>2) secs.emplace_back(v.substr(2),v[0]=='1');
+    if(k=="battle" && v.size()>2) battlesSaved.emplace_back(v.substr(2),v[0]-'0');
     if(k=="story") {
       std::istringstream ss(v);
       int m = 0; Float3 p; std::string e;
@@ -2204,9 +2209,12 @@ bool Viewer::loadGame(int i) {
   world->resetSectors();
   for(auto& [sec,on]:secs)
     world->setSector(sec,on);
+  world->resetBattles();
   world->reviveAll();
   for(auto i:dead)
     world->setNpcDead(i);
+  for(auto& [town,st]:battlesSaved)
+    world->setBattleState(town,st);
   for(auto i:looted)
     world->setNpcLooted(i);
   for(auto& [m,p,e]:story)
@@ -2712,6 +2720,27 @@ void Viewer::storyUpdate() {
     return;
   const auto& D = world->dialogs();
   auto items = [this](const std::string& n) { return itemCount(n); };
+  // a town freed from the orcs: as Ardea, its piece of music, a cheer, its quest of the revolution when there is one
+  if(auto town = world->takeTownFreed(); !town.empty()) {
+    playJingle("myrtana_revolutionwon_day_01.ogg");
+    if(int f = world->nearestFriend(heroPos); f>=0)
+      playShout(world->npcVoice(size_t(f)),"revolutionhero",world->npcPos(size_t(f)));
+    std::string Town = town;
+    Town[0] = char(std::toupper(static_cast<unsigned char>(Town[0])));
+    const std::string q = Town + "_Revolution";
+    if(D.quest(q)!=nullptr && talkState.quest(q)!=Dialogs::Success) {
+      if(talkState.quest(q)==Dialogs::NotStarted) {
+        talkState.quests[q] = Dialogs::Running;
+        talkState.began[q] = {gameDay,hour};
+        talkState.order.push_back(q);
+        }
+      talkState.quests[q] = Dialogs::Success;
+      questChanged(q,Dialogs::Success);
+      }
+    toast = Town + " jest wolne!";
+    toastUntil = Application::tickCount()+3500;
+    if(world->onLog) world->onLog("story: " + town + " freed");
+    }
   // leading: the guides of the running quests
   for(auto& [q,st]:talkState.quests) {
     if(st!=Dialogs::Running) continue;
@@ -3565,7 +3594,8 @@ void Viewer::updateSounds(float dt) {
   }
   // the revolution of Ardea: its own piece of fighting while the raiders live and the hero is in the town
   if(world!=nullptr)
-    ambience->fightPiece(world->raidGoesOn() && world->cityAt(heroPos)=="ardea" ? "myrtana_revolution_day_01.ogg" : "");
+    ambience->fightPiece((world->raidGoesOn() && world->cityAt(heroPos)=="ardea") || !world->battleAt(heroPos).empty()
+                         ? "myrtana_revolution_day_01.ogg" : "");
   ambience->fighting(world!=nullptr && world->fightingNow());
   const bool worldOn = screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Inventory ||
                        screen==Screen::Loot || (started && screen==Screen::Pause);

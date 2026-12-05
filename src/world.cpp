@@ -1597,7 +1597,8 @@ void World::loadNpcs() {
       {
         const auto a = sector.find("_01_"), b = sector.find("_npc");
         if(a!=std::string::npos && b!=std::string::npos && b>a+4) {
-          auto& cc = cityCentres[sector.substr(a+4,b-a-4)];
+          n.town = sector.substr(a+4,b-a-4);
+          auto& cc = cityCentres[n.town];
           cc.first = cc.first+n.pos; ++cc.second;
           }
       }
@@ -1628,6 +1629,24 @@ void World::loadNpcs() {
       npcs.push_back(std::move(n));
       }
     }
+  // the towns held by the orcs: each a battle of its orcs (Ardea has its raid, played on its own)
+  {
+    std::map<std::string,int> byTown;
+    for(size_t i=0; i<npcs.size(); ++i) {
+      auto& n = npcs[i];
+      if(n.e.kind!="orc" || n.town.empty() || n.town=="ardea" || n.hostile)
+        continue;
+      auto it = byTown.find(n.town);
+      if(it==byTown.end()) { it = byTown.emplace(n.town,int(battles.size())).first; battles.push_back({n.town,{},0}); }
+      n.battle = it->second;
+      battles[size_t(it->second)].orcs.push_back(i);
+      }
+    if(onLog && !battles.empty()) {
+      std::string l = "towns held by orcs:";
+      for(auto& b:battles) l += " " + b.town + " " + std::to_string(b.orcs.size());
+      onLog(l);
+      }
+  }
   // their motions (the hero's skeleton is theirs too): standing, the idle ones
   auto add = [&](const std::string& f) {
     auto data = vfs.read(f);
@@ -2312,6 +2331,70 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
   else                                  stand();
   }
 
+void World::startBattle(int b) {
+  if(b<0 || size_t(b)>=battles.size() || battles[size_t(b)].state!=0)
+    return;
+  auto& bt = battles[size_t(b)];
+  bt.state = 1;
+  for(auto i:bt.orcs)
+    npcs[i].hostile = true;
+  // its slaves and rebels rise with the hero (the others of the town keep out of it)
+  for(auto& n:npcs)
+    if(n.e.kind.empty() && n.town==bt.town && !n.ally && (n.alignment<0 || n.alignment==3 || n.alignment==8)) {
+      n.militia = true;
+      n.ally = true;
+      }
+  if(onLog) onLog("the battle for " + bt.town + ": " + std::to_string(bt.orcs.size()) + " orcs");
+  }
+
+int World::battleGoingOn(const Float3& p) const {
+  int best = -1;
+  float bd = 12000.f*12000.f;
+  for(size_t b=0; b<battles.size(); ++b) {
+    if(battles[b].state!=1) continue;
+    auto it = cityCentres.find(battles[b].town);
+    if(it==cityCentres.end() || it->second.second<=0) continue;
+    const Float3 c = it->second.first*(1.f/float(it->second.second));
+    const float dx = c.x-p.x, dz = c.z-p.z;
+    if(dx*dx+dz*dz<bd) { bd = dx*dx+dz*dz; best = int(b); }
+    }
+  return best;
+  }
+
+std::string World::battleAt(const Float3& p) const {
+  const int b = battleGoingOn(p);
+  return b>=0 ? battles[size_t(b)].town : std::string();
+  }
+
+void World::resetBattles() {
+  for(auto& bt:battles) {
+    if(bt.state==0) continue;
+    bt.state = 0;
+    for(auto i:bt.orcs) { npcs[i].hostile = false; npcs[i].foe = -2; if(npcs[i].fight<5) npcs[i].fight = 0; }
+    for(auto& n:npcs)
+      if(n.militia && n.town==bt.town) { n.militia = false; n.ally = false; n.foe = -2; if(n.fight<5) n.fight = 0; }
+    }
+  townFreed.clear();
+  }
+
+std::vector<std::pair<std::string,int>> World::battleStates() const {
+  std::vector<std::pair<std::string,int>> out;
+  for(auto& b:battles)
+    if(b.state!=0) out.emplace_back(b.town,b.state);
+  return out;
+  }
+
+void World::setBattleState(const std::string& town, int state) {
+  for(size_t b=0; b<battles.size(); ++b)
+    if(battles[b].town==town) {
+      if(state==1) startBattle(int(b));
+      battles[b].state = state;
+      if(state==2)
+        for(auto& n:npcs)
+          if(n.militia && n.town==town) { n.militia = false; n.ally = false; }
+      }
+  }
+
 bool World::ardeaFreed() {
   if(freed)
     return true;
@@ -2531,8 +2614,31 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     }
   // those who may fight near the hero (enemies, allies): the targets are looked for among them
   // (while the raid on Ardea goes on, all who fight in it: the friends hunt the raiders over the whole village)
-  const bool raid = !ardeaFreed() && !raiders.empty();
-  auto inRaid = [&](const Npc& n) { return raid && (n.raider || n.ally || n.militia); };
+  // (the same for the battle of a town held by the orcs: its orcs, the friends, its risen people)
+  const bool ardeaRaid = !ardeaFreed() && !raiders.empty();
+  const int  townBattle = battleGoingOn(hero);
+  // the battle won: its last orc fell; the risen people go back to their day
+  for(auto& bt:battles)
+    if(bt.state==1) {
+      bool left = false;
+      for(auto i:bt.orcs) if(!npcs[i].off && npcs[i].fight<5) { left = true; break; }
+      if(!left) {
+        bt.state = 2;
+        townFreed = bt.town;
+        for(auto& n:npcs)
+          if(n.militia && n.town==bt.town) {
+            n.militia = false; n.ally = false;
+            if(n.fight!=5 && n.fight!=6) { n.fight = 0; n.foe = -2; n.hp = n.hpMax; if(n.ch) n.ch->cur = 0; }
+            n.phase = -1;
+            }
+        if(onLog) onLog("the town " + bt.town + " is free");
+        }
+      }
+  const bool raid = ardeaRaid || townBattle>=0;
+  auto enemyOfBattle = [&](const Npc& n) {
+    return (ardeaRaid && n.raider) || (townBattle>=0 && n.battle==townBattle);
+    };
+  auto inRaid = [&](const Npc& n) { return raid && (enemyOfBattle(n) || n.ally || n.militia); };
   nearFighters.clear();
   for(size_t i=0; i<npcs.size(); ++i) {
     const auto& n = npcs[i];
@@ -2584,7 +2690,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     c.talkLeft = std::max(0.f,c.talkLeft-dt);
     // fighting: an enemy near the hero runs at him and strikes; hit, it staggers; at no life left it falls
     const MotionSet* fs = c.person ? (n.ally && personFight.hit>=0 ? &personFight : nullptr) : setOf(c);
-    if(fs && (n.hostile || n.ally) && dt>0) {
+    // (an orc of a town at peace too: the hero may strike it, which starts the battle for the town)
+    if(fs && (n.hostile || n.ally || n.battle>=0) && dt>0) {
       const int self = int(&n-npcs.data());
       if(n.hpMax<=0) {
         if(!n.armed)
@@ -2608,11 +2715,13 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       n.hitReq = 0;
       if(n.hpMax>0 && n.hp<=0 && n.fight<5) { n.fight = 5; n.fightT = 0; }   // no life left: down, whatever it did
       // the blow of the hero: once, at a third of his striking motion; the nearest enemy before him
-      if(n.hostile && heroAnim && heroAnim->attack==2 && heroAnim->cur>=0 && !heroStrikeDone && n.fight<5 &&
+      if((n.hostile || n.battle>=0) && heroAnim && heroAnim->attack==2 && heroAnim->cur>=0 && !heroStrikeDone && n.fight<5 &&
          heroAnim->t>=heroAnim->motions[size_t(heroAnim->cur)]->duration*0.35f && d<230.f && std::fabs(n.pos.y-hero.y)<150.f) {
         const float ax = n.pos.x-hero.x, az = n.pos.z-hero.z;
         if((ax*fwdHero.x+az*fwdHero.z)>0.4f*d) {
           heroStrikeDone = true;
+          if(!n.hostile && n.battle>=0)
+            startBattle(n.battle);       // the hero strikes an orc of the town: the town rises
           n.hp -= heroBlow;
           sfx.push_back({"sfx_col_fight_wh_me_fl_",n.pos});
           if(n.hp<=0) {
@@ -2633,7 +2742,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         const auto& m = npcs[size_t(t)];
         return m.ch && m.fight<5 && !m.off && (n.hostile ? m.ally : m.hostile);
         };
-      if((n.fight<=1 || n.fight==7 || !alive(n.foe)) && !(n.fight==7 && n.foe==-2 && n.cool>0 && n.hostile)) {
+      if((n.hostile || n.ally) &&
+         (n.fight<=1 || n.fight==7 || !alive(n.foe)) && !(n.fight==7 && n.foe==-2 && n.cool>0 && n.hostile)) {
         // the friends of the hero look over all the living enemies near (as far as the hero sees them fight)
         float best = n.hostile ? 1400.f : 3500.f;
         int pick = -2;
@@ -2654,11 +2764,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           if(score<best*0.95f) { best = score; pick = k; }
           }
         if(pick==-2 && !n.hostile && raid) {
-          // nobody near: the friends look over the list of the raiders and go to the nearest one still alive,
-          // wherever in Ardea it is (above or below too)
+          // nobody near: the friends look over the list of the orcs of the battle (the raiders of Ardea, the
+          // orcs of the town) and go to the nearest one still alive, wherever in the town it is (above or below too)
           float bd = 1e30f;
           for(int k:nearFighters) {
-            if(k==self || !alive(k) || !npcs[size_t(k)].raider) continue;
+            if(k==self || !alive(k) || !enemyOfBattle(npcs[size_t(k)])) continue;
             const float ex = npcs[size_t(k)].pos.x-n.pos.x, ez = npcs[size_t(k)].pos.z-n.pos.z;
             if(ex*ex+ez*ez<bd) { bd = ex*ex+ez*ez; pick = k; }
             }
