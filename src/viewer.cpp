@@ -2629,7 +2629,7 @@ void Viewer::paintHud(Painter& p) {
       const float y = H*0.60f-age*H*0.03f;
       p.setBrush(Brush(Color(0,0,0,0.7f*a)));
       p.drawText(int((W-tw)*0.5f)+1,int(y)+1,xpPopup);
-      p.setBrush(Brush(Color(0.95f,0.93f,0.88f,a)));
+      p.setBrush(Brush(Color(1.f,0.82f,0.28f,a)));     // gold, as on the PC
       p.drawText(int((W-tw)*0.5f),int(y),xpPopup);
       }
     else xpPopup.clear();

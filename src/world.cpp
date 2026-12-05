@@ -1735,11 +1735,12 @@ void World::loadNpcs() {
   npcIdleEnd = npcMotions.size();
   // the gestures of talks (hands moving while speaking): the standing motions named for talking
   std::string gest;
-  for(auto& f:vfs.find("hero_stand_none_none_p0_")) {
-    if(!f.ends_with(".xmot") || f.find("lipsync")!=std::string::npos)
+  // (all motions of people, not only those standing unarmed: none of these had the gestures of talks)
+  for(auto& f:vfs.find("hero_")) {
+    if(!f.ends_with(".xmot") || f.find("lipsync")!=std::string::npos || f.find("_none_none_")==std::string::npos)
       continue;
-    if(f.find("dialog")==std::string::npos && f.find("talk")==std::string::npos &&
-       f.find("gesture")==std::string::npos && f.find("_sd_")==std::string::npos)
+    if(f.find("dialog")==std::string::npos && f.find("talk")==std::string::npos && f.find("_conv")==std::string::npos &&
+       f.find("gesture")==std::string::npos && f.find("_sd_")==std::string::npos && f.find("_explain")==std::string::npos)
       continue;
     const size_t before = npcMotions.size();
     add(f);
@@ -3132,9 +3133,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // one after another is less likely: a run of blows breaks through at last.
           if(n.parryT>2.5f) n.parries = 0;
           const float fx = std::sin(n.yaw), fz = std::cos(n.yaw);
-          const bool sees = -(ax*fx+az*fz)>0.5f*std::max(d,1.f);
-          const bool free = n.fight==0 || n.fight==1 || n.fight==7 || n.fight==9;
-          const float chance = (n.e.kind=="orc" ? 0.6f : 0.4f)*std::pow(0.55f,float(n.parries));
+          // (in its field of view: before it, to the sides; reeling from a blow or raising its own it still
+          // throws the weapon in the way - the orcs were beaten on without a parade)
+          const bool sees = -(ax*fx+az*fz)>0.f;
+          const bool free = n.fight==0 || n.fight==1 || n.fight==2 || n.fight==4 || n.fight==7 || n.fight==9;
+          const float chance = (n.e.kind=="orc" ? 0.65f : 0.4f)*std::pow(0.6f,float(n.parries));
           if(n.weapon && (n.hostile || n.battle>=0) && sees && free && rnd()<chance) {
             ++n.parries; n.parryT = 0;
             n.fight = 9; n.fightT = 0;
@@ -3252,10 +3255,17 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       switch(n.fight) {
         case 0:
           if(c.cur==0 && n.weapon && mStand!=0 && n.hostile) setMotion(mStand);
+          // a person at peace again: not in the stance of fighting (the weapon is put away)
+          if(c.person && !n.hostile && c.cur>=0 && (c.cur==mStand || c.cur==mRun || c.cur==fs->strafe[0] || c.cur==fs->strafe[1]) && c.cur!=0)
+            setMotion(0);
           if(n.foe!=-2) n.fight = 1;
           break;
         case 1: case 7: {
-          if(n.foe==-2 && n.fight==1) { n.fight = 0; setMotion(0); break; }
+          if(n.foe==-2 && n.fight==1) {
+            n.fight = 0; setMotion(0);
+            if(c.person && n.weapon && !n.hostile) sfx.push_back({"sfx_ani_fight_undraw_sword_",n.pos});
+            break;
+            }
           if(n.foe!=-2) {
             n.yawTarget = std::atan2(tp.x-n.pos.x,tp.z-n.pos.z);
             n.turning = true;
@@ -3263,7 +3273,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           if(n.fight==7) {
             n.cool -= dt;
             if(!strafeRound(tp,td)) setMotion(mStand);
-            if(n.cool<=0) { n.fight = n.foe==-2 ? 0 : 1; n.stuck = 0; n.lastTd = 1e9f; }
+            if(n.cool<=0) {
+              n.fight = n.foe==-2 ? 0 : 1; n.stuck = 0; n.lastTd = 1e9f;
+              // nobody left to fight: a person puts the weapon away (out of the stance of fighting)
+              if(n.fight==0 && c.person) { setMotion(0); if(n.weapon && !n.hostile) sfx.push_back({"sfx_ani_fight_undraw_sword_",n.pos}); }
+              }
             break;
             }
           if(td>(n.hostile ? 3000.f : raid ? 9000.f : 4500.f)) { n.fight = 0; n.foe = -2; setMotion(mStand); break; }
@@ -3363,6 +3377,21 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             else if(n.foe>=0 && td<230.f && alive(n.foe)) {
               // a blow at another: an ally (falls down, gets up later) or an enemy (dies)
               auto& m = npcs[size_t(n.foe)];
+              // the other parries it (an orc often, a man now and then): weapon against weapon, nothing taken
+              const float mfx = std::sin(m.yaw), mfz = std::cos(m.yaw);
+              const bool mSees = (n.pos.x-m.pos.x)*mfx+(n.pos.z-m.pos.z)*mfz>0.f;
+              const bool mFree = m.fight==1 || m.fight==7 || m.fight==9 || m.fight==0;
+              if(m.weapon && m.ch && mSees && mFree && rnd()<(m.e.kind=="orc" ? 0.35f : 0.2f)) {
+                const MotionSet* ms = m.ch->person ? (m.ally && personFight.hit>=0 ? &personFight : nullptr) : setOf(*m.ch);
+                if(ms!=nullptr) {
+                  const bool two = ms->hit2>=0;
+                  const int pm = two && ms->parade2>=0 ? ms->parade2 : ms->parade>=0 ? ms->parade : (two ? ms->raise2 : ms->raise);
+                  m.fight = 9; m.fightT = 0;
+                  if(pm>=0) { m.ch->cur = pm; m.ch->t = 0; }
+                  sfx.push_back({"sfx_col_fight_wh_me_me_",m.pos});
+                  }
+                }
+              else {
               m.hp -= float(g3::rules::afterProtection(int(dmg+0.5f),g3::rules::npcProtection(std::max(m.level,m.levelMax)),altBalance));
               sfx.push_back({"sfx_col_fight_wh_me_fl_",m.pos});
               if(m.hp<=0) {
@@ -3373,6 +3402,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
                 }
               else if(rnd()<0.5f)
                 m.hitReq = 1;
+              }
               }
             else
               sfx.push_back({n.weapon ? "sfx_ani_fight_whoosh_axe_" : "sfx_ani_fight_whoosh_light_",n.pos});
@@ -4525,7 +4555,7 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
       in.center = n.model.transformPoint(in.mesh->center);
       in.radius = in.mesh->radius;
       one(in);
-      if(n.weapon && n.ch->handSlot>=0 && (!n.ally || n.fighting())) {
+      if(n.weapon && n.ch->handSlot>=0 && (n.fighting() || n.hostile || !n.e.kind.empty())) {
         Instance w;
         w.mesh = n.weapon; w.model = n.weaponLocal*n.model;
         w.center = w.model.transformPoint(n.weapon->center); w.radius = n.weapon->radius;
@@ -4623,7 +4653,7 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
           in.center = n.model.transformPoint(in.mesh->center);
           in.radius = in.mesh->radius;
           people.push_back(in);
-          if(n.weapon && n.ch->handSlot>=0 && (!n.ally || n.fighting())) {
+          if(n.weapon && n.ch->handSlot>=0 && (n.fighting() || n.hostile || !n.e.kind.empty())) {
             Instance w;
             w.mesh = n.weapon; w.model = n.weaponLocal*n.model;
             w.center = w.model.transformPoint(n.weapon->center); w.radius = n.weapon->radius;
