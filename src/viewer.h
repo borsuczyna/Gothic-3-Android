@@ -243,12 +243,14 @@ class Viewer final : public Tempest::Window {
     float                    downT = 0;
     std::map<std::string,std::vector<std::string>> shoutFiles;   // SVM files per voice and key
     std::vector<Tempest::SoundEffect> shoutsPlaying;
+    std::vector<Tempest::SoundEffect> fightPlaying;   // the blows and swishes sounding now
+    std::unordered_map<std::string,std::unique_ptr<Tempest::Sound>> sfxCache;   // the short sounds, decoded once
     Tempest::SoundEffect     deathMusic;
     void                     playShout(const std::string& voice, const std::string& key, const Float3& at);
     void                     playSfx(const std::string& prefix, const Float3& at);
     std::unordered_map<std::string,uint64_t> sfxLast;   // when each sound was last played
     uint64_t                 sfxFar = 0;
-    void                     playFrom(const std::string& pre, const std::string& tail, const Float3& at, float loud);
+    void                     playFrom(const std::string& pre, const std::string& tail, const Float3& at, float loud, bool fight);
     uint32_t                 shoutPick = 12345;
     void                     playDeathMusic();
     Tempest::SoundEffect     jingle;             // a piece once over the music (the won revolution)

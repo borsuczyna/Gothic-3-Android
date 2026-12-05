@@ -4189,29 +4189,40 @@ void Viewer::updateMusic() {
 
 // A sound of the fight (sfx_..., the Sound pak): one of the files beginning so, at random
 void Viewer::playSfx(const std::string& prefix, const Float3& at) {
-  // many fighting at once: not every blow heard on top of the others - the same sound not again within 0.18 s,
-  // and the blows far off (beyond 12 m) only now and then
+  // many fighting at once: not every blow heard on top of the others. The fight of the hero (within 3.5 m) is heard
+  // as it is; the swishes of the others' swings only near (8 m), their blows quieter, the same sound not again
+  // within 0.35 s and those beyond 8 m one in 0.9 s. (Ours: the mixing of the game - its sound engine - is not
+  // read; on the PC a battle of many sounds much quieter than every blow at full loudness did here)
   const uint64_t now = Application::tickCount();
+  const float dx = at.x-heroPos.x, dz = at.z-heroPos.z, d = std::sqrt(dx*dx+dz*dz);
+  const bool fight  = prefix.rfind("sfx_col_",0)==0 || prefix.rfind("sfx_ani_fight_whoosh",0)==0;
+  const bool whoosh = prefix.rfind("sfx_ani_fight_whoosh",0)==0;
+  const bool near   = d<350.f;
+  float loud = 0.8f;
   auto& last = sfxLast[prefix];
-  if(now<last+180)
+  if(now<last+(fight && !near ? 350u : 180u))
     return;
-  const float dx = at.x-heroPos.x, dz = at.z-heroPos.z;
-  if(prefix.rfind("sfx_col_",0)==0 || prefix.rfind("sfx_ani_fight_whoosh",0)==0) {
-    if(dx*dx+dz*dz>1200.f*1200.f && (now-sfxFar)<600) return;
-    if(dx*dx+dz*dz>1200.f*1200.f) sfxFar = now;
+  if(fight) {
+    if(whoosh && !near && d>800.f) return;
+    if(d>800.f) {
+      if(now-sfxFar<900) return;
+      sfxFar = now;
+      }
+    loud = whoosh ? 0.45f : 0.7f;
+    if(!near) loud *= 0.6f;
     }
   last = now;
-  playFrom(prefix,".ogg",at,0.8f);
+  playFrom(prefix,".ogg",at,loud,fight);
   }
 
 // A shout of the fight: SVM_<voice>_<key>[_NN]_<Language>.ogg, one of them at random, quieter far away
 void Viewer::playShout(const std::string& voice, const std::string& key, const Float3& at) {
   if(world==nullptr || voice.empty())
     return;
-  playFrom("svm_" + g3::lowerName(voice) + "_" + key,"_" + g3::lowerName(world->gameLanguage()) + ".ogg",at,1.f);
+  playFrom("svm_" + g3::lowerName(voice) + "_" + key,"_" + g3::lowerName(world->gameLanguage()) + ".ogg",at,1.f,false);
   }
 
-void Viewer::playFrom(const std::string& pre, const std::string& tail, const Float3& at, float loud) {
+void Viewer::playFrom(const std::string& pre, const std::string& tail, const Float3& at, float loud, bool fight) {
   if(!sound || world==nullptr)
     return;
   auto& list = shoutFiles[pre];
@@ -4225,21 +4236,38 @@ void Viewer::playFrom(const std::string& pre, const std::string& tail, const Flo
     return;
   shoutPick = shoutPick*1664525u+1013904223u;
   const auto& f = list[size_t(shoutPick>>8)%list.size()];
-  const float dx = at.x-heroPos.x, dz = at.z-heroPos.z;
-  const float vol = loud*std::clamp(1.f-std::sqrt(dx*dx+dz*dz)/2500.f,0.f,1.f);
+  const float dx = at.x-heroPos.x, dz = at.z-heroPos.z, d = std::sqrt(dx*dx+dz*dz);
+  auto drop = [](std::vector<SoundEffect>& v) {
+    v.erase(std::remove_if(v.begin(),v.end(),[](const SoundEffect& e){ return e.isFinished(); }),v.end()); };
+  drop(shoutsPlaying);
+  drop(fightPlaying);
+  float vol;
+  if(fight) {
+    // the blows: loud near, falling off with the distance (half at 7 m, a fifth at 17 m, none beyond 25 m), and
+    // quieter the more of them sound at once; at most 4 at a time, and the near ones always
+    vol = loud*std::min(1.f,350.f/std::max(d,1.f))*std::clamp((2500.f-d)/500.f,0.f,1.f);
+    vol /= 1.f+0.3f*float(fightPlaying.size());
+    if(fightPlaying.size()>=4 && d>=350.f) return;
+    }
+  else
+    vol = loud*std::clamp(1.f-d/2500.f,0.f,1.f);
   if(vol<=0.02f)
     return;
+  auto& list2 = fight ? fightPlaying : shoutsPlaying;
+  if(list2.size()>=8) return;
   try {
-    auto data = world->readFile(f);
-    if(data.empty()) return;
-    MemReader rd(data.data(),data.size());
-    Sound snd(rd);
-    shoutsPlaying.erase(std::remove_if(shoutsPlaying.begin(),shoutsPlaying.end(),
-                                       [](const SoundEffect& e){ return e.isFinished(); }),shoutsPlaying.end());
-    if(shoutsPlaying.size()>=8) return;
-    shoutsPlaying.push_back(sound->load(snd));
-    shoutsPlaying.back().setVolume(vol);
-    shoutsPlaying.back().play();
+    // decoded once (a blow decoded at each blow held the frames of a battle)
+    auto& snd = sfxCache[f];
+    if(!snd) {
+      auto data = world->readFile(f);
+      if(data.empty()) return;
+      MemReader rd(data.data(),data.size());
+      snd = std::make_unique<Sound>(rd);
+      }
+    if(snd->isEmpty()) return;
+    list2.push_back(sound->load(*snd));
+    list2.back().setVolume(vol);
+    list2.back().play();
     }
   catch(const std::exception& e) {
     if(world->onLog) world->onLog("sound " + f + ": " + e.what());
