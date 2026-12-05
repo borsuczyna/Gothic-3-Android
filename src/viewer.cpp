@@ -604,7 +604,7 @@ void Viewer::render() {
       // protection of their own read yet
       world->heroBlow = float(g3::rules::heroBlow(wd,1.f,attr.str));
       world->hourNow = hour;
-      world->talkNpc = screen==Screen::Dialog ? int(talk.npc) : -1;
+      world->talkNpc = (screen==Screen::Dialog || screen==Screen::Trade) ? int(talk.npc) : -1;
       world->debugFight = settings.test;
       world->heroLevel  = attr.level;
       world->altBalance = settings.altBalance!=0;
@@ -1266,6 +1266,7 @@ void Viewer::backKey() {
   else if(screen==Screen::Options || screen==Screen::Save || screen==Screen::Load || screen==Screen::About) menuAction(ActBack);
   else if(screen==Screen::Inventory) menuAction(1000);
   else if(screen==Screen::Loot) menuAction(2801);
+  else if(screen==Screen::Trade) menuAction(5400);
   }
 
 void Viewer::menuAction(int a) {
@@ -1292,6 +1293,52 @@ void Viewer::menuAction(int a) {
       world->takeLoot(lootNpcI);               // nothing on it: not searched again
     lootList.clear();
     screen = Screen::Game;
+    return;
+    }
+  if(a>=5000 && a<5405 && screen==Screen::Trade && world!=nullptr) {
+    auto& goods = world->tradeGoods(tradeNpc);
+    auto value = [&](const std::string& n) { const auto* t = world->itemByName(n); return t ? std::max(1,t->gold) : 1; };
+    auto title = [&](const std::string& n) { const auto* t = world->itemByName(n); return t ? world->itemTitle(*t) : n; };
+    int traderGold = -1;           // -1: no gold among its goods, it pays whatever
+    for(auto& g:goods) if(g3::lowerName(g.first)=="it_gold") traderGold = g.second;
+    auto traderPays = [&](int v) {
+      for(auto& g:goods) if(g3::lowerName(g.first)=="it_gold") g.second += v;
+      };
+    if(a==5400) { screen = Screen::Dialog; talkChoices(); return; }
+    if(a==5401) { tradeScroll[0] = std::max(0,tradeScroll[0]-5); return; }
+    if(a==5402) { tradeScroll[0] += 5; return; }
+    if(a==5403) { tradeScroll[1] = std::max(0,tradeScroll[1]-5); return; }
+    if(a==5404) { tradeScroll[1] += 5; return; }
+    std::vector<size_t> sell;
+    for(size_t k=0; k<goods.size(); ++k) if(g3::lowerName(goods[k].first)!="it_gold") sell.push_back(k);
+    if(a<5200) {
+      const size_t k = size_t(a-5000);
+      if(k>=sell.size()) return;
+      auto& g = goods[sell[k]];
+      const int v = value(g.first);
+      if(itemCount("It_Gold")<v) { toast = "Za mało złota (" + std::to_string(v) + ")"; toastUntil = Application::tickCount()+1500; return; }
+      giveItem("It_Gold",-v);
+      traderPays(v);
+      giveItem(g.first,1);
+      toast = "Kupiono: " + title(g.first) + " (" + std::to_string(v) + ")";
+      toastUntil = Application::tickCount()+1500;
+      if(--g.second<=0) goods.erase(goods.begin()+long(sell[k]));
+      return;
+      }
+    const auto mine = tradeSellable();
+    const size_t k = size_t(a-5200);
+    if(k>=mine.size()) return;
+    const std::string n = mine[k];
+    const int v = value(n);
+    if(traderGold>=0 && traderGold<v) { toast = "Kupiec nie ma tyle złota"; toastUntil = Application::tickCount()+1500; return; }
+    giveItem(n,-1);
+    giveItem("It_Gold",v);
+    traderPays(-v);
+    bool have = false;
+    for(auto& g:goods) if(g.first==n) { ++g.second; have = true; }
+    if(!have) goods.emplace_back(n,1);
+    toast = "Sprzedano: " + title(n) + " (" + std::to_string(v) + ")";
+    toastUntil = Application::tickCount()+1500;
     return;
     }
   if(a==2700) { if(talk.scroll>0) --talk.scroll; return; }
@@ -3134,6 +3181,7 @@ void Viewer::talkBegin(size_t npc, const std::string& title) {
   }
 
 void Viewer::talkStart(const g3::Info* in) {
+  tradeAfter    = world!=nullptr && in!=nullptr && in==world->dialogs().tradeChoice();
   talk.info     = in;
   talk.line     = 0;
   talk.endAfter = false;
@@ -3262,6 +3310,13 @@ void Viewer::talkNext() {
       toast = talk.title + " " + text("G3A_JoinsYou","idzie z tobą");
       toastUntil = Application::tickCount()+3000;
       }
+    else if(c=="settradeenabled") {
+      // the one it is about (npc, or a name) trades from now on (or no more: false)
+      const bool off = lowerEq(l.id1,"false") || lowerEq(l.id2,"false") || lowerEq(l.text,"false");
+      const std::string who = l.entity1.empty() || lowerEq(l.entity1,"npc") ? talk.owner : l.entity1;
+      if(off) talkState.known.erase("G3A_Trade_" + g3::lowerName(who));
+      else    talkState.known.insert("G3A_Trade_" + g3::lowerName(who));
+      }
     else if(c=="setroutine")
       world->stayHere(talk.npc);      // a new routine (Reddock, Gotha): it stays there
     else if(c=="end")
@@ -3274,6 +3329,11 @@ void Viewer::talkNext() {
       questChanged(in.quest,qs);
   }
   talk.info = nullptr;
+  if(tradeAfter) {
+    tradeAfter = false;
+    openTrade();
+    return;
+    }
   if(talk.endAfter)
     talkEnd();
   else
@@ -3293,6 +3353,11 @@ void Viewer::talkChoices() {
     return;
     }
   talk.choices = D.choices(talk.owner,talkState,items);
+  // trading with one who trades (SetTradeEnabled in a talk before): "Pokaż mi swoje towary"
+  // (in the test mode: with everyone who has goods, to try it before the story allows it)
+  if(D.tradeChoice()!=nullptr && (talkState.known.count("G3A_Trade_" + g3::lowerName(talk.owner)) ||
+                                  (settings.test && !world->tradeGoods(talk.npc).empty())))
+    talk.choices.push_back(D.tradeChoice());
   talk.choices.push_back(D.endChoice());   // nullptr: our own "Koniec"
   talk.scroll  = 0;
   }
@@ -3687,6 +3752,10 @@ void Viewer::paintMenu(Painter& p) {
     paintLoot(p);
     return;
     }
+  if(screen==Screen::Trade) {
+    paintTrade(p);
+    return;
+    }
   if(screen==Screen::Loading) {
     paintLoading(p);
     return;
@@ -3884,7 +3953,7 @@ void Viewer::updateSounds(float dt) {
                          ? "myrtana_revolution_day_01.ogg" : "");
   ambience->fighting(world!=nullptr && world->fightingNow());
   const bool worldOn = screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Inventory ||
-                       screen==Screen::Loot || (started && screen==Screen::Pause);
+                       screen==Screen::Loot || screen==Screen::Trade || (started && screen==Screen::Pause);
   // the music of the place: looked at now and then (a town, else the land)
   if(world!=nullptr && worldOn && (musicPlaceT -= dt)<=0) {
     musicPlaceT = 3.f;
@@ -4080,6 +4149,130 @@ void Viewer::nextVideo() {
 
 // The window of the loot as IDD_VIEW_LOOT_POOL of the game (14,16 .. 326,654 of the page): the title, "Weź wszystko"
 // and "Zamknij" under it, the list of the things (picture, name, how many), the gold at the bottom
+std::vector<std::string> Viewer::tradeSellable() const {
+  // the bag, without the gold and what he wears
+  std::vector<std::string> out;
+  for(auto& e:inventory) {
+    const std::string& n = e.tmpl.name;
+    if(g3::lowerName(n)=="it_gold" || n==weapon || n==armour || std::find(jewels.begin(),jewels.end(),n)!=jewels.end())
+      continue;
+    if(e.tmpl.gold<=0) continue;   // what has no value (letters, keys of the story) is not sold
+    out.push_back(n);
+    }
+  return out;
+  }
+
+void Viewer::openTrade() {
+  if(world==nullptr)
+    return;
+  tradeNpc = talk.npc;
+  tradeScroll[0] = tradeScroll[1] = 0;
+  world->tradeGoods(tradeNpc);
+  screen = Screen::Trade;
+  }
+
+void Viewer::paintTrade(Painter& p) {
+  menuItems.clear();
+  if(!fontOk || world==nullptr)
+    return;
+  const float W = float(w()), H = float(h());
+  const auto  pg = pageFit(8,10,1014,662);
+  const float S  = pg.s;
+  auto X = [&](float v) { return pg.x(v); };
+  auto Y = [&](float v) { return pg.y(v); };
+  auto textW = [&](const Font& f, const std::string& s) {
+    float x = 0;
+    Utf8Iterator i(s);
+    while(i.hasData()) x += float(f.letterGeometry(char16_t(i.next())).advance.x);
+    return x;
+    };
+  const Color head(0.93f,0.87f,0.68f,1.f), light(0.88f,0.85f,0.78f,1.f), goldC(0.88f,0.74f,0.38f,1.f), dim(0.58f,0.55f,0.50f,1.f);
+  auto put = [&](Font& f, float px, const std::string& s, float x, float base, Color c) {
+    f.setPixelSize(px*S);
+    p.setFont(f);
+    p.setBrush(Brush(Color(0.f,0.f,0.f,0.75f)));
+    p.drawText(int(x+S),int(base+S),s);
+    p.setBrush(Brush(c));
+    p.drawText(int(x),int(base),s);
+    };
+  auto centred = [&](Font& f, float px, const std::string& s, float x0, float x1, float base, Color c) {
+    f.setPixelSize(px*S);
+    put(f,px,s,(x0+x1)*0.5f-textW(f,s)*0.5f,base,c);
+    };
+  p.setBrush(Brush(Color(0.f,0.f,0.f,0.35f)));
+  p.drawRect(0,0,int(W),int(H));
+  auto& goods = world->tradeGoods(tradeNpc);
+  int traderGold = -1;
+  std::vector<std::pair<std::string,int>> theirs, mine;
+  for(auto& g:goods) {
+    if(g3::lowerName(g.first)=="it_gold") traderGold = g.second;
+    else theirs.push_back(g);
+    }
+  for(auto& n:tradeSellable()) mine.emplace_back(n,itemCount(n));
+  // one window: the picture of the loot list, its title, two buttons (up, down), the rows, the gold at the bottom
+  auto pane = [&](float ox, const std::string& ttl, const std::vector<std::pair<std::string,int>>& rows, int& scroll,
+                  int rowAct, int upAct, const std::string& goldText, bool closeFirst) {
+    auto LX = [&](float v) { return X(v+ox); };
+    p.setBrush(Brush(Color(0.11f,0.11f,0.11f,1.f)));
+    p.drawRect(int(LX(18)),int(Y(20)),int(304*S),int(630*S));
+    sprite(p,hud::lootPool,LX(14),Y(16),312*S,638*S);
+    centred(fontItem,19,ttl,LX(40),LX(300),Y(16+20),head);
+    auto button = [&](const char* t, float x0, float x1, int action) {
+      sprite(p,menuPressed==action ? hud::buttonDown : hud::button,LX(14+x0),Y(16+42),(x1-x0)*S,36*S);
+      centred(fontItem,15,t,LX(14+x0),LX(14+x1),Y(16+66),light);
+      menuItems.push_back({LX(14+x0),Y(16+42),(x1-x0)*S,36*S,action});
+      };
+    if(closeFirst) button("Zamknij",26,146,5400);
+    else           button("W górę",26,146,upAct);
+    button("W dół",166,286,upAct+1);
+    const float rowH = 54;
+    const int fit = int((568.f-92.f)/rowH);
+    // down past the end: back to the top (the window of the trader has no button up)
+    const int maxS = std::max(0,int(rows.size())-fit);
+    if(scroll>maxS) scroll = scroll-5>=maxS ? 0 : maxS;
+    scroll = std::max(0,scroll);
+    float y = 16+92;
+    if(rows.empty())
+      centred(fontItem,16,"Nic",LX(40),LX(300),Y(y+30),dim);
+    for(size_t k=size_t(scroll); k<rows.size(); ++k) {
+      if(y+rowH>16+568) break;
+      const auto& [name,n] = rows[k];
+      const auto* t = world->itemByName(name);
+      p.setBrush(Brush(Color(0.f,0.f,0.f,0.35f)));
+      p.drawRect(int(LX(14+30)),int(Y(y)),int(48*S),int(48*S));
+      if(t!=nullptr) {
+        auto it = thumbs.find(t->mesh);
+        if(it==thumbs.end()) {
+          if(std::find(thumbWanted.begin(),thumbWanted.end(),t->mesh)==thumbWanted.end())
+            thumbWanted.push_back(t->mesh);
+          }
+        else {
+          p.setBrush(Brush(textureCast<const Texture2d&>(it->second),PaintDevice::Alpha,ClampMode::ClampToEdge));
+          p.drawRect(LX(14+30),Y(y),48*S,48*S,0.f,0.f,float(kThumb),float(kThumb));
+          }
+        }
+      std::string title = t ? world->itemTitle(*t) : name;
+      if(n>1) title += " (" + std::to_string(n) + ")";
+      fontItem.setPixelSize(15*S);
+      while(title.size()>4 && textW(fontItem,title)>150*S) title = title.substr(0,title.size()-4) + "…";
+      put(fontItem,15,title,LX(14+88),Y(y+30),light);
+      const std::string v = std::to_string(t ? std::max(1,t->gold) : 1);
+      fontItem.setPixelSize(15*S);
+      put(fontItem,15,v,LX(14+280)-textW(fontItem,v),Y(y+30),goldC);
+      menuItems.push_back({LX(14+26),Y(y),260*S,rowH*S,rowAct+int(k)});
+      y += rowH;
+      }
+    put(fontItem,16,"Złoto",LX(14+34),Y(16+596),head);
+    fontItem.setPixelSize(16*S);
+    put(fontItem,16,goldText,LX(14+270)-textW(fontItem,goldText),Y(16+596),goldC);
+    };
+  pane(170,talk.title.empty() ? std::string("Kupiec") : talk.title,theirs,tradeScroll[0],5000,5401,
+       traderGold>=0 ? std::to_string(traderGold) : std::string("-"),true);
+  pane(530,"Twoje rzeczy",mine,tradeScroll[1],5200,5403,std::to_string(itemCount("It_Gold")),false);
+  if(!toast.empty() && Application::tickCount()<toastUntil)
+    centred(fontItem,17,toast,X(170),X(870),Y(12),goldC);
+  }
+
 void Viewer::paintLoot(Painter& p) {
   menuItems.clear();
   if(!fontOk || world==nullptr)

@@ -15,7 +15,12 @@ void Dialogs::load(std::vector<g3::Info> all) {
   infos = std::move(all);
   byOwner.clear();
   end = nullptr;
+  trade = nullptr;
   for(size_t i=0; i<infos.size(); ++i) {
+    // trading (gEInfoCondType_Trade, 17 from the order of Game.dll): the line of the hero before the goods are shown
+    if(trade==nullptr && lower(infos[i].owner)=="pc_hero" && infos[i].cond==17 && !infos[i].lines.empty() &&
+       infos[i].lines[0].command=="Say")
+      trade = &infos[i];
     byOwner[lower(infos[i].owner)].push_back(i);
     // the generic end of a talk: an info of the hero whose only line is the description "Koniec" (ConditionType 51)
     if(end==nullptr && lower(infos[i].owner)=="pc_hero" && infos[i].cond==51 && infos[i].lines.size()==1 &&

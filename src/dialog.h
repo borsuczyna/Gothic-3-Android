@@ -58,10 +58,13 @@ class Dialogs {
     static int                   told(const g3::Info& in, State& st);
     // the label of a choice: the first line of the player (its text key)
     static std::string           label(const g3::Info& in);
+    // "Pokaż mi swoje towary": the info of the hero for trading (ConditionType Trade), with one who trades
+    const g3::Info*              tradeChoice() const { return trade; }
 
   private:
     std::vector<g3::Info>                               infos;
     std::unordered_map<std::string,QuestDef>            quests;    // by lower case name
     std::unordered_map<std::string,std::vector<size_t>> byOwner;   // lower case owner -> infos, by SortID
     const g3::Info*                                     end = nullptr;
+    const g3::Info* trade = nullptr;
   };

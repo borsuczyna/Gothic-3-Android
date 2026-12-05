@@ -1500,6 +1500,9 @@ std::vector<std::pair<std::string,int>> World::lootNpc(size_t i) {
   uint32_t rng = uint32_t(std::lround(std::fabs(n.pos.x*3.f+n.pos.z*7.f)))|1u;
   auto rnd = [&]() { rng = rng*1664525u+1013904223u; return rng>>8; };
   for(auto& ts:n.treasure) {
+    // the goods of a trader and what is picked from its pockets are not on its body
+    const std::string lts = g3::lowerName(ts);
+    if(lts.rfind("ts_trader",0)==0 || lts.rfind("ts_refresh",0)==0 || lts.rfind("ts_pickpocket",0)==0) continue;
     const std::string want = "_" + g3::lowerName(ts) + ".tple";
     for(auto& f:vfs.find(want)) {
       if(!f.ends_with(want)) continue;
@@ -1538,6 +1541,49 @@ std::vector<std::pair<std::string,int>> World::lootNpc(size_t i) {
     onLog("searched " + n.e.name + " (" + n.e.kind + "," + t + "): " + std::to_string(out.size()) + " stacks");
     }
   return out;
+  }
+
+std::vector<std::pair<std::string,int>>& World::tradeGoods(size_t i) {
+  static std::vector<std::pair<std::string,int>> none;
+  if(i>=npcs.size()) { none.clear(); return none; }
+  auto& n = npcs[i];
+  if(n.goodsMade)
+    return n.goods;
+  n.goodsMade = true;
+  if(!n.armed)
+    armNpc(n);                     // reads its template: the treasure sets
+  for(auto& ts:n.treasure) {
+    const std::string lts = g3::lowerName(ts);
+    if(lts.rfind("ts_trader",0)!=0 && lts.rfind("ts_refresh",0)!=0) continue;
+    const std::string want = "_" + lts + ".tple";
+    for(auto& f:vfs.find(want)) {
+      if(!f.ends_with(want)) continue;
+      auto set = g3::loadTreasureSet(vfs.read(f));
+      // a part of the set, as the game draws it (Min/MaxTransferStacks: 4..6 of 18 kinds), the same each time
+      auto st = set.stacks;
+      if(set.maxStacks>0) {
+        uint32_t rng = uint32_t(std::lround(std::fabs(n.pos.x*5.f+n.pos.z*11.f)))|1u;
+        auto rnd = [&]() { rng = rng*1664525u+1013904223u; return rng>>8; };
+        const int lo = std::max(0,set.minStacks), hi = std::max(lo,set.maxStacks);
+        for(size_t k=st.size(); k>1; --k) std::swap(st[k-1],st[rnd()%k]);
+        st.resize(std::min(st.size(),size_t(lo+int(rnd()%uint32_t(hi-lo+1)))));
+        }
+      for(auto& [g,amount]:st) {
+        auto it = itemsByGuid.find(g);
+        if(it==itemsByGuid.end()) continue;
+        bool have = false;
+        for(auto& o:n.goods) if(o.first==it->second.name) { o.second += std::max(1,amount); have = true; }
+        if(!have) n.goods.emplace_back(it->second.name,std::max(1,amount));
+        }
+      break;
+      }
+    }
+  if(onLog) {
+    std::string t;
+    for(auto& x:n.treasure) t += " " + x;
+    onLog("goods of " + n.e.name + " (" + t + "): " + std::to_string(n.goods.size()) + " kinds");
+    }
+  return n.goods;
   }
 
 void World::takeLoot(size_t i) {

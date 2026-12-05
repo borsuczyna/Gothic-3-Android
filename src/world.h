@@ -239,6 +239,9 @@ class World {
     // the things on a fallen enemy (its treasure sets: plunder, weapon; of the trophies of beasts only the meat
     // until the skills of hunting are there); once
     std::vector<std::pair<std::string,int>> lootNpc(size_t i);
+    // the goods of a trader: its treasure sets TS_Trader_* and TS_Refresh_* (all their stacks), made once; what the
+    // hero bought is gone from them, what he sold is added
+    std::vector<std::pair<std::string,int>>& tradeGoods(size_t i);
     void           takeLoot(size_t i);   // all taken: the body is empty
     // the template whose name contains all the words (lower case), with a model; the most damage first
     const g3::ItemTemplate* findItem(std::initializer_list<const char*> words, bool weapon) const;
@@ -509,6 +512,8 @@ class World {
       bool                                  arrived = false;    // led him there
       bool                                  stayed = false;     // stays where it was left (SetRoutine)
       float                                 stuck = 0, lastTd = 0;   // running at the foe without getting nearer
+      bool                                  goodsMade = false;
+      std::vector<std::pair<std::string,int>> goods;            // a trader: what it sells
       bool                                  militia = false;    // a man of Ardea: fights the raiders until they fall
       bool                                  raider = false;     // one of the orcs of the raid on Ardea
       bool                                  defender = false;   // fights for his town whatever his alignment (Hamlar)

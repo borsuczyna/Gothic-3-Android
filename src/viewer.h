@@ -186,7 +186,7 @@ class Viewer final : public Tempest::Window {
     void                     paintEditor(Tempest::Painter& p);
 
     // menus: the main menu at the start (the world turns slowly behind it), the pause menu, the options
-    enum class Screen { Main, Game, Pause, Options, About, Inventory, Save, Load, Loading, Dialog, Video, Loot };
+    enum class Screen { Main, Game, Pause, Options, About, Inventory, Save, Load, Loading, Dialog, Video, Loot, Trade };
     Screen   screen    = Screen::Main;
     Screen   optionsBack = Screen::Main;
     int      optionsPage = 0;      // 0: the groups of the settings, 1..5: Grafika, Dźwięk, Wydajność, Sterowanie, Inne
@@ -217,6 +217,14 @@ class Viewer final : public Tempest::Window {
     size_t                   lootNpcI = 0;
     std::vector<std::pair<std::string,int>> lootList;
     void                     paintLoot(Tempest::Painter& p);
+    // trading: the goods of the trader on the left (a touch buys one), the bag of the hero on the right (a touch
+    // sells one); both at the value in gold of the item
+    void                     paintTrade(Tempest::Painter& p);
+    void                     openTrade();
+    size_t                   tradeNpc = 0;
+    int                      tradeScroll[2] = {0,0};
+    bool                     tradeAfter = false;   // the line "show me your goods" told: the goods then
+    std::vector<std::string> tradeSellable() const;
     // beaten (1: knocked down, gets up) or killed (2: then the saved games); how long so far
     int                      downMode = 0;
     float                    downT = 0;
