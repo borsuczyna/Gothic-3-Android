@@ -63,6 +63,8 @@ class Dialogs {
     bool                         open(const g3::Info& in, const State& st, const ItemCount& items) const;
     // after the info was told: known; its quest begins (cond 6) or succeeds (cond 8, 9): the new state of it, else -1
     static int                   told(const g3::Info& in, State& st);
+    // the talk with the person is over: from now on it has talked to the player (no more Hello infos)
+    static void                  talkEnded(const std::string& owner, State& st);
     // the label of a choice: the first line of the player (its text key)
     static std::string           label(const g3::Info& in);
     // "Pokaż mi swoje towary": the info of the hero for trading (ConditionType Trade), with one who trades

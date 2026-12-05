@@ -3531,6 +3531,12 @@ void Viewer::dialogCamera(float dt) {
 void Viewer::talkEnd() {
   if(world!=nullptr)
     world->npcSpeak(talk.npc,{});
+  if(!talk.owner.empty()) {
+    const bool first = talkState.known.count("G3A_Talked_"+g3::lowerName(talk.owner))==0;
+    Dialogs::talkEnded(talk.owner,talkState);
+    if(first && world!=nullptr && world->onLog)
+      world->onLog("talk: " + talk.owner + " has talked to the player now (EndInfoManager), no more Hello infos");
+    }
   // the camera goes back behind the hero
   yaw   = heroYaw;
   pitch = -0.15f;

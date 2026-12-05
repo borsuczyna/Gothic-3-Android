@@ -113,9 +113,8 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
   switch(in.cond) {
     case 3:                     // General: no condition of a quest
       return itemsOk;
-    case 2:                     // Hello: only while the person has not talked to the player yet (a flag of its
-                                // gCDialog_PS in Game.dll; here set by any of its infos told - when the original
-                                // sets it is not read yet)
+    case 2:                     // Hello: only while the person has not talked to the player yet (TalkedToPlayer of
+                                // its gCDialog_PS, set when a talk with it ends: talkEnded)
       return itemsOk && st.known.count("G3A_Talked_"+lower(in.owner))==0;
     case 5: case 6:             // Open, Activator: the quest open and its FinishedQuests over
       return itemsOk && (q<0 || (q==NotStarted && prerequisitesDone(in.quest,st)));
@@ -197,8 +196,6 @@ std::vector<const g3::Info*> Dialogs::choices(const std::string& owner, const St
 
 int Dialogs::told(const g3::Info& in, State& st) {
   st.known.insert(in.name);
-  if(lower(in.owner)!="pc_hero")
-    st.known.insert("G3A_Talked_"+lower(in.owner));
   if(in.quest.empty())
     return -1;
   if(in.cond==6 && st.quest(in.quest)==NotStarted) {
@@ -210,6 +207,14 @@ int Dialogs::told(const g3::Info& in, State& st) {
     return Success;
     }
   return -1;
+  }
+
+void Dialogs::talkEnded(const std::string& owner, State& st) {
+  // gCInfoManager_PS::EndInfoManager (Game.dll 0x101cda80): when the talk is over, each of its two sides that is not
+  // the player gets SetTalkedToPlayer(true) on its gCDialog_PS - not at the first line, so all the Hello infos the
+  // person has stay open for the whole first talk
+  if(!owner.empty() && lower(owner)!="pc_hero")
+    st.known.insert("G3A_Talked_"+lower(owner));
   }
 
 void Dialogs::loadQuest(const std::string& ini) {
