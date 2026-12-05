@@ -2088,12 +2088,12 @@ void Viewer::paintInventory(Painter& p) {
   }
 
 // ---- saved games ------------------------------------------------------------------------------------------------
-// <app folder>/saves/slot<N>.sav, lines "key=value": what the hero has and where he is, the items taken out of the
+// <the folder of the game>/Gothic3Android/saves/slot<N>.sav (else the app folder), lines "key=value": what the hero has and where he is, the items taken out of the
 // world, the quick bar
 
 std::string Viewer::slotFile(int i) const {
   namespace fs = std::filesystem;
-  fs::path dir = settingsFile.empty() ? fs::path(".") : fs::path(settingsFile).parent_path();
+  fs::path dir = !saveDir.empty() ? fs::path(saveDir) : settingsFile.empty() ? fs::path(".") : fs::path(settingsFile).parent_path();
   return (dir/"saves"/("slot" + std::to_string(i+1) + ".sav")).string();
   }
 

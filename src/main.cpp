@@ -133,6 +133,7 @@ int main(int argc, char** argv) {
 
   g3::Vfs  vfs;
   fs::path data = findData(argc,argv,appDir);
+  fs::path userDir;
   std::unique_ptr<World> world;
   // the beginning of the game: Ardea, at Hamlar's table, looking along the street
   Float3 start{88219.f, 5160.f, -10478.f};
@@ -142,6 +143,38 @@ int main(int argc, char** argv) {
         " or copy the game to /storage/emulated/0/Gothic3 (the folder with Data inside).");
     } else {
     log("data: ",data.string());
+    // the log and the saved games in the folder of the game (next to Data): Gothic3Android/ - easy to find and kept
+    // when the app is removed. Saves of the app folder are copied there once. Not writable: they stay where they were
+    {
+      std::error_code ec;
+      const fs::path user = data.parent_path()/"Gothic3Android";
+      fs::create_directories(user/"saves",ec);
+      const fs::path probe = user/"Gothic3-log.txt";
+      if(!ec) {
+        if(FILE* f = std::fopen(probe.string().c_str(),"w")) {
+          std::fprintf(f,"Gothic-3-Android viewer, app folder: %s\nlog and saves: %s\ndata: %s\n",
+                       appDir.string().c_str(),user.string().c_str(),data.string().c_str());
+          if(logFile!=nullptr) {
+            std::fprintf(logFile,"the log goes on in %s\n",probe.string().c_str());
+            std::fclose(logFile);
+            }
+          logFile = f;
+          userDir = user;
+          // the saves made before (in the folder of the application): copied over, not overwritten
+          for(const fs::path old:{appDir/"saves"}) {
+            if(!fs::is_directory(old,ec)) continue;
+            for(auto& e:fs::directory_iterator(old,ec)) {
+              const fs::path to = user/"saves"/e.path().filename();
+              if(!fs::exists(to,ec)) fs::copy_file(e.path(),to,ec);
+              }
+            }
+          }
+        else
+          log("cannot write to ",user.string(),": the log and the saves stay in the app folder");
+        }
+      else
+        log("cannot make ",user.string(),": ",ec.message());
+    }
     try {
       step = "reading the archives";
       vfs.addDataFolder(data.string(),{"Projects_compiled","_compiledMesh","_compiledMaterial","_compiledImage","Speedtrees","gui","Music","_compiledAnimation","Sound","Templates","Strings","Speech*","Infos*","Quests*"});
@@ -163,6 +196,8 @@ int main(int argc, char** argv) {
   Viewer viewer(device,world.get(),start,startYaw);
   viewer.setSettingsFile((appDir/"settings.ini").string());
   viewer.setDataDir(data.string());
+  if(!userDir.empty())
+    viewer.setSaveDir(userDir.string());
   // G3_SHOT="file.png x y z yaw pitch": one frame into a file, then exit (tests)
   if(const char* shot = std::getenv("G3_SHOT")) {
     char  file[512] = {};

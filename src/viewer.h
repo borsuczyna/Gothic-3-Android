@@ -37,6 +37,8 @@ class Viewer final : public Tempest::Window {
 
     // Settings are kept in this file (key=value lines); read now, written on every change.
     void setSettingsFile(const std::string& file);
+    // where the saved games go (the folder of the game, next to Data): <dir>/saves/slotN.sav
+    void setSaveDir(const std::string& dir) { saveDir = dir; }
     // the Data folder of the game (its Video folder); the logos of the start, then the menu
     void setDataDir(const std::string& dir) { dataDir = dir; }
     void playStartVideos();
@@ -323,6 +325,7 @@ class Viewer final : public Tempest::Window {
     std::vector<std::string> thumbWanted;
     void                     updateMusic();
     std::string              settingsFile;
+    std::string              saveDir;
     void                     saveSettings() const;
     void                     applySettings();
     struct MenuItem { float x, y, w, h; int action; };
