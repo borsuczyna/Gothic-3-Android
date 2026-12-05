@@ -41,6 +41,8 @@ class Ambience {
     void fightPiece(const std::string& file);
     // no music for a while (the hero died: the music of death alone)
     void silence(float seconds) { silenceT = std::max(silenceT,seconds); fightLeft = 0; fightOn = false; }
+    // the fight is over (a town won): its music out at once and not again for a while, even while some still fight
+    void endFight(float seconds) { silence(seconds); fightQuiet = seconds; }
     void unsilence() { silenceT = 0; }
 
   private:
@@ -71,6 +73,7 @@ class Ambience {
     std::string               placeNow, nextDay, nextNight;   // the pieces of the place, put in between pieces
     bool                      hasMusic(const std::string& file);      // the music of fighting goes on a while after the last blow
     float                     silenceT = 0;
+    float                     fightQuiet = 0;
     float                     firePos[3] = {0,0,0};
     std::vector<std::string>  birds, nightBirds;
     std::unordered_map<std::string,std::vector<std::string>> steps;   // "walk_left_grass" -> files

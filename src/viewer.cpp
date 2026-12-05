@@ -459,6 +459,22 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     if(!wall && !body && world->groundHeight(next.x,next.z,next.y+kStepHeight,g))
       heroPos = next;
     }
+  // thrown back by a blow (walls stop him, the ground follows)
+  if(Float3 kst; placed && world->heroKnockStep(dt,kst)) {
+    const float sl = std::sqrt(kst.x*kst.x+kst.z*kst.z);
+    if(sl>0.01f) {
+      const Float3 dir{kst.x/sl,0,kst.z/sl};
+      float t = 0;
+      Float3 nn;
+      bool wall = false;
+      for(float hgt:{kStepHeight+10.f, 100.f, 150.f})
+        if(world->raycast(heroPos+Float3{0,hgt,0},dir,sl+kRadius,t,&nn) && t>2.f && std::fabs(nn.y)<0.6f)
+          wall = true;
+      float g = 0;
+      const Float3 next = heroPos+kst;
+      if(!wall && world->groundHeight(next.x,next.z,next.y+kStepHeight,g)) heroPos = next;
+      }
+    }
   // how fast he really went (walls stop him): the motions follow it
   {
     const float dx = heroPos.x-before.x, dz = heroPos.z-before.z;
@@ -3913,6 +3929,8 @@ void Viewer::updateSounds(float dt) {
     ambience->fire(has,p,d);
   }
   // the revolution of Ardea: its own piece of fighting while the raiders live and the hero is in the town
+  if(world!=nullptr && world->raidGoesOn() && settings.music!=0)
+    preloadJingle("myrtana_revolutionwon_day_01.ogg");     // ready for the moment the town is won
   if(world!=nullptr)
     ambience->fightPiece((world->raidGoesOn() && world->cityAt(heroPos)=="ardea") || !world->battleAt(heroPos).empty()
                          ? "myrtana_revolution_day_01.ogg" : "");
@@ -4054,20 +4072,31 @@ void Viewer::playDeathMusic() {
   catch(const std::exception&) {}
   }
 
-void Viewer::playJingle(const std::string& file) {
-  if(!sound || world==nullptr || settings.music==0)
-    return;
+void Viewer::preloadJingle(const std::string& file) {
+  if(world==nullptr || jingleFile==file) return;
+  jingleFile = file;
+  jingleSnd.reset();
   try {
     auto data = world->readFile(file);
     if(data.empty()) { if(world->onLog) world->onLog("music " + file + ": none"); return; }
     MemReader rd(data.data(),data.size());
-    Sound snd(rd);
-    jingle = sound->load(snd);
-    jingle.play();
-    // the other music quiet meanwhile
-    if(ambience) ambience->silence(std::max(3.f,float(jingle.timeLength())/1000.f));
+    jingleSnd = std::make_unique<Sound>(rd);
     }
-  catch(const std::exception&) {}
+  catch(const std::exception& e) { if(world->onLog) world->onLog("music " + file + ": " + e.what()); }
+  }
+
+void Viewer::playJingle(const std::string& file) {
+  if(!sound || world==nullptr || settings.music==0)
+    return;
+  preloadJingle(file);
+  if(!jingleSnd || jingleSnd->isEmpty())
+    return;
+  jingle = sound->load(*jingleSnd);
+  jingle.play();
+  // the music of the fight out at once, the other music quiet meanwhile
+  const float len = std::max(3.f,float(jingle.timeLength())/1000.f);
+  if(ambience) ambience->endFight(len);
+  if(world->onLog) world->onLog("music of the victory: " + file + " (" + std::to_string(int(len)) + " s)");
   }
 
 void Viewer::startNewGame() {

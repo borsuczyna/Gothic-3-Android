@@ -243,6 +243,9 @@ class Viewer final : public Tempest::Window {
     uint32_t                 shoutPick = 12345;
     void                     playDeathMusic();
     Tempest::SoundEffect     jingle;             // a piece once over the music (the won revolution)
+    std::unique_ptr<Tempest::Sound> jingleSnd;   // decoded ahead (a whole piece takes a moment): plays at once
+    std::string              jingleFile;
+    void                     preloadJingle(const std::string& file);
     void                     playJingle(const std::string& file);
     std::unique_ptr<Tempest::SoundDevice> sound;
     Tempest::SoundEffect     music;

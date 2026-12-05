@@ -2615,6 +2615,8 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
 
 void World::heroKnockDown() {
   if(heroAnim) heroAnim->react = 2;
+  // beaten down: he flies back along the blow as he falls (about 1.6 m), then lies
+  heroKnockV = {heroHitDir.x*380.f,0,heroHitDir.z*380.f}; heroKnockT = 0.42f;
   // the orcs of a town he provoked have beaten him: they leave it at that (no battle for the town)
   for(auto& n:npcs)
     if(n.provoked) {
@@ -2978,6 +2980,13 @@ void World::separateNpcs(const Float3& hero) {
   // bodies part at most about as fast as one walks (an orc a metre in the hero was put out of him at once: it jumped)
   const float maxPush = std::max(4.f,260.f*std::max(frameDt,0.016f));
   auto still = [&](const Npc& n) { return n.e.kind.empty() && n.walk==2 && n.action>0; };   // sitting, sleeping
+  // the one standing gives way less than the one walking into it: one talking to the hero not at all, one standing
+  // still (not fighting) little - the walker goes round (a slave pushed Hamlar a metre away from the hero)
+  auto weight = [&](const Npc& n) {
+    if(still(n) || (talkNpc>=0 && size_t(talkNpc)<npcs.size() && &n==&npcs[size_t(talkNpc)])) return 0.f;
+    if(!n.fighting() && n.moveSpd<20.f) return 0.2f;
+    return 1.f;
+    };
   for(size_t a=0; a<near.size(); ++a) {
     Npc& p = *near[a];
     for(size_t b=a+1; b<near.size(); ++b) {
@@ -2989,16 +2998,16 @@ void World::separateNpcs(const Float3& hero) {
       float d = std::sqrt(d2);
       if(d<1.f) { dx = 1.f; dz = 0.f; d = 1.f; }
       const float push = (r-d);
-      const bool ps = still(p), qs = still(q);
-      if(ps && qs) continue;
-      const float wp = ps ? 0.f : (qs ? 1.f : 0.5f), wq = 1.f-wp;
+      const float mp = weight(p), mq = weight(q);
+      if(mp<=0 && mq<=0) continue;
+      const float wp = mp/(mp+mq), wq = 1.f-wp;
       // a little a frame (no jump of the whole overlap at once)
       const float pmax = std::min(push,maxPush);
       if(wp>0 && shove(p,-dx/d*pmax*wp,-dz/d*pmax*wp)) placeNpc(p);
       if(wq>0 && shove(q, dx/d*pmax*wq, dz/d*pmax*wq)) placeNpc(q);
       }
     // the hero: pushed off him
-    if(!still(p) && std::fabs(p.pos.y-hero.y)<170.f) {
+    if(weight(p)>0 && std::fabs(p.pos.y-hero.y)<170.f) {
       float dx = p.pos.x-hero.x, dz = p.pos.z-hero.z;
       const float r = radius(p)+40.f, d2 = dx*dx+dz*dz;
       if(d2<r*r && d2>1.f) {
@@ -3405,10 +3414,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // the blow is felt: the blade halts in the body a moment and the body gives way along the blow, an orc
           // less than a man (about 20 or 30 cm); out of the one striking too, so the blade does not pass in it
           {
-            heroAnim->hitStop = 0.11f;     // the blade halts in the body (met there: bladeMeets)
-            const float near = std::clamp(1.f-(d-bodyReach(n.e.kind)-60.f)/120.f,0.f,1.f);   // close: more
-            const float k = (n.e.kind=="orc" ? 150.f : 210.f)*(1.f+0.6f*near);
-            n.knockX = fwdHero.x*k; n.knockZ = fwdHero.z*k; n.knockT = 0.16f;
+            heroAnim->hitStop = 0.14f;     // the blade halts in the body (met there: bladeMeets)
+            // thrown back along the blow as in the game (a stumble carries 1 m: GetCombatMoveLength), an orc a
+            // little less than a man, the first part fastest
+            const float k = n.e.kind=="orc" ? 260.f : 320.f;
+            n.knockX = fwdHero.x*k; n.knockZ = fwdHero.z*k; n.knockT = 0.32f;
           }
           n.hp -= float(g3::rules::afterProtection(int(heroBlow+0.5f),g3::rules::npcProtection(n.levelMax),altBalance));
           sfx.push_back({"sfx_col_fight_wh_me_fl_",n.pos});
@@ -3708,6 +3718,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
               if(combatEnabled && td<230.f && !parried) {
                 heroDamage += dmg;
                 lastHitByBeast = n.e.kind!="orc" && n.e.kind!="goblin";
+                // the blow throws him back (a stumble: about a metre, the first part fastest)
+                if(td>1.f) {
+                  heroHitDir = {-tx/td,0,-tz/td};
+                  heroKnockV = {heroHitDir.x*300.f,0,heroHitDir.z*300.f}; heroKnockT = 0.28f;
+                  }
                 }
               }
             else if(n.foe>=0 && td<230.f && alive(n.foe)) {

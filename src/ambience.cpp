@@ -130,6 +130,7 @@ void Ambience::fighting(bool on) {
     fightUsual = best;
     if(log) log("music of fighting: " + (best.empty() ? std::string("none found") : best));
     }
+  if(fightQuiet>0) on = false;
   if(on) fightLeft = 8.f;
   fightOn = on || fightLeft>0;
   }
@@ -246,6 +247,7 @@ void Ambience::update(float dt, float hour, const float lis[3], const float fwd[
       musicOn = musicPause<=0;
       }
     }
+  fightQuiet = std::max(0.f,fightQuiet-dt);
   fightLeft = std::max(0.f,fightLeft-dt);
   if(fightLeft<=0) fightOn = false;
   const bool fightMusic = on && music && fightOn && !musicFight.file.empty() && silenceT<=0;

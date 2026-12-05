@@ -158,6 +158,15 @@ class World {
     int            talkNpc = -1;            // the person the hero talks to (stays where it is)   // set by the viewer: in the game, not in talks or menus
     float          heroBlow = 20.f;         // the damage of a blow of the hero
     float          takeHeroDamage() { float d = heroDamage; heroDamage = 0; return d; }
+    // the hero thrown back by a blow (the game: the stumble carries 1 m, GetCombatMoveLength; beaten down he flies
+    // back as he falls): the step of this frame, along the ground; the viewer moves him (walls stop it)
+    bool           heroKnockStep(float dt, Float3& step) {
+      if(heroKnockT<=0) return false;
+      const float f = std::min(dt,heroKnockT);
+      heroKnockT -= dt;
+      step = {heroKnockV.x*f,0,heroKnockV.z*f};
+      return true;
+      }
     // armour: the body of an armour template (G3_Hero_Body_Paladin.fxa) with its texture variant; empty: his own
     bool           setHeroBody(const std::string& body, int materialSwitch);
     int            takeKillXp() { int x = killXp; killXp = 0; return x; }
@@ -644,6 +653,8 @@ class World {
     MotionSet                         personFight;        // indices into npcMotions
     std::vector<int>                  nearFighters;
     float                             heroDamage = 0;     // taken since the viewer last asked
+    Float3                            heroKnockV, heroHitDir{0,0,1};   // thrown back: speed; the way the last blow went
+    float                             heroKnockT = 0;
     std::vector<Shout>                shouts;
     float                             staggerCool = 0;
     std::vector<Sfx>                  sfx;
