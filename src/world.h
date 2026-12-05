@@ -487,6 +487,7 @@ class World {
       g3::Skeleton::Bound                   lipBound;
       std::vector<std::pair<float,int>>     lipKeys;
       float                                 lipT = 0;
+      double                                lipStart = 0;   // when the line began (s, real time: as its voice)
       bool                                  speaking = false;
       // hit and beaten: 1 staggering, 2 falling, 3 lying, 4 getting up, 5 falling dead, 9 dying on the ground, 6 dead
       int                                   react = 0;
@@ -527,6 +528,7 @@ class World {
       g3::Skeleton::Bound                   lipBound;
       std::vector<std::pair<float,int>>     lipKeys;
       float                                 lipT = 0;
+      double                                lipStart = 0;   // when the line began (s, real time: as its voice)
       bool                                  speaking = false;
       float                                 talkLeft = 0;   // seconds of its line left: gestures meanwhile
       int                                   handSlot = -1;  // Slot_RightHand_Weapon
@@ -721,6 +723,7 @@ class World {
     std::unordered_map<int64_t, Cell> cells;
     size_t                            npcIdleEnd = 0;
     size_t                            npcGestureEnd = 0;  // then the motions of the day: walking, sitting, sleeping
+    std::vector<std::string>          npcGestureKind;     // per gesture (from npcIdleEnd): ambient, angry, point...
     int                               npcWalk = -1, npcSitBench = -1, npcSitGround = -1, npcSleepBed = -1, npcSleepGround = -1;
     std::unordered_map<std::string,bool> placesDone;      // cities whose places were looked up
     void                              resolvePlaces(const std::string& city);

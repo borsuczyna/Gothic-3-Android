@@ -3361,8 +3361,7 @@ void Viewer::talkNext() {
             if(data.empty()) break;
             MemReader rd(data.data(),data.size());
             Sound snd(rd);
-            talk.voice = sound->load(snd);
-            talk.voice.play();
+            talk.voice = sound->load(snd);      // it plays together with the mouth (below)
             }
           catch(const std::exception& e) {
             if(world->onLog) world->onLog("voice " + f + ": " + e.what());
@@ -3393,6 +3392,9 @@ void Viewer::talkNext() {
         else
           world->npcSpeak(talk.npc,std::move(keys));
         }
+      // the voice and the mouth begin at the same moment (the voice began before the movement of its mouth was read)
+      if(!talk.voice.isEmpty())
+        talk.voice.play();
       // the log of its quest: who said what
       if(!in.quest.empty() && !in.suppressLog && world->dialogs().quest(in.quest)!=nullptr)
         talkState.log[in.quest].emplace_back(lowerEq(l.entity1,"player") ? std::string("player") :

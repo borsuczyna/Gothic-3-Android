@@ -5,6 +5,7 @@
 #include <Tempest/Pixmap>
 
 #include <algorithm>
+#include <chrono>
 #include <functional>
 #include <cstring>
 #include <map>
@@ -17,6 +18,14 @@
 #include "g3/assets.h"
 #include "g3/actor.h"
 #include "g3/rules.h"
+
+// the clock of the mouths: real time, as the voice plays (the time of the frames is cut at 0.1 s a frame: after a
+// frame held long - a voice decoded, a cell loaded - the mouth was behind its voice for the rest of the line)
+static double speechClock() {
+  using namespace std::chrono;
+  return duration<double>(steady_clock::now().time_since_epoch()).count();
+  }
+
 
 using namespace Tempest;
 
@@ -1083,7 +1092,7 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   else
     a.skeleton.pose(a.bound[size_t(a.cur)],tc,nullptr,0,0,a.mats);
   if(a.speaking && a.lip) {
-    a.lipT += dt;
+    a.lipT = float(speechClock()-a.lipStart);
     const auto& k = a.lipKeys;
     size_t i = 0;
     while(i+1<k.size() && k[i+1].first<=a.lipT) ++i;
@@ -1485,6 +1494,7 @@ void World::npcSpeak(size_t i, std::vector<std::pair<float,int>> keys) {
   auto& c = *npcs[i].ch;
   c.lipKeys  = std::move(keys);
   c.lipT     = 0;
+  c.lipStart = speechClock();
   c.speaking = !c.lipKeys.empty() && c.lip!=nullptr;
   c.talkLeft = c.lipKeys.empty() ? 0.f : c.lipKeys.back().first;
   if(onLog && !c.lipKeys.empty())
@@ -1498,6 +1508,7 @@ void World::heroSpeak(std::vector<std::pair<float,int>> keys) {
   auto& a = *heroAnim;
   a.lipKeys  = std::move(keys);
   a.lipT     = 0;
+  a.lipStart = speechClock();
   a.speaking = !a.lipKeys.empty() && a.lip!=nullptr;
   if(onLog && !a.lipKeys.empty())
     onLog("mouth of the hero: " + std::to_string(a.lipKeys.size()) + " poses" +
@@ -2015,8 +2026,12 @@ void World::loadNpcs() {
       continue;
     const size_t before = npcMotions.size();
     add(f);
-    if(npcMotions.size()>before && gest.size()<600)
-      gest += " " + f;
+    if(npcMotions.size()>before) {
+      // its kind: the word after _say_ (ambient, angry, approve, beg, nervous, point, preach, proud, sad...)
+      const size_t a = f.find("_say_")+5, b = f.find('_',a);
+      npcGestureKind.push_back(f.substr(a,b-a));
+      if(gest.size()<600) gest += " " + f;
+      }
     }
   npcGestureEnd = npcMotions.size();
   // the motions of the day: walking to a place, sitting on a bench or the ground, sleeping
@@ -4345,14 +4360,30 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     else if(c.cur==0) {
       c.t = std::fmod(c.t,std::max(dur,0.05f));
       c.wait -= dt;
-      const size_t gestures = c.person ? npcGestureEnd-c.idleEnd : 0;
-      if(c.talkLeft>0.8f && gestures>0 && c.wait>0.6f)
-        c.wait = 0.2f+rnd()*0.4f;     // speaking: the hands soon
+      const size_t gestures = c.person && c.motions==&npcMotions ? npcGestureEnd-c.idleEnd : 0;
+      if(c.talkLeft>0.8f && gestures>0 && c.wait>0.3f)
+        c.wait = 0.1f+rnd()*0.2f;     // speaking: the hands soon, one gesture after another while it speaks
       if(c.wait<=0 && c.talkLeft>0.8f && gestures>0) {
-        // speaking: one of the gestures of talks
-        c.cur  = int(c.idleEnd)+int(rnd()*float(gestures))%int(gestures);
+        // speaking: a gesture of talks. Which one the game takes for a line is not read (the lines of the infos
+        // carry no gesture); ours: mostly the calm Say_Ambient, now and then one of the two the person is given
+        // by its name (Approve, Point, Preach, Proud, Nervous) - never the angry, sad or begging ones, which with
+        // no regard to the line looked out of place
+        std::vector<int> calm, own;
+        for(size_t g=0; g<npcGestureKind.size() && npcIdleEnd+g<npcGestureEnd; ++g) {
+          const std::string& k = npcGestureKind[g];
+          if(k=="ambient") calm.push_back(int(npcIdleEnd+g));
+          else if(k=="approve" || k=="point" || k=="preach" || k=="proud" || k=="nervous") own.push_back(int(npcIdleEnd+g));
+          }
+        int pick = calm.empty() ? int(npcIdleEnd) : calm[size_t(rnd()*float(calm.size()))%calm.size()];
+        if(!own.empty() && rnd()<0.35f) {
+          // its two: by its name, the same each time
+          uint32_t h = 2166136261u;
+          for(char ch:n.e.name) h = (h^uint8_t(ch))*16777619u;
+          pick = own[(h + (rnd()<0.5f ? 0u : 7u))%own.size()];
+          }
+        c.cur  = pick;
         c.t    = 0;
-        c.wait = 0.3f+rnd()*0.8f;
+        c.wait = 0.f;
         }
       else if(c.wait<=0 && c.idleEnd>1) {
         // now and then something of the idle ones
@@ -4360,6 +4391,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         c.t    = 0;
         c.wait = 6.f+rnd()*12.f;
         }
+      }
+    else if(c.person && c.motions==&npcMotions && size_t(c.cur)>=c.idleEnd && size_t(c.cur)<npcGestureEnd && c.talkLeft<=0.f && dur-c.t>0.6f) {
+      c.cur = 0;      // the line is over: the hands down (not the rest of the gesture after it went quiet)
+      c.t   = 0;
       }
     else if(c.t>=dur) {
       c.cur = 0;
@@ -4370,6 +4405,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       if(c.shown>=0 && size_t(c.shown)<c.bound.size()) { c.prev = c.shown; c.tPrev = c.tShown; c.fade = 0; }
       // (the slow fade of a body with no motion of falling only into its lying; any other change a fifth of a second)
       if(!(n.fight==6 && c.fadeTime>0.2f)) c.fadeTime = 0.2f;
+      // into and out of a gesture of talks a little slower (the hands go on from one gesture into the next)
+      auto gesture = [&](int m) { return c.person && c.motions==&npcMotions && m>=0 && size_t(m)>=c.idleEnd && size_t(m)<npcGestureEnd; };
+      if(n.fight==0 && (gesture(c.cur) || gesture(c.shown))) c.fadeTime = 0.35f;
       c.shown = c.cur;
       }
     c.tShown = std::min(c.t,motions[size_t(c.cur)]->duration);
@@ -4380,7 +4418,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       c.skeleton.pose(c.bound[size_t(c.cur)],c.tShown,nullptr,0,0,c.mats);
     if(c.speaking) {
       // the mouth: the poses of the line one after another (frames of the lip motion, 25 a second), blended
-      c.lipT += dt;
+      c.lipT = float(speechClock()-c.lipStart);
       const auto& k = c.lipKeys;
       size_t i = 0;
       while(i+1<k.size() && k[i+1].first<=c.lipT) ++i;
