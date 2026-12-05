@@ -558,6 +558,11 @@ void World::loadHeroMotions() {
     a.paradeBegin = motion(sword+"parade_begin_n_fwd_",true);
     a.paradeStand = motion("hero_parade_none_1h_p0_move_stand_n_fwd_",false);
     a.paradeEnd   = motion("hero_parade_none_1h_p0_stand_begin_n_fwd_",true);
+    // stepping while the weapon is held up (Hero_Parade_None_1H_P0_Move_Walk_N_Fwd/Back/Left/Right)
+    a.paradeWalk[0] = motion("hero_parade_none_1h_p0_move_walk_n_fwd_",false);
+    a.paradeWalk[1] = motion("hero_parade_none_1h_p0_move_walk_n_back_",false);
+    a.paradeWalk[2] = motion("hero_parade_none_1h_p0_move_walk_n_left_",false);
+    a.paradeWalk[3] = motion("hero_parade_none_1h_p0_move_walk_n_right_",false);
   }
   // hit and beaten: staggering (with the weapon, else without), falling down, lying, getting up, dying
   a.stumble[0] = motion(sword+"stumblel_hit_n_fwd_",true);
@@ -805,6 +810,7 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
       }
     else if(!a.parrying) { a.parrying = true; want = a.paradeBegin>=0 ? a.paradeBegin : a.paradeStand; restart = true; }
     else if(a.cur==a.paradeBegin && !done()) want = a.cur;
+    else if(st.speed>20.f && a.paradeWalk[std::clamp(st.dir,0,3)]>=0) want = a.paradeWalk[std::clamp(st.dir,0,3)];
     else want = a.paradeStand;
     }
   else if(a.drawing!=0) {

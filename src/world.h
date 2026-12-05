@@ -297,6 +297,7 @@ class World {
     // height: of the item above his feet (cm): low ones he bends down for, higher ones he reaches with his hand
     bool startHeroTake(float height);
     bool heroStriking() const { return heroAnim && heroAnim->attack!=0; }
+    bool heroParrying() const { return heroAnim && heroAnim->parrying && heroAnim->attack==0; }
     bool heroBusy() const { return heroAnim && (heroAnim->taking!=0 || heroAnim->drawing!=0 || heroAnim->attack!=0 ||
                                                 heroAnim->parrying); }
     // fighting with the weapon drawn: a blow (tapped again during it: the next one of the combo), the parade
@@ -388,6 +389,7 @@ class World {
       int                                   atkRaise[3] = {-1,-1,-1}, atkHit[3] = {-1,-1,-1};  // fwd, left, right
       float                                 atkDist[3]  = {0,0,0};    // how far a blow steps forward (cm)
       int                                   atkRecover = -1, paradeBegin = -1, paradeStand = -1, paradeEnd = -1;
+      int                                   paradeWalk[4] = {-1,-1,-1,-1};   // in the parade: fwd back left right
       int                                   attack = 0;      // 1 raising, 2 striking, 3 recovering
       int                                   combo  = 0;
       bool                                  queued = false;  // the next blow was asked for

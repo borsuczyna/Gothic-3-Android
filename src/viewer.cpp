@@ -298,11 +298,13 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     }
 
   const bool busy = world->heroBusy();
-  if(busy) {
+  const bool parade = world->heroParrying();
+  if(busy && !parade) {
     // taking an item (bending down, reaching out): he stands still, the stick waits
     mx = mz = 0;
     run = false;
     }
+  if(parade) run = false;              // with the weapon held up he steps (as on the PC), no running
   const Float3 f     = forward();
   const Float3 flat  = normalize(Float3{f.x,0,f.z});
   const Float3 right{flat.z,0,-flat.x};
@@ -323,6 +325,7 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     float        top  = heroDir==0 ? (heroSprint ? kRunSpeed : kWalkSpeed) : (heroDir==1 ? kWalkSpeed : 300.f);
     if(runToggle && !heroSprint)
       top = 160.f;     // walking slowly: the speed of the walk motions
+    if(parade) top = heroDir<=1 ? 350.f : 200.f;   // the speeds of the parade motions (Walk fwd/back 350, aside 200)
     const float  step = top*len*dt;
     // walls: rays at the height of the knees and of the chest; only steep surfaces stop the hero (slopes and
     // stairs are walked on), and he slides along them. Surfaces he already stands in (t ~ 0) do not hold him.
@@ -3973,6 +3976,18 @@ void Viewer::updateMusic() {
 
 // A sound of the fight (sfx_..., the Sound pak): one of the files beginning so, at random
 void Viewer::playSfx(const std::string& prefix, const Float3& at) {
+  // many fighting at once: not every blow heard on top of the others - the same sound not again within 0.18 s,
+  // and the blows far off (beyond 12 m) only now and then
+  const uint64_t now = Application::tickCount();
+  auto& last = sfxLast[prefix];
+  if(now<last+180)
+    return;
+  const float dx = at.x-heroPos.x, dz = at.z-heroPos.z;
+  if(prefix.rfind("sfx_col_",0)==0 || prefix.rfind("sfx_ani_fight_whoosh",0)==0) {
+    if(dx*dx+dz*dz>1200.f*1200.f && (now-sfxFar)<600) return;
+    if(dx*dx+dz*dz>1200.f*1200.f) sfxFar = now;
+    }
+  last = now;
   playFrom(prefix,".ogg",at,0.8f);
   }
 
