@@ -496,6 +496,10 @@ class World {
       bool                                  defender = false;   // fights for his town whatever his alignment (Hamlar)
       bool                                  provoked = false;   // an orc of a town at peace struck by the hero
       std::vector<Float3>                   path;               // the way it goes (findPath)
+      Float3                                prevPos;            // where it was the frame before (its real speed)
+      bool                                  prevSet = false;
+      float                                 moveSpd = 0;        // how fast it really moves (cm/s, smoothed)
+      float                                 dayStuck = 0;       // walking its day without getting on
       size_t                                pathAt = 0;
       Float3                                pathGoal;
       float                                 pathT = 0;

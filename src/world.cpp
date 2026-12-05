@@ -2348,12 +2348,25 @@ void World::planDay(Npc& n, float dt, bool near) {
       }
     if(!last && d<35.f) { ++n.routeAt; return; }
     const float step = std::min(150.f*dt,d);
-    stepNpc(n,dx,dz,step);
+    // round what is in the way (crates, sacks, the corner of a wall): the way of findPath, not a straight step
+    moveTo(n,goal,step);
+    // not getting on for a while: near its place it is there (as the game puts them there), else it waits
+    if(n.moveSpd<20.f) n.dayStuck += dt; else n.dayStuck = 0;
+    if(n.dayStuck>3.f) {
+      n.dayStuck = 0;
+      const float tx = n.target.x-n.pos.x, tz = n.target.z-n.pos.z;
+      if(tx*tx+tz*tz<400.f*400.f) {
+        n.pos = n.target; n.yaw = n.yawTarget = n.targetYaw; n.walk = 2; n.turning = false;
+        placeNpc(n);
+        if(onLog) onLog("day: " + n.e.name + " stuck near its place, put there");
+        return;
+        }
+      if(onLog) onLog("day: " + n.e.name + " stuck on the way at " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.z)));
+      }
     float gy = 0;
     const float yMax = std::max(n.pos.y,goal.y)+120.f;      // up stairs: the height of the path ahead
     if(groundHeight(n.pos.x,n.pos.z,yMax,gy) && gy-n.pos.y<160.f && n.pos.y-gy<2000.f) n.pos.y = gy;
-    n.yawTarget = std::atan2(dx,dz);
-    n.turning   = true;
+    n.turning   = true;      // to the way it goes (moveTo turned it)
     placeNpc(n);
     }
   }
@@ -2381,7 +2394,6 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
     const float step = std::min((run ? 400.f : 150.f)*dt,dist);
     moveTo(n,Float3{n.pos.x+gx,n.pos.y,n.pos.z+gz},step);
     ground();
-    n.yawTarget = std::atan2(gx,gz);
     n.turning   = true;
     placeNpc(n);
     };
@@ -2389,8 +2401,12 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
   if(n.follow==4) {
     // going to a place and staying there (the friends to the fire of Ardea after the battle)
     const float gx = n.guideTo.x-n.pos.x, gz = n.guideTo.z-n.pos.z, dg = std::sqrt(gx*gx+gz*gz);
-    if(dg<120.f || !near) {
+    // not getting on (the fire behind sacks and benches): near it, it stays where it is
+    if(n.moveSpd<20.f) n.dayStuck += dt; else n.dayStuck = 0;
+    if(dg<120.f || !near || (n.dayStuck>2.5f && dg<600.f)) {
       if(!near) n.pos = n.guideTo;   // far from the hero: it is there at once
+      if(near && dg>=120.f && onLog) onLog("follow: " + n.e.name + " stuck " + std::to_string(int(dg)) + " cm from its place, stays");
+      n.dayStuck = 0;
       stayHere(size_t(&n-npcs.data()));
       return;
       }
@@ -3002,6 +3018,15 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     const auto& motions = *c.motions;
     c.t += dt;
     c.talkLeft = std::max(0.f,c.talkLeft-dt);
+    // how fast it really gets on (walls, the bodies of others): the legs move only when it does (it ran on the
+    // spot against a crowd or a crate)
+    if(dt>0) {
+      float v = 0;
+      if(n.prevSet) { const float mx = n.pos.x-n.prevPos.x, mz = n.pos.z-n.prevPos.z; v = std::sqrt(mx*mx+mz*mz)/dt; }
+      if(v>2500.f) v = 0;                         // put somewhere at once: no running
+      n.moveSpd += (v-n.moveSpd)*std::min(1.f,dt*8.f);
+      n.prevPos = n.pos; n.prevSet = true;
+      }
     // fighting: an enemy near the hero runs at him and strikes; hit, it staggers; at no life left it falls
     const MotionSet* fs = c.person ? (n.ally && personFight.hit>=0 ? &personFight : nullptr) : setOf(c);
     // (an orc of a town at peace too: the hero may strike it, which starts the battle for the town)
@@ -3160,9 +3185,47 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             break;
             }
           if(td>(n.hostile ? 3000.f : raid ? 9000.f : 4500.f)) { n.fight = 0; n.foe = -2; setMotion(mStand); break; }
+          // several on one: each to its own place round it (spread evenly in the order they stand round it), not
+          // all to its middle where the first ones stand in the way of the others
+          Float3 goal = tp;
+          bool ring = false;
+          if(n.foe!=-2 && td<900.f) {
+            float angs[24]; int ids[24]; int cnt = 0;
+            auto add = [&](const Npc& m, int id) {
+              if(cnt<24) { angs[cnt] = std::atan2(m.pos.x-tp.x,m.pos.z-tp.z); ids[cnt] = id; ++cnt; }
+              };
+            add(n,self);
+            for(int k:nearFighters) {
+              if(k==self) continue;
+              const auto& m = npcs[size_t(k)];
+              if(m.foe!=n.foe || !m.ch || m.off || m.down() || !m.fighting() || std::fabs(m.pos.y-tp.y)>200.f) continue;
+              const float ex = m.pos.x-tp.x, ez = m.pos.z-tp.z;
+              if(ex*ex+ez*ez>900.f*900.f) continue;
+              add(m,k);
+              }
+            if(cnt>=2) {
+              // in their order round the one fought, from a fixed one of them (the first in the list keeps its side,
+              // so the places do not jump when someone steps across): the others at even steps after it
+              int first = 0;
+              for(int a=1; a<cnt; ++a) if(ids[a]<ids[first]) first = a;
+              const float a0 = angs[first];
+              float rel[24];
+              for(int a=0; a<cnt; ++a) { rel[a] = std::fmod(angs[a]-a0+12.5663706f,6.2831853f); if(a==first) rel[a] = 0; }
+              const float mine = rel[0];            // (index 0: itself)
+              int me = 0;
+              for(int a=1; a<cnt; ++a) if(rel[a]<mine || (rel[a]==mine && ids[a]<self)) ++me;
+              const float slot = a0+float(me)*6.2831853f/float(cnt);
+              const float rt = n.foe==-1 ? 40.f : personRadius(npcs[size_t(n.foe)]);
+              const float rr = rt+personRadius(n)+30.f;
+              goal = Float3{tp.x+std::sin(slot)*rr,tp.y,tp.z+std::cos(slot)*rr};
+              ring = true;
+              }
+            }
+          const float gx = goal.x-n.pos.x, gz = goal.z-n.pos.z, gd = std::sqrt(gx*gx+gz*gz);
+          const float far = ring ? gd : td;
           // not getting nearer (others in the way, a fence): close enough strikes, else another one later
-          if(td>n.lastTd-3.f) n.stuck += dt; else n.stuck = 0;
-          n.lastTd = td;
+          if(far>n.lastTd-3.f) n.stuck += dt; else n.stuck = 0;
+          n.lastTd = far;
           if(n.stuck>(n.hostile ? 1.2f : 4.f) && td>150.f) {
             n.stuck = 0;
             if(td<240.f) { n.fight = 2; n.fightT = 0; c.cur = -1; setMotion(mRaise>=0 ? mRaise : (mHit>=0 ? mHit : mStand)); if(mRaise<0) { n.fight = 3; n.struck = false; } break; }
@@ -3170,10 +3233,13 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             n.foe = -2; n.fight = 7; n.cool = n.hostile ? 0.6f+rnd() : 0.15f; setMotion(mStand);
             break;
             }
-          if(td>150.f) {
-            setMotion(mRun>=0 ? mRun : mStand);
-            const float step = std::min(runSpeed*dt,td-140.f);
-            moveTo(n,tp,step);
+          if(td>150.f && !(ring && gd<35.f && td<220.f)) {
+            // the legs run only while it gets on (against the backs of the others or a crate: it stands ready)
+            const bool running = c.cur==mRun ? n.moveSpd>50.f : n.moveSpd>90.f;
+            setMotion(mRun>=0 && running ? mRun : mStand);
+            const float step = ring ? std::min(runSpeed*dt,gd) : std::min(runSpeed*dt,td-140.f);
+            moveTo(n,goal,step);
+            if(ring && gd<120.f) n.yawTarget = std::atan2(tp.x-n.pos.x,tp.z-n.pos.z);   // at its place: to the one fought
             float gy = 0;
             // up at most a step, down any drop (off a shed it does not float on)
             if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && gy-n.pos.y<120.f && n.pos.y-gy<2000.f) n.pos.y = gy;
@@ -3256,7 +3322,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       }
     else if(c.person && (n.walk==1 || n.walk==3 || (n.walk==2 && n.action>0))) {
       // walking to its place (running after the hero), or sitting or sleeping there: looped
-      const int m = n.walk==3 && personFight.run>=0 ? personFight.run : n.walk!=2 ? (npcWalk>=0 ? npcWalk : 0) : n.action;
+      int m = n.walk==3 && personFight.run>=0 ? personFight.run : n.walk!=2 ? (npcWalk>=0 ? npcWalk : 0) : n.action;
+      // walking but not getting on (a crate, a wall, others in the way): it stands, no walking on the spot
+      if(n.walk!=2 && !(c.cur==m ? n.moveSpd>20.f : n.moveSpd>40.f)) m = 0;
       if(c.cur!=m) { c.cur = m; c.t = 0; }
       c.t = std::fmod(c.t,std::max(motions[size_t(m)]->duration,0.05f));
       }
