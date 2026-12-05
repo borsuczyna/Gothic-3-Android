@@ -149,9 +149,16 @@ Mesh g3::loadMesh(const std::vector<uint8_t>& data) {
         throw std::runtime_error("mesh: index out of range");
     sm.indices = std::move(idx);
 
+    // the box from the vertices themselves: the one written in the file did not always hold them (the landscape of
+    // Varant: whole pieces of the ground were culled away, the sky seen through, as the camera turned)
+    float lo[3] = { 1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f,-1e30f,-1e30f};
+    for(auto& v:sm.vertices)
+      for(int a=0; a<3; ++a) { lo[a] = std::min(lo[a],v.pos[a]); hi[a] = std::max(hi[a],v.pos[a]); }
+    for(int a=0; a<3; ++a)
+      mesh.fileBoxOff = std::max({mesh.fileBoxOff,bb[a]-lo[a],hi[a]-bb[a+3]});
     for(int a=0; a<3; ++a) {
-      mesh.bboxMin[a] = first ? bb[a]   : std::min(mesh.bboxMin[a],bb[a]);
-      mesh.bboxMax[a] = first ? bb[a+3] : std::max(mesh.bboxMax[a],bb[a+3]);
+      mesh.bboxMin[a] = first ? lo[a] : std::min(mesh.bboxMin[a],lo[a]);
+      mesh.bboxMax[a] = first ? hi[a] : std::max(mesh.bboxMax[a],hi[a]);
       }
     first = false;
     mesh.subMeshes.push_back(std::move(sm));

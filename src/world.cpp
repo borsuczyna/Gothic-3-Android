@@ -2536,8 +2536,10 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
       // the face of this person: the picture of its variant (Head_Hero_04_S16 -> G3_Animation_Head_Hero_04_S16), only
       // on the face itself (..._Main_01), not on the eyes or the mouth
       if(head && !e.headVariant.empty() && !eyes && g3::lowerName(m.material).find("main")!=std::string::npos) {
-        auto* v = texture("G3_Animation_" + e.headVariant);
+        auto* v = textureIfAny("G3_Animation_" + e.headVariant);
         if(v!=&white) part.tex = v;
+        else if(onLog && faceMissLogged.insert(g3::lowerName(e.headVariant)).second && faceMissLogged.size()<=30)
+          onLog("face variant G3_Animation_" + e.headVariant + ": no such picture, the head keeps its own");
         }
       parts.push_back(part);
       }
@@ -5415,6 +5417,10 @@ const World::GpuMesh* World::mesh(const std::string& name) {
     } else {
     try {
       g3::Mesh m = g3::loadMesh(data);
+      if(m.fileBoxOff>100.f && onLog && boxLogged<20) {
+        ++boxLogged;
+        onLog("mesh " + key + ": its vertices reach " + std::to_string(int(m.fileBoxOff)) + " cm out of the box in the file (box from the vertices)");
+        }
       const bool plant = key.find("_plant_")!=std::string::npos || key.find("_fern")!=std::string::npos ||
                          key.find("grass")!=std::string::npos  || key.find("_herb")!=std::string::npos ||
                          key.find("underbrush")!=std::string::npos || key.find("_bush")!=std::string::npos;

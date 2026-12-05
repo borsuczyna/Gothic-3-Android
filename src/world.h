@@ -719,6 +719,8 @@ class World {
 
     std::unordered_map<std::string, std::unique_ptr<GpuMesh>>            meshes;
     std::unordered_map<std::string, std::unique_ptr<Tempest::Texture2d>> textures;
+    int                                   boxLogged = 0;
+    std::set<std::string>                 faceMissLogged;
     size_t                                problemLines = 0;    // lines of the log about what was not loaded
     void                                  loadProblem(const std::string& what);
     std::map<std::string,size_t>          cellClasses;         // classes (*_PS) in the cells loaded: in how many

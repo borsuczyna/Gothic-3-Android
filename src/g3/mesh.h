@@ -23,6 +23,7 @@ struct SubMesh {
 struct Mesh {
   std::vector<SubMesh> subMeshes;
   float bboxMin[3] = {};
+  float fileBoxOff = 0;   // how far (cm) the vertices reach out of the box written in the file
   float bboxMax[3] = {};
   };
 
