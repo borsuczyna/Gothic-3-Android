@@ -617,8 +617,17 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
       out.push_back(std::move(c));
       continue;
       }
-    if(e.body=="G3_Hero_Body_Player.fxa")
-      continue;              // the hero himself, kept among the entities of the world
+    if(e.body=="G3_Hero_Body_Player.fxa") {
+      // the hero himself, kept among the entities of the world: given out only for where he stands (PC_Hero, the
+      // beginning of the game), the caller does not make a person of him
+      if(e.name=="PC_Hero") {
+        NpcEntry h;
+        h.name = e.name;
+        std::memcpy(h.m,m.data(),64);
+        out.push_back(std::move(h));
+        }
+      continue;
+      }
     // G3_Head_<type>_<group>_<nr>.fxa: the face picture of the same type and number (Head_Fat_02_S14 for
     // G3_Head_Fat_Myrtana_02); the heads of the story (G3_Head_Hero_Gorn_01) have their own face and hair
     std::vector<std::string> tok;

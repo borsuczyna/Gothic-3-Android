@@ -145,9 +145,10 @@ int main(int argc, char** argv) {
   fs::path data = findData(argc,argv,appDir);
   fs::path userDir;
   std::unique_ptr<World> world;
-  // the beginning of the game: Ardea, at Hamlar's table, looking along the street
-  Float3 start{88219.f, 5160.f, -10478.f};
-  float startYaw = 2.07f;
+  // the beginning of the game: Ardea, where PC_Hero stands in SysDyn_{9A103CC2-...}.lrentdat (read with
+  // tools/encja.py); the entity read from the world itself replaces it below
+  Float3 start{87985.f, 5146.f, -10197.f};
+  float startYaw = 2.080f;
   if(data.empty()) {
     log("Gothic 3 Data folder not found. Put its path into ",(appDir/"g3path.txt").string(),
         " or copy the game to /storage/emulated/0/Gothic3 (the folder with Data inside).");
@@ -220,7 +221,7 @@ int main(int argc, char** argv) {
       }
     }
 
-  // the hero begins where the files of the world have his entity (PC_Hero); else at our guess above (Hamlar's table)
+  // the hero begins where the files of the world have his entity (PC_Hero); else at its place written above
   if(world && world->heroStartFound) {
     start    = world->heroStart;
     startYaw = world->heroStartYaw;
@@ -228,7 +229,7 @@ int main(int argc, char** argv) {
         " facing ",std::to_string(startYaw));
     }
   else if(world)
-    log("hero start: no PC_Hero entity in the world, the start at Hamlar's table (a guess)");
+    log("hero start: no PC_Hero entity read, its place from the files written in");
   step = "creating the window";
   Viewer viewer(device,world.get(),start,startYaw);
   // the settings too in Gothic3Android (the ones of the app folder copied there once)
