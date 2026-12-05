@@ -2057,7 +2057,9 @@ void World::loadNpcs() {
       if(f.find(w)!=std::string::npos) skip = true;
     if(!skip) files.push_back(f);
     }
-  size_t fromSys = 0, hidden = 0, creatures = 0;
+  size_t fromSys = 0, hidden = 0, creatures = 0, noBody = 0;
+  std::map<std::string,int> noBodyWords;
+  std::string noBodyNames;
   std::map<std::string,int> kinds;
   for(auto& f:files) {
     const bool sys = f.starts_with("sysdyn_");
@@ -2105,16 +2107,34 @@ void World::loadNpcs() {
       // as a person it got strings that matched by chance (a woman with the head of Lee). Its kind from its name,
       // where the game has the body of that kind (G3_Deer_Body_01.xact)
       if(e.kind.empty()) {
-        const std::string tok = g3::lowerName(e.name.substr(0,e.name.find('_')));
-        if(!tok.empty() && tok!="pc" && tok!="hero" && vfs.exists("g3_"+tok+"_body_01.xact")) {
+        // the first word of the name (Deer_04); with no body of a person also the other words (the undead of a
+        // place: <Place>_Zombie_02 - a guess of how they are named, the log lists those still without a body)
+        std::vector<std::string> words;
+        for(size_t a=0; a<=e.name.size();) {
+          const size_t b = std::min(e.name.find('_',a),e.name.size());
+          if(b>a) words.push_back(e.name.substr(a,b-a));
+          a = b+1;
+          if(!e.body.empty()) break;
+          }
+        for(auto& w:words) {
+          const std::string tok = g3::lowerName(w);
+          if(tok.empty() || tok=="pc" || tok=="hero" || std::isdigit(uint8_t(tok[0])) || !vfs.exists("g3_"+tok+"_body_01.xact"))
+            continue;
           for(auto* x : {&e,&n.e}) {
             x->kind = tok;
-            x->body = "G3_" + e.name.substr(0,e.name.find('_')) + "_Body_01.fxa";
+            x->body = "G3_" + w + "_Body_01.fxa";
             x->head.clear(); x->headAnim.clear(); x->hair.clear(); x->beard.clear(); x->headVariant.clear(); x->motion.clear();
             }
           if(onLog && kindByName.insert(tok).second)
-            onLog("creature by its name: " + e.name + " -> " + tok + " (G3_" + e.name.substr(0,e.name.find('_')) + "_Body_01)");
+            onLog("creature by its name: " + e.name + " -> " + tok + " (G3_" + w + "_Body_01)");
+          break;
           }
+        }
+      if(e.kind.empty() && e.body.empty()) {
+        // neither a person nor a creature (the log names them, by the first word of the name)
+        ++noBody;
+        const std::string w = g3::lowerName(e.name.substr(0,e.name.find('_')));
+        if(++noBodyWords[w]==1 && noBodyNames.size()<1500) noBodyNames += " " + e.name + (n.off ? "(off)" : "");
         }
       if(!e.kind.empty()) { ++creatures; ++kinds[e.kind]; }
       // the friends of the hero at the beginning: they fight the enemies with him
@@ -2295,6 +2315,12 @@ void World::loadNpcs() {
           std::to_string(hidden) + " in sectors switched off, " + std::to_string(creatures) + " creatures:" +
           [&]{ std::string k; for(auto& [n,c]:kinds) k += " " + n + " " + std::to_string(c); return k; }() + "), motions " +
           std::to_string(npcMotions.size()));
+  if(onLog && noBody>0) {
+    std::string w;
+    for(auto& [k,c]:noBodyWords) w += " " + k + " " + std::to_string(c);
+    onLog("people without a body found (neither a person nor a creature): " + std::to_string(noBody) + ", by the first word:" + w);
+    onLog("people without a body, one of each word:" + noBodyNames);
+    }
   }
 
 // Hair_Head_07_Myrtana_01_S06 (beard alike): the mesh G3_Animation_Head_Hair_Myrtana_07_01.xcmsh, the colour 06.
