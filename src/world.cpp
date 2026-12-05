@@ -3522,6 +3522,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       auto stagger = [&]() {
         if(n.sitPhase!=0) return;      // knocked to sitting: it gets up first
         n.fight = 4; n.fightT = 0;
+        // (a guess, not read from the scripts: the blows of the others do not make it reel again for a while - the
+        // reeling 0.8 s and as long again for an orc, 0.5 s for the others; else three friends of the hero beating
+        // one orc kept it reeling the whole fight and it never struck once)
+        n.staggerCool = n.e.kind=="orc" ? 1.6f : 0.9f;
         if(!n.voice.empty() && rnd()<0.6f) shouts.push_back({n.voice,"aargh",n.pos});
         const bool two = n.weapon!=nullptr && fs->hit2>=0;
         const int side = rnd()<0.5f ? 0 : 1;
@@ -3544,7 +3548,12 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         };
       if(n.fight!=4) n.sitPhase = 0;
       // hit by someone else (an ally, an enemy): staggering or falling, asked for in their turn
-      if(n.hitReq==1 && !n.down()) { n.hitReq = 0; stagger(); }
+      // (not while it shrugs blows off after reeling, nor in the middle of its own blow: it strikes through)
+      if(n.hitReq==1 && !n.down()) {
+        n.hitReq = 0;
+        if(n.staggerCool<=0 && n.fight!=2 && n.fight!=3) stagger();
+        else if(onLog && debugFight) onLog("shrugs the blow off: " + n.e.name + (n.fight==2 || n.fight==3 ? " (in its own blow)" : ""));
+        }
       if(n.hitReq==2 && !n.down()) { n.hitReq = 0; n.fight = 5; n.fightT = 0; }
       n.hitReq = 0;
       if(n.hpMax>0 && n.hp<=0 && !n.down() && n.fight!=8) { n.fight = 5; n.fightT = 0; }   // no life left: down, whatever it did
