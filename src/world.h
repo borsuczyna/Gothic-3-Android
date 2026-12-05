@@ -495,6 +495,8 @@ class World {
       bool                                  shieldBackOk = false;
       // how fast drawing and putting away play (their motion time per second): fitted to the original on PC
       float                                 drawRate = 1, holsterRate = 1;
+      // the same for the blows of the combo (raise and strike of each together) and recovering
+      float                                 atkRate[3] = {0.8f,0.8f,0.8f}, recoverRate = 0.8f;
       bool                                  takeMirror = false;  // taking with the left hand (the right holds the weapon)
       std::vector<int>                      mirrorOf;         // per node: its node of the other side (Left <-> Right)
       std::vector<g3::Affine>               mats2;

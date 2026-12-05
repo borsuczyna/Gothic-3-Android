@@ -568,6 +568,26 @@ void World::loadHeroMotions() {
           }
       }
     a.atkRecover  = motion(sword+"attack_recover_n_fwd_",true);
+    // The speed of the blows, measured on the original (PC, a recording at 30 fps, a combo of three with a sword
+    // and a shield): the first from the stance to the end of its sweep 0.63 s (raised over the head 0.22 s in),
+    // the second 0.53 s, the third 0.80 s, back into the stance after the last 0.17 s. Each blow (raise + strike)
+    // is played so fast that it lasts as long; which recorded blow is which of ours (fwd, left, right) is the
+    // order of the combo - a guess. Before, all of them were played at 0.8 of their keys.
+    {
+      const float want[3] = {0.63f,0.53f,0.80f};
+      std::string line = "hero blows played at:";
+      for(int k=0; k<3; ++k) {
+        const int r = a.atkRaise[k]>=0 ? a.atkRaise[k] : a.atkRaise[0];
+        const int h = a.atkHit[k]>=0 ? a.atkHit[k] : a.atkHit[0];
+        const float d = (r>=0 ? a.motions[size_t(r)]->duration : 0.f) + (h>=0 ? a.motions[size_t(h)]->duration : 0.f);
+        a.atkRate[k] = d>0 ? std::clamp(d/want[k],0.5f,3.f) : 0.8f;
+        line += " x" + std::to_string(a.atkRate[k]) + " (" + std::to_string(d) + " s -> " + std::to_string(d/a.atkRate[k]) + " s)";
+        }
+      if(a.atkRecover>=0)
+        a.recoverRate = std::clamp(a.motions[size_t(a.atkRecover)]->duration/0.25f,0.5f,3.f);
+      line += ", recover x" + std::to_string(a.recoverRate) + "; PC: 0.63 / 0.53 / 0.80 s, back in the stance 0.17 s";
+      heroLog += line + "\n";
+    }
     // into the parade (the weapon raised, knees bent), holding it (a single pose), out of it again
     a.paradeBegin = motion(sword+"parade_begin_n_fwd_",true);
     a.paradeStand = motion("hero_parade_none_1h_p0_move_stand_n_fwd_",false);
@@ -932,7 +952,7 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
           if(tg.ch && !tg.down()) {
             const float dist = std::hypot(tg.pos.x-heroModel.m[12],tg.pos.z-heroModel.m[14]);
             const float reach = personRadius(tg)+70.f;
-            const float left  = std::max(0.06f,(d-a.t)/0.8f);       // seconds of the blow left (played at 0.8)
+            const float left  = std::max(0.06f,(d-a.t)/a.atkRate[k]);   // seconds of the blow left (at its speed)
             if(dist>reach && dist<reach+300.f)
               a.lunge = std::max(a.lunge,std::min((dist-reach)/left,a.lunge*2.2f));
             }
@@ -1084,7 +1104,12 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   if(a.cur==a.jump)
     rate = 0.65f;     // the flight of a jump lasts ~0.55 s: the motion past its crouch fills it
   if(combat(a.cur))
-    rate = 0.8f;      // the blows a little slower than their keys: as heavy as in the game
+    rate = 0.8f;      // the parade a little slower than its keys
+  // the blows as fast as on PC (atkRate: measured on a recording); the one of the combo playing now
+  for(int k=0; k<3; ++k)
+    if(a.cur>=0 && (a.cur==a.atkRaise[k] || a.cur==a.atkHit[k]))
+      rate = a.atkRate[a.attack!=0 ? a.combo%3 : k];
+  if(a.cur>=0 && a.cur==a.atkRecover) rate = a.recoverRate;
   if(a.cur>=0 && a.cur==a.drawBegin) rate = a.drawRate;
   if(a.cur>=0 && a.cur==a.drawEnd)   rate = a.holsterRate;
   // the blade met a body (or a weapon): the blow halts there a moment, it is felt (it passed through as if air)
@@ -1118,7 +1143,7 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   else if(combat(a.cur))
     fadeTime = 0.12f;
   else if(isHit(a.prev))
-    fadeTime = 0.4f;
+    fadeTime = 0.2f;   // after the last blow back in the stance: on PC 0.17 s (was 0.4)
   a.fade = std::min(1.f,a.fade+dt/fadeTime);
 
   const float tc = std::min(a.t,dur(a.cur));
