@@ -2350,28 +2350,22 @@ void World::planDay(Npc& n, float dt, bool near) {
     const float step = std::min(150.f*dt,d);
     // round what is in the way (crates, sacks, the corner of a wall): the way of findPath, not a straight step
     moveTo(n,goal,step);
-    // not getting on for a while: near its place it is there (as the game puts them there), else it waits
-    if(n.moveSpd<20.f) n.dayStuck += dt; else n.dayStuck = 0;
-    if(n.dayStuck>3.f) {
+    // not getting on for a while: it goes round - a few steps to the side that is free, then a new way from there
+    // (never put somewhere at once while the hero is near: he would see it jump)
+    if(n.moveSpd<20.f && n.detourT<=0) n.dayStuck += dt; else n.dayStuck = 0;
+    if(n.dayStuck>1.5f) {
       n.dayStuck = 0;
-      const float tx = n.target.x-n.pos.x, tz = n.target.z-n.pos.z;
-      if(tx*tx+tz*tz<400.f*400.f) {
-        n.pos = n.target; n.yaw = n.yawTarget = n.targetYaw; n.walk = 2; n.turning = false;
-        placeNpc(n);
-        if(onLog) onLog("day: " + n.e.name + " stuck near its place, put there");
-        return;
-        }
-      // farther: a new way round (the old one led into it); stuck again and again: there at once
-      n.path.clear(); n.pathT = 0;
-      if(++n.dayStuckN>=3) {
-        if(onLog) onLog("day: " + n.e.name + " stuck three times on the way, put at its place");
-        n.dayStuckN = 0;
-        n.pos = n.target; n.yaw = n.yawTarget = n.targetYaw; n.walk = 2; n.turning = false;
+      const float tx = n.target.x-n.pos.x, tz = n.target.z-n.pos.z, td = std::sqrt(tx*tx+tz*tz);
+      if(last && td<150.f) {
+        // as good as there (a bench or a crate on its very place): it stays where it stands
+        n.walk = 2; n.yawTarget = n.targetYaw; n.turning = true; n.dayStuckN = 0;
         placeNpc(n);
         return;
         }
-      if(onLog) onLog("day: " + n.e.name + " stuck on the way at " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.z)) +
-                      ", " + std::to_string(int(std::sqrt(tx*tx+tz*tz))) + " cm from its place, a new way");
+      startDetour(n,goal);
+      ++n.dayStuckN;
+      if(onLog) onLog("day: " + n.e.name + " stuck at " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.z)) +
+                      ", " + std::to_string(int(td)) + " cm from its place, goes round (" + std::to_string(n.dayStuckN) + ")");
       }
     float gy = 0;
     const float yMax = std::max(n.pos.y,goal.y)+120.f;      // up stairs: the height of the path ahead
@@ -2412,8 +2406,10 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
     // going to a place and staying there (the friends to the fire of Ardea after the battle)
     const float gx = n.guideTo.x-n.pos.x, gz = n.guideTo.z-n.pos.z, dg = std::sqrt(gx*gx+gz*gz);
     // not getting on (the fire behind sacks and benches): near it, it stays where it is
-    if(n.moveSpd<20.f) n.dayStuck += dt; else n.dayStuck = 0;
-    if(dg<120.f || !near || (n.dayStuck>2.5f && dg<600.f)) {
+    if(n.moveSpd<20.f && n.detourT<=0) n.dayStuck += dt; else n.dayStuck = 0;
+    if(n.dayStuck>1.5f && (n.dayStuckN<3 || dg>=600.f)) { n.dayStuck = 0; ++n.dayStuckN; startDetour(n,n.guideTo); }
+    if(dg<120.f || !near || (n.dayStuck>1.5f && dg<600.f)) {
+      n.dayStuckN = 0;
       if(!near) n.pos = n.guideTo;   // far from the hero: it is there at once
       if(near && dg>=120.f && onLog) onLog("follow: " + n.e.name + " stuck " + std::to_string(int(dg)) + " cm from its place, stays");
       n.dayStuck = 0;
@@ -2626,7 +2622,32 @@ std::vector<Float3> World::findPath(const Float3& from, const Float3& to, int bu
   return out;
   }
 
+// Round what stops it: a few steps to the side (the free one of the two), then a new way from there.
+void World::startDetour(Npc& n, const Float3& goal) {
+  const float gx = goal.x-n.pos.x, gz = goal.z-n.pos.z, gl = std::sqrt(gx*gx+gz*gz);
+  if(gl<1.f) return;
+  const float ux = gx/gl, uz = gz/gl;
+  // the two sides (and a little back), the free one; both free: by turns
+  const Float3 side[2] = {Float3{-uz*0.8f-ux*0.6f,0,ux*0.8f-uz*0.6f}, Float3{uz*0.8f-ux*0.6f,0,-ux*0.8f-uz*0.6f}};
+  bool ok[2];
+  for(int k=0; k<2; ++k)
+    ok[k] = clearLine(n.pos,Float3{n.pos.x+side[k].x*180.f,n.pos.y,n.pos.z+side[k].z*180.f});
+  int pick = n.detourSide;
+  if(ok[0]!=ok[1]) pick = ok[0] ? 0 : 1;
+  n.detourSide = 1-pick;
+  n.detourDir = side[pick];
+  n.detourT = 1.2f;
+  n.path.clear(); n.pathT = 0;
+  }
+
 void World::moveTo(Npc& n, const Float3& goal, float step) {
+  if(n.detourT>0) {
+    n.detourT -= frameDt;
+    stepNpc(n,n.detourDir.x,n.detourDir.z,step);
+    n.yawTarget = std::atan2(n.detourDir.x,n.detourDir.z);
+    if(n.detourT<=0) { n.path.clear(); n.pathT = 0; }     // from here a new way
+    return;
+    }
   const float gdx = goal.x-n.pathGoal.x, gdz = goal.z-n.pathGoal.z;
   const bool moved = gdx*gdx+gdz*gdz>200.f*200.f;
   if((n.path.empty() || moved || n.pathT<=0) && pathsThisFrame<2) {
@@ -2935,6 +2956,7 @@ void World::resetSectors() {
   }
 
 void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
+  frameDt = std::max(dt,0.f);
   int built = 0;
   if(!heroAnim || heroAnim->attack!=2)
     heroStrikeDone = false;
@@ -3252,7 +3274,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           if(n.stuck>(n.hostile ? 1.2f : 4.f) && td>150.f) {
             n.stuck = 0;
             if(td<240.f) { n.fight = 2; n.fightT = 0; c.cur = -1; setMotion(mRaise>=0 ? mRaise : (mHit>=0 ? mHit : mStand)); if(mRaise<0) { n.fight = 3; n.struck = false; } break; }
-            // a friend of the hero picks the next one at once (the list of the living), an enemy waits a moment
+            // a friend of the hero picks the next one at once (the list of the living), an enemy waits a moment;
+            // first a few steps round what stopped it
+            startDetour(n,goal);
             n.foe = -2; n.fight = 7; n.cool = n.hostile ? 0.6f+rnd() : 0.15f; setMotion(mStand);
             break;
             }

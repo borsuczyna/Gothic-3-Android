@@ -501,6 +501,9 @@ class World {
       float                                 moveSpd = 0;        // how fast it really moves (cm/s, smoothed)
       float                                 dayStuck = 0;       // walking its day without getting on
       int                                   dayStuckN = 0;      // how often in a row
+      float                                 detourT = 0;        // going round what stopped it (s left)
+      Float3                                detourDir;
+      int                                   detourSide = 0;
       size_t                                pathAt = 0;
       Float3                                pathGoal;
       float                                 pathT = 0;
@@ -647,6 +650,8 @@ class World {
     std::vector<Float3>               findPath(const Float3& from, const Float3& to, int budget = 5000) const;
     bool                              clearLine(const Float3& a, const Float3& b) const;
     bool                              shove(Npc& n, float dx, float dz);
+    void                              startDetour(Npc& n, const Float3& goal);
+    float                             frameDt = 0.016f;
     // a person goes towards goal along a found way (looked for again every 1.5 s or when the goal moved)
     void                              moveTo(Npc& n, const Float3& goal, float step);
     int                               pathsThisFrame = 0;
