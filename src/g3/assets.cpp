@@ -90,12 +90,18 @@ MaterialInfo g3::loadMaterial(const std::vector<uint8_t>& d) {
     blendNode   |= (s=="eCColorSrcBlend");
     }
   if(vertexBlend && blendNode) {
+    // the second colour picture: one named _Diffuse_ first (other pictures of these materials can be masks or
+    // gloss: the slopes of Varant came out white), then any that is not a normal or specular map
     for(auto& i:images)
-      if(!isAuxTexture(i) && stem(i)!=ret.diffuse) {
+      if(lower(i).find("diffuse")!=std::string::npos && stem(i)!=ret.diffuse) {
         ret.diffuse2 = stem(i);
         break;
         }
+    for(auto& i:images)
+      if(ret.diffuse2.empty() && !isAuxTexture(i) && stem(i)!=ret.diffuse)
+        ret.diffuse2 = stem(i);
     }
+  ret.images = images;
   ret.alphaCutoff = mask>0 ? float(mask)/255.f : (blend!=0 ? 0.5f : 0.f);
   ret.uvScale     = scale>0 ? scale : 1.f;
   return ret;

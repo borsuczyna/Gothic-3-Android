@@ -13,6 +13,7 @@ struct MaterialInfo {
   float       alphaCutoff = 0;  // 0 = opaque
   float       uvScale     = 1;  // eCTexCoordSrcScale of the material (terrain: UVs are in metres)
   std::string diffuse2;         // terrain transitions: second texture, mixed by the vertex weight (eCColorSrcBlend)
+  std::vector<std::string> images;  // all ImageFilePath of the material, in file order (log)
   };
 MaterialInfo loadMaterial(const std::vector<uint8_t>& data);
 

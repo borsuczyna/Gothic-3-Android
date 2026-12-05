@@ -5454,6 +5454,12 @@ const World::GpuMesh* World::mesh(const std::string& name) {
           const bool water = mk.find("water")!=std::string::npos || mk.find("ocean")!=std::string::npos ||
                              mk.find("river")!=std::string::npos && mk.find("riverstone")==std::string::npos;
           mt = materials.emplace(mk,MaterialRef{info.diffuse,info.alphaCutoff,info.uvScale,water,info.diffuse2}).first;
+          if(onLog && landscape && !md.empty()) {
+            std::string l = "terrain material " + mk + ": pictures";
+            for(auto& i:info.images) l += " " + i;
+            onLog(l + " -> first " + info.diffuse + (info.diffuse2.empty() ? "" : ", second " + info.diffuse2) +
+                  ", scale " + std::to_string(info.uvScale));
+            }
           if(onLog && !water && (md.empty() || info.diffuse.empty() || !vfs.exists(g3::lowerName(info.diffuse)+".ximg")))
             onLog("no texture: material " + mk + (md.empty() ? " (missing)" : " -> '" + info.diffuse + "'"));
           }
