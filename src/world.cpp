@@ -2062,6 +2062,7 @@ void World::loadNpcs() {
     if(!skip) files.push_back(f);
     }
   size_t fromSys = 0, hidden = 0, creatures = 0, noBody = 0;
+  std::map<std::string,int> offSectors, gothaBodies;
   std::map<std::string,int> noBodyWords;
   std::string noBodyNames;
   std::map<std::string,int> kinds;
@@ -2162,7 +2163,12 @@ void World::loadNpcs() {
         n.hostile = !peaceful &&
                     (e.kind!="orc" || (orcsHostile && (ln.find("gamestartraider")!=std::string::npos || ln.find("orkboss")!=std::string::npos)));
         }
-      if(n.off) ++hidden;
+      if(n.off) { ++hidden; ++offSectors[sector]; }
+      // the people of Gotha (the undead: mummies have the human body G3_Hero_Body_Mummy): who is read, with what
+      if(sector.find("gotha")!=std::string::npos || g3::lowerName(sector).find("gotha")!=std::string::npos) {
+        auto& g = gothaBodies[(n.off ? "off " : "") + (e.kind.empty() ? e.body : e.kind)];
+        ++g;
+        }
       npcs.push_back(std::move(n));
       }
     }
@@ -2319,6 +2325,16 @@ void World::loadNpcs() {
           std::to_string(hidden) + " in sectors switched off, " + std::to_string(creatures) + " creatures:" +
           [&]{ std::string k; for(auto& [n,c]:kinds) k += " " + n + " " + std::to_string(c); return k; }() + "), motions " +
           std::to_string(npcMotions.size()));
+  if(onLog && !offSectors.empty()) {
+    std::string l;
+    for(auto& [k,c]:offSectors) l += " " + k + " " + std::to_string(c);
+    onLog("sectors of people switched off at the start:" + l);
+    }
+  if(onLog) {
+    std::string l;
+    for(auto& [k,c]:gothaBodies) l += " " + (k.empty() ? std::string("(no body)") : k) + " " + std::to_string(c);
+    onLog("people of Gotha by body:" + (l.empty() ? std::string(" none read") : l));
+    }
   if(onLog && noBody>0) {
     std::string w;
     for(auto& [k,c]:noBodyWords) w += " " + k + " " + std::to_string(c);

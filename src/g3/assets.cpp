@@ -498,6 +498,7 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
       // its model: not in the property blocks read above (no ResourceFileName / ResourceFilePath of its own). The
       // indices of strings in its record that name a model file (as the files of people are found after their
       // animation block); the class and file names seen go to the log
+      std::string fxaModel, otherModel;
       for(size_t q=ents[i].first; q+2<=stop; ++q) {
         uint16_t x = 0;
         std::memcpy(&x,d.data()+q,2);
@@ -508,14 +509,17 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
         const bool cls  = l.ends_with("_ps") && (l.starts_with("ec") || l.starts_with("gc"));
         if((file || cls) && o.note.size()<700 && o.note.find(S[x])==std::string::npos)
           o.note += " " + S[x];
-        if(!o.mesh.empty() || q>=next || l.find("_body_")!=std::string::npos || l.find("_head_")!=std::string::npos ||
-           l.find("skeleton")!=std::string::npos)
+        // the chest's own animated model: G3_Chest_Body_Chest.FXA of eCVisualAnimation_PS (as in its template
+        // Objects_Interacts_G3_Object_Interact_Animated_Chest_01.tple; "_Body_" like the bodies of creatures)
+        if(q>=next || l.find("_head_")!=std::string::npos || l.find("skeleton")!=std::string::npos)
           continue;
-        if(l.ends_with(".xcmsh") || l.ends_with(".xlmsh") || l.ends_with(".xact"))
-          o.mesh = S[x];
-        else if(l.ends_with(".fxa"))
-          o.mesh = S[x].substr(0,S[x].size()-4) + ".xact";
+        if(l.ends_with(".fxa") && (fxaModel.empty() || l.find("chest")!=std::string::npos))
+          fxaModel = S[x].substr(0,S[x].size()-4) + ".xact";
+        else if(otherModel.empty() && (l.ends_with(".xcmsh") || l.ends_with(".xlmsh") || l.ends_with(".xact")))
+          otherModel = S[x];
         }
+      if(o.mesh.empty())
+        o.mesh = !fxaModel.empty() ? fxaModel : otherModel;
       }
     if(has) {
       std::memcpy(o.m,ents[i].second.data(),64);

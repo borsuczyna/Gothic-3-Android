@@ -346,6 +346,14 @@ Skrzynia w plikach lokacji (`.lrentdat`) to encja z trzema zestawami właściwo�
 - `gCLock_PS`: `Status` (`gELockStatus`: 0 `Locked`, 1 `Unlocked`; `Game.dll` 0x100ce160 / 0x100ce100),
   `Difficulty` (int), `Key` (`eCTemplateEntityProxy`), `KeyAmount` (int).
 
+Model skrzyni: `eCVisualAnimation_PS.ResourceFilePath` (`bCAnimationResourceString`) = `G3_Chest_Body_Chest.FXA`
+(także `_Chest_02`, `_Chest_03`, `_ChestPod_01/02`) – aktor `.xact` jak ciało stwora (wieko otwiera ruch). Szablony:
+`Objects/Interacts/Objects_Interacts_G3_Object_Interact_Animated_Chest_*.tple` (np. `_01`: `TS_Treasure_Small`,
+zamek otwarty, `Difficulty` −1; `_02`: zamknięty, trudność 1). Mumie to ludzie: ciało `G3_Hero_Body_Mummy`, głowa
+`G3_Head_Hero_AncientMummy_01`; kapłan nieumarłych `G3_Hero_Body_UndeadPriest`; zombie `G3_SlaveZombie_Body_01`
+albo `G3_Hero_Body_SlaveZombie`. Szablony nieumarłych Gothy: `NPC/_Monster/SlaveZombie_Gotha_SlaveZombie_01/02`,
+`Skeleton_Gotha_Skeleton_01/02`, `Demon_Gotha_Demon_01`.
+
 Zestaw łupów (`gCTreasureSet_PS`): `TreasureDistribution` (`gETreasureDistribution`: Plunder, Unique, Trophy,
 Weaponry, Trade_Generate, Trade_Refresh, Mining, Pickpocket, Trade_NotRandom), `MinTransferStacks`,
 `MaxTransferStacks`.
