@@ -707,11 +707,78 @@ void World::loadHeroMotions() {
       if(d<best) { best = d; a.backSlot = slot; a.swapDraw = t; }
       }
     if(a.backSlot>=0) backSlotName = a.skeleton.nodeName(a.backSlot);
+    // putting away: the sword goes into its sheath late in the motion (on PC ~60% of it, after the swing round
+    // over the shoulder); the hand passes near the back already at the start, so only the later part is looked at
     float t = 0;
-    nearest(a.drawEnd,a.backSlot,t);
+    if(a.drawEnd>=0 && hand>=0 && a.backSlot>=0) {
+      const float d = a.motions[size_t(a.drawEnd)]->duration;
+      float best2 = 1e9f;
+      for(int i=12; i<=48; ++i) {
+        const float ti = d*float(i)/48.f;
+        a.skeleton.pose(a.bound[size_t(a.drawEnd)],ti,nullptr,0,0,a.mats);
+        const auto h = a.skeleton.position(a.mats,hand), s = a.skeleton.position(a.mats,a.backSlot);
+        const float dist = std::sqrt((h.x-s.x)*(h.x-s.x)+(h.y-s.y)*(h.y-s.y)+(h.z-s.z)*(h.z-s.z));
+        if(dist<best2) { best2 = dist; t = ti; }
+        }
+      }
     a.swapHolster = t;
     heroLog += "hero weapon: back slot " + std::to_string(a.backSlot) + ", hand reaches it at " +
                std::to_string(a.swapDraw) + " s (draw), " + std::to_string(a.swapHolster) + " s (put away)\n";
+    // the distance of the hand to the slot through both motions (cm, 9 samples): where the hilt is taken
+    for(int m:{a.drawBegin,a.drawEnd}) {
+      if(m<0 || hand<0 || a.backSlot<0) continue;
+      const float d = a.motions[size_t(m)]->duration;
+      std::string line = std::string("hero ") + (m==a.drawBegin ? "draw" : "put away") + " " + std::to_string(d) + " s, hand to slot:";
+      for(int i=0; i<=8; ++i) {
+        a.skeleton.pose(a.bound[size_t(m)],d*float(i)/8.f,nullptr,0,0,a.mats);
+        const auto h = a.skeleton.position(a.mats,hand), s = a.skeleton.position(a.mats,a.backSlot);
+        line += " " + std::to_string(int(std::sqrt((h.x-s.x)*(h.x-s.x)+(h.y-s.y)*(h.y-s.y)+(h.z-s.z)*(h.z-s.z))));
+        }
+      heroLog += line + "\n";
+      }
+  }
+  // The speed and the length of drawing and putting away, measured on the original (PC, a recording at 30 fps):
+  // drawing from the first move of the hand to the fighting stance 0.6 s, the sword leaves the back 0.27 s in;
+  // putting away 0.55 s, the sword in its sheath 0.33 s in. Our motions are played so fast that they last as
+  // long (the moment of the change over scales with them). Fitted to the recording, not read from the game.
+  {
+    auto rateFor = [&](int m, float want) {
+      if(m<0) return 1.f;
+      return std::clamp(a.motions[size_t(m)]->duration/want,0.75f,3.f);
+      };
+    a.drawRate    = rateFor(a.drawBegin,0.6f);
+    a.holsterRate = rateFor(a.drawEnd,0.55f);
+    heroLog += "hero draw played at x" + std::to_string(a.drawRate) + " (hilt at " +
+               std::to_string(a.drawRate>0 ? a.swapDraw/a.drawRate : 0.f) + " s), put away at x" +
+               std::to_string(a.holsterRate) + " (sheath at " + std::to_string(a.holsterRate>0 ? a.swapHolster/a.holsterRate : 0.f) +
+               " s); PC: 0.60 s / 0.27 s, 0.55 s / 0.33 s\n";
+  }
+  // the shield: its slots on the skeleton (by name: the back, the left forearm); all the slots are logged
+  {
+    std::string slots;
+    for(size_t i=0; i<a.skeleton.size(); ++i) {
+      const std::string n = a.skeleton.nodeName(int(i));
+      std::string l = n;
+      for(auto& ch:l) ch = char(std::tolower(uint8_t(ch)));
+      if(l.starts_with("slot")) slots += " " + n;
+      if(l.find("shield")==std::string::npos) continue;
+      if(l.find("back")!=std::string::npos) { if(a.shieldBack<0) a.shieldBack = int(i); }
+      else if(a.shieldHand<0) a.shieldHand = int(i);
+      }
+    if(a.shieldHand<0) a.shieldHand = a.skeleton.find("Slot_LeftHand_Shield");
+    if(a.shieldHand<0) a.shieldHand = a.skeleton.find("Slot_LeftHand_Weapon");
+    // no slot of its own on the back: over the sword on the other back slot (guess)
+    if(a.shieldBack<0)
+      for(const char* n:{"Slot_MeleeBackLeft","Slot_MeleeBackRight"})
+        if(int k = a.skeleton.find(n); k>=0 && k!=a.backSlot) { a.shieldBack = k; break; }
+    heroLog += "hero slots:" + slots + "\n";
+    heroLog += "hero shield: forearm " + a.skeleton.nodeName(a.shieldHand) + ", back " + a.skeleton.nodeName(a.shieldBack) + "\n";
+    // the motions of holding with the left hand (the shield): their names and lengths, for the next step
+    std::string hl;
+    for(auto& f:vfs.find("_hold"))
+      if(f.starts_with("hero_stand_") && f.ends_with(".xmot") && f.find("_n_fwd_")!=std::string::npos)
+        hl += " " + f;
+    heroLog += "hero hold motions:" + hl + "\n";
   }
   auto has = [](int i) { return std::to_string(i>=0 ? 1 : 0); };
   for(int k=0; k<2; ++k) {
@@ -1018,6 +1085,8 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     rate = 0.65f;     // the flight of a jump lasts ~0.55 s: the motion past its crouch fills it
   if(combat(a.cur))
     rate = 0.8f;      // the blows a little slower than their keys: as heavy as in the game
+  if(a.cur>=0 && a.cur==a.drawBegin) rate = a.drawRate;
+  if(a.cur>=0 && a.cur==a.drawEnd)   rate = a.holsterRate;
   // the blade met a body (or a weapon): the blow halts there a moment, it is felt (it passed through as if air)
   if(a.hitStop>0) { a.hitStop -= dt; if(combat(a.cur)) rate *= 0.08f; }
   const float tOld = a.t;
@@ -1132,6 +1201,18 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
           m.m[r*4+c] = g.r[c][r];
       m.m[12] = g.t[0]; m.m[13] = g.t[1]; m.m[14] = g.t[2];
       a.weaponLocal = m;
+      }
+    // the shield changes over with the sword: on the forearm while the weapon is in the hand
+    const int ss = a.inHand ? a.shieldHand : a.shieldBack;
+    a.shieldBackOk = ss>=0;
+    if(ss>=0) {
+      const g3::Affine g = a.skeleton.global(a.mats,ss);
+      Mat4 m;
+      for(int r=0; r<3; ++r)
+        for(int c=0; c<3; ++c)
+          m.m[r*4+c] = g.r[c][r];
+      m.m[12] = g.t[0]; m.m[13] = g.t[1]; m.m[14] = g.t[2];
+      a.shieldLocal = m;
       }
   }
 
@@ -2161,6 +2242,22 @@ bool World::heroToggleWeapon() {
   heroAnim->attack   = 0;
   heroAnim->parrying = false;
   heroAnim->drawing = heroAnim->stance==1 ? 2 : 1;
+  return true;
+  }
+
+void World::setHeroShield(const std::string& meshName) {
+  heroShield = meshName.empty() ? nullptr : mesh(meshName);
+  if(onLog && !meshName.empty())
+    onLog("hero shield " + meshName + (heroShield ? "" : ": model missing"));
+  }
+
+bool World::heroShieldInstance(Instance& out) const {
+  if(heroShield==nullptr || !heroVisible || !heroAnim || !heroAnim->shieldBackOk)
+    return false;
+  out.mesh   = heroShield;
+  out.model  = heroAnim->shieldLocal*heroModel;
+  out.center = out.model.transformPoint(heroShield->center);
+  out.radius = heroShield->radius;
   return true;
   }
 
@@ -6456,6 +6553,8 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
     }
   if(Instance wpn; heroWeaponInstance(wpn))
     one(wpn);
+  if(Instance sh; heroShieldInstance(sh))
+    one(sh);
   for(auto& n:npcs)
     if(n.ch && n.ch->drawFrame>=0) {
       Instance in;
@@ -6554,6 +6653,8 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
       drawList({h},false);
       if(Instance wpn; heroWeaponInstance(wpn))
         drawList({wpn},false);
+      if(Instance sh; heroShieldInstance(sh))
+        drawList({sh},false);
       }
     if(!waterPass) {
       std::vector<Instance> people;

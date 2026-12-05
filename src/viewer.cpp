@@ -1515,6 +1515,12 @@ void Viewer::menuAction(int a) {
         equipWeapon(weapon==n ? std::string() : n);
         }
       }
+    else if(a==1315) {
+      if(invSel>=0 && size_t(invSel)<inventory.size()) {
+        const auto& n = inventory[size_t(invSel)].tmpl.name;
+        equipShield(shield==n ? std::string() : n);
+        }
+      }
     else if(a==1314) {
       if(invSel>=0 && size_t(invSel)<inventory.size())
         wearJewel(inventory[size_t(invSel)].tmpl.name);
@@ -2146,7 +2152,7 @@ void Viewer::paintInventory(Painter& p) {
       };
     if(e.count>1)
       stat("Ilość",std::to_string(e.count),light);
-    if(weapon==e.tmpl.name || armour==e.tmpl.name || std::find(jewels.begin(),jewels.end(),e.tmpl.name)!=jewels.end())
+    if(weapon==e.tmpl.name || armour==e.tmpl.name || shield==e.tmpl.name || std::find(jewels.begin(),jewels.end(),e.tmpl.name)!=jewels.end())
       stat("Założone","",green);
     stat(text("HUD_GoldValue","Wartość w złocie"),thousands(e.tmpl.gold),goldC);
     // what it does: the damage of a weapon, the protection of armour, what eating or drinking gives
@@ -2179,6 +2185,8 @@ void Viewer::paintInventory(Painter& p) {
     button(vx,vy+358,140,onBar>=0 ? "Zdejmij z paska" : "Na pasek",1310);
     if(e.tmpl.category==1 && g3::lowerName(e.tmpl.name).find("_1h_")!=std::string::npos)
       button(vx+147,vy+358,140,weapon==e.tmpl.name ? "Zdejmij" : "Załóż",1311);
+    else if(isShield(e.tmpl))
+      button(vx+147,vy+358,140,shield==e.tmpl.name ? "Zdejmij" : "Załóż",1315);
     else if(e.tmpl.armor)
       button(vx+147,vy+358,140,armour==e.tmpl.name ? "Zdejmij" : "Załóż",1312);
     else if(e.tmpl.category==4 && !e.tmpl.mods.empty())
@@ -2308,6 +2316,8 @@ bool Viewer::saveGame(int i) {
         out << "weapon=" << weapon << "\n";
       if(!armour.empty())
         out << "armour=" << armour << "\n";
+      if(!shield.empty())
+        out << "shield=" << shield << "\n";
       for(size_t j=0; j<jewels.size(); ++j)
         if(!jewels[j].empty())
           out << "jewel" << j << "=" << jewels[j] << "\n";
@@ -2349,10 +2359,12 @@ void Viewer::resetGame() {
     world->setTakenItems({});
   // the hero begins with a plain one-handed sword (until the beginning of the story is played)
   weapon.clear();
+  shield.clear();
   jewels = {};
   if(!armour.empty()) equipArmour(std::string());
   if(world!=nullptr) {
     world->setHeroWeapon("");
+    world->setHeroShield("");
     if(auto* t = world->itemByName("It_1H_Sword_01"))
       inventory.push_back({*t,world->itemTitle(*t),1});
     if(settings.test)
@@ -2376,10 +2388,15 @@ void Viewer::testKit() {
   const std::string s = add(sword);
   const g3::ItemTemplate* arm = world->findItem({"armor","paladin"},false);
   const std::string a = add(arm);
+  // a shield on the back too (the most valuable one): drawing shows the sword and the shield together
+  const g3::ItemTemplate* shd = world->findItem({"shield"},false);
+  const std::string sh = shd!=nullptr && isShield(*shd) ? add(shd) : std::string();
   if(!s.empty())
     equipWeapon(s);
   if(!a.empty())
     equipArmour(a);
+  if(!sh.empty())
+    equipShield(sh);
   toast = "Tryb testowy: " + (sword ? world->itemTitle(*sword) + " (" + std::to_string(sword->damage) + ")" : std::string("brak miecza")) +
           (arm ? ", " + world->itemTitle(*arm) : std::string());
   toastUntil = Application::tickCount()+4000;
@@ -2409,7 +2426,7 @@ bool Viewer::loadGame(int i) {
   std::vector<std::pair<size_t,std::vector<std::pair<std::string,int>>>> bodyLoot;   // what is still on them
   std::unordered_map<uint64_t,std::vector<std::pair<std::string,int>>> chestsSaved;   // chests opened
   std::vector<std::tuple<int,Float3,std::string>> story;   // going with the hero, staying elsewhere
-  std::string wpn, arm;
+  std::string wpn, arm, shd;
   std::array<std::string,3> jw;      // worn jewellery (its attributes are in the saved ones already)
   std::vector<std::pair<std::string,int>> battlesSaved;
   Stats st;
@@ -2486,6 +2503,7 @@ bool Viewer::loadGame(int i) {
     if(k=="end")    complete = true;
     if(k=="weapon") wpn = v;
     if(k=="armour") arm = v;
+    if(k=="shield") shd = v;
     if(k.size()==6 && k.rfind("jewel",0)==0 && k[5]>='0' && k[5]<='2') jw[size_t(k[5]-'0')] = v;
     if(k=="stats")  std::sscanf(v.c_str(),"%f %f %f %f %f %f",&st.hp,&st.hpMax,&st.mana,&st.manaMax,&st.sta,&st.staMax);
     if(k=="item") {
@@ -2542,6 +2560,7 @@ bool Viewer::loadGame(int i) {
   world->setTakenItems(taken);
   equipWeapon(wpn);
   equipArmour(arm);
+  equipShield(shd);
   jewels = jw;
   if(world->onLog)
     world->onLog("loaded game " + std::to_string(i+1) + ": " + std::to_string(inventory.size()) + " items, " +
@@ -2557,6 +2576,21 @@ void Viewer::equipWeapon(const std::string& name) {
     if(!name.empty() && e.tmpl.name==name) { weapon = name; mesh = e.tmpl.mesh; t = &e.tmpl; }
   if(world!=nullptr)
     world->setHeroWeapon(mesh,t!=nullptr && t->blade ? t->bladeFrom : nullptr,t!=nullptr && t->blade ? t->bladeTo : nullptr);
+  }
+
+// A shield (It_Shield_*: gEItemCategory 2 with a model and no body to put on; its PROT_* do not make it an
+// armour). Carried on the back, on the left forearm while the weapon is drawn (World::setHeroShield).
+bool Viewer::isShield(const g3::ItemTemplate& t) {
+  return t.category==2 && t.body.empty() && !t.mesh.empty() && g3::lowerName(t.name).find("shield")!=std::string::npos;
+  }
+
+void Viewer::equipShield(const std::string& name) {
+  shield.clear();
+  std::string mesh;
+  for(auto& e:inventory)
+    if(!name.empty() && e.tmpl.name==name && isShield(e.tmpl)) { shield = name; mesh = e.tmpl.mesh; }
+  if(world!=nullptr)
+    world->setHeroShield(mesh);
   }
 
 void Viewer::equipArmour(const std::string& name) {
@@ -3137,6 +3171,7 @@ void Viewer::giveItem(const std::string& name, int n) {
       if(inventory[i].count<=0) {
         for(auto& q:quick) if(q==inventory[i].tmpl.name) q.clear();
         if(weapon==inventory[i].tmpl.name) equipWeapon(std::string());
+        if(shield==inventory[i].tmpl.name) equipShield(std::string());
         inventory.erase(inventory.begin()+std::ptrdiff_t(i));
         if(invSel>=int(inventory.size())) invSel = -1;
         }
@@ -4623,7 +4658,7 @@ std::vector<std::string> Viewer::tradeSellable() const {
   std::vector<std::string> out;
   for(auto& e:inventory) {
     const std::string& n = e.tmpl.name;
-    if(g3::lowerName(n)=="it_gold" || n==weapon || n==armour || std::find(jewels.begin(),jewels.end(),n)!=jewels.end())
+    if(g3::lowerName(n)=="it_gold" || n==weapon || n==armour || n==shield || std::find(jewels.begin(),jewels.end(),n)!=jewels.end())
       continue;
     if(e.tmpl.gold<=0) continue;
     if(tradeTabOf(e.tmpl.category)!=tradeTab) continue;

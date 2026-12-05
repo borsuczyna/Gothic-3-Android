@@ -117,6 +117,9 @@ class Viewer final : public Tempest::Window {
     std::array<std::string,10> quick;
     std::string              weapon;               // template of the weapon he wears (empty: none)
     std::string              armour;               // template of the armour he wears (empty: none)
+    std::string              shield;               // template of the shield he carries (empty: none)
+    static bool              isShield(const g3::ItemTemplate& t);
+    void                     equipShield(const std::string& name);
     std::array<std::string,3> jewels;              // worn: the amulet, two rings (their ModAttrib while worn)
     static bool              isJewel(const g3::ItemTemplate& t);
     void                     wearJewel(const std::string& name);

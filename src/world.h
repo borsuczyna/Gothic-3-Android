@@ -408,6 +408,8 @@ class World {
     // the weapon of the hero (an .xcmsh; empty: none): on his back, drawn into the right hand
     void setHeroWeapon(const std::string& mesh, const float* bladeFrom = nullptr, const float* bladeTo = nullptr);
     bool heroHasWeapon() const { return heroWeapon!=nullptr; }
+    void setHeroShield(const std::string& mesh);
+    bool heroHasShield() const { return heroShield!=nullptr; }
     bool heroArmed() const { return heroAnim && (heroAnim->stance==1 || heroAnim->drawing==1); }
     // draws or puts away the weapon (with the motions); false when there is no weapon or no motions
     bool heroToggleWeapon();
@@ -487,6 +489,12 @@ class World {
       bool                                  inHand = false;   // the weapon in the right hand (else on the back)
       int                                   handSlot = -1, backSlot = -1;   // skeleton nodes of the slots
       Mat4                                  weaponLocal;      // the weapon in the model space of the hero
+      // the shield: on the back, on the left forearm while the weapon is drawn (it changes over with the sword)
+      int                                   shieldHand = -1, shieldBack = -1;
+      Mat4                                  shieldLocal;
+      bool                                  shieldBackOk = false;
+      // how fast drawing and putting away play (their motion time per second): fitted to the original on PC
+      float                                 drawRate = 1, holsterRate = 1;
       bool                                  takeMirror = false;  // taking with the left hand (the right holds the weapon)
       std::vector<int>                      mirrorOf;         // per node: its node of the other side (Left <-> Right)
       std::vector<g3::Affine>               mats2;
@@ -691,6 +699,8 @@ class World {
     std::unique_ptr<HeroAnim> heroAnim;
     const GpuMesh*            heroWeapon = nullptr;
     bool                      heroWeaponInstance(Instance& out) const;
+    bool                      heroShieldInstance(Instance& out) const;
+    const GpuMesh*            heroShield = nullptr;
     void                      loadHeroMotions();
     static void               useSet(HeroAnim& a, int k);
     const GpuMesh*            heroDraw() const;
