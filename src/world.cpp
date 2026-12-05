@@ -1191,7 +1191,7 @@ float World::personRadius(const Npc& n) const {
 bool World::blowTargetAt(Float3& at) const {
   if(blowTarget<0 || size_t(blowTarget)>=npcs.size()) return false;
   const auto& n = npcs[size_t(blowTarget)];
-  if(!n.ch || n.fight>=5) return false;
+  if(!n.ch || n.down()) return false;
   at = n.pos;
   return true;
   }
@@ -1201,7 +1201,7 @@ bool World::blowFocus(const Float3& hero, float yaw, Float3& at) {
   float best = 1e30f;
   bool found = false;
   for(const auto& n:npcs) {
-    if(!n.ch || n.off || n.fight>=5 || !(n.hostile || n.battle>=0)) continue;
+    if(!n.ch || n.off || n.down() || !(n.hostile || n.battle>=0)) continue;
     const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z, d = std::sqrt(dx*dx+dz*dz);
     if(d>400.f+bodyReach(n.e.kind) || d<1.f || std::fabs(n.pos.y-hero.y)>200.f) continue;
     const float c = (dx*fx+dz*fz)/d;
@@ -1216,8 +1216,8 @@ bool World::blowFocus(const Float3& hero, float yaw, Float3& at) {
 std::vector<World::LifeBar> World::lifeBars(const Float3& hero) const {
   std::vector<LifeBar> out;
   for(const auto& n:npcs) {
-    if(!n.ch || n.off || n.hpMax<=0 || n.fight>=5) continue;
-    const bool fighting = (n.fight>=1 && n.fight<=4) || n.fight==7;
+    if(!n.ch || n.off || n.hpMax<=0 || n.down()) continue;
+    const bool fighting = n.fighting();
     if(!fighting && n.hp>=n.hpMax) continue;
     const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z;
     if(dx*dx+dz*dz>2500.f*2500.f) continue;
@@ -1319,7 +1319,7 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
   // (FocusNameBone Head_Head_End). An item right before him still comes first.
   for(size_t i=0; i<npcs.size(); ++i) {
     const auto& n = npcs[i];
-    if(n.ch && n.fight>=5 && n.fight<=6 && !n.looted && !n.ally) {
+    if(n.ch && n.down() && !n.looted && !n.ally) {
       // a fallen enemy: searched like an item lying there
       Float3 d = n.pos-feet;
       if(std::fabs(d.y)>200.f) continue;
@@ -1342,7 +1342,7 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
         }
       continue;
       }
-    if(!n.ch || n.title.empty() || n.fight>=5)
+    if(!n.ch || n.title.empty() || n.down())
       continue;
     Float3 d = n.pos-feet;
     if(std::fabs(d.y)>200.f)
@@ -1893,6 +1893,10 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
     set.run2       = role({k+"_stand_none_2h_p0_move_run_n_fwd_"});
     set.raise2     = role({k+"_stand_none_2h_p0_attack_raise_n_fwd_"});
     set.hit2       = role({k+"_stand_none_2h_p0_attack_hit_n_fwd_"});
+    // the parade: into it from standing, else the pose of holding it
+    set.parade     = role({k+"_stand_none_1h_p0_parade_begin_n_fwd_",k+"_stand_none_fist_p0_parade_begin_n_fwd_",
+                           k+"_parade_none_1h_p0_move_stand_n_fwd_",k+"_parade_none_fist_p0_move_stand_n_fwd_"});
+    set.parade2    = role({k+"_stand_none_2h_p0_parade_begin_n_fwd_",k+"_parade_none_2h_p0_move_stand_n_fwd_"});
     // dying: the fall from standing (stand -> lying), else the end of dying from lying
     set.die        = role({k+"_stand_none_none_p0_lieknockdown_begin_n_fwd_",k+"_stand_none_2h_p0_lieknockdown_begin_n_fwd_",
                            k+"_stand_none_1h_p0_lieknockdown_begin_n_fwd_",k+"_stand_none_none_p0_liedead_begin_n_fwd_",
@@ -1915,7 +1919,7 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
   if(onLog)
     onLog("motions of " + kind + ": " + std::to_string(set.list.size()) + " (run " + std::to_string(set.run) +
           ", blow " + std::to_string(set.raise) + "/" + std::to_string(set.hit) + ", death " + std::to_string(set.die) +
-          "/" + std::to_string(set.dead) + ")");
+          "/" + std::to_string(set.dead) + ", parade " + std::to_string(set.parade) + "/" + std::to_string(set.parade2) + ")");
   return set.list.empty() ? nullptr : &set;
   }
 
@@ -2407,7 +2411,7 @@ void World::heroKnockDown() {
       n.provoked = false;
       n.hostile  = false;
       n.foe = -2;
-      if(n.fight<5) { n.fight = 0; if(n.ch) n.ch->cur = 0; }
+      if(!n.down()) { n.fight = 0; if(n.ch) n.ch->cur = 0; }
       }
   }
 
@@ -2438,7 +2442,7 @@ bool World::stepNpc(Npc& n, float dx, float dz, float step) {
       const float rn = personRadius(n);
       for(int k:nearFighters.empty() ? std::vector<int>{} : nearFighters) {
         const auto& m = npcs[size_t(k)];
-        if(&m==&n || !m.ch || m.fight>=5 || std::fabs(m.pos.y-n.pos.y)>170.f) continue;
+        if(&m==&n || !m.ch || m.down() || std::fabs(m.pos.y-n.pos.y)>170.f) continue;
         const float r = rn+personRadius(m);
         const float ox = m.pos.x-n.pos.x, oz = m.pos.z-n.pos.z, qx = m.pos.x-nx2, qz = m.pos.z-nz2;
         if(qx*qx+qz*qz<r*r && qx*qx+qz*qz<ox*ox+oz*oz) { shut = true; break; }
@@ -2633,14 +2637,14 @@ void World::resetBattles() {
   for(auto& bt:battles) {
     if(bt.state==0) continue;
     bt.state = 0;
-    for(auto i:bt.orcs) { npcs[i].hostile = false; npcs[i].foe = -2; if(npcs[i].fight<5) npcs[i].fight = 0; }
+    for(auto i:bt.orcs) { npcs[i].hostile = false; npcs[i].foe = -2; if(!npcs[i].down()) npcs[i].fight = 0; }
     }
   for(auto& n:npcs)
-    if(n.provoked) { n.provoked = false; n.hostile = false; n.foe = -2; if(n.fight<5) n.fight = 0; }
+    if(n.provoked) { n.provoked = false; n.hostile = false; n.foe = -2; if(!n.down()) n.fight = 0; }
   for(auto& bt:battles) {
     if(bt.state!=0) continue;
     for(auto& n:npcs)
-      if(n.militia && n.town==bt.town) { n.militia = false; n.ally = false; n.foe = -2; if(n.fight<5) n.fight = 0; }
+      if(n.militia && n.town==bt.town) { n.militia = false; n.ally = false; n.foe = -2; if(!n.down()) n.fight = 0; }
     }
   townFreed.clear();
   }
@@ -2677,7 +2681,7 @@ bool World::ardeaFreed() {
   for(auto i:raiders) {
     if(npcs[i].off) continue;
     ++all;
-    if(npcs[i].fight>=5) ++dead;
+    if(npcs[i].down()) ++dead;
     }
   freed = all>0 && dead==all;
   if(freed && onLog) {
@@ -2704,7 +2708,7 @@ bool World::ardeaFreed() {
 void World::separateNpcs(const Float3& hero) {
   std::vector<Npc*> near;
   for(auto& n:npcs) {
-    if(!n.ch || n.off || n.fight>=5) continue;
+    if(!n.ch || n.off || n.down()) continue;
     const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z;
     if(dx*dx+dz*dz<2500.f*2500.f) near.push_back(&n);
     }
@@ -2752,7 +2756,7 @@ int World::nearestFriend(const Float3& p) const {
   float bd = 2500.f*2500.f;
   for(size_t i=0; i<npcs.size(); ++i) {
     const auto& n = npcs[i];
-    if(!n.ch || n.off || n.fight>=5 || n.voice.empty() || !(n.ally || n.militia)) continue;
+    if(!n.ch || n.off || n.down() || n.voice.empty() || !(n.ally || n.militia)) continue;
     const float dx = n.pos.x-p.x, dz = n.pos.z-p.z, d = dx*dx+dz*dz;
     if(d<bd) { bd = d; best = int(i); }
     }
@@ -2877,7 +2881,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   attackers.assign(npcs.size()+1,0);
   for(int k:nearFighters) {
     const auto& m = npcs[size_t(k)];
-    if((m.fight>=1 && m.fight<5) || m.fight==7) {
+    if(m.fighting()) {
       if(m.foe==-1) ++attackers[npcs.size()];
       else if(m.foe>=0 && size_t(m.foe)<npcs.size()) ++attackers[size_t(m.foe)];
       }
@@ -2905,7 +2909,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   for(auto& bt:battles)
     if(bt.state==1) {
       bool left = false;
-      for(auto i:bt.orcs) if(!npcs[i].off && npcs[i].fight<5) { left = true; break; }
+      for(auto i:bt.orcs) if(!npcs[i].off && !npcs[i].down()) { left = true; break; }
       if(!left) {
         bt.state = 2;
         townFreed = bt.town;
@@ -2979,6 +2983,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     if(int(&n-npcs.data())==talkNpc && n.fight!=5 && n.fight!=6 && n.fight!=8 && n.fight!=0) {
       n.fight = 0; n.foe = -2; c.cur = 0; c.t = 0;
       }
+    // (nor does it walk on the spot: its walk stopped where the talk began)
+    if(int(&n-npcs.data())==talkNpc && (n.walk==1 || n.walk==3)) { n.walk = 2; n.action = 0; n.path.clear(); }
     if(fs && (n.hostile || n.ally || n.battle>=0) && dt>0 && int(&n-npcs.data())!=talkNpc) {
       const int self = int(&n-npcs.data());
       if(n.hpMax<=0) {
@@ -3000,12 +3006,12 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         if(c.cur<0) c.cur = 0;
         };
       // hit by someone else (an ally, an enemy): staggering or falling, asked for in their turn
-      if(n.hitReq==1 && n.fight<5) { n.hitReq = 0; stagger(); }
-      if(n.hitReq==2 && n.fight<5) { n.hitReq = 0; n.fight = 5; n.fightT = 0; }
+      if(n.hitReq==1 && !n.down()) { n.hitReq = 0; stagger(); }
+      if(n.hitReq==2 && !n.down()) { n.hitReq = 0; n.fight = 5; n.fightT = 0; }
       n.hitReq = 0;
-      if(n.hpMax>0 && n.hp<=0 && n.fight<5) { n.fight = 5; n.fightT = 0; }   // no life left: down, whatever it did
+      if(n.hpMax>0 && n.hp<=0 && !n.down()) { n.fight = 5; n.fightT = 0; }   // no life left: down, whatever it did
       // the blow of the hero: once, at a third of his striking motion; the nearest enemy before him
-      if((n.hostile || n.battle>=0) && heroAnim && heroAnim->attack==2 && heroAnim->cur>=0 && !heroStrikeDone && n.fight<5 &&
+      if((n.hostile || n.battle>=0) && heroAnim && heroAnim->attack==2 && heroAnim->cur>=0 && !heroStrikeDone && !n.down() &&
          heroAnim->t>=heroAnim->motions[size_t(heroAnim->cur)]->duration*0.35f &&
          d<(int(&n-npcs.data())==blowTarget ? 280.f : 230.f)+bodyReach(n.e.kind) &&
          std::fabs(n.pos.y-hero.y)<150.f+bodyReach(n.e.kind)) {
@@ -3016,6 +3022,26 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // the hero strikes an orc of a town at peace: that one fights him (as in the game: it beats him down);
           // only when an orc of the town is killed does the town rise
           if(!n.hostile && n.battle>=0 && battles[size_t(n.battle)].state==0) { n.hostile = true; n.provoked = true; n.foe = -1; }
+          // the parade (Script_Game.dll, CanParade and OnHit): one with a weapon who sees the hero (in its field of
+          // view) and is not in a blow of its own holds its weapon against his and takes nothing. Each parade
+          // one after another is less likely: a run of blows breaks through at last.
+          if(n.parryT>2.5f) n.parries = 0;
+          const float fx = std::sin(n.yaw), fz = std::cos(n.yaw);
+          const bool sees = -(ax*fx+az*fz)>0.5f*std::max(d,1.f);
+          const bool free = n.fight==0 || n.fight==1 || n.fight==7 || n.fight==9;
+          const float chance = (n.e.kind=="orc" ? 0.6f : 0.4f)*std::pow(0.55f,float(n.parries));
+          if(n.weapon && (n.hostile || n.battle>=0) && sees && free && rnd()<chance) {
+            ++n.parries; n.parryT = 0;
+            n.fight = 9; n.fightT = 0;
+            if(n.hostile) n.foe = -1;
+            const bool two = fs->hit2>=0;
+            const int pm = two && fs->parade2>=0 ? fs->parade2 : fs->parade>=0 ? fs->parade : (two ? fs->raise2 : fs->raise);
+            c.cur = -1; setMotion(pm>=0 ? pm : 0);
+            sfx.push_back({"sfx_col_fight_wh_me_me_",n.pos});
+            if(onLog) onLog("parade: " + n.e.name + " (" + std::to_string(n.parries) + " in a row)");
+            }
+          else {
+          n.parries = 0;
           n.hp -= float(g3::rules::afterProtection(int(heroBlow+0.5f),g3::rules::npcProtection(n.levelMax),altBalance));
           sfx.push_back({"sfx_col_fight_wh_me_fl_",n.pos});
           if(n.hp<=0) {
@@ -3028,14 +3054,16 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           else
             stagger();
           }
+          }
         }
       n.fightT += dt;
+      n.parryT += dt;
       // the one it fights: the enemies go for the hero or an ally, the allies for the enemies; the nearest
       auto alive = [&](int t) {
         if(t==-1) return combatEnabled && n.hostile;
         if(t<0 || size_t(t)>=npcs.size()) return false;
         const auto& m = npcs[size_t(t)];
-        return m.ch && m.fight<5 && !m.off && (n.hostile ? m.ally : m.hostile);
+        return m.ch && !m.down() && !m.off && (n.hostile ? m.ally : m.hostile);
         };
       // a friend of the hero keeps to the one it fights until that one is dead (then the next on the list);
       // the enemies look round for the nearest all the time
@@ -3188,6 +3216,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         case 8:
           if(c.t>=mdur(c.cur)) { n.fight = 0; n.hp = n.hpMax*0.5f; n.foe = -2; setMotion(0); }
           break;
+        case 9:
+          // the parade held while the blow of the hero lasts, then at him at once (the answer to a parried blow)
+          if(n.foe!=-2) { n.yawTarget = std::atan2(tp.x-n.pos.x,tp.z-n.pos.z); n.turning = true; }
+          if(n.fightT>=0.55f) { n.fight = 7; n.cool = 0.05f+0.2f*rnd(); }
+          break;
         }
       }
     const float dur = motions[size_t(c.cur)]->duration;
@@ -3260,7 +3293,7 @@ bool World::bodyInWay(const Float3& from, const Float3& to, float radius, Float3
   float best = 1e30f;
   bool found = false;
   for(auto& n:npcs) {
-    if(!n.ch || n.off || n.fight>=5 || std::fabs(n.pos.y-to.y)>180.f) continue;
+    if(!n.ch || n.off || n.down() || std::fabs(n.pos.y-to.y)>180.f) continue;
     const float r = radius+personRadius(n);
     const float tx = to.x-n.pos.x, tz = to.z-n.pos.z, t2 = tx*tx+tz*tz;
     if(t2>=r*r) continue;
@@ -3278,7 +3311,7 @@ bool World::bodyInWay(const Float3& from, const Float3& to, float radius, Float3
 
 bool World::npcBlocks(const Float3& p, float radius) const {
   for(auto& n:npcs) {
-    if(!n.ch || n.fight>=5) continue;
+    if(!n.ch || n.down()) continue;
     const float dx = n.pos.x-p.x, dz = n.pos.z-p.z;
     const float r = radius+personRadius(n);
     if(dx*dx+dz*dz<r*r && std::fabs(n.pos.y-p.y)<180.f)
@@ -4311,7 +4344,7 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
       in.center = n.model.transformPoint(in.mesh->center);
       in.radius = in.mesh->radius;
       one(in);
-      if(n.weapon && n.ch->handSlot>=0 && (!n.ally || (n.fight>=1 && n.fight<=4) || n.fight==7)) {
+      if(n.weapon && n.ch->handSlot>=0 && (!n.ally || n.fighting())) {
         Instance w;
         w.mesh = n.weapon; w.model = n.weaponLocal*n.model;
         w.center = w.model.transformPoint(n.weapon->center); w.radius = n.weapon->radius;
@@ -4409,7 +4442,7 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
           in.center = n.model.transformPoint(in.mesh->center);
           in.radius = in.mesh->radius;
           people.push_back(in);
-          if(n.weapon && n.ch->handSlot>=0 && (!n.ally || (n.fight>=1 && n.fight<=4) || n.fight==7)) {
+          if(n.weapon && n.ch->handSlot>=0 && (!n.ally || n.fighting())) {
             Instance w;
             w.mesh = n.weapon; w.model = n.weaponLocal*n.model;
             w.center = w.model.transformPoint(n.weapon->center); w.radius = n.weapon->radius;

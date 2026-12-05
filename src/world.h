@@ -147,7 +147,7 @@ class World {
     void           stayHere(size_t i);       // SetRoutine: its places become where it stands now
     void           stayAt(size_t i, const Float3& p);
     std::vector<std::pair<size_t,int>> storyNpcs() const;   // following (1) or staying (-1): for saving
-    bool           npcAlive(size_t i) const { return i<npcs.size() && !npcs[i].off && npcs[i].fight<5; }
+    bool           npcAlive(size_t i) const { return i<npcs.size() && !npcs[i].off && !npcs[i].down(); }
     // fighting: the enemies run at the hero and strike; his blows hurt them (World::updateNpcs)
     bool           combatEnabled = false;
     bool           orcsHostile = true;      // the raiders of Ardea attack (the beginning of the story)
@@ -159,7 +159,7 @@ class World {
     bool           setHeroBody(const std::string& body, int materialSwitch);
     int            takeKillXp() { int x = killXp; killXp = 0; return x; }
     // the fallen (indices of npcs, the same order on every load): kept in saves
-    std::vector<size_t> deadNpcs() const { std::vector<size_t> v; for(size_t i=0; i<npcs.size(); ++i) if(npcs[i].fight>=5) v.push_back(i); return v; }
+    std::vector<size_t> deadNpcs() const { std::vector<size_t> v; for(size_t i=0; i<npcs.size(); ++i) if(npcs[i].down()) v.push_back(i); return v; }
     void           setNpcDead(size_t i) { if(i<npcs.size()) { npcs[i].fight = 6; npcs[i].hp = 0; npcs[i].hpMax = 1; } }
     bool           npcLooted(size_t i) const { return i<npcs.size() && npcs[i].looted; }
     void           setNpcLooted(size_t i) { if(i<npcs.size()) { npcs[i].looted = true; npcs[i].weapon = nullptr; } }
@@ -185,7 +185,7 @@ class World {
         if(k>=0 && size_t(k)<npcs.size()) {
           const auto& n = npcs[size_t(k)];
           const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z;
-          if(n.ch && n.fight<5 && n.hpMax>0 && dx*dx+dz*dz<900.f*900.f) {
+          if(n.ch && !n.down() && n.hpMax>0 && dx*dx+dz*dz<900.f*900.f) {
             title = n.title; life = std::clamp(n.hp/n.hpMax,0.f,1.f); return true;
             }
           }
@@ -197,7 +197,7 @@ class World {
         }
       return any;
       }
-    bool           fightingNow() const { for(auto& n:npcs) if(n.fight>=1 && n.fight<=4) return true; return false; }
+    bool           fightingNow() const { for(auto& n:npcs) if(n.fighting() && n.fight!=7) return true; return false; }
     void           heroKnockDown();
     void           heroGetUp() { if(heroAnim && heroAnim->react==3) heroAnim->react = 4; }
     void           heroDie() { if(heroAnim) heroAnim->react = 5; }
@@ -213,7 +213,7 @@ class World {
     void           heroDown() {
       bool said = false;
       // only those fighting him leave him (and wait a while); the others go on with their fights
-      for(auto& n:npcs) if(n.fight>=1 && n.fight<=4 && n.foe==-1) {
+      for(auto& n:npcs) if(n.fighting() && n.fight!=7 && n.foe==-1) {
         n.fight = 7; n.cool = 9.f; n.foe = -2;
         if(!said && !n.voice.empty()) { shouts.push_back({n.voice,"battlewon",n.pos}); said = true; }
         }
@@ -446,12 +446,16 @@ class World {
       std::string                           sector;     // its sector (lower case): off with the sector
       bool                                  off = false;
       // fighting: 0 calm, 1 running at the hero, 2 raising a blow, 3 striking, 4 staggering, 5 dying, 6 dead,
-      // 7 waiting between blows
+      // 7 waiting between blows, 8 getting up, 9 holding a parade (5 and 6 only are down: down())
       bool                                  hostile = false;
       int                                   level = -1;
       int                                   levelMax = -1;      // LevelMax of its template (it grows up to it)
       float                                 hp = 0, hpMax = 0;
       int                                   fight = 0;
+      bool                                  down() const { return fight==5 || fight==6; }
+      bool                                  fighting() const { return (fight>=1 && fight<=4) || fight==7 || fight==9; }
+      int                                   parries = 0;        // the blows of the hero it parried one after another
+      float                                 parryT = 0;         // since the last of them
       float                                 fightT = 0, cool = 0;
       bool                                  struck = false;
       bool                                  ally = false;       // fights the enemies with the hero
@@ -587,6 +591,7 @@ class World {
       int run = -1, raise = -1, hit = -1, stumble[2] = {-1,-1}, die = -1, dead = -1;
       int stand2 = -1, run2 = -1, raise2 = -1, hit2 = -1;   // with a two-handed weapon (orcs)
       int getUp = -1;                                       // getting up after a knock-down (people)
+      int parade = -1, parade2 = -1;                        // the weapon raised against a blow (1h, 2h)
       };
     std::map<std::string,MotionSet>   kindMotions;
     MotionSet                         personFight;        // indices into npcMotions
