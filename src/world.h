@@ -167,6 +167,7 @@ class World {
     // the things on a fallen enemy (its treasure sets: plunder, weapon; of the trophies of beasts only the meat
     // until the skills of hunting are there); once
     std::vector<std::pair<std::string,int>> lootNpc(size_t i);
+    void           takeLoot(size_t i);   // all taken: the body is empty
     // the template whose name contains all the words (lower case), with a model; the most damage first
     const g3::ItemTemplate* findItem(std::initializer_list<const char*> words, bool weapon) const;
     // the corners of the world shown by the map of the world (It_Map_World, gCMap_PS): x,z top left, x,z bottom right
@@ -392,6 +393,8 @@ class World {
       std::string                           voice;              // Voice of its template (shouts)
       std::vector<std::string>              treasure;           // its treasure sets (TS_Plunder_..., TS_Trophy_...)
       bool                                  looted = false;
+      bool                                  lootMade = false;
+      std::vector<std::pair<std::string,int>> loot;            // what it carries (made at the first search)
       // the plan of the day: its places (work, rest, sleep: World::Place), home (where it stood in the file),
       // the phase of the day it follows, walking there (1) or being there (2)
       struct Place { Float3 pos; float yaw = 0; int use = -1; std::string name; bool ok = false; };

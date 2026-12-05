@@ -174,7 +174,7 @@ class Viewer final : public Tempest::Window {
     void                     paintEditor(Tempest::Painter& p);
 
     // menus: the main menu at the start (the world turns slowly behind it), the pause menu, the options
-    enum class Screen { Main, Game, Pause, Options, About, Inventory, Save, Load, Loading, Dialog, Video };
+    enum class Screen { Main, Game, Pause, Options, About, Inventory, Save, Load, Loading, Dialog, Video, Loot };
     Screen   screen    = Screen::Main;
     Screen   optionsBack = Screen::Main;
     int      optionsPage = 0;      // 0: the groups of the settings, 1..5: Grafika, Dźwięk, Wydajność, Sterowanie, Inne
@@ -200,6 +200,10 @@ class Viewer final : public Tempest::Window {
       } settings;
     void                     testKit();
     void                     backKey();      // the back key of the phone: one step back
+    // searching a fallen enemy: a small window with what it carries, "Weź wszystko", "Zamknij"
+    size_t                   lootNpcI = 0;
+    std::vector<std::pair<std::string,int>> lootList;
+    void                     paintLoot(Tempest::Painter& p);
     // beaten (1: knocked down, gets up) or killed (2: then the saved games); how long so far
     int                      downMode = 0;
     float                    downT = 0;

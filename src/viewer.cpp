@@ -1003,18 +1003,13 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         return;
         }
       else if(walk && focus.valid && focus.corpse && !world->heroBusy()) {
-        // a fallen enemy: searched (what it carried into the bag)
-        heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
-        std::string got;
-        for(auto& [name,n]:world->lootNpc(focus.npc)) {
-          giveItem(name,n);
-          const auto* t = world->itemByName(name);
-          const std::string title = g3::lowerName(name)=="it_gold" ? std::string("złoto") : (t ? world->itemTitle(*t) : name);
-          got += (got.empty() ? "" : ", ") + (n>1 ? std::to_string(n) + " " : std::string()) + title;
-          }
-        toast = got.empty() ? std::string("Nic nie znaleziono") : "Znaleziono: " + got;
-        toastUntil = Application::tickCount()+3500;
-        focus = World::Focus{};
+        // a fallen enemy: the window of what it carries
+        heroYaw  = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
+        lootNpcI = focus.npc;
+        lootList = world->lootNpc(focus.npc);
+        screen   = Screen::Loot;
+        for(auto& tt:touches) tt = Touch{};
+        return;
         }
       else if(walk && focus.valid && !world->heroBusy()) {
         // turns to it and bends down; it leaves the world when his hand reaches it
@@ -1209,6 +1204,7 @@ void Viewer::backKey() {
   else if(screen==Screen::Pause) menuAction(ActResume);
   else if(screen==Screen::Options || screen==Screen::Save || screen==Screen::Load || screen==Screen::About) menuAction(ActBack);
   else if(screen==Screen::Inventory) menuAction(1000);
+  else if(screen==Screen::Loot) menuAction(2801);
   }
 
 void Viewer::menuAction(int a) {
@@ -1216,6 +1212,23 @@ void Viewer::menuAction(int a) {
     // a tap during a line: the next one
     talk.voice = SoundEffect();
     talkNext();
+    return;
+    }
+  if(a==2800 || a==2801) {
+    // the window of a searched body: all into the bag, or closed (the things stay on it)
+    if(a==2800 && world!=nullptr) {
+      std::string got;
+      for(auto& [name,n]:lootList) {
+        giveItem(name,n);
+        const auto* t = world->itemByName(name);
+        got += (got.empty() ? "" : ", ") + (n>1 ? std::to_string(n) + " " : std::string()) +
+               (g3::lowerName(name)=="it_gold" ? std::string("złoto") : (t ? world->itemTitle(*t) : name));
+        }
+      world->takeLoot(lootNpcI);
+      if(!got.empty()) { toast = "Zabrano: " + got; toastUntil = Application::tickCount()+3000; }
+      }
+    lootList.clear();
+    screen = Screen::Game;
     return;
     }
   if(a==2700) { if(talk.scroll>0) --talk.scroll; return; }
@@ -3169,6 +3182,10 @@ void Viewer::paintMenu(Painter& p) {
     paintDialog(p);
     return;
     }
+  if(screen==Screen::Loot) {
+    paintLoot(p);
+    return;
+    }
   if(screen==Screen::Loading) {
     paintLoading(p);
     return;
@@ -3526,4 +3543,56 @@ void Viewer::nextVideo() {
     videoNewGame = false;
     startNewGame();
     }
+  }
+
+void Viewer::paintLoot(Painter& p) {
+  const float W = float(w()), H = float(h());
+  const float S = std::min(W/1024.f,H/768.f)*1.25f;
+  const Color goldC(0.92f,0.80f,0.52f,1.f), light(0.95f,0.92f,0.85f,1.f), dim(0.7f,0.66f,0.6f,1.f);
+  const size_t rows = std::max<size_t>(1,lootList.size());
+  const float bw = 380*S, bh = (96+float(rows)*30)*S;
+  const float x0 = (W-bw)*0.5f, y0 = (H-bh)*0.42f;
+  // the stone of the theme, a golden frame
+  sprite(p,hud::stoneDark,x0,y0,bw,bh,Color(0.75f,0.75f,0.75f,0.95f));
+  sprite(p,hud::frameGold,x0,y0,bw,bh,Color(0.9f,0.8f,0.6f,1.f));
+  auto textW = [&](const Font& f, const std::string& s) {
+    float x = 0;
+    Utf8Iterator i(s);
+    while(i.hasData()) x += float(f.letterGeometry(char16_t(i.next())).advance.x);
+    return x;
+    };
+  fontItem.setPixelSize(int(20*S));
+  const std::string title = focus.title.empty() ? std::string("Zwłoki") : focus.title;
+  auto centredAt = [&](const std::string& s, float y, const Color& c) {
+    const float tw = textW(fontItem,s);
+    p.setBrush(Brush(c));
+    p.setFont(fontItem);
+    p.drawText(int(x0+(bw-tw)*0.5f),int(y),s);
+    };
+  centredAt(title,y0+30*S,goldC);
+  fontItem.setPixelSize(int(17*S));
+  float y = y0+60*S;
+  if(lootList.empty())
+    centredAt("Nic tu nie ma",y+12*S,dim);
+  for(auto& [name,n]:lootList) {
+    const auto* t = world!=nullptr ? world->itemByName(name) : nullptr;
+    std::string s = g3::lowerName(name)=="it_gold" ? std::string("Złoto") : (t ? world->itemTitle(*t) : name);
+    if(n>1) s = std::to_string(n) + " × " + s;
+    centredAt(s,y+12*S,light);
+    y += 30*S;
+    }
+  // the buttons
+  const float by = y0+bh-34*S, bwid = 150*S, bhgt = 26*S;
+  auto button = [&](const char* s, float bx, int action) {
+    sprite(p,hud::button,bx,by,bwid,bhgt);
+    fontItem.setPixelSize(int(15*S));
+    const float tw = textW(fontItem,s);
+    p.setBrush(Brush(menuPressed==action ? goldC : light));
+    p.setFont(fontItem);
+    p.drawText(int(bx+(bwid-tw)*0.5f),int(by+bhgt*0.72f),s);
+    menuItems.push_back({bx,by,bwid,bhgt,action});
+    };
+  if(!lootList.empty())
+    button("Weź wszystko",x0+bw*0.5f-bwid-8*S,2800);
+  button("Zamknij",lootList.empty() ? x0+(bw-bwid)*0.5f : x0+bw*0.5f+8*S,2801);
   }

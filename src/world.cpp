@@ -1298,7 +1298,15 @@ std::vector<std::pair<std::string,int>> World::lootNpc(size_t i) {
   if(i>=npcs.size() || npcs[i].looted)
     return out;
   auto& n = npcs[i];
-  n.looted = true;
+  if(n.lootMade)
+    return n.loot;
+  n.lootMade = true;
+  if(n.treasure.empty() && !n.e.kind.empty()) {
+    // no template found for it (beasts of the whole world have names of their own): the trophies of its kind
+    std::string k = n.e.kind;
+    k[0] = char(std::toupper(uint8_t(k[0])));
+    n.treasure.push_back("TS_Trophy_" + k);
+    }
   uint32_t rng = uint32_t(std::lround(std::fabs(n.pos.x*3.f+n.pos.z*7.f)))|1u;
   auto rnd = [&]() { rng = rng*1664525u+1013904223u; return rng>>8; };
   for(auto& ts:n.treasure) {
@@ -1323,9 +1331,20 @@ std::vector<std::pair<std::string,int>> World::lootNpc(size_t i) {
       break;
       }
     }
-  n.weapon = nullptr;                 // taken with the rest
-  if(onLog) onLog("searched " + n.e.name + ": " + std::to_string(out.size()) + " stacks");
+  n.loot = out;
+  if(onLog) {
+    std::string t;
+    for(auto& x:n.treasure) t += " " + x;
+    onLog("searched " + n.e.name + " (" + n.e.kind + "," + t + "): " + std::to_string(out.size()) + " stacks");
+    }
   return out;
+  }
+
+void World::takeLoot(size_t i) {
+  if(i>=npcs.size()) return;
+  npcs[i].loot.clear();
+  npcs[i].looted = true;
+  npcs[i].weapon = nullptr;           // taken with the rest
   }
 
 const g3::ItemTemplate* World::findItem(std::initializer_list<const char*> words, bool weapon) const {
