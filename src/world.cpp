@@ -1664,7 +1664,11 @@ bool World::openChest(const Focus& f, const std::function<int(const std::string&
   // the texts of the game: HUD_MissingItem_Interact followed by the name of the thing (the order a guess),
   // HUD_MissingSkill with $(name) replaced by the name of the skill
   auto text = [&](const char* key, const char* polish) { auto t = strings.get(key); return t.empty() ? std::string(polish) : t; };
-  auto missing = [&](const std::string& what) { return text("HUD_MissingItem_Interact","Potrzebujesz:") + " " + what; };
+  auto missing = [&](const std::string& what) {
+    std::string t = text("HUD_MissingItem_Interact","Potrzebujesz:");
+    while(!t.empty() && t.back()==' ') t.pop_back();
+    return t + " " + what;
+    };
   auto missingSkill = [&](const char* perk, const char* polish) {
     std::string t = text("HUD_MissingSkill","Brakuje umiejętności: $(name)");
     const std::string name = text(perk,polish);
@@ -5987,14 +5991,26 @@ void World::loadCell(int64_t key, Cell& c) {
       c.chests.push_back({Float3{o.m[12],o.m[13],o.m[14]},id,size_t(&o-c.locations.data())});
       ++chestsNew;
       if(o.lockStatus==0) ++chestsLocked;
-      if(onLog && chestLogged<12) {
+      if(onLog && chestLogged<40) {
         ++chestLogged;
         std::string ts;
         for(auto& t:o.treasure) ts += " " + t;
         onLog("chest " + o.mesh + " at " + std::to_string(int(o.m[12])) + "," + std::to_string(int(o.m[13])) + "," +
               std::to_string(int(o.m[14])) + ": lock " + (o.lockStatus<0 ? std::string("none") : o.lockStatus==0 ? std::string("locked") : std::string("open")) +
               ", difficulty " + std::to_string(o.lockDifficulty) + (o.key.empty() ? std::string() : ", key " + o.key) +
-              ", treasure sets" + (ts.empty() ? std::string(" -") : ts) + ", own stacks " + std::to_string(o.stacks.size()));
+              ", treasure sets" + (ts.empty() ? std::string(" -") : ts) + ", own stacks " + std::to_string(o.stacks.size()) +
+              "; in its record:" + (o.note.empty() ? std::string(" -") : o.note) + [&]{
+                // the nearest other object with a model (the chest may be drawn by another entity at its place)
+                float bd = 150.f; std::string bm;
+                for(auto& q:c.locations) {
+                  if(&q==&o || q.mesh.empty()) continue;
+                  const float dx = q.m[12]-o.m[12], dy = q.m[13]-o.m[13], dz = q.m[14]-o.m[14];
+                  const float dd = std::sqrt(dx*dx+dy*dy+dz*dz);
+                  if(dd<bd) { bd = dd; bm = q.mesh; }
+                  }
+                return bm.empty() ? std::string("; nothing with a model within 150 cm")
+                                  : "; nearest model " + bm + " " + std::to_string(int(bd)) + " cm away";
+                }());
         }
       }
     if(!o.mesh.empty()) {
