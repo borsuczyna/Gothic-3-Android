@@ -3134,8 +3134,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     }
   // the sword of the hero swishing at the beginning of each blow
   if(heroAnim) {
+    // a light swish for the first blow, a heavier one for the next of a combination, the hardest for the third
     if(heroAnim->attack==2 && heroAttackPrev!=2)
-      sfx.push_back({"sfx_ani_fight_whoosh_",hero});
+      sfx.push_back({heroAnim->combo>=2 ? "sfx_ani_fight_whoosh_power_" : heroAnim->combo==1 ? "sfx_ani_fight_whoosh_normal_" :
+                     "sfx_ani_fight_whoosh_light_",hero});
     heroAttackPrev = heroAnim->attack;
     }
   for(auto& n:npcs) {
@@ -3290,11 +3292,22 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             n.fight = 5; n.fightT = 0;
             if(n.battle>=0) startBattle(n.battle);     // an orc of the town killed: the town rises
             if(!n.voice.empty()) shouts.push_back({n.voice,"dead",n.pos});
+            sfx.push_back({"sfx_ani_clothes_",n.pos});           // the body going down
+            // a friend near says something of it now and then (MonsterKilled, BigMonsterKilled, Victory)
+            if(int f = nearestFriend(hero); f>=0 && rnd()<0.45f) {
+              static const char* big[] = {"troll","ogre","dragon","shadowbeast","golem","trex","demon","rhino"};
+              bool isBig = false;
+              for(auto* b:big) if(n.e.kind.find(b)!=std::string::npos) isBig = true;
+              shouts.push_back({npcs[size_t(f)].voice,n.e.kind.empty() || n.e.kind=="orc" ? "victory" :
+                                                     (isBig ? "bigmonsterkilled" : "monsterkilled"),npcs[size_t(f)].pos});
+              }
             killXp += g3::rules::killXp(n.level,!n.e.kind.empty() && n.e.kind!="orc" && n.e.kind!="goblin",altBalance);
             if(onLog) onLog("killed " + n.e.name);
             }
           else {
             stagger();
+            // a person feels it (ThatHurt, Ooh) now and then besides the groan of reeling
+            if(!n.voice.empty() && n.e.kind.empty() && rnd()<0.18f) shouts.push_back({n.voice,rnd()<0.5f ? "thathurt" : "ooh",n.pos});
             // struck by the hero while its own one is out of reach: it turns on him at once
             if(n.hostile && n.foe!=-1) {
               const Float3 mt = n.foe>=0 && size_t(n.foe)<npcs.size() ? npcs[size_t(n.foe)].pos : n.pos;
@@ -3546,7 +3559,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             if(n.foe==-1) {
               const bool parried = heroAnim && heroAnim->parrying;
               if(combatEnabled && td<230.f)
-                sfx.push_back({parried ? "sfx_col_fight_wh_me_me_" : (n.weapon ? "sfx_col_fight_wh_me_fl_" : "sfx_col_fight_hit_staff_"),n.pos});
+                // on his blade: metal on metal; in the body: the axe of an orc, a blade, a fist or a club
+                sfx.push_back({parried ? "sfx_col_fight_wh_me_me_" :
+                               (n.weapon ? (n.e.kind=="orc" ? "sfx_col_fight_hit_axe_" : "sfx_col_fight_wh_me_fl_") :
+                                (n.e.kind.empty() ? "sfx_col_fight_hit_staff_" : "sfx_col_fight_wh_me_fl_")),n.pos});
               else
                 sfx.push_back({n.weapon ? "sfx_ani_fight_whoosh_axe_" : "sfx_ani_fight_whoosh_light_",n.pos});
               if(combatEnabled && td<230.f && !parried) {
@@ -3574,12 +3590,16 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
                 }
               else {
               m.hp -= float(g3::rules::afterProtection(int(dmg+0.5f),g3::rules::npcProtection(std::max(m.level,m.levelMax)),altBalance));
-              sfx.push_back({"sfx_col_fight_wh_me_fl_",m.pos});
+              sfx.push_back({n.weapon && n.e.kind=="orc" ? "sfx_col_fight_hit_axe_" : (n.weapon ? "sfx_col_fight_wh_me_fl_" : "sfx_col_fight_hit_staff_"),m.pos});
               if(td>1.f) { const float k = m.e.kind=="orc" ? 130.f : 180.f; m.knockX = -tx/td*k; m.knockZ = -tz/td*k; m.knockT = 0.15f; }
               if(m.hp<=0) {
                 m.hitReq = 2;
                 if(m.battle>=0) startBattle(m.battle);   // an orc of a town killed (by a friend too): the town rises
                 if(m.hostile && !m.voice.empty()) shouts.push_back({m.voice,"dead",m.pos});
+                sfx.push_back({"sfx_ani_clothes_",m.pos});
+                // the one who beat it: a friend of the hero glad (Victory, FriendWon), an orc over a beaten man
+                if(!n.voice.empty() && rnd()<0.35f)
+                  shouts.push_back({n.voice,n.hostile ? "victory" : (m.e.kind.empty() || m.e.kind=="orc" ? "victory" : "monsterkilled"),n.pos});
                 if(onLog) onLog(n.e.name + " beat " + m.e.name);
                 }
               else {
