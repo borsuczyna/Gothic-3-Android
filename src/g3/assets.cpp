@@ -379,7 +379,16 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
     }
 
   // effects (gCEffect_PS: Effect) and lights (eCStaticPointLight_PS: Color, bCFloatColor)
-  struct Extra { size_t at; std::string effect; bool light = false; float color[3] = {1,1,1}; };
+  struct Extra { size_t at; std::string effect; bool light = false; float color[3] = {1,1,1};
+                 int useType = -1, lockStatus = -1, lockDifficulty = -1, keyAmount = -1; std::string key;
+                 std::vector<std::string> treasure; };
+  static const char* hexd = "0123456789abcdef";
+  auto guidAt = [&](const uint8_t* g) {
+    std::string out;
+    int zero = 0;
+    for(int k=0; k<16; ++k) { out += hexd[g[k]>>4]; out += hexd[g[k]&15]; zero += g[k]==0 ? 1 : 0; }
+    return zero==16 ? std::string() : out;
+    };
   std::vector<Extra> extras;
   scanPropertyBlocks(d,S,14,end,[&](size_t at, const std::vector<Property>& props){
     Extra e;
@@ -394,6 +403,19 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
       if(pr.name=="Color" && pr.type=="bCFloatColor" && pr.size>=12) {
         std::memcpy(e.color,pr.data+(pr.size-12),12);   // after a version: r, g, b
         e.light = true;
+        any = true;
+        }
+      // chests and other things used: gCInteraction_PS, gCInventory_PS, gCLock_PS
+      if(pr.name=="UseType" && pr.size==6) { e.useType = int(pr.enumValue()); any = true; }
+      if(pr.name=="Status" && pr.size==6 && pr.type.find("gELockStatus")!=std::string_view::npos) {
+        e.lockStatus = int(pr.enumValue()); any = true;
+        }
+      if(pr.name=="Difficulty" && pr.size==4) { int32_t v = 0; std::memcpy(&v,pr.data,4); e.lockDifficulty = v; any = true; }
+      if(pr.name=="KeyAmount" && pr.size==4)  { int32_t v = 0; std::memcpy(&v,pr.data,4); e.keyAmount = v; any = true; }
+      if(pr.name=="Key" && pr.type=="eCTemplateEntityProxy" && pr.size>=19) { e.key = guidAt(pr.data+3); any = true; }
+      if(pr.name.size()==12 && pr.name.substr(0,11)=="TreasureSet" && pr.type=="bCString" && pr.u16(id) && id<S.size() &&
+         !S[id].empty()) {
+        e.treasure.push_back(S[id]);
         any = true;
         }
       }
@@ -422,7 +444,46 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
         o.light = true;
         std::memcpy(o.lightColor,extras[k].color,12);
         }
+      const auto& x = extras[k];
+      if(x.useType>=0)        o.useType = x.useType;
+      if(x.lockStatus>=0)     o.lockStatus = x.lockStatus;
+      if(x.lockDifficulty>=0) o.lockDifficulty = x.lockDifficulty;
+      if(x.keyAmount>=0)      o.keyAmount = x.keyAmount;
+      if(!x.key.empty())      o.key = x.key;
+      for(auto& t:x.treasure) o.treasure.push_back(t);
       has = true;
+      }
+    // what a chest holds itself: eCTemplateEntityProxy (17 00 00 00 01 00 01 GUID) of its stacks with the Amount
+    // before it, in its record and the records of its stacks (entities kept near the origin) behind it
+    if(o.useType==106) {
+      size_t stop = next;
+      for(size_t k=i+1; k<ents.size(); ++k) {
+        const auto& mk = ents[k].second;
+        if(std::fabs(mk[12])>=300.f || std::fabs(mk[13])>=300.f || std::fabs(mk[14])>=300.f) { stop = ents[k].first; break; }
+        stop = k+1<ents.size() ? ents[k+1].first : end;
+        }
+      static const uint8_t pre[7] = {0x17,0,0,0,1,0,1};
+      const auto am = std::find(S.begin(),S.end(),std::string("Amount"));
+      const uint16_t amId = am!=S.end() ? uint16_t(am-S.begin()) : uint16_t(0xFFFF);
+      for(size_t q=ents[i].first; q+23<=stop; ++q) {
+        if(std::memcmp(d.data()+q,pre,7)!=0) continue;
+        const std::string g = guidAt(d.data()+q+7);
+        q += 22;
+        if(g.empty() || g==o.key) continue;
+        int amount = 1;
+        for(size_t r=q-22; r>ents[i].first && r+200>q; --r) {
+          uint16_t x = 0; uint32_t sz = 0;
+          std::memcpy(&x,d.data()+r,2);
+          if(x!=amId) continue;
+          std::memcpy(&sz,d.data()+r+6,4);
+          if(sz!=4) continue;
+          int32_t v = 0;
+          std::memcpy(&v,d.data()+r+10,4);
+          if(v>0 && v<100000) amount = v;
+          break;
+          }
+        o.stacks.emplace_back(g,amount);
+        }
       }
     if(has) {
       std::memcpy(o.m,ents[i].second.data(),64);

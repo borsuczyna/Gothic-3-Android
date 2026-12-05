@@ -1127,10 +1127,28 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         for(auto& tt:touches) tt = Touch{};
         return;
         }
+      else if(walk && focus.valid && focus.chest && !world->heroBusy()) {
+        // a chest: opened when its lock lets him (key, lockpick and skill: Script_Game.dll), the window of its things
+        heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
+        std::string msg;
+        uint64_t    id = 0;
+        if(world->openChest(focus,[this](const std::string& n){ return itemCount(n); },lootList,msg,id)) {
+          lootChest   = true;
+          lootChestId = id;
+          screen      = Screen::Loot;
+          }
+        else if(!msg.empty()) {
+          toast = msg;
+          toastUntil = Application::tickCount()+3000;
+          }
+        for(auto& tt:touches) tt = Touch{};
+        return;
+        }
       else if(walk && focus.valid && focus.corpse && !world->heroBusy()) {
         // a fallen enemy: the window of what it carries
         heroYaw  = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
         lootNpcI = focus.npc;
+        lootChest = false;
         lootList = world->lootNpc(focus.npc);
         screen   = Screen::Loot;
         for(auto& tt:touches) tt = Touch{};
@@ -1401,12 +1419,14 @@ void Viewer::menuAction(int a) {
         got += (got.empty() ? "" : ", ") + (n>1 ? std::to_string(n) + " " : std::string()) +
                (g3::lowerName(name)=="it_gold" ? std::string("złoto") : (t ? world->itemTitle(*t) : name));
         }
-      world->takeLoot(lootNpcI);
+      if(lootChest) world->takeChestLoot(lootChestId,{});
+      else          world->takeLoot(lootNpcI);
       if(!got.empty()) { toast = "Zabrano: " + got; toastUntil = Application::tickCount()+3000; }
       }
-    if(lootList.empty() && world!=nullptr)
+    if(lootList.empty() && world!=nullptr && !lootChest)
       world->takeLoot(lootNpcI);               // nothing on it: not searched again
     lootList.clear();
+    lootChest = false;
     screen = Screen::Game;
     return;
     }
@@ -2254,6 +2274,12 @@ bool Viewer::saveGame(int i) {
           out << "story=" << m << " " << p.x << " " << p.y << " " << p.z << " " << world->npcEntity(i) << "\n";
           }
       if(world!=nullptr)
+        for(auto& [id,l]:world->chestStates()) {
+          out << "chest=" << id;
+          for(auto& [name,n]:l) out << "\t" << n << " " << name;
+          out << "\n";
+          }
+      if(world!=nullptr)
         for(auto& [sec,on]:world->sectorChanges())
           out << "sector=" << (on ? 1 : 0) << " " << sec << "\n";
       if(world!=nullptr)
@@ -2297,7 +2323,7 @@ void Viewer::resetGame() {
   gameDay = 1;
   attr = Attributes{};
   talkState = Dialogs::State{};
-  if(world!=nullptr) { world->resetSectors(); world->resetBattles(); world->reviveAll(); world->heroRevive(); }
+  if(world!=nullptr) { world->resetSectors(); world->resetBattles(); world->reviveAll(); world->heroRevive(); world->setChestStates({}); }
   downMode = 0;
   inventory.clear();
   quick = {};
@@ -2366,6 +2392,7 @@ bool Viewer::loadGame(int i) {
   struct Body { size_t i; Float3 p; float yaw; };
   std::vector<Body> bodies;                         // where they lie
   std::vector<std::pair<size_t,std::vector<std::pair<std::string,int>>>> bodyLoot;   // what is still on them
+  std::unordered_map<uint64_t,std::vector<std::pair<std::string,int>>> chestsSaved;   // chests opened
   std::vector<std::tuple<int,Float3,std::string>> story;   // going with the hero, staying elsewhere
   std::string wpn, arm;
   std::array<std::string,3> jw;      // worn jewellery (its attributes are in the saved ones already)
@@ -2420,6 +2447,19 @@ bool Viewer::loadGame(int i) {
         }
       bodyLoot.emplace_back(i,std::move(l));
       }
+    if(k=="chest") {
+      std::vector<std::pair<std::string,int>> l;
+      size_t a = v.find('\t');
+      const uint64_t id = std::strtoull(v.substr(0,a).c_str(),nullptr,10);
+      while(a!=std::string::npos) {
+        size_t b = v.find('\t',a+1);
+        const std::string e = v.substr(a+1,b==std::string::npos ? std::string::npos : b-a-1);
+        const auto sp = e.find(' ');
+        if(sp!=std::string::npos) l.emplace_back(e.substr(sp+1),std::atoi(e.c_str()));
+        a = b;
+        }
+      chestsSaved[id] = std::move(l);
+      }
     if(k=="sector" && v.size()>2) secs.emplace_back(v.substr(2),v[0]=='1');
     if(k=="battle" && v.size()>2) battlesSaved.emplace_back(v.substr(2),v[0]-'0');
     if(k=="story") {
@@ -2467,6 +2507,7 @@ bool Viewer::loadGame(int i) {
     world->setNpcBodyAt(b.i,b.p,b.yaw);
   for(auto& [i,l]:bodyLoot)
     world->setNpcLoot(i,std::move(l));
+  world->setChestStates(std::move(chestsSaved));
   for(auto& [m,p,e]:story)
     if(int i = world->npcByEntity(e); i>=0) {
       if(m==1) { world->stayAt(size_t(i),p); world->setFollow(size_t(i),1); }

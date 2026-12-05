@@ -241,6 +241,8 @@ class Viewer final : public Tempest::Window {
     void                     backKey();      // the back key of the phone: one step back
     // searching a fallen enemy: a small window with what it carries, "Weź wszystko", "Zamknij"
     size_t                   lootNpcI = 0;
+    bool                     lootChest = false;     // the loot window shows a chest (lootChestId), not a body
+    uint64_t                 lootChestId = 0;
     std::vector<std::pair<std::string,int>> lootList;
     void                     paintLoot(Tempest::Painter& p);
     // a hint of the game (OpenTutorial: TUT_Fight at the beginning in Ardea): its window over the world, the game

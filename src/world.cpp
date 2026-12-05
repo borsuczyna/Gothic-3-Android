@@ -1563,6 +1563,36 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
         }
       }
     }
+  // chests: as an item, a little farther (the hero stands before it, not on it)
+  for(auto& [k,c]:cells) {
+    if(!c.loaded)
+      continue;
+    for(size_t i=0; i<c.chests.size(); ++i) {
+      Float3 d = c.chests[i].pos-feet;
+      if(d.y<-80.f || d.y>200.f)
+        continue;
+      d.y = 0;
+      const float dist = d.length();
+      if(dist>260.f)
+        continue;
+      const float ahead = dist>1.f ? dot(d*(1.f/dist),dir) : 1.f;
+      if(ahead<0.3f)
+        continue;
+      const float score = dist*(1.6f-ahead);
+      if(score<best) {
+        best = score;
+        f = Focus{};
+        f.valid = true;
+        f.chest = true;
+        f.cell  = k;
+        f.item  = i;
+        // its name in the language of the game (a guess of the key: FO_Chest), else Polish
+        f.title = strings.get("FO_Chest");
+        if(f.title.empty()) f.title = "Skrzynia";
+        f.pos   = c.chests[i].pos+Float3{0,60.f,0};
+        }
+      }
+    }
   // the people (gCFocus_PS of the game: characters up to 5 m ahead); their name floats over the head
   // (FocusNameBone Head_Head_End). An item right before him still comes first.
   for(size_t i=0; i<npcs.size(); ++i) {
@@ -1616,8 +1646,110 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
   return f;
   }
 
+bool World::openChest(const Focus& f, const std::function<int(const std::string&)>& count,
+                      std::vector<std::pair<std::string,int>>& out, std::string& msg, uint64_t& id) {
+  out.clear();
+  msg.clear();
+  auto ci = cells.find(f.cell);
+  if(!f.valid || !f.chest || ci==cells.end() || !ci->second.loaded || f.item>=ci->second.chests.size())
+    return false;
+  const auto& ch = ci->second.chests[f.item];
+  const auto& o  = ci->second.locations[ch.loc];
+  id = ch.id;
+  auto opened = chestLoot.find(ch.id);
+  if(opened!=chestLoot.end()) {        // opened before: the lock stays open (Status set to unlocked)
+    out = opened->second;
+    return true;
+    }
+  // the texts of the game: HUD_MissingItem_Interact followed by the name of the thing (the order a guess),
+  // HUD_MissingSkill with $(name) replaced by the name of the skill
+  auto text = [&](const char* key, const char* polish) { auto t = strings.get(key); return t.empty() ? std::string(polish) : t; };
+  auto missing = [&](const std::string& what) { return text("HUD_MissingItem_Interact","Potrzebujesz:") + " " + what; };
+  auto missingSkill = [&](const char* perk, const char* polish) {
+    std::string t = text("HUD_MissingSkill","Brakuje umiejętności: $(name)");
+    const std::string name = text(perk,polish);
+    const auto at = t.find("$(name)");
+    return at==std::string::npos ? t + " " + name : t.replace(at,7,name);
+    };
+  auto has = [&](const char* name) { return count(name)>0 || count(std::string("It_")+name)>0; };
+  bool canOpen = o.lockStatus!=0;
+  std::string how = canOpen ? "no lock" : "";
+  if(!canOpen && !o.key.empty()) {
+    auto k = itemsByGuid.find(o.key);
+    if(k!=itemsByGuid.end() && count(k->second.name)>=std::max(1,o.keyAmount)) { canOpen = true; how = "key " + k->second.name; }
+    else if(o.lockDifficulty<=0 || o.lockDifficulty>3) {
+      msg = missing(text("FO_It_Key","Klucz"));
+      }
+    }
+  if(!canOpen && msg.empty()) {
+    if(o.lockDifficulty>3)
+      msg = text("HUD_ChestLocked","Zamknięte");          // "Impossible": no lockpick opens it
+    else if(count("It_Key_Lockpick")<=0)
+      msg = missing(o.key.empty() ? text("FO_It_Key_Lockpick","Wytrych")
+                                  : text("FO_It_Key","Klucz") + " / " + text("FO_It_Key_Lockpick","Wytrych"));
+    else if(!has("Perk_LockPick_1"))
+      msg = missingSkill("FO_It_Perk_LockPick_1","Otwieranie zamków");
+    else if(o.lockDifficulty==2 && !has("Perk_LockPick_2"))
+      msg = missingSkill("FO_It_Perk_LockPick_2","Otwieranie zamków 2");
+    else if(o.lockDifficulty==3 && !has("Perk_LockPick_3"))
+      msg = missingSkill("FO_It_Perk_LockPick_3","Otwieranie zamków 3");
+    else {
+      // the game plays its lockpicking (the lockpick breaks when it fails: PickBroke); here it opens at once
+      canOpen = true;
+      how = "lockpick";
+      }
+    }
+  if(onLog)
+    onLog("chest " + o.mesh + ": lock " + std::to_string(o.lockStatus) + ", difficulty " + std::to_string(o.lockDifficulty) +
+          (canOpen ? ", opened (" + how + ")" : ", stays shut: " + msg));
+  if(!canOpen)
+    return false;
+  // its things: its treasure sets (drawn as for a body: MinTransferStacks..MaxTransferStacks of the stacks) and the
+  // stacks it holds itself
+  uint32_t rng = uint32_t(ch.id ^ (ch.id>>32))|1u;
+  auto rnd = [&]() { rng = rng*1664525u+1013904223u; return rng>>8; };
+  auto add = [&](const std::string& name, int n) {
+    for(auto& e:out) if(e.first==name) { e.second += n; return; }
+    out.emplace_back(name,n);
+    };
+  for(auto& ts:o.treasure) {
+    const std::string want = "_" + g3::lowerName(ts) + ".tple";
+    for(auto& file:vfs.find(want)) {
+      if(!file.ends_with(want)) continue;
+      auto set = g3::loadTreasureSet(vfs.read(file));
+      auto st = set.stacks;
+      size_t take = st.size();
+      if(set.maxStacks>0) {
+        const int lo = std::max(0,set.minStacks), hi = std::max(lo,set.maxStacks);
+        take = std::min(st.size(),size_t(lo+int(rnd()%uint32_t(hi-lo+1))));
+        for(size_t k=st.size(); k>1; --k) std::swap(st[k-1],st[rnd()%k]);
+        }
+      for(size_t k=0; k<take; ++k) {
+        auto it = itemsByGuid.find(st[k].first);
+        if(it!=itemsByGuid.end()) add(it->second.name,st[k].second);
+        }
+      break;
+      }
+    }
+  for(auto& [g,n]:o.stacks) {
+    auto it = itemsByGuid.find(g);
+    if(it!=itemsByGuid.end()) add(it->second.name,n);
+    }
+  chestLoot[ch.id] = out;
+  if(onLog) {
+    std::string l;
+    for(auto& [name,n]:out) l += " " + std::to_string(n) + " " + name;
+    onLog("chest " + o.mesh + " holds:" + (l.empty() ? std::string(" nothing") : l));
+    }
+  return true;
+  }
+
+void World::takeChestLoot(uint64_t id, std::vector<std::pair<std::string,int>> left) {
+  chestLoot[id] = std::move(left);
+  }
+
 bool World::takeItem(const Focus& f, g3::ItemTemplate& out) {
-  if(!f.valid || f.talk || f.corpse)
+  if(!f.valid || f.talk || f.corpse || f.chest)
     return false;
   auto ci = cells.find(f.cell);
   if(ci==cells.end() || !ci->second.loaded || f.item>=ci->second.items.size())
@@ -5786,7 +5918,28 @@ void World::loadCell(int64_t key, Cell& c) {
     if(data.empty())
       loadProblem("cell " + std::to_string(c.x) + "," + std::to_string(c.z) + ": no file " + c.file);
     }
+  size_t chestsNew = 0, chestsLocked = 0;
   for(auto& o:c.locations) {
+    if(o.useType==106) {
+      // a chest: the same number in every build (saved games keep it): FNV-1a of the model, then the place
+      uint64_t id = 1469598103934665603ull;
+      for(char ch:g3::lowerName(o.mesh))
+        id = (id ^ uint8_t(ch))*1099511628211ull;
+      for(int k=12; k<15; ++k)
+        id = id*1000003u ^ uint64_t(int64_t(std::lround(o.m[k])));
+      c.chests.push_back({Float3{o.m[12],o.m[13],o.m[14]},id,size_t(&o-c.locations.data())});
+      ++chestsNew;
+      if(o.lockStatus==0) ++chestsLocked;
+      if(onLog && chestLogged<12) {
+        ++chestLogged;
+        std::string ts;
+        for(auto& t:o.treasure) ts += " " + t;
+        onLog("chest " + o.mesh + " at " + std::to_string(int(o.m[12])) + "," + std::to_string(int(o.m[13])) + "," +
+              std::to_string(int(o.m[14])) + ": lock " + (o.lockStatus<0 ? std::string("none") : o.lockStatus==0 ? std::string("locked") : std::string("open")) +
+              ", difficulty " + std::to_string(o.lockDifficulty) + (o.key.empty() ? std::string() : ", key " + o.key) +
+              ", treasure sets" + (ts.empty() ? std::string(" -") : ts) + ", own stacks " + std::to_string(o.stacks.size()));
+        }
+      }
     if(!o.mesh.empty()) {
       auto it = itemsByMesh.find(g3::lowerName(o.mesh));
       if(it!=itemsByMesh.end()) {
@@ -5840,7 +5993,8 @@ void World::loadCell(int64_t key, Cell& c) {
      !c.instances.empty())
     collisionDirty = true;
   if(onLog)
-    onLog("cell " + std::to_string(c.x) + "," + std::to_string(c.z) + ": " + std::to_string(c.instances.size()) + " objects");
+    onLog("cell " + std::to_string(c.x) + "," + std::to_string(c.z) + ": " + std::to_string(c.instances.size()) + " objects" +
+          (chestsNew>0 ? ", chests " + std::to_string(chestsNew) + " (locked " + std::to_string(chestsLocked) + ")" : std::string()));
   }
 
 bool World::update(const Float3& cam) {
@@ -5855,6 +6009,7 @@ bool World::update(const Float3& cam) {
       c.instances.shrink_to_fit();
       c.fires.clear();
       c.items.clear();
+      c.chests.clear();
       c.loaded = false;
       --st.cells;
       }

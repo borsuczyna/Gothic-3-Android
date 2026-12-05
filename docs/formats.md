@@ -334,3 +334,30 @@ Silnik czyta przy starcie pliki z folderu `Ini` gry gracza (nic z nich nie trafi
 
 - `ge3.ini` (tekst INI, komentarze po `;`): `[Engine.Setup]` `Version` (1.75 – Community Patch), `Entity.ROI` (zasięg w cm, w którym gra przetwarza postacie i obiekty ruchome; domyślnie 4000), `Camera.FOV`, `AnimationBlending.DefaultFadeTime`; `[Game]` `AIMode` (rozszerzone A.I. Community Patcha), `ExtendedContent`, `MinHitDuration` (0–15), `XPModifier`, `QuickLoot`; `[Camera]` `fRelax*`, `fMaxDistToPlayer`; `[Option.Sliders]` odległości rysowania (bliskie obiekty 6000/8000/10000, uproszczone dalekie 25000/50000/100000, roślinność 4000–7500); `[Language]` `Text`, `Audio`. U nas: `Entity.ROI` wyznacza zasięg, w którym postacie się ruszają i walczą; reszta trafia do logu.
 - `imagequality.ini`: `[Mounts]` – grupy obrazów i ich foldery (`Level=data/Materials/Images/G3_Level`, `Items`, `Animation`, `Speedtree`, `Sky`, `MasterHuman` ...); `[LOD-Quality.Low|Medium|High]` – stopień każdej grupy (`Low`, `Normal`, `High`); `[<grupa>.<stopień>]` – `MipMapCount` (ile największych poziomów mip pominąć), `Min` (rozmiar, poniżej którego nie schodzić – nasze odczytanie, nie sprawdzone w DLL), `NoMip`. U nas: opcja „Jakość tekstur” (niska/średnia/wysoka) wybiera `LOD-Quality.*`; grupa obrazu – po folderze w ścieżce w `_compiledImage` albo po początku nazwy pliku, inaczej `RootDir`.
+
+## Skrzynie (gCInteraction_PS, gCInventory_PS, gCLock_PS)
+
+Skrzynia w plikach lokacji (`.lrentdat`) to encja z trzema zestawami właściwości:
+
+- `gCInteraction_PS`: `UseType` (`gEUseType`; skrzynia = 106 = 0x6a, rejestracja wyliczenia w `Game.dll` 0x1021dfc0),
+  `UseFunc`, `AnchorPoint`, `Owner`;
+- `gCInventory_PS`: `TreasureSet1`..`TreasureSet5` (`bCString`, nazwy zestawów łupów `TS_...`) oraz własne stosy
+  (`eCTemplateEntityProxy` szablonu przedmiotu z `Amount`, w rekordach przy początku układu współrzędnych);
+- `gCLock_PS`: `Status` (`gELockStatus`: 0 `Locked`, 1 `Unlocked`; `Game.dll` 0x100ce160 / 0x100ce100),
+  `Difficulty` (int), `Key` (`eCTemplateEntityProxy`), `KeyAmount` (int).
+
+Zestaw łupów (`gCTreasureSet_PS`): `TreasureDistribution` (`gETreasureDistribution`: Plunder, Unique, Trophy,
+Weaponry, Trade_Generate, Trade_Refresh, Mining, Pickpocket, Trade_NotRandom), `MinTransferStacks`,
+`MaxTransferStacks`.
+
+Reguła otwarcia zamka (`Script_Game.dll` 0x1006d000):
+
+1. brak zamka albo `Status` = 1 – otwarta;
+2. jest `Key` i bohater ma go co najmniej `max(1, KeyAmount)` sztuk – otwarta;
+3. jest `Key`, bohater go nie ma, a `Difficulty` ≤ 0 albo > 3 – komunikat „brak klucza” (`NeedKey`);
+4. `Difficulty` > 3 – nie do otwarcia wytrychem (`Impossible`);
+5. brak `It_Key_Lockpick` – `NeedLockpick` (albo `NeedKeyOrLockpick`, gdy zamek ma klucz);
+6. bez umiejętności `Perk_LockPick_1` – `HUD_MissingSkill` z nazwą `FO_It_Perk_LockPick_1` (`NotEnoughLP`);
+7. `Difficulty` 2 wymaga `Perk_LockPick_2`, 3 – `Perk_LockPick_3` (`TooHard`);
+8. potem gra uruchamia otwieranie wytrychem; gdy się nie uda, wytrych pęka (`PickBroke`, 0x10070588).
+

@@ -43,6 +43,16 @@ struct PlacedObject {
   std::string effect;              // gCEffect_PS: the effect on it (eff_env_fire_campfire_02, eff_item_torch_01...)
   bool        light = false;       // eCStaticPointLight_PS
   float       lightColor[3] = {1,1,1};
+  // an interactive object (gCInteraction_PS UseType; Game.dll gEUseType_Chest = 106) with its inventory and lock:
+  // gCInventory_PS TreasureSet1..5 (names of treasure sets), the stacks it holds itself (template GUID, amount),
+  // gCLock_PS Status (gELockStatus: 0 locked, 1 unlocked; -1 no lock), Difficulty, Key (template GUID), KeyAmount
+  int         useType = -1;
+  std::vector<std::string>                 treasure;
+  std::vector<std::pair<std::string,int>>  stacks;
+  int         lockStatus = -1;
+  int         lockDifficulty = 0;
+  int         keyAmount = 1;
+  std::string key;
   };
 // What a reading of objects left out (the log of the loading of the world)
 struct SectorScan {

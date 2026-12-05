@@ -117,6 +117,7 @@ class World {
       bool        talk = false;   // a person (talking), not an item: pos is over its head
       size_t      npc  = 0;
       bool        corpse = false; // a fallen enemy to search (npc)
+      bool        chest  = false; // a chest (cell, item = its index in the chests of the cell)
       };
     Focus focusItem(const Float3& feet, const Float3& dir) const;
     // the life bars over the heads of those fighting near the hero (or hurt): the top of the head, the part of
@@ -133,6 +134,17 @@ class World {
     int                  lastHit = -1;                       // the one his last blow struck
     // takes it out of the world; false when it is no more there
     bool  takeItem(const Focus& f, g3::ItemTemplate& out);
+    // chests (Script_Game.dll 0x1006d000, the use of a gCLock_PS): open when it has no lock or is unlocked, or the
+    // hero has its key (KeyAmount of it, at least 1); otherwise Difficulty above 3 cannot be picked, a lockpick
+    // (It_Key_Lockpick) and the skill Perk_LockPick_1 are needed, for Difficulty 2 and 3 also Perk_LockPick_2 / _3.
+    // count: how many of a template (by name) the hero carries. Opened: true and its things in out; not: the
+    // message of the game in msg
+    bool  openChest(const Focus& f, const std::function<int(const std::string&)>& count,
+                    std::vector<std::pair<std::string,int>>& out, std::string& msg, uint64_t& id);
+    void  takeChestLoot(uint64_t id, std::vector<std::pair<std::string,int>> left);   // what stays in it
+    // saved games: chests opened (their id) and what is left in them
+    const std::unordered_map<uint64_t,std::vector<std::pair<std::string,int>>>& chestStates() const { return chestLoot; }
+    void  setChestStates(std::unordered_map<uint64_t,std::vector<std::pair<std::string,int>>> c) { chestLoot = std::move(c); }
     std::string itemTitle(const g3::ItemTemplate& t) const;
     std::string gameText(const std::string& key) const;   // stringtable.ini in the language of the game; empty when missing
     const std::string& gameLanguage() const { return language; }
@@ -745,6 +757,8 @@ class World {
       std::vector<Fire>                fires;      // fires, torches, candles and other lights
       struct Item { size_t instance; const g3::ItemTemplate* tmpl; Float3 pos; uint64_t id; };
       std::vector<Item>                items;      // items lying there (their instances can be taken away)
+      struct Chest { Float3 pos; uint64_t id; size_t loc; };   // loc: its object in locations
+      std::vector<Chest>               chests;     // chests (gEUseType_Chest) standing there
       bool                             loaded = false;
       };
     std::unordered_map<int64_t, Cell> cells;
@@ -880,6 +894,9 @@ class World {
     std::string                       language = "Polish";
     Dialogs                           talks;
     std::unordered_set<uint64_t>      taken;        // items taken out of the world (by place and model)
+    // chests opened: what is left in them (made from their treasure sets and stacks when first opened)
+    std::unordered_map<uint64_t,std::vector<std::pair<std::string,int>>> chestLoot;
+    int                               chestLogged = 0;
     void                              loadItems();
     float                             loadRadius = 20000.f;
     float                             vegScale   = 1.f;
