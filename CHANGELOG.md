@@ -16,6 +16,7 @@
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
 - Fix 176: Pasek życia wroga u góry ekranu jak paski bohatera: najpierw ramka gry, potem czerwone życie w jej środku (12..188 × 4..16 z 201 × 19) – ramka rysowana na wierzchu zasłaniała życie i pasek wyglądał na pusty.
+- Fix 219: Ustawienia (`settings.ini`) też w `Gothic3Android` obok `Data`; te z folderu aplikacji kopiowane tam raz. W folderze aplikacji zostaje tylko `g3path.txt` (ścieżka do gry, potrzebna, by ją znaleźć).
 - Fix 218: Log i zapisy gry trafiają do folderu gry, obok `Data`: `<folder Gothic 3>/Gothic3Android/Gothic3-log.txt` i `Gothic3Android/saves/`. Zapisy z folderu aplikacji są tam kopiowane przy pierwszym uruchomieniu (bez nadpisywania). Jeśli folderu nie da się zapisać, wszystko zostaje po staremu (log w `Download`, zapisy w folderze aplikacji), a log o tym mówi.
 - Fix 217: Zadania w całej grze. Silnik pilnuje celów trwających zadań:
   - zabicie, pokonanie i przegonienie wymaganych postaci (typy 2, 3, 4);

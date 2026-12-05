@@ -194,7 +194,17 @@ int main(int argc, char** argv) {
 
   step = "creating the window";
   Viewer viewer(device,world.get(),start,startYaw);
-  viewer.setSettingsFile((appDir/"settings.ini").string());
+  // the settings too in Gothic3Android (the ones of the app folder copied there once)
+  {
+    fs::path settings = appDir/"settings.ini";
+    if(!userDir.empty()) {
+      std::error_code ec;
+      const fs::path to = userDir/"settings.ini";
+      if(!fs::exists(to,ec) && fs::exists(settings,ec)) fs::copy_file(settings,to,ec);
+      settings = to;
+      }
+    viewer.setSettingsFile(settings.string());
+  }
   viewer.setDataDir(data.string());
   if(!userDir.empty())
     viewer.setSaveDir(userDir.string());
