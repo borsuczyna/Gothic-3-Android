@@ -7,8 +7,12 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Outline;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.text.TextUtils;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -24,6 +28,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.PopupMenu;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -47,11 +52,15 @@ public final class LauncherActivity extends Activity {
     private static final int CREAM = 0xfff1e6cf;
     private static final int GREY  = 0xffb9b2a6;
     private static final int GOLD  = 0xffd4a64a;
+    private static final int GREEN = 0xff8fbf6a;
     private static final File LOG   = new File("/storage/emulated/0/Download/Gothic3-log.txt");
     private static final File CRASH = new File("/storage/emulated/0/Download/Gothic3-crash.txt");
 
-    private TextView state;
-    private Button   primary;
+    private TextView    state, where, saves;
+    private Button      primary;
+    private ProgressBar busy;
+    private View        card;
+    private boolean     starting;
 
     @Override
     public void onWindowFocusChanged(boolean focus) {
@@ -69,30 +78,54 @@ public final class LauncherActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.HORIZONTAL);
         page.setGravity(Gravity.CENTER);
-        page.setPadding(dp(24), dp(16), dp(24), dp(16));
-        page.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {0xff15110d, 0xff070605}));
+        page.setPadding(dp(32), dp(16), dp(32), dp(16));
+        // dark, with a warm glow behind the card (as the light of a fire)
+        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {0xff17120d, 0xff060504});
+        GradientDrawable glow = new GradientDrawable();
+        glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glow.setColors(new int[] {0x40d4a64a, 0x00d4a64a});
+        glow.setGradientCenter(0.75f, 0.5f);
+        glow.setGradientRadius(dp(420));
+        page.setBackground(new LayerDrawable(new android.graphics.drawable.Drawable[] {base, glow}));
 
         // left: the header
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView name = text("Gothic 3", 34, CREAM);
+        TextView name = text("Gothic 3", 40, CREAM);
         name.setTypeface(Typeface.create("serif", Typeface.BOLD));
+        name.setShadowLayer(dp(8), 0, dp(2), 0xaa000000);
         header.addView(name);
-        header.addView(text("Android · wersja " + version(), 14, GREY));
-        TextView note = text("Wymaga własnej kopii Gothic 3 (Steam, GOG).\nGothic 3 © THQ Nordic, projekt fanowski.", 12, GREY);
+        View line = new View(this);
+        line.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {GOLD, 0x00d4a64a}));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(180), dp(2));
+        lp.setMargins(0, dp(6), 0, dp(10));
+        header.addView(line, lp);
+        TextView ver = text("Android · wersja " + version(), 14, GREY);
+        ver.setLetterSpacing(0.05f);
+        header.addView(ver);
+        TextView note = text("Wymaga własnej kopii Gothic 3 (Steam, GOG).\nGothic 3 © THQ Nordic, projekt fanowski.", 12, 0xff8a8378);
         note.setPadding(0, dp(18), 0, 0);
+        note.setLineSpacing(dp(2), 1f);
         header.addView(note);
         page.addView(header, new LinearLayout.LayoutParams(0, -2, 1));
 
         // right: the card of the game
-        page.addView(buildCard(), new LinearLayout.LayoutParams(dp(300), dp(330)));
+        card = buildCard();
+        int h = Math.min(dp(340), getResources().getDisplayMetrics().heightPixels - dp(40));
+        page.addView(card, new LinearLayout.LayoutParams(dp(310), h));
         setContentView(page);
+
+        // the card comes in gently
+        card.setAlpha(0f);
+        card.setTranslationY(dp(16));
+        card.animate().alpha(1f).translationY(0).setDuration(320).setStartDelay(80).start();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        starting = false;       // back from the game: the button again
         refresh();
     }
 
@@ -108,8 +141,15 @@ public final class LauncherActivity extends Activity {
                 outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
             }
         });
+        card.setElevation(dp(14));
         card.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {0xff5a4630, 0xff2a2018, 0xff0d0a08}));
+                new int[] {0xff5e4930, 0xff2c2119, 0xff0d0a08}));
+        // a thin golden edge over it all
+        GradientDrawable edge = new GradientDrawable();
+        edge.setColor(0x00000000);
+        edge.setCornerRadius(radius);
+        edge.setStroke(dp(1), 0x66d4a64a);
+        card.setForeground(edge);
 
         // an own cover can be put as cover.png / cover.jpg / cover.webp into the folder of the application
         Bitmap cover = loadCover();
@@ -119,43 +159,66 @@ public final class LauncherActivity extends Activity {
             img.setImageBitmap(cover);
             card.addView(img, new FrameLayout.LayoutParams(-1, -1));
         } else {
-            TextView mark = text("III", 120, 0x33f1e6cf);
+            TextView mark = text("III", 132, 0x2ef1e6cf);
             mark.setTypeface(Typeface.create("serif", Typeface.BOLD));
-            mark.setGravity(Gravity.CENTER);
-            card.addView(mark, new FrameLayout.LayoutParams(-1, -1, Gravity.TOP));
+            mark.setGravity(Gravity.CENTER_HORIZONTAL);
+            mark.setPadding(0, dp(8), 0, 0);
+            card.addView(mark, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
         }
 
         View shade = new View(this);
         shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {0x00000000, 0x00000000, 0xf0070605}));
+                new int[] {0x00000000, 0x55070605, 0xf5070605}));
         card.addView(shade, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
-        info.setPadding(dp(14), dp(10), dp(14), dp(14));
+        info.setPadding(dp(16), dp(10), dp(16), dp(16));
         card.addView(info, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
-        TextView title = text("Gothic 3", 24, CREAM);
+        TextView title = text("Gothic 3", 26, CREAM);
         title.setTypeface(Typeface.create("serif", Typeface.NORMAL));
         info.addView(title);
-        info.addView(text("Przeglądarka świata · Geldern", 14, GREY));
+        info.addView(text("Myrtana · port na Androida", 13, GREY));
 
-        state = text("", 12, GREY);
-        state.setMaxLines(4);
-        state.setPadding(0, dp(6), 0, dp(8));
+        // the state: a coloured dot and one line, under it the folder and the saves, small
+        state = text("", 13, CREAM);
+        state.setPadding(0, dp(10), 0, 0);
+        state.setMaxLines(3);
         info.addView(state);
+        where = text("", 11, 0xff8a8378);
+        where.setSingleLine(true);
+        where.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        info.addView(where);
+        saves = text("", 11, 0xff8a8378);
+        saves.setPadding(0, 0, 0, dp(10));
+        info.addView(saves);
 
+        // the main button: gold, a ripple under the finger, a spinner while the game starts
+        FrameLayout btn = new FrameLayout(this);
         primary = new Button(this);
         primary.setAllCaps(false);
-        primary.setTextSize(16);
+        primary.setTextSize(17);
+        primary.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         primary.setTextColor(0xff1a1208);
-        primary.setBackground(round(GOLD, dp(12)));
+        primary.setStateListAnimator(null);
+        GradientDrawable gold = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xffe6c06a, 0xffc0903a});
+        gold.setCornerRadius(dp(12));
+        primary.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55ffffff), gold, null));
         primary.setOnClickListener(v -> onPrimary());
-        info.addView(primary, new LinearLayout.LayoutParams(-1, dp(46)));
+        btn.addView(primary, new FrameLayout.LayoutParams(-1, -1));
+        busy = new ProgressBar(this);
+        busy.setIndeterminateTintList(ColorStateList.valueOf(0xff1a1208));
+        busy.setVisibility(View.GONE);
+        busy.setElevation(dp(4));
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER_VERTICAL | Gravity.START);
+        bp.setMargins(dp(14), 0, 0, 0);
+        btn.addView(busy, bp);
+        info.addView(btn, new LinearLayout.LayoutParams(-1, dp(48)));
 
         TextView menu = text("⋮", 22, CREAM);
         menu.setGravity(Gravity.CENTER);
-        menu.setBackground(round(0x66070605, dp(18)));
+        menu.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff), round(0x77070605, dp(18)), null));
         menu.setOnClickListener(this::showMenu);
         FrameLayout.LayoutParams mp = new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP | Gravity.END);
         mp.setMargins(0, dp(10), dp(10), 0);
@@ -164,9 +227,20 @@ public final class LauncherActivity extends Activity {
     }
 
     private void onPrimary() {
+        if (starting) return;
         if (!hasAccess()) { requestAccess(); return; }
         if (currentData() == null) { showPicker(startFolder()); return; }
-        startActivity(new Intent(this, GameActivity.class));
+        // the answer at once: the engine starts in a process of its own and reads the archives a few seconds before
+        // its first picture, the button showed nothing meanwhile (as if the touch was lost)
+        starting = true;
+        primary.setText("Wczytywanie…");
+        primary.setEnabled(false);
+        busy.setVisibility(View.VISIBLE);
+        state.setText(TextUtils.concat(dot(GOLD), "  Uruchamianie silnika…"));
+        primary.postDelayed(() -> {
+            startActivity(new Intent(this, GameActivity.class));
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+        }, 60);   // one frame for the button to show it
     }
 
     private void showMenu(View anchor) {
@@ -191,17 +265,43 @@ public final class LauncherActivity extends Activity {
         boolean ok   = hasAccess();
         String  path = savedPath();
         File    data = currentData();
+        primary.setEnabled(true);
+        busy.setVisibility(View.GONE);
+        where.setText("");
+        saves.setText("");
         if (!ok) {
-            state.setText("Aplikacja potrzebuje dostępu do plików, żeby czytać dane gry.");
+            state.setText(TextUtils.concat(dot(GOLD), "  Potrzebny dostęp do plików, żeby czytać dane gry."));
             primary.setText("Zezwól na dostęp do plików");
         } else if (data == null) {
-            state.setText(path.isEmpty() ? "Wskaż folder Gothic 3 albo jego folder Data."
-                                         : "Brak plików gry (_compiledMesh.pak) w:\n" + path);
+            state.setText(TextUtils.concat(dot(GOLD), (path.isEmpty() ? "  Wskaż folder Gothic 3 albo jego folder Data."
+                                                       : "  Brak plików gry (_compiledMesh.pak) w folderze:")));
+            where.setText(path);
             primary.setText("Wybierz folder z danymi");
         } else {
-            state.setText(data.getAbsolutePath());
+            state.setText(TextUtils.concat(dot(GREEN), "  Gotowe do gry"));
+            where.setText(data.getAbsolutePath());
+            int n = saveCount(data);
+            saves.setText(n == 0 ? "Brak zapisanych gier" : "Zapisane gry: " + n);
             primary.setText("Graj");
         }
+    }
+
+    /** A coloured dot in front of the state (the text itself stays cream) */
+    private CharSequence dot(int color) {
+        android.text.SpannableString s = new android.text.SpannableString("●");
+        s.setSpan(new android.text.style.ForegroundColorSpan(color), 0, 1, 0);
+        return s;
+    }
+
+    /** The saved games, in Gothic3Android/saves next to Data */
+    private static int saveCount(File data) {
+        File dir = data.getParentFile() == null ? null : new File(new File(data.getParentFile(), "Gothic3Android"), "saves");
+        String[] names = dir == null ? null : dir.list();
+        if (names == null) return 0;
+        int n = 0;
+        for (String s : names)
+            if (s.toLowerCase().endsWith(".sav")) ++n;
+        return n;
     }
 
     // ---------------------------------------------------------------- access to the files
