@@ -4761,14 +4761,29 @@ const Texture2d* World::texture(const std::string& name) {
   if(ret!=&white) {
     const auto d = key.rfind("_diffuse");
     if(d!=std::string::npos) {
-      const std::string nk = key.substr(0,d) + "_normal" + key.substr(d+8);
-      if(vfs.exists(nk + ".ximg")) {
+      // the same number (_Diffuse_01 -> _Normal_01, _Diffuse_S1 -> _normal_S1); else any normal map of the same
+      // picture (Ground_City_02: _Diffuse_02 has _Normal_02, GroundPlates_01: _Diffuse_02 only _Normal_01)
+      std::string nk = key.substr(0,d) + "_normal" + key.substr(d+8);
+      if(!vfs.exists(nk + ".ximg")) {
+        nk.clear();
+        const std::string base = key.substr(0,d) + "_normal";
+        for(auto& f:vfs.find(base))
+          if(f.size()>5 && f.compare(f.size()-5,5,".ximg")==0) {
+            const auto sl = f.find_last_of('/');
+            const std::string nm = g3::lowerName(f.substr(sl==std::string::npos ? 0 : sl+1));
+            if(nm.rfind(base,0)==0) { nk = nm.substr(0,nm.size()-5); break; }
+            }
+        }
+      ++normalTried;
+      if(!nk.empty()) {
         const Texture2d* n = texture(nk);
         if(n!=&white) {
           normalMaps[ret] = n;
           if(normalLogged<3 && onLog) { ++normalLogged; onLog("normal map " + nk + " for " + key); }
           }
         }
+      if(onLog && (normalTried==50 || normalTried==500))
+        onLog("normal maps: " + std::to_string(normalMaps.size()) + " for " + std::to_string(normalTried) + " pictures");
       }
     }
   return ret;

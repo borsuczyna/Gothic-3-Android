@@ -55,7 +55,7 @@ void main() {
     vec4  nm = texture(normalMap, inUV);
     vec2  xy = (nm.a < 0.98 ? vec2(nm.a, nm.g) : nm.rg) * 2.0 - 1.0;
     xy.y = -xy.y;
-    vec3  tn = vec3(xy * 0.8, sqrt(max(0.0, 1.0 - dot(xy, xy))));
+    vec3  tn = vec3(xy * 1.2, sqrt(max(0.0, 1.0 - dot(xy, xy))));
     vec3  dp1 = dFdx(inWorld), dp2 = dFdy(inWorld);
     vec2  du1 = dFdx(inUV),    du2 = dFdy(inUV);
     vec3  p2  = cross(dp2, n), p1 = cross(n, dp1);
@@ -65,9 +65,11 @@ void main() {
     if(m > 1e-12)
       n = normalize(mat3(T * inversesqrt(m), B * inversesqrt(m), n) * tn);
     }
-  // wrapped (half-Lambert) light: slopes turned away from the sun stay readable instead of black
-  float light = dot(n, sunDir) * 0.5 + 0.5;
-  light = light * light;
+  // wrapped (half-Lambert) light: slopes turned away from the sun stay readable instead of black; half of it plain
+  // Lambert, so the relief of the normal maps shows (the wrapped light alone flattened it)
+  float nl    = dot(n, sunDir);
+  float light = nl * 0.5 + 0.5;
+  light = mix(light * light, max(nl, 0.0), 0.5);
   // a little more light from the sky above than from below
   float sky   = 0.75 + 0.25 * n.y;
   // baked ambient occlusion of the game darkens corners; the textures of Gothic 3 are dark, lift them a bit

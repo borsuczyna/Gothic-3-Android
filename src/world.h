@@ -787,7 +787,7 @@ class World {
     bool                              shove(Npc& n, float dx, float dz);
     void                              boneShapes(NpcChar& c);
     std::set<std::string>             shapesLogged;
-    int                               normalLogged = 0;       // the kinds whose bone shapes are in the log
+    int                               normalLogged = 0, normalTried = 0;       // the kinds whose bone shapes are in the log
     void                              startDetour(Npc& n, const Float3& goal);
     float                             frameDt = 0.016f;
     // a person goes towards goal along a found way (looked for again every 1.5 s or when the goal moved)
