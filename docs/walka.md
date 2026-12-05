@@ -200,6 +200,18 @@ W silniku: `g3::motionMoveOf` (liczba z nazwy) i `Motion::move`. Przy zachwianiu
   - `eff_col_weaponhitslevel_metal_wood_01`.
 - **Trafienie kością `_Head`:** obrażenia ×2.
 
+## Trafienie ostrzem i kształty kości
+
+- Cios bohatera trafia tylko przy dotknięciu ciała ostrzem (od 10% do 92% ruchu ciosu). Bez dotknięcia jest chybieniem.
+- Wypad ciosu sięga dalej, gdy cel jest poza zasięgiem ostrza (cel stoi dalej niż promień ciała + 70 cm); najwyżej 2,2× zwykłego wypadu.
+- Kształty kości (`World::boneShapes`) są budowane w pozie spoczynkowej z siatki postaci:
+  - wierzchołek należy do kości o największej wadze;
+  - kapsuła kości biegnie od jej węzła do środka jej dzieci;
+  - promień obejmuje 80% wierzchołków tej kości (od 3 do 60 cm);
+  - kości z mniej niż 6 wierzchołkami i sloty nie mają kształtu.
+- Cios z tyłu: kierunek ciosu zgodny z kierunkiem patrzenia (iloczyn > 0,3) → `StumbleL/R_Hit_N_Back`.
+- Siła ≥4: `…_Stand_…_SitKnockDown…` (upadek do siadu), potem `…_SitKnockDown_…_Stand_…` (wstawanie).
+
 ## Do odczytania
 
 1. Reszta gałęzi wręcz `SelectCombatMove` (0x1004ffb0, zestaw ataku 0x10006e60, tablice dla celu w paradzie),

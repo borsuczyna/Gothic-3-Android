@@ -572,6 +572,29 @@ void World::loadHeroMotions() {
   if(a.stumble[1]<0) a.stumble[1] = motion(base+"stumbler_hit_n_fwd_",true);
   a.quick = motion(sword+"quickstumble_hit_n_fwd_",true);
   if(a.stumble[0]<0) a.stumble[0] = a.quick;
+  // a blow from behind: reeling forward (..._StumbleL/R_Hit_N_Back: 90 cm)
+  a.stumbleBack[0] = motion(sword+"stumblel_hit_n_back_",true);
+  if(a.stumbleBack[0]<0) a.stumbleBack[0] = motion(base+"stumblel_hit_n_back_",true);
+  a.stumbleBack[1] = motion(sword+"stumbler_hit_n_back_",true);
+  if(a.stumbleBack[1]<0) a.stumbleBack[1] = motion(base+"stumbler_hit_n_back_",true);
+  // knocked to sitting (ZS_SitKnockDown: from standing down, then from sitting up), with the weapon first
+  {
+    auto sit = [&](bool down) -> int {
+      for(const char* w:{"_1h_","_none_"})
+        for(auto& f:vfs.find("sitknockdown")) {
+          if(!f.ends_with(".xmot") || !f.starts_with("hero_") || f.find(w)==std::string::npos) continue;
+          const bool fromStand = f.starts_with("hero_stand_");
+          const bool toStand   = f.starts_with("hero_sitknockdown_") && f.find("_stand_")!=std::string::npos;
+          if(down ? fromStand : toStand) {
+            const auto us = f.rfind('_');
+            return add(f,us==std::string::npos ? 0.f : float(std::atof(f.c_str()+us+1)),true);
+            }
+          }
+      return -1;
+      };
+    a.sitDown = sit(true);
+    a.sitUp   = sit(false);
+  }
   // knocked down with the weapon in hand (Hero_Stand_None_1H_P0_LieKnockDown_Begin: 150 cm back in 1.2 s), else
   // without one
   a.knock = motion(sword+"lieknockdown_begin_n_fwd_",true);
@@ -580,6 +603,8 @@ void World::loadHeroMotions() {
   a.getUp = motion("hero_lieknockdown_none_none_p0_stand_begin_n_fwd_",true);
   a.die   = motion("hero_lieknockdown_none_none_p0_die_begin_n_fwd_",true);
   heroLog += "hero hit motions: stumble " + std::to_string(a.stumble[0]) + "/" + std::to_string(a.stumble[1]) +
+             ", from behind " + std::to_string(a.stumbleBack[0]) + "/" + std::to_string(a.stumbleBack[1]) +
+             ", to sitting " + std::to_string(a.sitDown) + "/" + std::to_string(a.sitUp) +
              ", down " + std::to_string(a.knock) + ", lying " + std::to_string(a.lie) + ", up " + std::to_string(a.getUp) +
              ", death " + std::to_string(a.die) + "\n";
   a.drawBegin = motion(sword+"holdright_begin_n_fwd_",true);
@@ -771,6 +796,8 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
       case 4: play(a.getUp,0); if(a.react==0) want = a.stand; break;
       case 5: play(a.die,6); break;
       case 6: want = a.cur; break;
+      case 7: play(a.sitDown,8); break;                                // knocked to sitting
+      case 8: play(a.sitUp,0); if(a.react==0) want = a.stand; break;  // up from sitting
       }
     }
   else if(a.attack!=0 && a.stance==1 && !st.air) {
@@ -795,6 +822,18 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
         want = a.cur;
         const float d = dur(hit);
         a.lunge = d>0 ? a.atkDist[a.atkHit[k]>=0 ? k : 0]/d : 0.f;
+        // the one he goes for is further than the blade reaches (it reeled back from the blow before): the step
+        // of the blow carries him on to it, at most twice as far - a blow lands where the blade meets the body
+        if(a.lunge>0 && !heroStrikeDone && blowTarget>=0 && size_t(blowTarget)<npcs.size()) {
+          const auto& tg = npcs[size_t(blowTarget)];
+          if(tg.ch && !tg.down()) {
+            const float dist = std::hypot(tg.pos.x-heroModel.m[12],tg.pos.z-heroModel.m[14]);
+            const float reach = personRadius(tg)+70.f;
+            const float left  = std::max(0.06f,(d-a.t)/0.8f);       // seconds of the blow left (played at 0.8)
+            if(dist>reach && dist<reach+300.f)
+              a.lunge = std::max(a.lunge,std::min((dist-reach)/left,a.lunge*2.2f));
+            }
+          }
         }
       }
     else {
@@ -1242,6 +1281,56 @@ static float segSegDist2(const Float3& a0, const Float3& a1, const Float3& b0, c
   return dot(dd,dd);
   }
 
+// The collision shapes of the bones are not in the files of the skeleton: the game makes them at run time from the
+// mesh (PhysX). Here the same in the bind pose: each vertex belongs to the bone that moves it most; the bone's shape
+// is a capsule from its node to the middle of its children (a node with none: a ball at it), as thick as holds four
+// of five of its vertices (the far ones are cloth, a beard, a shoulder plate). Bones with few vertices get none.
+void World::boneShapes(NpcChar& c) {
+  const size_t nb = c.skeleton.size();
+  c.boneR.assign(nb,0.f);
+  c.boneTo.assign(nb,{});
+  if(nb==0) return;
+  std::vector<g3::Affine> id(nb);
+  std::vector<g3::Vec3> P(nb);
+  for(size_t i=0; i<nb; ++i) P[i] = c.skeleton.position(id,int(i));
+  auto skip = [&](int i) {
+    const std::string nm = c.skeleton.nodeName(i);
+    return nm.find("Slot")!=std::string::npos || nm.find("Weapon")!=std::string::npos || nm.find("Nub")!=std::string::npos;
+    };
+  for(size_t i=0; i<nb; ++i) {
+    const int p = c.skeleton.parentOf(int(i));
+    if(p>=0 && !skip(int(i))) c.boneTo[size_t(p)].push_back(int(i));
+    }
+  auto endOf = [&](size_t b) {
+    if(c.boneTo[b].empty()) return P[b];
+    g3::Vec3 e;
+    for(int k:c.boneTo[b]) { e.x += P[size_t(k)].x; e.y += P[size_t(k)].y; e.z += P[size_t(k)].z; }
+    const float w = 1.f/float(c.boneTo[b].size());
+    return g3::Vec3{e.x*w,e.y*w,e.z*w};
+    };
+  std::vector<std::vector<float>> dist(nb);
+  const size_t nv = std::min(c.bind.size(),c.influences.size());
+  for(size_t v=0; v<nv; ++v) {
+    const auto& in = c.influences[v];
+    int b = in.bone[0]; float bw = in.weight[0];
+    for(int k=1; k<g3::Influence::kMax; ++k) if(in.weight[k]>bw) { bw = in.weight[k]; b = in.bone[k]; }
+    if(b<0 || size_t(b)>=nb) continue;
+    const g3::Vec3 a = P[size_t(b)], e = endOf(size_t(b));
+    const float px = c.bind[v].pos[0], py = c.bind[v].pos[1], pz = c.bind[v].pos[2];
+    const float dx = e.x-a.x, dy = e.y-a.y, dz = e.z-a.z, l2 = dx*dx+dy*dy+dz*dz;
+    float t = l2>1e-4f ? ((px-a.x)*dx+(py-a.y)*dy+(pz-a.z)*dz)/l2 : 0.f;
+    t = std::clamp(t,0.f,1.f);
+    const float qx = px-(a.x+dx*t), qy = py-(a.y+dy*t), qz = pz-(a.z+dz*t);
+    dist[size_t(b)].push_back(std::sqrt(qx*qx+qy*qy+qz*qz));
+    }
+  for(size_t b=0; b<nb; ++b) {
+    auto& d = dist[b];
+    if(d.size()<6 || skip(int(b))) continue;
+    std::nth_element(d.begin(),d.begin()+long(d.size()*4/5),d.end());
+    c.boneR[b] = std::clamp(d[d.size()*4/5],3.f,60.f);
+    }
+  }
+
 bool World::bladeMeets(const Npc& n) const {
   if(!bladeOk) return false;
   // the blade now and at three moments between the last frame and this one
@@ -1255,6 +1344,26 @@ bool World::bladeMeets(const Npc& n) const {
       A[k] = mix(bladePrevA,bladeA); B[k] = mix(bladePrevB,bladeB); steps = 4;
       }
   const bool orc = n.e.kind=="orc";
+  if(n.ch && !n.ch->mats.empty() && n.ch->boneR.size()==n.ch->skeleton.size()) {
+    // the shapes made from its mesh (boneShapes), where they are posed now
+    const auto& c = *n.ch;
+    for(int i=0; size_t(i)<c.skeleton.size(); ++i) {
+      const float r = c.boneR[size_t(i)]*n.scale;
+      if(r<=0) continue;
+      const g3::Affine gi = c.skeleton.global(c.mats,i);
+      const Float3 b0 = n.model.transformPoint({gi.t[0],gi.t[1],gi.t[2]});
+      Float3 b1 = b0;
+      if(!c.boneTo[size_t(i)].empty()) {
+        float x = 0, y = 0, z = 0;
+        for(int k:c.boneTo[size_t(i)]) { const g3::Affine gk = c.skeleton.global(c.mats,k); x += gk.t[0]; y += gk.t[1]; z += gk.t[2]; }
+        const float w = 1.f/float(c.boneTo[size_t(i)].size());
+        b1 = n.model.transformPoint({x*w,y*w,z*w});
+        }
+      for(int k=0; k<steps; ++k)
+        if(segSegDist2(A[k],B[k],b0,b1)<r*r) return true;
+      }
+    return false;
+    }
   if(n.ch && !n.ch->mats.empty()) {
     const auto& c = *n.ch;
     const float thin = (orc ? 14.f : 10.f)*n.scale, thick = (orc ? 30.f : 22.f)*n.scale;
@@ -1922,6 +2031,21 @@ void World::loadNpcs() {
   personFight.stumble[1] = day("hero_stand_none_1h_p0_stumbler_hit_n_fwd_");
   personFight.quick      = day("hero_stand_none_1h_p0_quickstumble_hit_n_fwd_");
   personFight.paradeStumble = day("hero_parade_none_1h_p0_paradestumblel_hit_n_fwd_");
+  // from behind (reeling forward) and knocked to sitting (strength 4 and more), up again
+  personFight.stumbleBack[0] = day("hero_stand_none_1h_p0_stumblel_hit_n_back_");
+  personFight.stumbleBack[1] = day("hero_stand_none_1h_p0_stumbler_hit_n_back_");
+  for(int down=1; down>=0; --down) {
+    int found = -1;
+    for(const char* w:{"_1h_","_none_"}) {
+      for(auto& f:vfs.find("sitknockdown"))
+        if(f.ends_with(".xmot") && f.find(w)!=std::string::npos &&
+           (down ? f.starts_with("hero_stand_") : (f.starts_with("hero_sitknockdown_") && f.find("_stand_")!=std::string::npos))) {
+          found = day(f.substr(0,f.size()-5)); break;
+          }
+      if(found>=0) break;
+      }
+    (down ? personFight.sitDown : personFight.sitUp) = found;
+    }
   // down from the stance with the weapon (Hero_Stand_None_1H_P0_LieKnockDown_Begin), lying with it, up again;
   // the unarmed ones of the game only where those are missing
   personFight.die    = day("hero_stand_none_1h_p0_lieknockdown_begin_n_fwd_");
@@ -2071,6 +2195,29 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
     set.quick2     = role({k+"_stand_none_2h_p0_quickstumble_hit_n_fwd_"});
     set.paradeStumble = role({k+"_parade_none_2h_p0_paradestumblel_hit_n_fwd_",k+"_parade_none_1h_p0_paradestumblel_hit_n_fwd_",
                               k+"_parade_none_fist_p0_paradestumblel_hit_n_fwd_"});
+    // a blow from behind: reeling forward (_Hit_N_Back, 90 cm); with the two-handed weapon its own
+    set.stumbleBack[0]  = role({pre+"stumblel_hit_n_back_",k+"_stand_none_1h_p0_stumblel_hit_n_back_",
+                                k+"_stand_none_fist_p0_stumblel_hit_n_back_"});
+    set.stumbleBack[1]  = role({pre+"stumbler_hit_n_back_",k+"_stand_none_1h_p0_stumbler_hit_n_back_",
+                                k+"_stand_none_fist_p0_stumbler_hit_n_back_"});
+    set.stumbleBack2[0] = role({k+"_stand_none_2h_p0_stumblel_hit_n_back_"});
+    set.stumbleBack2[1] = role({k+"_stand_none_2h_p0_stumbler_hit_n_back_"});
+    // knocked to sitting (ZS_SitKnockDown): from standing down, from sitting up; with the two-handed weapon its own
+    {
+      auto sit = [&](bool down, bool twoH) -> int {
+        for(auto& f:vfs.find(k+"_"))
+          if(f.starts_with(k+"_") && f.ends_with(".xmot") && f.find("sitknockdown")!=std::string::npos &&
+             (f.find("_2h_")!=std::string::npos)==twoH &&
+             (down ? f.starts_with(k+"_stand_") : (f.starts_with(k+"_sitknockdown_") && f.find("_stand_")!=std::string::npos))) {
+            const size_t before = set.list.size();
+            add(f);
+            if(set.list.size()>before) return int(before);
+            }
+        return -1;
+        };
+      set.sitDown = sit(true,false);  set.sitUp = sit(false,false);
+      set.sitDown2 = sit(true,true);  set.sitUp2 = sit(false,true);
+    }
     set.run2       = role({k+"_stand_none_2h_p0_move_run_n_fwd_"});
     set.raise2     = role({k+"_stand_none_2h_p0_attack_raise_n_fwd_"});
     set.hit2       = role({k+"_stand_none_2h_p0_attack_hit_n_fwd_"});
@@ -2106,7 +2253,10 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
     onLog("motions of " + kind + ": " + std::to_string(set.list.size()) + " (run " + std::to_string(set.run) +
           ", blow " + std::to_string(set.raise) + "/" + std::to_string(set.hit) + ", death " + std::to_string(set.die) +
           "/" + std::to_string(set.dead) + ", parade " + std::to_string(set.parade) + "/" + std::to_string(set.parade2) +
-          ", aside " + std::to_string(set.strafe[0]) + "/" + std::to_string(set.strafe[1]) + ")");
+          ", aside " + std::to_string(set.strafe[0]) + "/" + std::to_string(set.strafe[1]) +
+          ", from behind " + std::to_string(set.stumbleBack[0]) + "/" + std::to_string(set.stumbleBack2[0]) +
+          ", to sitting " + std::to_string(set.sitDown) + "/" + std::to_string(set.sitDown2) + " up " +
+          std::to_string(set.sitUp) + "/" + std::to_string(set.sitUp2) + ")");
   return set.list.empty() ? nullptr : &set;
   }
 
@@ -2248,6 +2398,12 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
     if(!part.empty())
       addHeadPart(*ch,part,headBone,vbo,ibo,parts,log);
   ch->bind = vbo;
+  boneShapes(*ch);
+  if(onLog && !e.kind.empty() && shapesLogged.insert(e.kind).second) {
+    int nshape = 0; float rmax = 0;
+    for(float r:ch->boneR) if(r>0) { ++nshape; rmax = std::max(rmax,r); }
+    onLog("bone shapes of " + e.kind + " from its mesh: " + std::to_string(nshape) + " capsules, thickest " + std::to_string(int(rmax)) + " cm");
+    }
   for(auto& m:*ch->motions)
     ch->bound.push_back(ch->skeleton.bind(*m));
   if(animated) {
@@ -3347,21 +3503,29 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       // stumble for a weak one, else a stumble to the left or right; with the two-handed weapon its own motions.
       // The body is carried back along the blow as far as the motion says (below, fight 4)
       auto stagger = [&]() {
+        if(n.sitPhase!=0) return;      // knocked to sitting: it gets up first
         n.fight = 4; n.fightT = 0;
         if(!n.voice.empty() && rnd()<0.6f) shouts.push_back({n.voice,"aargh",n.pos});
         const bool two = n.weapon!=nullptr && fs->hit2>=0;
         const int side = rnd()<0.5f ? 0 : 1;
+        // from behind: the blow goes the way it faces (it reels forward: _Hit_N_Back)
+        const bool back = n.hitDirX*std::sin(n.yaw)+n.hitDirZ*std::cos(n.yaw)>0.3f;
         int m = -1;
-        if(n.hitStrength<2) m = two && fs->quick2>=0 ? fs->quick2 : fs->quick;
+        // strength 4 and more in close combat (OnHit): down to sitting (ZS_SitKnockDown), up again after
+        const int sd = two && fs->sitDown2>=0 ? fs->sitDown2 : fs->sitDown;
+        if(n.hitStrength>=4 && sd>=0) { m = sd; n.sitPhase = 1; }
+        if(m<0 && back) m = two && fs->stumbleBack2[side]>=0 ? fs->stumbleBack2[side] : fs->stumbleBack[side];
+        if(m<0 && n.hitStrength<2) m = two && fs->quick2>=0 ? fs->quick2 : fs->quick;
         if(m<0) m = two && fs->stumble2[side]>=0 ? fs->stumble2[side] : fs->stumble[side];
         if(m<0) m = fs->stumble[0];
         c.cur = -1;
         setMotion(m);
         if(c.cur<0) c.cur = 0;
         if(onLog && debugFight && m>=0)
-          onLog("reels: " + n.e.name + " (strength " + std::to_string(n.hitStrength) + ", " +
+          onLog(std::string(n.sitPhase==1 ? "knocked to sitting: " : back ? "reels (from behind): " : "reels: ") + n.e.name + " (strength " + std::to_string(n.hitStrength) + ", " +
                 std::to_string(int(motions[size_t(m)]->move)) + " cm in " + std::to_string(int(motions[size_t(m)]->duration*100.f)) + "/100 s)");
         };
+      if(n.fight!=4) n.sitPhase = 0;
       // hit by someone else (an ally, an enemy): staggering or falling, asked for in their turn
       if(n.hitReq==1 && !n.down()) { n.hitReq = 0; stagger(); }
       if(n.hitReq==2 && !n.down()) { n.hitReq = 0; n.fight = 5; n.fightT = 0; }
@@ -3416,9 +3580,15 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           }
         }
       // the blow of the hero: once, at a third of his striking motion; the nearest enemy before him
+      // A blow lands only where the blade meets the body (gCTouchDamage_PS: the touch is the blow): one that passes
+      // by is a miss. Before, a blow that had not met it by 60% of the motion landed anyway - the blade went through
+      // the air or through the body and the orc reeled a moment later, nothing to see of the blow. Without the
+      // shapes of a body (a creature not built, no blade known) as before.
+      const bool touchOnly = bladeOk && n.ch && !n.ch->mats.empty();
+      const float heroDur = heroAnim && heroAnim->cur>=0 ? heroAnim->motions[size_t(heroAnim->cur)]->duration : 1.f;
       if((n.hostile || n.battle>=0) && heroAnim && heroAnim->attack==2 && heroAnim->cur>=0 && !heroStrikeDone && !n.down() &&
-         (heroAnim->t>=heroAnim->motions[size_t(heroAnim->cur)]->duration*0.6f ||
-          (heroAnim->t>=heroAnim->motions[size_t(heroAnim->cur)]->duration*0.12f && bladeMeets(n))) &&
+         (touchOnly ? (heroAnim->t>=heroDur*0.1f && heroAnim->t<=heroDur*0.92f && bladeMeets(n))
+                    : (heroAnim->t>=heroDur*0.6f || (heroAnim->t>=heroDur*0.12f && bladeMeets(n)))) &&
          d<(int(&n-npcs.data())==blowTarget ? 280.f : 230.f)+bodyReach(n.e.kind) &&
          std::fabs(n.pos.y-hero.y)<150.f+bodyReach(n.e.kind)) {
         const float ax = n.pos.x-hero.x, az = n.pos.z-hero.z;
@@ -3427,6 +3597,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           lastHit = int(&n-npcs.data());
           if(onLog && debugFight)
             onLog(std::string("blow of the hero on ") + n.e.name + (bladeMeets(n) ? ": the blade met the body" : ": late (the blade did not meet it)") +
+                  " " + std::to_string(int(d)) + " cm away" +
                   " at " + std::to_string(int(100.f*heroAnim->t/std::max(0.01f,heroAnim->motions[size_t(heroAnim->cur)]->duration))) + "%");
           // the hero strikes an orc of a town at peace: that one fights him (as in the game: it beats him down);
           // only when an orc of the town is killed does the town rise
@@ -3839,7 +4010,13 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           if(c.t>=mdur(c.cur)) { n.fight = 7; n.cool = n.hostile ? 0.2f+rnd()*0.45f : 0.15f+rnd()*0.4f; setMotion(mStand); }
           break;
         case 4:
-          if(c.t>=mdur(c.cur)) { n.fight = 1; setMotion(mStand); }
+          if(c.t>=mdur(c.cur)) {
+            // knocked to sitting: up again (its own motion), then on
+            const int su = n.weapon!=nullptr && fs->hit2>=0 && fs->sitUp2>=0 ? fs->sitUp2 : fs->sitUp;
+            if(n.sitPhase==1 && su>=0) { n.sitPhase = 2; n.hitDirX = n.hitDirZ = 0; c.cur = -1; setMotion(su); break; }
+            n.sitPhase = 0;
+            n.fight = 1; setMotion(mStand);
+            }
           break;
         case 5:
           if(fs->die>=0) { if(c.cur!=fs->die) { c.cur = fs->die; c.t = 0; } if(c.t>=mdur(fs->die)) n.fight = 6; }

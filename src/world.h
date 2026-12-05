@@ -18,6 +18,7 @@
 #include <unordered_set>
 #include <vector>
 #include <map>
+#include <set>
 
 #include "g3/actor.h"
 #include "g3/animation.h"
@@ -190,8 +191,23 @@ class World {
     void           heroStagger() {
       if(!heroAnim || heroAnim->react>=2) return;
       auto& a = *heroAnim;
-      const int s = a.stumble[a.rng&1]>=0 ? a.stumble[a.rng&1] : a.stumble[0];
-      const int m = heroHitStrength<2 && a.quick>=0 ? a.quick : s;
+      // from behind (the blow goes the way he faces): the reeling forward of the game (_Hit_N_Back, 90 cm)
+      const bool back = heroHitDir.x*heroModel.m[8]+heroHitDir.z*heroModel.m[10]>0.3f;
+      const int sb = back ? (a.stumbleBack[a.rng&1]>=0 ? a.stumbleBack[a.rng&1] : a.stumbleBack[0]) : -1;
+      const int s = sb>=0 ? sb : (a.stumble[a.rng&1]>=0 ? a.stumble[a.rng&1] : a.stumble[0]);
+      // strength 4 and more (OnHit, close combat): knocked down to sitting (ZS_SitKnockDown), then up again
+      if(heroHitStrength>=4 && a.sitDown>=0 && a.react!=7 && a.react!=8) {
+        a.react = 7; a.attack = 0; a.parrying = false; a.reactMotion = a.sitDown;
+        const auto& mo = *a.motions[size_t(a.sitDown)];
+        if(mo.move>0 && mo.duration>0.05f) {
+          heroKnockV = {heroHitDir.x*mo.move/mo.duration,0,heroHitDir.z*mo.move/mo.duration};
+          heroKnockT = mo.duration;
+          }
+        if(onLog && debugFight) onLog("hero knocked to sitting (strength " + std::to_string(heroHitStrength) + ")");
+        return;
+        }
+      if(a.react==7 || a.react==8) return;
+      const int m = heroHitStrength<2 && a.quick>=0 && !back ? a.quick : s;
       if(m<0) return;
       a.reactAgain = a.react==1;
       a.react = 1; a.reactMotion = m;
@@ -445,6 +461,8 @@ class World {
       int                                   react = 0;
       int                                   stumble[2] = {-1,-1}, knock = -1, lie = -1, getUp = -1, die = -1;
       int                                   quick = -1;          // a quick stumble (a weak blow)
+      int                                   stumbleBack[2] = {-1,-1};   // reeling from a blow from behind
+      int                                   sitDown = -1, sitUp = -1;   // knocked to sitting, up again (react 7, 8)
       bool                                  reactAgain = false;  // hit again while reeling: the reeling starts over
       int                                   reactMotion = -1;    // the reeling chosen (stumble or quick)
       int                                   cur = -1, prev = -1;
@@ -479,6 +497,11 @@ class World {
       float                                 talkLeft = 0;   // seconds of its line left: gestures meanwhile
       int                                   handSlot = -1;  // Slot_RightHand_Weapon
       int                                   backSlot = -1;  // the weapon put away: the slot on the back of the hero
+      // the collision shapes of its bones, made from its mesh as the game makes them at run time (they are not in
+      // the files of the skeleton): per node a capsule from the node to the middle of its children (or the node
+      // alone), thick enough to hold most of the vertices it carries; 0: no shape
+      std::vector<float>                    boneR;
+      std::vector<std::vector<int>>         boneTo;
       // its motions: those of the people (npcMotions) or of its kind of creature
       const std::vector<std::unique_ptr<g3::Motion>>* motions = nullptr;
       size_t                                idleEnd = 0;
@@ -512,6 +535,7 @@ class World {
       float                                 staggerCool = 0;    // reeled lately: blows do not stagger it now
       float                                 hitDirX = 0, hitDirZ = 0;   // the way the last blow carries the body
       int                                   hitStrength = 2;    // of the last blow (OnHit): under 2 a quick stumble
+      int                                   sitPhase = 0;       // knocked to sitting: 1 going down, 2 getting up
       int                                   blockSwing = -1;    // the blow of the hero it decided about
       int                                   blocking = -1;      // the blow of the hero its weapon is up against
       float                                 fightT = 0, cool = 0;
@@ -671,6 +695,8 @@ class World {
       int quick = -1, quick2 = -1;                          // a quick stumble (a weak blow), with the 2h weapon
       int stumble2[2] = {-1,-1};                            // reeling with the 2h weapon (orcs: 2 m back)
       int paradeStumble = -1;                               // pushed back holding the parade (90 cm)
+      int stumbleBack[2] = {-1,-1}, stumbleBack2[2] = {-1,-1};   // reeling from a blow from behind (90 cm forward)
+      int sitDown = -1, sitDown2 = -1, sitUp = -1, sitUp2 = -1;   // knocked to sitting (strength 4 and more), up again
       };
     std::map<std::string,MotionSet>   kindMotions;
     MotionSet                         personFight;        // indices into npcMotions
@@ -731,6 +757,8 @@ class World {
     std::vector<Float3>               findPath(const Float3& from, const Float3& to, int budget = 5000) const;
     bool                              clearLine(const Float3& a, const Float3& b) const;
     bool                              shove(Npc& n, float dx, float dz);
+    void                              boneShapes(NpcChar& c);
+    std::set<std::string>             shapesLogged;       // the kinds whose bone shapes are in the log
     void                              startDetour(Npc& n, const Float3& goal);
     float                             frameDt = 0.016f;
     // a person goes towards goal along a found way (looked for again every 1.5 s or when the goal moved)
