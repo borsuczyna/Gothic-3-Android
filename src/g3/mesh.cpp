@@ -87,6 +87,7 @@ Mesh g3::loadMesh(const std::vector<uint8_t>& data) {
     throw std::runtime_error("mesh: bad header");
 
   Mesh mesh;
+  mesh.declared = count;
   bool first = true;
   for(uint32_t i=0; i<count; ++i) {
     if(i>0) {
@@ -163,5 +164,6 @@ Mesh g3::loadMesh(const std::vector<uint8_t>& data) {
     first = false;
     mesh.subMeshes.push_back(std::move(sm));
     }
+  mesh.lost = mesh.declared-std::min<uint32_t>(mesh.declared,uint32_t(mesh.subMeshes.size()));
   return mesh;
   }

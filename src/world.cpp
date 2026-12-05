@@ -5424,6 +5424,9 @@ const World::GpuMesh* World::mesh(const std::string& name) {
       const bool plant = key.find("_plant_")!=std::string::npos || key.find("_fern")!=std::string::npos ||
                          key.find("grass")!=std::string::npos  || key.find("_herb")!=std::string::npos ||
                          key.find("underbrush")!=std::string::npos || key.find("_bush")!=std::string::npos;
+      const bool landscape = key.find("_landscape_")!=std::string::npos;
+      int         landCut = 0;
+      std::string landInfo;
       std::vector<g3::Vertex> vbo;
       std::vector<uint32_t>   ibo;
       gm = std::make_unique<GpuMesh>();
@@ -5461,6 +5464,16 @@ const World::GpuMesh* World::mesh(const std::string& name) {
           }
         if(part.cutoff<=0 && cutoutTextures.count(g3::lowerName(mt->second.texture)))
           part.cutoff = 0.5f;
+        // the ground is never cut out: the alpha of terrain pictures is gloss or height, and a BlendMode of the
+        // material read as masked made holes in the landscape of Varant (the sky seen through, the hero fell
+        // through, since alpha-tested parts have no collision). Guess from the screenshots, not from the shader.
+        if(landscape && part.cutoff>0) {
+          ++landCut;
+          part.cutoff = 0;
+          }
+        if(landscape)
+          landInfo += " " + mk + " (" + std::to_string(part.count/3) + " tris" + (part.tex2!=nullptr ? ", 2 pictures" : "") +
+                      (part.water ? ", water" : "") + (part.tex==&white ? ", white" : "") + ")";
         if(plant && !part.water) {
           // grass, herbs, ferns: always alpha tested; lit like the ground below them (normal up, no baked
           // occlusion), otherwise the thin cards come out black from the back side
@@ -5479,6 +5492,13 @@ const World::GpuMesh* World::mesh(const std::string& name) {
           gm->solidIdx.insert(gm->solidIdx.end(),ibo.begin()+part.first,ibo.end());
           gm->solidSurf.resize(gm->solidIdx.size()/3,surfaceOf(mt->second.texture+" "+key));
           }
+        }
+      // each piece of terrain once: how many parts the file announces and how many came through, by material
+      if(landscape && onLog && (m.lost>0 || landCut>0 || (landLogged<40 && key.find("lowpoly")==std::string::npos))) {
+        ++landLogged;
+        onLog("terrain " + key + ": " + std::to_string(m.subMeshes.size()) + " of " + std::to_string(m.declared) + " parts" +
+              (m.lost>0 ? " (" + std::to_string(m.lost) + " LOST)" : "") +
+              (landCut>0 ? ", " + std::to_string(landCut) + " were alpha-tested (no more)" : "") + ":" + landInfo);
         }
       if(!gm->solidIdx.empty()) {
         gm->cpuPos.resize(vbo.size());

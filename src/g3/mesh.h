@@ -25,6 +25,8 @@ struct Mesh {
   float bboxMin[3] = {};
   float fileBoxOff = 0;   // how far (cm) the vertices reach out of the box written in the file
   float bboxMax[3] = {};
+  uint32_t declared = 0;  // submeshes the header announces
+  uint32_t lost     = 0;  // of them not read: header not found, or no positions / indices
   };
 
 // Reads a compiled static mesh (.xcmsh, eCResourceMeshComplex_PS) in all three known variants.

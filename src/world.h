@@ -720,6 +720,7 @@ class World {
     std::unordered_map<std::string, std::unique_ptr<GpuMesh>>            meshes;
     std::unordered_map<std::string, std::unique_ptr<Tempest::Texture2d>> textures;
     int                                   boxLogged = 0;
+    int                                   landLogged = 0;
     std::set<std::string>                 faceMissLogged;
     size_t                                problemLines = 0;    // lines of the log about what was not loaded
     void                                  loadProblem(const std::string& what);
