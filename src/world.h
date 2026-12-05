@@ -463,6 +463,8 @@ class World {
       int                                   parries = 0;        // the blows of the hero it parried one after another
       float                                 parryT = 0;         // since the last of them
       float                                 staggerCool = 0;    // reeled lately: blows do not stagger it now
+      int                                   blockSwing = -1;    // the blow of the hero it decided about
+      int                                   blocking = -1;      // the blow of the hero its weapon is up against
       float                                 fightT = 0, cool = 0;
       bool                                  struck = false;
       bool                                  ally = false;       // fights the enemies with the hero
@@ -624,6 +626,7 @@ class World {
     void                              armNpc(Npc& n);
     int                               killXp = 0;
     bool                              heroStrikeDone = false;
+    int                               heroSwing = 0, heroSwingAtt = 0;   // blows of the hero counted (their raising)
     const MotionSet*                  setOf(const NpcChar& c) const;
     void                              placeNpc(Npc& n);
     const MotionSet*                  motionsOf(const std::string& kind);

@@ -2976,6 +2976,12 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   int built = 0;
   if(!heroAnim || heroAnim->attack!=2)
     heroStrikeDone = false;
+  // each blow of the hero (its raising begins): the enemies before him decide at once whether they block it
+  {
+    const int att = heroAnim ? heroAnim->attack : 0;
+    if(att==1 && heroSwingAtt!=1) ++heroSwing;
+    heroSwingAtt = att;
+  }
   staggerCool = std::max(0.f,staggerCool-dt);
   overlapLog  = std::max(0.f,overlapLog-dt);
   if(dt>0)
@@ -3130,6 +3136,32 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       if(n.hitReq==2 && !n.down()) { n.hitReq = 0; n.fight = 5; n.fightT = 0; }
       n.hitReq = 0;
       if(n.hpMax>0 && n.hp<=0 && !n.down()) { n.fight = 5; n.fightT = 0; }   // no life left: down, whatever it did
+      // the parade (Script_Game.dll, CanParade and OnHit): one with a weapon who sees the hero (in its field of view)
+      // and is not in a blow of its own holds its weapon against his. Decided the moment he raises it (it does not
+      // wait for the blow to land: the weapon is up before), and held while his blow lasts. Each parade one after
+      // another is less likely: a run of blows breaks through at last.
+      if((n.hostile || n.battle>=0) && n.weapon && heroAnim && heroAnim->attack==1 && n.blockSwing!=heroSwing && !n.down() &&
+         d<330.f+bodyReach(n.e.kind) && std::fabs(n.pos.y-hero.y)<150.f+bodyReach(n.e.kind) &&
+         (n.hostile ? (n.foe==-1 || d<260.f+bodyReach(n.e.kind)) : true)) {
+        const float ax = n.pos.x-hero.x, az = n.pos.z-hero.z;
+        const float hf = (ax*fwdHero.x+az*fwdHero.z)/std::max(d,1.f);     // he faces it
+        const float fx = std::sin(n.yaw), fz = std::cos(n.yaw);
+        const bool sees = -(ax*fx+az*fz)>0.f;
+        const bool free = n.fight==0 || n.fight==1 || n.fight==2 || n.fight==4 || n.fight==7 || n.fight==9;
+        if(hf>0.5f && sees && free) {
+          n.blockSwing = heroSwing;
+          if(n.parryT>2.5f) n.parries = 0;
+          const float chance = (n.e.kind=="orc" ? 0.7f : 0.45f)*std::pow(0.6f,float(n.parries));
+          if(rnd()<chance) {
+            n.blocking = heroSwing;
+            n.fight = 9; n.fightT = 0;
+            if(n.hostile) n.foe = -1;
+            const bool two = fs->hit2>=0;
+            const int pm = two && fs->parade2>=0 ? fs->parade2 : fs->parade>=0 ? fs->parade : (two ? fs->raise2 : fs->raise);
+            c.cur = -1; setMotion(pm>=0 ? pm : 0);
+            }
+          }
+        }
       // the blow of the hero: once, at a third of his striking motion; the nearest enemy before him
       if((n.hostile || n.battle>=0) && heroAnim && heroAnim->attack==2 && heroAnim->cur>=0 && !heroStrikeDone && !n.down() &&
          heroAnim->t>=heroAnim->motions[size_t(heroAnim->cur)]->duration*0.35f &&
@@ -3142,23 +3174,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // the hero strikes an orc of a town at peace: that one fights him (as in the game: it beats him down);
           // only when an orc of the town is killed does the town rise
           if(!n.hostile && n.battle>=0 && battles[size_t(n.battle)].state==0) { n.hostile = true; n.provoked = true; n.foe = -1; }
-          // the parade (Script_Game.dll, CanParade and OnHit): one with a weapon who sees the hero (in its field of
-          // view) and is not in a blow of its own holds its weapon against his and takes nothing. Each parade
-          // one after another is less likely: a run of blows breaks through at last.
-          if(n.parryT>2.5f) n.parries = 0;
-          const float fx = std::sin(n.yaw), fz = std::cos(n.yaw);
-          // (in its field of view: before it, to the sides; reeling from a blow or raising its own it still
-          // throws the weapon in the way - the orcs were beaten on without a parade)
-          const bool sees = -(ax*fx+az*fz)>0.f;
-          const bool free = n.fight==0 || n.fight==1 || n.fight==2 || n.fight==4 || n.fight==7 || n.fight==9;
-          const float chance = (n.e.kind=="orc" ? 0.65f : 0.4f)*std::pow(0.6f,float(n.parries));
-          if(n.weapon && (n.hostile || n.battle>=0) && sees && free && rnd()<chance) {
+          // blocked: its weapon was up against this blow (decided as he raised it)
+          if(n.fight==9 && n.blocking==heroSwing) {
             ++n.parries; n.parryT = 0;
-            n.fight = 9; n.fightT = 0;
-            if(n.hostile) n.foe = -1;
-            const bool two = fs->hit2>=0;
-            const int pm = two && fs->parade2>=0 ? fs->parade2 : fs->parade>=0 ? fs->parade : (two ? fs->raise2 : fs->raise);
-            c.cur = -1; setMotion(pm>=0 ? pm : 0);
+            n.fightT = 0;
             sfx.push_back({"sfx_col_fight_wh_me_me_",n.pos});
             if(onLog) onLog("parade: " + n.e.name + " (" + std::to_string(n.parries) + " in a row)");
             }
@@ -3460,11 +3479,22 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         case 8:
           if(c.t>=mdur(c.cur)) { n.fight = 0; n.hp = n.hpMax*0.5f; n.foe = -2; setMotion(0); }
           break;
-        case 9:
-          // the parade held while the blow of the hero lasts, then at him at once (the answer to a parried blow)
+        case 9: {
+          // the parade held while the blow of the hero lasts (the next of his combo too), then the answer at once:
+          // close enough, its own blow straight away; else at him
           if(n.foe!=-2) { n.yawTarget = std::atan2(tp.x-n.pos.x,tp.z-n.pos.z); n.turning = true; }
-          if(n.fightT>=0.55f) { n.fight = 7; n.cool = 0.05f+0.2f*rnd(); }
+          const bool heBlows = n.blocking==heroSwing && heroAnim && heroAnim->attack!=0 && n.fightT<1.6f;
+          if(!heBlows && n.fightT>=0.3f) {
+            n.blocking = -1;
+            if(n.foe!=-2 && td<240.f) {
+              n.fight = 2; n.fightT = 0; c.cur = -1;
+              setMotion(mRaise>=0 ? mRaise : (mHit>=0 ? mHit : mStand));
+              if(mRaise<0) { n.fight = 3; n.struck = false; }
+              }
+            else { n.fight = 1; n.cool = 0; }
+            }
           break;
+          }
         }
       }
     const float dur = motions[size_t(c.cur)]->duration;
