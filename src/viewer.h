@@ -100,6 +100,7 @@ class Viewer final : public Tempest::Window {
     struct Place { float x = -1, y = -1, scale = 1; };
     // places of the stick and the quick bar: fixed numbers (saved in settings.ini), after room for more buttons
     static constexpr int kStick = 20, kQuick = 21, kBars = 22, kPlaces = 23;
+    void barsBox(float& x, float& y, float& fw, float& fh) const;
     std::array<Place,kPlaces> places;
     bool                     editLayout = false;   // moving and sizing the controls
     int                      editSel    = -1;      // the control being moved

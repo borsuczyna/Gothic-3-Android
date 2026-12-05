@@ -801,11 +801,11 @@ Float3 Viewer::defaultButtonPos(int b) const {
   const float r = float(std::min(w(),h()))*0.075f*uiScale();
   const float W = float(w()), H = float(h());
   switch(b) {
-    // at the thumb: jump, action (take, talk), sprint, walk slowly
-    case BtnJump:   return { W-r*1.7f, H-r*1.7f, r };
-    case BtnAction: return { W-r*4.4f, H-r*1.7f, r };
-    case BtnSprint: return { W-r*1.7f, H-r*4.4f, r };
-    case BtnRun:    return { W-r*4.4f, H-r*4.4f, r*0.85f };
+    // at the thumb: jump, action (take, talk), sprint, walk slowly (above the bars of the hero in the corner)
+    case BtnJump:   return { W-r*1.7f, H-r*3.0f, r };
+    case BtnAction: return { W-r*4.4f, H-r*3.0f, r };
+    case BtnSprint: return { W-r*1.7f, H-r*5.7f, r };
+    case BtnRun:    return { W-r*4.4f, H-r*5.7f, r*0.85f };
     // along the top: the layout, camera mode, the time running fast, pause; the bag under the clock
     case BtnPause:  return { W-r*1.7f, r*1.5f, r*0.75f };
     case BtnTime:   return { W-r*3.7f, r*1.5f, r*0.75f };
@@ -1163,14 +1163,14 @@ void Viewer::setSettingsFile(const std::string& file) {
   settingsFile = file;
   std::ifstream in(file);
   std::string line;
-  bool layout2 = false;
+  bool layout2 = false, layout3 = false;
   while(std::getline(in,line)) {
     auto eq = line.find('=');
     if(eq==std::string::npos)
       continue;
     const std::string k = line.substr(0,eq);
     const int v = std::atoi(line.c_str()+eq+1);
-    if(k=="layout") layout2 = v>=2;
+    if(k=="layout") { layout2 = v>=2; layout3 = v>=3; }
     if(k=="grass")   settings.grass   = std::clamp(v,0,2);
     if(k=="shadows") settings.shadows = std::clamp(v,0,2);
     if(k=="day")     settings.day     = std::clamp(v,0,2);
@@ -1188,6 +1188,8 @@ void Viewer::setSettingsFile(const std::string& file) {
       if(!layout2 && i==9)  i = kStick;   // before: stick and quick bar right after the buttons
       if(!layout2 && i==10) i = kQuick;
       float x = -1, y = -1, sc = 1;
+      // (layout 3: the bars of the hero went to the corner of the game; where they were put before is forgotten)
+      if(!layout3 && i==kBars) continue;
       if(i>=0 && i<kPlaces && std::sscanf(line.c_str()+eq+1,"%f %f %f",&x,&y,&sc)==3)
         places[size_t(i)] = {x,y,std::clamp(sc,0.5f,2.f)};
       }
@@ -1215,7 +1217,7 @@ void Viewer::saveSettings() const {
       << "test="    << settings.test    << "\n"
       << "videos="  << settings.videos  << "\n"
       << "altbalance=" << settings.altBalance << "\n"
-      << "layout=2\n";
+      << "layout=3\n";
   for(int i=0; i<kPlaces; ++i)
     if(places[size_t(i)].x>=0 || places[size_t(i)].scale!=1.f)
       out << "place" << i << "=" << places[size_t(i)].x << " " << places[size_t(i)].y << " " << places[size_t(i)].scale << "\n";
@@ -2358,10 +2360,9 @@ void Viewer::editPointer(const MouseEvent& e, bool down, bool up) {
       }
     if(editSel<0) {
       // the bars of life, stamina, mana
-      const float bw = float(h())*0.42f*uiScale()*places[kBars].scale, bh = float(h())*0.022f*uiScale()*places[kBars].scale;
-      float bx = float(w())*0.5f-bw*0.5f, by = float(h())*0.03f;
-      if(places[kBars].x>=0) { bx = places[kBars].x*float(w())-bw*0.5f; by = places[kBars].y*float(h())-bh*2.f; }
-      if(x>=bx && x<=bx+bw && y>=by && y<=by+bh*4.f) { editSel = kBars; editDx = bx+bw*0.5f-x; editDy = by+bh*2.f-y; }
+      float bx, by, bw, bh;
+      barsBox(bx,by,bw,bh);
+      if(x>=bx && x<=bx+bw && y>=by && y<=by+bh) { editSel = kBars; editDx = bx+bw*0.5f-x; editDy = by+bh*0.5f-y; }
       }
     if(editSel<0) {
       const Point o  = quickOrigin();
@@ -2400,10 +2401,7 @@ void Viewer::paintEditor(Painter& p) {
     if(editSel<BtnCount) { auto b = buttonPos(editSel); x = b.x-b.z; y = b.y-b.z; sz = b.z*2; sw = sz; }
     else if(editSel==kStick) { auto h = stickHome(); const float r = stickRadius(); x = h.x-r; y = h.y-r; sz = r*2; sw = sz; }
     else if(editSel==kBars) {
-      const float bw = H*0.42f*uiScale()*places[kBars].scale, bh = H*0.022f*uiScale()*places[kBars].scale;
-      x = W*0.5f-bw*0.5f; y = H*0.03f;
-      if(places[kBars].x>=0) { x = places[kBars].x*W-bw*0.5f; y = places[kBars].y*H-bh*2.f; }
-      sz = bh*4.f; sw = bw;
+      barsBox(x,y,sw,sz);
       }
     else { auto o = quickOrigin(); const float qs = quickSlot(); x = float(o.x); y = float(o.y); sz = qs; sw = qs*10; }
     p.setBrush(Brush(Color(0.95f,0.78f,0.38f,0.9f)));
@@ -2486,20 +2484,30 @@ void Viewer::paintLoading(Painter& p) {
   p.drawRect(int(bx),int(by),int(bw*v),int(bh*0.3f));
   }
 
+// the frames of the three bars together: where and how big (the corner of the game, or where the layout put them)
+void Viewer::barsBox(float& x, float& y, float& fw, float& fh) const {
+  const float H = float(h()), W = float(w());
+  const float k = H*0.27f*uiScale()*places[kBars].scale/176.f;
+  fw = 201.f*k; fh = 59.f*k;               // three frames 19 high, 20 apart
+  x = W-fw-H*0.02f; y = H-fh-H*0.025f;
+  if(places[kBars].x>=0) { x = places[kBars].x*W-fw*0.5f; y = places[kBars].y*H-fh*0.5f; }
+  }
+
 void Viewer::paintBars(Painter& p) {
   // life (red), stamina (yellow), mana (blue) in the frames of the game (g3_hud_statusbar_back, 201 x 19: the bar
   // fills 12..188 x 4..16, the frames stand 20 apart); placed with the layout editor
   const float H = float(h()), W = float(w());
-  const float bw = H*0.42f*uiScale()*places[kBars].scale;
+  const float bw = H*0.27f*uiScale()*places[kBars].scale;
   const float k  = bw/176.f;
   const float fw = 201.f*k, fh = 19.f*k, step = 20.f*k;
-  float x = W*0.5f-fw*0.5f, y = H*0.03f;
-  if(places[kBars].x>=0) { x = places[kBars].x*W-fw*0.5f; y = places[kBars].y*H-(step*2.f+fh)*0.5f; }
+  // as the game on the PC: small, in the bottom right corner
+  float x, y, bwAll, bhAll;
+  barsBox(x,y,bwAll,bhAll);
   const bool art = world!=nullptr && world->uiTexture(hud::statusbar.file)!=nullptr;
   const std::array<std::pair<float,Color>,3> bars = {{
       {stats.hp/stats.hpMax,    Color(0.72f,0.07f,0.05f,1.f)},
       {stats.sta/stats.staMax,  Color(0.85f,0.68f,0.12f,1.f)},
-      {stats.mana/stats.manaMax,Color(0.12f,0.32f,0.82f,1.f)} }};
+      {stats.mana/stats.manaMax,Color(0.10f,0.62f,0.80f,1.f)} }};   // the turquoise blue of the game
   for(auto& [f,c]:bars) {
     if(art)
       sprite(p,hud::statusbar,x,y,fw,fh);
