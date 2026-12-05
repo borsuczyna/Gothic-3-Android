@@ -50,6 +50,8 @@ class Vfs {
     std::vector<uint8_t> read(std::string_view name) const;
     // file names (lower case) that contain the given text
     std::vector<std::string> find(std::string_view contains) const;
+    // the path of a file inside its archive (lower case, with its folders), empty when there is none
+    std::string path(std::string_view name) const;
 
     size_t archives() const { return paks.size(); }
     size_t files()    const { return index.size(); }

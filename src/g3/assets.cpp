@@ -101,7 +101,7 @@ MaterialInfo g3::loadMaterial(const std::vector<uint8_t>& d) {
   return ret;
   }
 
-bool g3::loadImage(const std::vector<uint8_t>& d, Image& out) {
+bool g3::loadImage(const std::vector<uint8_t>& d, Image& out, int skipMips, uint32_t minSize) {
   if(d.size()<64 || std::memcmp(d.data(),"GENOMFLE",8)!=0)
     return false;
   const char* tag = "G3IMG";
@@ -150,6 +150,24 @@ bool g3::loadImage(const std::vector<uint8_t>& d, Image& out) {
       src -= lvl;
       std::memcpy(pixels.data()+dst,d.data()+data+src,lvl);
       dst += lvl;
+      }
+  }
+
+  // the largest levels left out (the texture quality of the options, as imagequality.ini sets it)
+  {
+    size_t drop = 0, bytes = 0;
+    while(int(drop)<skipMips && drop+1<levels.size() &&
+          std::max(out.width,out.height)/2>=std::max(1u,minSize)) {
+      bytes += levels[drop];
+      ++drop;
+      out.width  = std::max(1u,out.width/2);
+      out.height = std::max(1u,out.height/2);
+      }
+    if(drop>0) {
+      pixels.erase(pixels.begin(),pixels.begin()+std::ptrdiff_t(bytes));
+      levels.erase(levels.begin(),levels.begin()+std::ptrdiff_t(drop));
+      total    -= uint32_t(bytes);
+      out.mips -= uint32_t(drop);
       }
   }
 

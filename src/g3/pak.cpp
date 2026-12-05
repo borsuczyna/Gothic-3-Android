@@ -1,6 +1,7 @@
 #include "pak.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <filesystem>
 #include <stdexcept>
@@ -191,6 +192,15 @@ std::vector<uint8_t> Vfs::read(std::string_view name) const {
   if(it==index.end())
     return {};
   return it->second.pak->read(it->second.pak->entries()[it->second.id]);
+  }
+
+std::string Vfs::path(std::string_view name) const {
+  auto it = index.find(lowerName(name));
+  if(it==index.end())
+    return {};
+  std::string p = it->second.pak->entries()[it->second.id].path;
+  for(auto& c:p) { c = char(std::tolower(static_cast<unsigned char>(c))); if(c=='\\') c = '/'; }
+  return p;
   }
 
 std::vector<std::string> Vfs::find(std::string_view contains) const {

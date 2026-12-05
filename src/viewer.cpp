@@ -1211,6 +1211,7 @@ void Viewer::setSettingsFile(const std::string& file) {
     if(k=="shadows") settings.shadows = std::clamp(v,0,2);
     if(k=="distance") settings.distance = std::clamp(v,0,2);
     if(k=="relief")  settings.relief  = std::clamp(v,0,1);
+    if(k=="textures") settings.textures = std::clamp(v,0,2);
     if(k=="day")     settings.day     = std::clamp(v,0,2);
     if(k=="fps")     settings.fps     = std::clamp(v,0,1);
     if(k=="look")    settings.look    = std::clamp(v,0,3);
@@ -1248,6 +1249,7 @@ void Viewer::saveSettings() const {
       << "shadows=" << settings.shadows << "\n"
       << "distance=" << settings.distance << "\n"
       << "relief="  << settings.relief  << "\n"
+      << "textures=" << settings.textures << "\n"
       << "day="     << settings.day     << "\n"
       << "fps="     << settings.fps     << "\n"
       << "look="    << settings.look    << "\n"
@@ -1295,7 +1297,7 @@ namespace {
 enum MenuAction {
   ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack, ActSaveMenu, ActLoadMenu,
   ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos, ActWait, ActAltBalance,
-  ActDistance, ActRelief,
+  ActDistance, ActRelief, ActTextures,
   ActOptGroup = 100      // + the group (5 of them): before, the next action after it was taken for a group
   };
 }
@@ -1495,6 +1497,7 @@ void Viewer::menuAction(int a) {
     case ActShadows:  settings.shadows = (settings.shadows+1)%3; applySettings(); saveSettings(); break;
     case ActDistance: settings.distance = (settings.distance+1)%3; saveSettings(); break;
     case ActRelief:   settings.relief  = 1-settings.relief;      applySettings(); saveSettings(); break;
+    case ActTextures: settings.textures = (settings.textures+1)%3; saveSettings(); break;
     case ActDay:      settings.day     = (settings.day+1)%3;     saveSettings(); break;
     case ActFps:      settings.fps     = (settings.fps+1)%2;     saveSettings(); break;
     case ActLook:     settings.look    = (settings.look+1)%4;    saveSettings(); break;
@@ -3989,6 +3992,10 @@ void Viewer::paintMenu(Painter& p) {
             item(std::string("Cienie: ")+shadows[settings.shadows],y,ActShadows); y += dy;
             item(std::string("Odległość widzenia: ")+dist[settings.distance],y,ActDistance); y += dy;
             item(std::string("Relief tekstur: ")+(settings.relief ? "włączony" : "wyłączony"),y,ActRelief); y += dy;
+            {
+              static const char* tq[] = {"niska","średnia","wysoka"};
+              item(std::string("Jakość tekstur: ")+tq[settings.textures]+" (po restarcie)",y,ActTextures); y += dy;
+            }
             break;
           case 2:
             item(std::string("Muzyka: ")+(settings.music ? "włączona" : "wyłączona"),y,ActMusic); y += dy;

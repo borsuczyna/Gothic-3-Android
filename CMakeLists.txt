@@ -26,6 +26,7 @@ add_subdirectory(assets)
 # readers of the game formats
 add_library(g3formats STATIC
   src/g3/pak.cpp
+  src/g3/ini.cpp
   src/g3/genome.cpp
   src/g3/mesh.cpp
   src/g3/assets.cpp

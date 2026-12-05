@@ -215,6 +215,7 @@ class Viewer final : public Tempest::Window {
       int altBalance = 0;  // the "alternative balancing" of the game's options (other formulas of its scripts)
       int distance = 2;    // how far the world is drawn: 0 300 m, 1 450 m, 2 600 m (Odległość widzenia)
       int relief   = 1;    // the normal maps of the textures on/off
+      int textures = 2;    // texture quality 0 low, 1 medium, 2 high: imagequality.ini of the game, from the next start
       } settings;
     float drawDistance() const { return settings.distance==0 ? 30000.f : settings.distance==1 ? 45000.f : 60000.f; }
     void                     testKit();

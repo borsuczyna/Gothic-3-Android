@@ -334,6 +334,13 @@ class World {
     // settings: how far grass and small plants are drawn (1 = as the game)
     void setVegetationScale(float s) { vegScale = s; }
     void setRelief(bool on) { reliefOn = on; }
+    // The settings of the game's Ini folder (ge3.ini, imagequality.ini). quality: 0 Low, 1 Medium, 2 High - the
+    // LOD-Quality.<x> of imagequality.ini for the textures loaded from now on. Logs what it read.
+    void readGameIni(const std::string& iniDir, int textureQuality);
+    void setTextureQuality(int quality);
+    // ge3.ini [Engine.Setup] Entity.ROI: the dynamic entities (people, animals) are processed within it (cm)
+    float roi = 4000.f;
+    bool  aiModeCP = true;      // ge3.ini [Game] AIMode: the extended A.I. of the Community Patch
     // a picture of the game for the menus (by its name without .ximg); nullptr: not in the archives
     const Tempest::Texture2d* uiTexture(const std::string& name);
     // any file of the archives (music of the menu); empty: not found
@@ -670,6 +677,14 @@ class World {
     // the normal map of a picture (<name>_Normal_NN next to <name>_Diffuse_NN), or the flat one
     std::unordered_map<const Tempest::Texture2d*,const Tempest::Texture2d*> normalMaps;
     bool reliefOn = true;
+    // imagequality.ini: for each folder of pictures (g3_level, g3_items ...) the largest mip levels left out and the
+    // size they stop at; "" holds RootDir (pictures of no known folder)
+    struct TexQ { int skip = 0; uint32_t min = 0; std::string group; };
+    std::vector<std::pair<std::string,TexQ>> texQ;          // folder (lower case) -> quality
+    std::string                              iniDir;
+    std::map<std::string,int>                texQUsed;      // group -> pictures loaded (log)
+    int                                      texQLogged = 0;
+    const TexQ* texQualityOf(const std::string& key) const;
     const Tempest::Texture2d& normalOf(const Tempest::Texture2d* diffuse) const {
       if(diffuse==nullptr || !reliefOn) return flatNormal;
       auto it = normalMaps.find(diffuse);

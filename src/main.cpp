@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <exception>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -183,6 +184,21 @@ int main(int argc, char** argv) {
       world->onLog = [](const std::string& s){ log(s); };
       if(!world->heroLog.empty())
         log(world->heroLog);
+      // the game's own settings (Gothic 3/Ini/ge3.ini, imagequality.ini) and the texture quality of our options
+      {
+        int quality = 2;
+        for(const fs::path s:{userDir/"settings.ini",appDir/"settings.ini"}) {
+          if(userDir.empty() && s==userDir/"settings.ini") continue;
+          if(FILE* f = std::fopen(s.string().c_str(),"r")) {
+            char line[256];
+            while(std::fgets(line,sizeof(line),f)!=nullptr)
+              if(std::strncmp(line,"textures=",9)==0) quality = std::clamp(std::atoi(line+9),0,2);
+            std::fclose(f);
+            break;
+            }
+          }
+        world->readGameIni((data.parent_path()/"Ini").string(),quality);
+      }
       step = "loading the world";
       world->init();      // the cells load behind the loading screen (Viewer)
       }

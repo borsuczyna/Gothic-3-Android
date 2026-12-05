@@ -13,6 +13,7 @@
 #include <regex>
 #include <unordered_map>
 
+#include "g3/ini.h"
 #include "g3/assets.h"
 #include "g3/actor.h"
 #include "g3/rules.h"
@@ -3423,7 +3424,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     const auto& n = npcs[i];
     if(!n.ch || n.off || (!n.hostile && !n.ally)) continue;
     const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z;
-    const float r = inRaid(n) ? 9000.f : 3500.f;
+    const float r = inRaid(n) ? 9000.f : roi;
     if(dx*dx+dz*dz<r*r) nearFighters.push_back(int(i));
     }
   // the sword of the hero swishing at the beginning of each blow
@@ -3438,7 +3439,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     if(n.off)
       continue;
     const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z, d = std::sqrt(dx*dx+dz*dz);
-    const float near = inRaid(n) ? 9000.f : 3500.f;    // the fighters of the raid live over the whole village
+    // Entity.ROI of ge3.ini (40 m): people and animals within it move and fight; the fighters of the raid live
+    // over the whole village
+    const float near = inRaid(n) ? 9000.f : roi;
     if(!n.ch && !n.failed && d<std::max(4500.f,near) && built<2) {
       // at most two new people a frame: no stutter while walking into a town
       n.ch = buildNpc(n.e);
@@ -3465,8 +3468,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       placeNpc(n);
       }
     if(n.e.kind.empty() && n.fight==0 && int(&n-npcs.data())!=talkNpc && dt>0) {
-      if(n.follow!=0) followHero(n,hero,dt,n.ch && d<=3500.f);
-      else            planDay(n,dt,n.ch && d<=3500.f);
+      if(n.follow!=0) followHero(n,hero,dt,n.ch && d<=roi);
+      else            planDay(n,dt,n.ch && d<=roi);
       }
     if(!n.ch || d>near)
       continue;            // far: the last pose stays
@@ -4301,6 +4304,77 @@ bool World::groundHeight(float x, float z, float yMax, float& y) const {
 // The leaf atlas ("composite map") of SpeedTree holds billboards of whole trees, branches and leaf clusters.
 // Its layout is not decoded, so the leaf clusters are found in the picture: connected opaque regions on a coarse
 // grid that are compact (filled, about square) and not too small.
+// The game's own settings files (Gothic 3/Ini). Values as the original reads them; what they change here:
+//  ge3.ini Entity.ROI - the range in which people and animals are moved and fight (before: 35 m of our own);
+//  imagequality.ini   - per folder of pictures the largest mip levels left out at the chosen texture quality.
+void World::readGameIni(const std::string& dir, int quality) {
+  iniDir = dir;
+  g3::Ini ge3;
+  if(ge3.load(dir+"/ge3.ini")) {
+    roi      = std::clamp(ge3.getF("Engine.Setup","Entity.ROI",4000.f),2000.f,12000.f);
+    aiModeCP = ge3.getB("Game","AIMode",true);
+    if(onLog)
+      onLog("ge3.ini: version " + ge3.get("Engine.Setup","Version","?") + ", Entity.ROI " + std::to_string(int(roi)) +
+            " cm, AIMode " + (aiModeCP ? "on" : "off") + ", ExtendedContent " +
+            (ge3.getB("Game","ExtendedContent",false) ? "on" : "off") + ", MinHitDuration " +
+            ge3.get("Game","MinHitDuration","?") + ", Camera.FOV " + ge3.get("Engine.Setup","Camera.FOV","?") +
+            ", text " + ge3.get("Language","Text","?") + ", audio " + ge3.get("Language","Audio","?"));
+    }
+  else if(onLog)
+    onLog("ge3.ini not found in " + dir + ": the defaults of the game are used (Entity.ROI 4000)");
+  setTextureQuality(quality);
+  }
+
+void World::setTextureQuality(int quality) {
+  texQ.clear();
+  g3::Ini iq;
+  if(iniDir.empty() || !iq.load(iniDir+"/imagequality.ini")) {
+    if(onLog) onLog("imagequality.ini not found: the textures are loaded whole");
+    return;
+    }
+  static const char* lods[] = {"LOD-Quality.Low","LOD-Quality.Medium","LOD-Quality.High"};
+  const std::string lod = lods[std::clamp(quality,0,2)];
+  std::string l = "texture quality " + lod.substr(12) + ":";
+  auto add = [&](const std::string& group, const std::string& folder) {
+    const std::string stage = iq.get(lod,group);              // Low, Normal, High
+    if(stage.empty()) return;
+    TexQ q;
+    q.group = group;
+    q.skip  = std::max(0,iq.getI(group+"."+stage,"MipMapCount",0));
+    q.min   = uint32_t(std::max(0,iq.getI(group+"."+stage,"Min",0)));
+    if(iq.getB(group+"."+stage,"NoMip",false)) q.skip = 0;     // pictures without mip levels stay whole
+    texQ.emplace_back(folder,q);
+    l += " " + group + " -" + std::to_string(q.skip) + "/" + std::to_string(q.min);
+    };
+  if(auto* m = iq.section("Mounts"))
+    for(auto& [group,path]:*m) {
+      if(group.rfind("__gui",0)==0) continue;                   // the pictures of the interface: DDS, not touched
+      std::string f = path;
+      for(auto& c:f) c = char(std::tolower(static_cast<unsigned char>(c)));
+      const auto sl = f.find_last_of("/\\");
+      add(group,sl==std::string::npos ? f : f.substr(sl+1));
+      }
+  add("rootdir","");
+  texQUsed.clear();
+  texQLogged = 0;
+  if(onLog) onLog(l + " (MipMapCount/Min)");
+  }
+
+// The quality of a picture by the folder it lies in (its path in _compiledImage); pictures of no known folder take
+// RootDir. The folder names are also looked for at the start of the file name (G3_Level_..., G3_Items_...)
+const World::TexQ* World::texQualityOf(const std::string& key) const {
+  if(texQ.empty())
+    return nullptr;
+  const std::string path = vfs.path(key+".ximg");
+  const TexQ* root = nullptr;
+  for(auto& [folder,q]:texQ) {
+    if(folder.empty()) { root = &q; continue; }
+    if(path.find(folder+"/")!=std::string::npos || key.rfind(folder+"_",0)==0)
+      return &q;
+    }
+  return root;
+  }
+
 const World::LeafAtlas& World::leafAtlas(const std::string& name) {
   auto key = g3::lowerName(name);
   if(auto it = atlases.find(key); it!=atlases.end())
@@ -4741,10 +4815,19 @@ const Texture2d* World::texture(const std::string& name) {
   try {
     g3::Image img;
     auto data = vfs.read(key + ".ximg");
-    if(!data.empty() && g3::loadImage(data,img)) {
+    const TexQ* q = texQualityOf(key);
+    if(!data.empty() && g3::loadImage(data,img,q ? q->skip : 0,q ? q->min : 0)) {
       MemReader rd(img.dds.data(),img.dds.size());
       Pixmap    pm(rd);
       tex = std::make_unique<Texture2d>(device.texture(pm));
+      if(q!=nullptr) {
+        ++texQUsed[q->group];
+        if(onLog && ++texQLogged==300) {
+          std::string l = "texture quality: pictures by group (imagequality.ini):";
+          for(auto& [g,n]:texQUsed) l += " " + g + " " + std::to_string(n);
+          onLog(l);
+          }
+        }
       if(img.cutout)
         cutoutTextures.insert(key);
       if(img.alphaHint)

@@ -26,7 +26,9 @@ struct Image {
   bool     cutout = false; // DXT1 with transparent texels (1-bit alpha): foliage, banners, fences
   std::vector<uint8_t> dds;
   };
-bool loadImage(const std::vector<uint8_t>& data, Image& out);
+// skipMips: the largest mip levels left out (imagequality.ini MipMapCount), never below minSize texels on the longer
+// side (its Min) and always keeping one level
+bool loadImage(const std::vector<uint8_t>& data, Image& out, int skipMips = 0, uint32_t minSize = 0);
 
 // Level-of-detail mesh (.xlmsh, eCResourceMeshLoD_PS): the .xcmsh files of its levels, most detailed first.
 std::vector<std::string> loadLodList(const std::vector<uint8_t>& data);
