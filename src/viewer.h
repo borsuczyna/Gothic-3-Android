@@ -221,8 +221,12 @@ class Viewer final : public Tempest::Window {
     // sells one); both at the value in gold of the item
     void                     paintTrade(Tempest::Painter& p);
     void                     openTrade();
+    void                     tradeAction(int a);
     size_t                   tradeNpc = 0;
-    int                      tradeScroll[2] = {0,0};
+    int                      tradeScroll[4] = {0,0,0,0};   // rows: the trader, the hero, the two offers
+    int                      tradeTab = 0;                 // the tab of the hero's things (as in the bag)
+    std::vector<std::pair<std::string,int>> tradeOffer[2]; // what the trader gives, what the hero gives
+    int                      tradeGold = 0;                // gold the hero puts in
     bool                     tradeAfter = false;   // the line "show me your goods" told: the goods then
     std::vector<std::string> tradeSellable() const;
     // beaten (1: knocked down, gets up) or killed (2: then the saved games); how long so far

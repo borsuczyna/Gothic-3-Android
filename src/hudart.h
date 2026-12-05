@@ -15,6 +15,11 @@ constexpr HudSprite character  {"g3_hud_backgrounds_14.dds",  1,  1,312,638};   
 constexpr HudSprite inventory  {"g3_hud_backgrounds_10.dds",  1,  1,312,638};   // IDD_VIEW_INVENTORY (634,16)
 constexpr HudSprite lootPool   {"g3_hud_backgrounds_11.dds",  1,  1,312,638};   // IDD_VIEW_LOOT_POOL (14,16)
 constexpr HudSprite item       {"g3_hud_backgrounds_16.dds",306,507,287,350};   // IDD_VIEW_ITEM (336,16)
+// trading (IDD_PAGE_TRADE): the window of the trader (title, its things, gold), that of the hero (tabs, things,
+// gold), the panel below with the two offers, the buttons and the values in gold
+constexpr HudSprite tradeTrader{"g3_hud_backgrounds_16.dds",  1,507,303,493};   // at 15,18
+constexpr HudSprite tradeHero  {"g3_hud_backgrounds_16.dds",668,  1,304,493};   // at 692,18
+constexpr HudSprite tradeOffers{"g3_hud_backgrounds_17.dds",  1,216,980,213};   // at 15,528
 constexpr HudSprite sidebar    {"g3_hud_backgrounds_16.dds",604,  1, 62,499};   // IDD_VIEW_BAR_PAGES (946,76)
 constexpr HudSprite quickslots {"g3_hud_backgrounds_17.dds",  1,689,540, 56};   // IDD_VIEW_BAR_QUICKSLOTS
 constexpr HudSprite statusbar  {"g3_hud_backgrounds_17.dds",290,576,201, 19};   // IDD_VIEW_BAR_HEALTH, ...

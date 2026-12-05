@@ -1295,50 +1295,8 @@ void Viewer::menuAction(int a) {
     screen = Screen::Game;
     return;
     }
-  if(a>=5000 && a<5405 && screen==Screen::Trade && world!=nullptr) {
-    auto& goods = world->tradeGoods(tradeNpc);
-    auto value = [&](const std::string& n) { const auto* t = world->itemByName(n); return t ? std::max(1,t->gold) : 1; };
-    auto title = [&](const std::string& n) { const auto* t = world->itemByName(n); return t ? world->itemTitle(*t) : n; };
-    int traderGold = -1;           // -1: no gold among its goods, it pays whatever
-    for(auto& g:goods) if(g3::lowerName(g.first)=="it_gold") traderGold = g.second;
-    auto traderPays = [&](int v) {
-      for(auto& g:goods) if(g3::lowerName(g.first)=="it_gold") g.second += v;
-      };
-    if(a==5400) { screen = Screen::Dialog; talkChoices(); return; }
-    if(a==5401) { tradeScroll[0] = std::max(0,tradeScroll[0]-5); return; }
-    if(a==5402) { tradeScroll[0] += 5; return; }
-    if(a==5403) { tradeScroll[1] = std::max(0,tradeScroll[1]-5); return; }
-    if(a==5404) { tradeScroll[1] += 5; return; }
-    std::vector<size_t> sell;
-    for(size_t k=0; k<goods.size(); ++k) if(g3::lowerName(goods[k].first)!="it_gold") sell.push_back(k);
-    if(a<5200) {
-      const size_t k = size_t(a-5000);
-      if(k>=sell.size()) return;
-      auto& g = goods[sell[k]];
-      const int v = value(g.first);
-      if(itemCount("It_Gold")<v) { toast = "Za mało złota (" + std::to_string(v) + ")"; toastUntil = Application::tickCount()+1500; return; }
-      giveItem("It_Gold",-v);
-      traderPays(v);
-      giveItem(g.first,1);
-      toast = "Kupiono: " + title(g.first) + " (" + std::to_string(v) + ")";
-      toastUntil = Application::tickCount()+1500;
-      if(--g.second<=0) goods.erase(goods.begin()+long(sell[k]));
-      return;
-      }
-    const auto mine = tradeSellable();
-    const size_t k = size_t(a-5200);
-    if(k>=mine.size()) return;
-    const std::string n = mine[k];
-    const int v = value(n);
-    if(traderGold>=0 && traderGold<v) { toast = "Kupiec nie ma tyle złota"; toastUntil = Application::tickCount()+1500; return; }
-    giveItem(n,-1);
-    giveItem("It_Gold",v);
-    traderPays(-v);
-    bool have = false;
-    for(auto& g:goods) if(g.first==n) { ++g.second; have = true; }
-    if(!have) goods.emplace_back(n,1);
-    toast = "Sprzedano: " + title(n) + " (" + std::to_string(v) + ")";
-    toastUntil = Application::tickCount()+1500;
+  if(a>=5000 && a<5500 && screen==Screen::Trade && world!=nullptr) {
+    tradeAction(a);
     return;
     }
   if(a==2700) { if(talk.scroll>0) --talk.scroll; return; }
@@ -3123,8 +3081,11 @@ void Viewer::storyUpdate() {
     }
   const bool atGather = !hasGather ||
     (gather.x-heroPos.x)*(gather.x-heroPos.x)+(gather.z-heroPos.z)*(gather.z-heroPos.z)<1500.f*1500.f;
-  // the friends: one at a time comes to speak
-  for(const char* who : {"Gorn","Diego","Milten","Lester"}) {
+  // the friends wait at the fire: the hero goes to them and speaks himself. Hamlar, the smith, comes to him by
+  // himself when he is near (his thanks after the battle) - as in the game
+  for(const char* who : {"Gorn","Diego","Milten","Lester"})
+    if(int i = world->npcByEntity(who); i>=0 && world->followMode(size_t(i))==2) world->setFollow(size_t(i),0);
+  for(const char* who : {"Hamlar"}) {
     const int i = world->npcByEntity(who);
     if(i<0 || !world->npcAlive(size_t(i))) continue;
     const int mode = world->followMode(size_t(i));
@@ -4149,14 +4110,28 @@ void Viewer::nextVideo() {
 
 // The window of the loot as IDD_VIEW_LOOT_POOL of the game (14,16 .. 326,654 of the page): the title, "Weź wszystko"
 // and "Zamknij" under it, the list of the things (picture, name, how many), the gold at the bottom
+// ---- trading as on the PC (IDD_PAGE_TRADE): above, the things of the trader (left) and of the hero (right, by the
+// tabs of the bag); below, what each one gives. A touch puts one piece into the offer (or takes it back). "Dołóż
+// złoto" puts in the gold the hero's side lacks; "Handluj" is done when the hero gives at least as much as he gets -
+// the trader pays the rest in gold, as far as it has it. Both sides at the value in gold of the items.
+static int tradeTabOf(uint32_t cat) {
+  switch(cat) {
+    case 1: return 0;
+    case 0: case 2: return 1;
+    case 3: return 2;
+    case 4: return 3;
+    default: return 4;
+    }
+  }
+
 std::vector<std::string> Viewer::tradeSellable() const {
-  // the bag, without the gold and what he wears
   std::vector<std::string> out;
   for(auto& e:inventory) {
     const std::string& n = e.tmpl.name;
     if(g3::lowerName(n)=="it_gold" || n==weapon || n==armour || std::find(jewels.begin(),jewels.end(),n)!=jewels.end())
       continue;
-    if(e.tmpl.gold<=0) continue;   // what has no value (letters, keys of the story) is not sold
+    if(e.tmpl.gold<=0) continue;
+    if(tradeTabOf(e.tmpl.category)!=tradeTab) continue;
     out.push_back(n);
     }
   return out;
@@ -4166,17 +4141,96 @@ void Viewer::openTrade() {
   if(world==nullptr)
     return;
   tradeNpc = talk.npc;
-  tradeScroll[0] = tradeScroll[1] = 0;
+  for(auto& s:tradeScroll) s = 0;
+  tradeOffer[0].clear(); tradeOffer[1].clear();
+  tradeGold = 0;
   world->tradeGoods(tradeNpc);
   screen = Screen::Trade;
+  }
+
+void Viewer::tradeAction(int a) {
+  auto& goods = world->tradeGoods(tradeNpc);
+  auto value = [&](const std::string& n) { const auto* t = world->itemByName(n); return t ? std::max(1,t->gold) : 1; };
+  auto offered = [&](int side, const std::string& n) {
+    for(auto& o:tradeOffer[side]) if(o.first==n) return o.second;
+    return 0;
+    };
+  auto addOffer = [&](int side, const std::string& n, int d) {
+    auto& v = tradeOffer[side];
+    for(size_t k=0; k<v.size(); ++k)
+      if(v[k].first==n) { v[k].second += d; if(v[k].second<=0) v.erase(v.begin()+long(k)); return; }
+    if(d>0) v.emplace_back(n,d);
+    };
+  int traderGold = -1;
+  for(auto& g:goods) if(g3::lowerName(g.first)=="it_gold") traderGold = g.second;
+  auto sum = [&](int side) { int v = 0; for(auto& o:tradeOffer[side]) v += value(o.first)*o.second; return v; };
+  if(a==5400) {                     // close: the offers back, to the talk
+    tradeOffer[0].clear(); tradeOffer[1].clear(); tradeGold = 0;
+    screen = Screen::Dialog; talkChoices(); return;
+    }
+  if(a>=5401 && a<=5408) {
+    const int g = (a-5401)/2;
+    tradeScroll[g] = std::max(0,tradeScroll[g]+((a-5401)%2==0 ? -1 : 1));
+    return;
+    }
+  if(a>=5420 && a<5425) { tradeTab = a-5420; tradeScroll[1] = 0; return; }
+  if(a==5412) { tradeOffer[0].clear(); return; }
+  if(a==5413) { tradeOffer[1].clear(); tradeGold = 0; return; }
+  if(a==5410) {                     // the gold that is missing on the hero's side
+    const int need = sum(0)-sum(1)-tradeGold;
+    const int has  = itemCount("It_Gold")-tradeGold;
+    if(need>0) tradeGold += std::min(need,std::max(0,has));
+    return;
+    }
+  if(a==5411) {                     // the deal
+    const int get = sum(0), give = sum(1)+tradeGold, rest = give-get;
+    if((get==0 && give==0) || rest<0) return;
+    const int pay = traderGold<0 ? rest : std::min(rest,traderGold);
+    std::string got;
+    for(auto& [n,c]:tradeOffer[0]) {
+      giveItem(n,c);
+      for(size_t k=0; k<goods.size(); ++k)
+        if(goods[k].first==n) { goods[k].second -= c; if(goods[k].second<=0) goods.erase(goods.begin()+long(k)); break; }
+      }
+    for(auto& [n,c]:tradeOffer[1]) {
+      giveItem(n,-c);
+      bool have = false;
+      for(auto& g:goods) if(g.first==n) { g.second += c; have = true; }
+      if(!have) goods.emplace_back(n,c);
+      }
+    const int goldDelta = pay-tradeGold;          // to the hero
+    giveItem("It_Gold",goldDelta);
+    for(auto& g:goods) if(g3::lowerName(g.first)=="it_gold") g.second -= goldDelta;
+    tradeOffer[0].clear(); tradeOffer[1].clear(); tradeGold = 0;
+    toast = goldDelta>0 ? "Handel: +" + std::to_string(goldDelta) + " złota" : (goldDelta<0 ? "Handel: " + std::to_string(goldDelta) + " złota" : std::string("Handel"));
+    if(pay<rest) toast += " (kupiec nie miał więcej złota)";
+    toastUntil = Application::tickCount()+2500;
+    return;
+    }
+  // the cells: 5000+ the trader's things, 5200+ the hero's, 5300+ the trader's offer, 5350+ the hero's offer
+  if(a>=5000 && a<5200) {
+    std::vector<std::string> list;
+    for(auto& g:goods) if(g3::lowerName(g.first)!="it_gold" && g.second-offered(0,g.first)>0) list.push_back(g.first);
+    const size_t k = size_t(a-5000);
+    if(k<list.size()) addOffer(0,list[k],1);
+    return;
+    }
+  if(a>=5200 && a<5300) {
+    std::vector<std::string> list;
+    for(auto& n:tradeSellable()) if(itemCount(n)-offered(1,n)>0) list.push_back(n);
+    const size_t k = size_t(a-5200);
+    if(k<list.size()) addOffer(1,list[k],1);
+    return;
+    }
+  if(a>=5300 && a<5350) { const size_t k = size_t(a-5300); if(k<tradeOffer[0].size()) addOffer(0,tradeOffer[0][k].first,-1); return; }
+  if(a>=5350 && a<5400) { const size_t k = size_t(a-5350); if(k<tradeOffer[1].size()) addOffer(1,tradeOffer[1][k].first,-1); return; }
   }
 
 void Viewer::paintTrade(Painter& p) {
   menuItems.clear();
   if(!fontOk || world==nullptr)
     return;
-  const float W = float(w()), H = float(h());
-  const auto  pg = pageFit(8,10,1014,662);
+  const auto  pg = pageFit(12,14,998,745);   // the three windows of trading, as large as the screen allows
   const float S  = pg.s;
   auto X = [&](float v) { return pg.x(v); };
   auto Y = [&](float v) { return pg.y(v); };
@@ -4186,7 +4240,7 @@ void Viewer::paintTrade(Painter& p) {
     while(i.hasData()) x += float(f.letterGeometry(char16_t(i.next())).advance.x);
     return x;
     };
-  const Color head(0.93f,0.87f,0.68f,1.f), light(0.88f,0.85f,0.78f,1.f), goldC(0.88f,0.74f,0.38f,1.f), dim(0.58f,0.55f,0.50f,1.f);
+  const Color head(0.93f,0.87f,0.68f,1.f), light(0.88f,0.85f,0.78f,1.f), goldC(0.88f,0.74f,0.38f,1.f), dim(0.50f,0.48f,0.44f,1.f);
   auto put = [&](Font& f, float px, const std::string& s, float x, float base, Color c) {
     f.setPixelSize(px*S);
     p.setFont(f);
@@ -4199,78 +4253,131 @@ void Viewer::paintTrade(Painter& p) {
     f.setPixelSize(px*S);
     put(f,px,s,(x0+x1)*0.5f-textW(f,s)*0.5f,base,c);
     };
-  p.setBrush(Brush(Color(0.f,0.f,0.f,0.35f)));
-  p.drawRect(0,0,int(W),int(H));
+  auto right = [&](Font& f, float px, const std::string& s, float x1, float base, Color c) {
+    f.setPixelSize(px*S);
+    put(f,px,s,x1-textW(f,s),base,c);
+    };
+  auto thumb = [&](const std::string& mesh, float x, float y, float sz) {
+    auto it = thumbs.find(mesh);
+    if(it==thumbs.end()) {
+      if(std::find(thumbWanted.begin(),thumbWanted.end(),mesh)==thumbWanted.end())
+        thumbWanted.push_back(mesh);
+      return;
+      }
+    p.setBrush(Brush(textureCast<const Texture2d&>(it->second),PaintDevice::Alpha,ClampMode::ClampToEdge));
+    p.drawRect(x,y,sz,sz,0.f,0.f,float(kThumb),float(kThumb));
+    };
   auto& goods = world->tradeGoods(tradeNpc);
+  auto value  = [&](const std::string& n) { const auto* t = world->itemByName(n); return t ? std::max(1,t->gold) : 1; };
+  auto offered = [&](int side, const std::string& n) { for(auto& o:tradeOffer[side]) if(o.first==n) return o.second; return 0; };
   int traderGold = -1;
   std::vector<std::pair<std::string,int>> theirs, mine;
   for(auto& g:goods) {
-    if(g3::lowerName(g.first)=="it_gold") traderGold = g.second;
-    else theirs.push_back(g);
+    if(g3::lowerName(g.first)=="it_gold") { traderGold = g.second; continue; }
+    const int c = g.second-offered(0,g.first);
+    if(c>0) theirs.emplace_back(g.first,c);
     }
-  for(auto& n:tradeSellable()) mine.emplace_back(n,itemCount(n));
-  // one window: the picture of the loot list, its title, two buttons (up, down), the rows, the gold at the bottom
-  auto pane = [&](float ox, const std::string& ttl, const std::vector<std::pair<std::string,int>>& rows, int& scroll,
-                  int rowAct, int upAct, const std::string& goldText, bool closeFirst) {
-    auto LX = [&](float v) { return X(v+ox); };
-    p.setBrush(Brush(Color(0.11f,0.11f,0.11f,1.f)));
-    p.drawRect(int(LX(18)),int(Y(20)),int(304*S),int(630*S));
-    sprite(p,hud::lootPool,LX(14),Y(16),312*S,638*S);
-    centred(fontItem,19,ttl,LX(40),LX(300),Y(16+20),head);
-    auto button = [&](const char* t, float x0, float x1, int action) {
-      sprite(p,menuPressed==action ? hud::buttonDown : hud::button,LX(14+x0),Y(16+42),(x1-x0)*S,36*S);
-      centred(fontItem,15,t,LX(14+x0),LX(14+x1),Y(16+66),light);
-      menuItems.push_back({LX(14+x0),Y(16+42),(x1-x0)*S,36*S,action});
-      };
-    if(closeFirst) button("Zamknij",26,146,5400);
-    else           button("W górę",26,146,upAct);
-    button("W dół",166,286,upAct+1);
-    const float rowH = 54;
-    const int fit = int((568.f-92.f)/rowH);
-    // down past the end: back to the top (the window of the trader has no button up)
-    const int maxS = std::max(0,int(rows.size())-fit);
-    if(scroll>maxS) scroll = scroll-5>=maxS ? 0 : maxS;
-    scroll = std::max(0,scroll);
-    float y = 16+92;
-    if(rows.empty())
-      centred(fontItem,16,"Nic",LX(40),LX(300),Y(y+30),dim);
-    for(size_t k=size_t(scroll); k<rows.size(); ++k) {
-      if(y+rowH>16+568) break;
-      const auto& [name,n] = rows[k];
-      const auto* t = world->itemByName(name);
-      p.setBrush(Brush(Color(0.f,0.f,0.f,0.35f)));
-      p.drawRect(int(LX(14+30)),int(Y(y)),int(48*S),int(48*S));
-      if(t!=nullptr) {
-        auto it = thumbs.find(t->mesh);
-        if(it==thumbs.end()) {
-          if(std::find(thumbWanted.begin(),thumbWanted.end(),t->mesh)==thumbWanted.end())
-            thumbWanted.push_back(t->mesh);
-          }
-        else {
-          p.setBrush(Brush(textureCast<const Texture2d&>(it->second),PaintDevice::Alpha,ClampMode::ClampToEdge));
-          p.drawRect(LX(14+30),Y(y),48*S,48*S,0.f,0.f,float(kThumb),float(kThumb));
-          }
+  for(auto& n:tradeSellable()) { const int c = itemCount(n)-offered(1,n); if(c>0) mine.emplace_back(n,c); }
+
+  // a grid of cells (44 px, 48 apart), from the row scroll on; the arrows of its scroll bar at ax
+  auto grid = [&](float x0, float y0, int cols, int rows, const std::vector<std::pair<std::string,int>>& list,
+                  int& scroll, int cellAct, int upAct, float ax) {
+    const int maxS = std::max(0,(int(list.size())+cols-1)/cols-rows);
+    scroll = std::clamp(scroll,0,maxS);
+    for(int r=0; r<rows; ++r)
+      for(int c=0; c<cols; ++c) {
+        const float x = x0+float(c)*48.f, y = y0+float(r)*48.f;
+        p.setBrush(Brush(Color(0.06f,0.05f,0.04f,0.85f)));
+        p.drawRect(int(X(x)),int(Y(y)),int(44*S),int(44*S));
+        p.setBrush(Brush(Color(0.42f,0.36f,0.26f,1.f)));
+        p.drawRect(int(X(x)),int(Y(y)),int(44*S),int(1*S+1));
+        p.drawRect(int(X(x)),int(Y(y+43)),int(44*S),int(1*S+1));
+        p.drawRect(int(X(x)),int(Y(y)),int(1*S+1),int(44*S));
+        p.drawRect(int(X(x+43)),int(Y(y)),int(1*S+1),int(44*S));
+        const size_t k = size_t((scroll+r)*cols+c);
+        if(k>=list.size()) continue;
+        const auto* t = world->itemByName(list[k].first);
+        if(t) thumb(t->mesh,X(x+3),Y(y+3),38*S);
+        if(list[k].second>1) right(fontItem,12,std::to_string(list[k].second),X(x+42),Y(y+42),light);
+        menuItems.push_back({X(x),Y(y),44*S,44*S,cellAct+int(k)});
         }
-      std::string title = t ? world->itemTitle(*t) : name;
-      if(n>1) title += " (" + std::to_string(n) + ")";
-      fontItem.setPixelSize(15*S);
-      while(title.size()>4 && textW(fontItem,title)>150*S) title = title.substr(0,title.size()-4) + "…";
-      put(fontItem,15,title,LX(14+88),Y(y+30),light);
-      const std::string v = std::to_string(t ? std::max(1,t->gold) : 1);
-      fontItem.setPixelSize(15*S);
-      put(fontItem,15,v,LX(14+280)-textW(fontItem,v),Y(y+30),goldC);
-      menuItems.push_back({LX(14+26),Y(y),260*S,rowH*S,rowAct+int(k)});
-      y += rowH;
-      }
-    put(fontItem,16,"Złoto",LX(14+34),Y(16+596),head);
-    fontItem.setPixelSize(16*S);
-    put(fontItem,16,goldText,LX(14+270)-textW(fontItem,goldText),Y(16+596),goldC);
+    // the arrows (up at the top, down at the bottom of the grid)
+    const float h = float(rows)*48.f-4.f;
+    auto arrow = [&](float y, bool up, int act) {
+      p.setBrush(Brush(Color(0.10f,0.09f,0.07f,0.9f)));
+      p.drawRect(int(X(ax)),int(Y(y)),int(16*S),int(16*S));
+      // a small triangle of bars (no arrow letters in the font of the game)
+      p.setBrush(Brush(head));
+      for(int b=0; b<6; ++b) {
+        const float half = 1.f+float(b), by = up ? y+4.f+float(b) : y+11.f-float(b);
+        p.drawRect(int(X(ax+8-half)),int(Y(by)),int(2*half*S),int(std::max(1.f,S)));
+        }
+      menuItems.push_back({X(ax-6),Y(y-6),28*S,28*S,act});
+      };
+    arrow(y0,true,upAct);
+    arrow(y0+h-16.f,false,upAct+1);
     };
-  pane(170,talk.title.empty() ? std::string("Kupiec") : talk.title,theirs,tradeScroll[0],5000,5401,
-       traderGold>=0 ? std::to_string(traderGold) : std::string("-"),true);
-  pane(530,"Twoje rzeczy",mine,tradeScroll[1],5200,5403,std::to_string(itemCount("It_Gold")),false);
+
+  // the trader (15,18): its name, its things, its gold
+  sprite(p,hud::tradeTrader,X(15),Y(18),303*S,493*S);
+  centred(fontTitle,22,talk.title.empty() ? std::string("Kupiec") : talk.title,X(15),X(318),Y(18+34),head);
+  grid(15+21,18+48,5,8,theirs,tradeScroll[0],5000,5401,15+267);
+  put(fontItem,16,"Złoto",X(15+24),Y(18+462),head);
+  right(fontItem,16,traderGold>=0 ? thousands(traderGold) : std::string("-"),X(15+278),Y(18+462),goldC);
+
+  // the hero (692,18): the tabs of the bag, his things, his gold
+  sprite(p,hud::tradeHero,X(692),Y(18),304*S,493*S);
+  {
+    static const char* tabKey[5]  = {"HL_INV_Weapons","HL_INV_Armor","HL_INV_Artefacts","HL_INV_Alchemy","HL_INV_Misc"};
+    static const char* tabFall[5] = {"Broń","Pancerz","Obiekty magiczne","Żywność i trucizny","Inne"};
+    static const HudSprite* tabIcon[5] = {&hud::tabWeapons,&hud::tabArmor,&hud::tabMagic,&hud::tabAlchemy,&hud::tabMisc};
+    centred(fontTitle,22,text(tabKey[tradeTab],tabFall[tradeTab]),X(692),X(996),Y(18+34),head);
+    for(int t=0; t<5; ++t) {
+      const float tx = 692+24+float(t)*51.f, ty = 18+48;
+      p.setBrush(Brush(t==tradeTab ? Color(0.20f,0.42f,0.30f,1.f) : Color(0.08f,0.20f,0.14f,1.f)));
+      p.drawRect(int(X(tx)),int(Y(ty)),int(48*S),int(30*S));
+      const auto& ic = *tabIcon[t];
+      const float k = std::min(36.f/ic.w,22.f/ic.h);
+      sprite(p,ic,X(tx+24-ic.w*k*0.5f),Y(ty+15-ic.h*k*0.5f),ic.w*k*S,ic.h*k*S);
+      menuItems.push_back({X(tx),Y(ty),48*S,30*S,5420+t});
+      }
+  }
+  grid(692+22,18+92,5,7,mine,tradeScroll[1],5200,5403,692+268);
+  put(fontItem,16,"Złoto",X(692+24),Y(18+462),head);
+  right(fontItem,16,thousands(itemCount("It_Gold")-tradeGold),X(692+278),Y(18+462),goldC);
+
+  // the offers (15,528): the trader's on the left, the hero's on the right, the buttons in the middle
+  sprite(p,hud::tradeOffers,X(15),Y(528),980*S,213*S);
+  grid(15+64,528+8,6,3,tradeOffer[0],tradeScroll[2],5300,5405,15+357);
+  grid(15+601,528+8,6,3,tradeOffer[1],tradeScroll[3],5350,5407,15+894);
+  int get = 0, give = tradeGold;
+  for(auto& o:tradeOffer[0]) get  += value(o.first)*o.second;
+  for(auto& o:tradeOffer[1]) give += value(o.first)*o.second;
+  put(fontItem,16,"Wartość złota",X(15+76),Y(528+178),head);
+  right(fontItem,16,thousands(get),X(15+312),Y(528+178),goldC);
+  put(fontItem,16,"Wartość złota",X(15+662),Y(528+178),head);
+  right(fontItem,16,thousands(give),X(15+896),Y(528+178),goldC);
+  // give back all of one side (the bins of the game at the sides)
+  auto bin = [&](float x, int act) {
+    p.setBrush(Brush(Color(0.30f,0.10f,0.14f,0.95f)));
+    p.drawRect(int(X(x)),int(Y(528+82)),int(40*S),int(40*S));
+    centred(fontItem,18,"X",X(x),X(x+40),Y(528+109),head);
+    menuItems.push_back({X(x),Y(528+82),40*S,40*S,act});
+    };
+  bin(15+16,5412);
+  bin(15+922,5413);
+  const bool canGold  = get-give>0 && itemCount("It_Gold")-tradeGold>0;
+  const bool canTrade = (get>0 || give>0) && give>=get;
+  auto button = [&](const char* t, float y, int act, bool on) {
+    sprite(p,menuPressed==act ? hud::buttonDown : hud::button,X(15+411),Y(528+y),158*S,34*S);
+    centred(fontItem,16,t,X(15+411),X(15+569),Y(528+y+23),on ? light : dim);
+    if(on) menuItems.push_back({X(15+411),Y(528+y),158*S,34*S,act});
+    };
+  button("Dołóż złoto",54,5410,canGold);
+  button("Handluj",90,5411,canTrade);
+  button("Zamknij",126,5400,true);
   if(!toast.empty() && Application::tickCount()<toastUntil)
-    centred(fontItem,17,toast,X(170),X(870),Y(12),goldC);
+    centred(fontItem,17,toast,X(318),X(692),Y(300),goldC);
   }
 
 void Viewer::paintLoot(Painter& p) {
