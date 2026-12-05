@@ -2114,6 +2114,18 @@ void World::loadNpcs() {
   personFight.quickHit    = day("hero_stand_none_1h_p0_quickattackr_hit_n_fwd_");
   personFight.quickRaiseL = day("hero_stand_none_1h_p0_quickattackl_raise_n_fwd_");
   personFight.quickHitL   = day("hero_stand_none_1h_p0_quickattackl_hit_n_fwd_");
+  // each blow ends with its recovery (_Recover_ for _Hit_), as in the game
+  int peopleRecovers = 0;
+  {
+    const std::pair<const char*,int> blows[] = {{"attack",personFight.hit},{"powerattack",personFight.powerHit},
+                                                {"quickattackr",personFight.quickHit},{"quickattackl",personFight.quickHitL}};
+    for(auto& [b,h] : blows) {
+      const int r = h>=0 ? day(std::string("hero_stand_none_1h_p0_")+b+"_recover_n_fwd_") : -1;
+      if(r>=0) { personFight.recover[h] = r; ++peopleRecovers; }
+      }
+  }
+  if(onLog)
+    onLog("blows of people: recover " + std::to_string(peopleRecovers));
   if(onLog)
     onLog("blows of people: power " + std::to_string(personFight.powerRaise) + "/" + std::to_string(personFight.powerHit) +
           ", quick " + std::to_string(personFight.quickRaise) + "/" + std::to_string(personFight.quickHit) +
@@ -2249,13 +2261,23 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
           }
     return -1;
     };
+  // the recovery of the blow just found (role): the same name with _Recover_ for _Hit_
+  int recovers = 0;
+  auto recoverOf = [&](int hit) {
+    if(hit<0) return;
+    const std::string f = lastFound;
+    const size_t p = f.find("_hit_n_fwd_");
+    if(p==std::string::npos) return;
+    const int r = role({f.substr(0,p)+"_recover_n_fwd_"});
+    if(r>=0) { set.recover[hit] = r; ++recovers; }
+    };
   if(!set.list.empty()) {
     const std::string k = kind;
     set.run        = role({pre+"move_run_n_fwd_",pre+"move_walk_n_fwd_"});
     set.raise      = role({k+"_stand_none_fist_p0_attack_raise_n_fwd_",k+"_stand_none_1h_p0_attack_raise_n_fwd_",
                            k+"_stand_none_2h_p0_attack_raise_n_fwd_"});
     set.hit        = role({k+"_stand_none_fist_p0_attack_hit_n_fwd_",k+"_stand_none_1h_p0_attack_hit_n_fwd_",
-                           k+"_stand_none_2h_p0_attack_hit_n_fwd_"});
+                           k+"_stand_none_2h_p0_attack_hit_n_fwd_"}); recoverOf(set.hit);
     set.stumble[0] = role({pre+"stumblel_hit_n_fwd_"});
     set.stumble[1] = role({pre+"stumbler_hit_n_fwd_"});
     set.stand2     = role({k+"_stand_none_2h_p0_move_stand_n_fwd_"});
@@ -2292,27 +2314,27 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
     // the power attack and the quick attack (SelectCombatMove chooses them: 2, 3), with a weapon in one hand or
     // the fist, and with the 2h weapon
     set.powerRaise  = role({k+"_stand_none_1h_p0_powerattack_raise_n_fwd_",k+"_stand_none_fist_p0_powerattack_raise_n_fwd_"});
-    set.powerHit    = role({k+"_stand_none_1h_p0_powerattack_hit_n_fwd_",k+"_stand_none_fist_p0_powerattack_hit_n_fwd_"});
+    set.powerHit    = role({k+"_stand_none_1h_p0_powerattack_hit_n_fwd_",k+"_stand_none_fist_p0_powerattack_hit_n_fwd_"}); recoverOf(set.powerHit);
     // the quick attack is QuickAttackR and QuickAttackL (from the right, from the left; some have no raising)
     auto quick = [&](const char* side, const char* part) {
       return role({k+"_stand_none_1h_p0_quickattack"+side+"_"+part+"_n_fwd_",k+"_stand_none_fist_p0_quickattack"+side+"_"+part+"_n_fwd_"}); };
-    set.quickRaise  = quick("r","raise");  set.quickHit  = quick("r","hit");
-    set.quickRaiseL = quick("l","raise");  set.quickHitL = quick("l","hit");
+    set.quickRaise  = quick("r","raise");  set.quickHit  = quick("r","hit"); recoverOf(set.quickHit);
+    set.quickRaiseL = quick("l","raise");  set.quickHitL = quick("l","hit"); recoverOf(set.quickHitL);
     set.powerRaise2 = role({k+"_stand_none_2h_p0_powerattack_raise_n_fwd_"});
-    set.powerHit2   = role({k+"_stand_none_2h_p0_powerattack_hit_n_fwd_"});
+    set.powerHit2   = role({k+"_stand_none_2h_p0_powerattack_hit_n_fwd_"}); recoverOf(set.powerHit2);
     set.quickRaise2  = role({k+"_stand_none_2h_p0_quickattackr_raise_n_fwd_"});
-    set.quickHit2    = role({k+"_stand_none_2h_p0_quickattackr_hit_n_fwd_"});
+    set.quickHit2    = role({k+"_stand_none_2h_p0_quickattackr_hit_n_fwd_"}); recoverOf(set.quickHit2);
     set.quickRaiseL2 = role({k+"_stand_none_2h_p0_quickattackl_raise_n_fwd_"});
-    set.quickHitL2   = role({k+"_stand_none_2h_p0_quickattackl_hit_n_fwd_"});
+    set.quickHitL2   = role({k+"_stand_none_2h_p0_quickattackl_hit_n_fwd_"}); recoverOf(set.quickHitL2);
     if(onLog)
       onLog("blows of " + kind + ": power " + std::to_string(set.powerRaise) + "/" + std::to_string(set.powerHit) + " 2h " +
             std::to_string(set.powerRaise2) + "/" + std::to_string(set.powerHit2) + ", quick " + std::to_string(set.quickRaise) + "/" +
             std::to_string(set.quickHit) + " L " + std::to_string(set.quickRaiseL) + "/" + std::to_string(set.quickHitL) + " 2h " +
             std::to_string(set.quickRaise2) + "/" + std::to_string(set.quickHit2) + " L " + std::to_string(set.quickRaiseL2) + "/" +
-            std::to_string(set.quickHitL2));
+            std::to_string(set.quickHitL2) + ", recover " + std::to_string(recovers));
     set.run2       = role({k+"_stand_none_2h_p0_move_run_n_fwd_"});
     set.raise2     = role({k+"_stand_none_2h_p0_attack_raise_n_fwd_"});
-    set.hit2       = role({k+"_stand_none_2h_p0_attack_hit_n_fwd_"});
+    set.hit2       = role({k+"_stand_none_2h_p0_attack_hit_n_fwd_"}); recoverOf(set.hit2);
     // stepping aside (left, right): with the two-handed weapon, without, of the kind at all
     set.strafe[0]  = role({k+"_stand_none_2h_p0_move_walk_n_left_",k+"_stand_none_1h_p0_move_walk_n_left_",
                            k+"_stand_none_none_p0_move_walk_n_left_",pre+"move_walk_n_left_"});
@@ -3721,7 +3743,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       // (not while it shrugs blows off after reeling, nor in the middle of its own blow: it strikes through)
       if(n.hitReq==1 && !n.down()) {
         n.hitReq = 0;
-        if(n.staggerCool<=0 && n.fight!=2 && n.fight!=3) stagger();
+        // (its recovery after the blow is no longer the blow: there it can be made to reel)
+        bool recovering = false;
+        if(n.fight==3 && n.struck)
+          for(auto& [h,r] : fs->recover) if(r==c.cur) recovering = true;
+        if(n.staggerCool<=0 && ((n.fight!=2 && n.fight!=3) || recovering)) stagger();
         else if(onLog && debugFight) onLog("shrugs the blow off: " + n.e.name + (n.fight==2 || n.fight==3 ? " (in its own blow)" : ""));
         }
       if(n.hitReq==2 && !n.down()) { n.hitReq = 0; n.fight = 5; n.fightT = 0; }
@@ -4276,7 +4302,16 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             else
               sfx.push_back({n.weapon ? "sfx_ani_fight_whoosh_axe_" : "sfx_ani_fight_whoosh_light_",n.pos});
             }
-          if(c.t>=mdur(c.cur)) { n.fight = 7; n.cool = n.hostile ? 0.2f+rnd()*0.45f : 0.15f+rnd()*0.4f; setMotion(mStand); }
+          if(c.t>=mdur(c.cur)) {
+            // the blow is over: its recovery (the weapon comes back, Raise - Hit - Recover as in the game), where the
+            // kind has one; then a short pause before the next (the recovery already took its time)
+            const auto rc = c.cur==mHit ? fs->recover.find(c.cur) : fs->recover.end();
+            if(rc!=fs->recover.end() && rc->second>=0) { setMotion(rc->second); break; }
+            const bool recovered = fs->recover.count(mHit)>0;
+            n.fight = 7;
+            n.cool  = recovered ? 0.05f+rnd()*0.2f : (n.hostile ? 0.2f+rnd()*0.45f : 0.15f+rnd()*0.4f);
+            setMotion(mStand);
+            }
           break;
         case 4:
           if(c.t>=mdur(c.cur)) {

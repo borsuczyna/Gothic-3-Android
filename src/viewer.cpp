@@ -575,7 +575,8 @@ void Viewer::render() {
       orbitCamera(dt);
     clock += dt;
     updateMusic();
-    updateSounds((screen==Screen::Game || screen==Screen::Dialog) ? dt : 0.f);
+    // (the window of a hint does not stop the world: behind it the fight goes on, as on the PC)
+    updateSounds((screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint) ? dt : 0.f);
     if(screen==Screen::Dialog)
       talkUpdate(dt);
     // one hour of the game per real minute (faster with the whole game when fast-forwarded)
@@ -614,13 +615,12 @@ void Viewer::render() {
       if(world->pendingCells(loadAt)==0 && warmLeft==0 && loadShown>=0.99f) {
         screen = loadAfter;
         if(screen==Screen::Game && hintPending) {
-          // the beginning of the game: the hint of fighting (TUT_Fight of the game's texts, opened by its scripts
-          // with OpenTutorial once - tutorial flag 0x100000) before the fight goes on
+          // the beginning of the game: the first hint (TUT_Start, opened by Game.dll at the start of a new game,
+          // 0x1017413a); TUT_Fight comes when he first draws his weapon (Script_Game.dll, OpenTutorial with the
+          // tutorial flag 0x100000), TUT_AfterFight after Ardea_Revolution
           hintPending = false;
-          hintText    = world->gameText("TUT_Fight");
-          hintNoMore  = false;
-          if(!hintText.empty()) screen = Screen::Hint;
-          if(world->onLog) world->onLog(std::string("hint TUT_Fight: ") + (hintText.empty() ? "no text" : "shown"));
+          hintFight   = true;
+          showHint("TUT_Start");
           }
         if(world->onLog)
           world->onLog("loading screen: " + std::to_string(Application::tickCount()-loadBegan) + " ms, " + std::to_string(loadTotal) + " cells, " +
@@ -668,7 +668,7 @@ void Viewer::render() {
       world->debugFight = settings.test;
       world->heroLevel  = attr.level;
       world->altBalance = settings.altBalance!=0;
-      world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog) ? dt : 0.f,frame);
+      world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint) ? dt : 0.f,frame);
       if(walk) storyUpdate();
       if(float hurt = world->takeHeroDamage(); hurt>0.f && downMode==0) {
         // his armour (GetProtection, AssessHit); the blows of the enemies are blade blows
@@ -718,6 +718,10 @@ void Viewer::render() {
       if(const int xp = world->takeKillXp(); xp>0)
         giveXp(xp);
       }
+    if(hintFight && world!=nullptr && walk && screen==Screen::Game && world->heroArmed()) {
+      hintFight = false;
+      showHint("TUT_Fight");
+      }
     if(world!=nullptr && walk && screen==Screen::Game && world->heroStriking()) {
       // during a blow he keeps turned to the one it is meant for (it moves): the focus of the game
       Float3 at;
@@ -732,10 +736,10 @@ void Viewer::render() {
       world->blowTarget = -1;
       if(!world->heroArmed()) world->focusNpc = -1;   // the weapon put away: no enemy in focus
       }
-    if(world!=nullptr && walk && (screen==Screen::Game || screen==Screen::Dialog))
+    if(world!=nullptr && walk && (screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint))
       {
       World::HeroState st;
-      st.speed  = screen==Screen::Dialog ? 0.f : heroSpeed;
+      st.speed  = screen!=Screen::Game ? 0.f : heroSpeed;
       st.dir    = heroDir;
       st.sprint = heroSprint;
       st.air    = !onGround;
@@ -1340,6 +1344,15 @@ void Viewer::backKey() {
   else if(screen==Screen::Loot) menuAction(2801);
   else if(screen==Screen::Trade) menuAction(5400);
   else if(screen==Screen::Hint) menuAction(6000);
+  }
+
+void Viewer::showHint(const char* key) {
+  // the window of a hint (the world goes on behind it)
+  if(world==nullptr || settings.hints==0) return;
+  hintText   = world->gameText(key);
+  hintNoMore = false;
+  if(!hintText.empty() && screen==Screen::Game) screen = Screen::Hint;
+  if(world->onLog) world->onLog(std::string("hint ") + key + ": " + (hintText.empty() ? "no text" : "shown"));
   }
 
 void Viewer::menuAction(int a) {
@@ -2313,6 +2326,7 @@ bool Viewer::loadGame(int i) {
   std::ifstream in(slotFile(i));
   if(!in || world==nullptr)
     return false;
+  hintPending = hintFight = false;     // a saved game: past the hints of its beginning
   std::string line;
   bool   complete = false;
   Float3 pos = startPos;
@@ -4440,7 +4454,8 @@ void Viewer::startNewGame() {
   placed = false; fallSpeed = 0; walk = true; hour = 9.f;
   started = true;
   stats = Stats{};
-  hintPending = settings.hints!=0;     // TUT_Fight once the loading screen is over (as on the PC: first the window)
+  hintPending = settings.hints!=0;     // TUT_Start once the loading screen is over (as on the PC: first the window)
+  hintFight   = false;
   startLoading(Vec3(startPos.x,startPos.y,startPos.z),Screen::Game);
   }
 

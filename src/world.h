@@ -766,6 +766,8 @@ class World {
       int powerRaise = -1, powerHit = -1, powerRaise2 = -1, powerHit2 = -1;
       int quickRaise = -1, quickHit = -1, quickRaise2 = -1, quickHit2 = -1;          // QuickAttackR
       int quickRaiseL = -1, quickHitL = -1, quickRaiseL2 = -1, quickHitL2 = -1;      // QuickAttackL
+      // after a blow (..._Hit_...) the game plays its ..._Recover_...: the weapon comes back (Raise, Hit, Recover)
+      std::map<int,int> recover;
       };
     std::map<std::string,MotionSet>   kindMotions;
     MotionSet                         personFight;        // indices into npcMotions

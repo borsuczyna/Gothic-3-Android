@@ -297,6 +297,22 @@ Sprawdzone na plikach `.xmot` orka (położenie i obrót miednicy na początku i
 - Cios z tyłu: kierunek ciosu zgodny z kierunkiem patrzenia (iloczyn > 0,3) → `StumbleL/R_Hit_N_Back`.
 - Siła ≥4: `…_Stand_…_SitKnockDown…` (upadek do siadu), potem `…_SitKnockDown_…_Stand_…` (wstawanie).
 
+## Odtwarzanie ciosu (`Game.dll`)
+
+- Gra nie zmienia prędkości ani długości animacji ciosów. Każda faza gra z prędkością 1,0 przez całą długość
+  pliku `.xmot` (`eCWrapper_emfx2Actor::GetMaxTime`). Cios składa się z faz `_Raise_` → `_Hit_` → `_Recover_`
+  (np. `…_QuickAttackR_Hit_N_Fwd` i `…_QuickAttackR_Recover_N_Fwd`, `…_PowerAttack_Raise/Loop/Hit/Recover_…`).
+- `SetPlaySpeed` w `Game.dll`:
+  - 0x100da02b i 0x100da214: ruch typu 0x38 (obrót o kąt), prędkość = `GetMaxTime` / (kąt / 90°);
+  - 0x1016df99, w `gCScriptProcessingUnit::sAICombatMoveItlLoop` (0x1016dd00), dla ruchu w stanie 0x39 z
+    `_Raise_`, tylko gdy encja ma właściwość 0x2d o wartości 12 (nazwa nieodczytana). Wtedy gra wstawia
+    `Attack` w nazwę po piątym `_`, a nową animację rozciąga na czas, który został z zamachu:
+    `(GetMaxTime − GetPlayTime) / GetPlaySpeed`.
+  - W tej samej pętli faza `_Begin_` przechodzi dalej po połowie swojej długości (`PlayTime ≥ 0,5·MaxTime`),
+    a piąte słowo nazwy porównywane jest z tablicą nazw ruchów walki (0x103f75c4…0x103f7804, 144 wpisy).
+- `Entity::SetTimeScale` w `Script_Game.dll` dotyczy tylko magii (zamrożenie, bańka czasu, duch bohatera), nie
+  walki.
+
 ## Do odczytania
 
 1. Reszta gałęzi wręcz `SelectCombatMove` (0x1004ffb0, zestaw ataku 0x10006e60, tablice dla celu w paradzie),
