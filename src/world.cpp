@@ -3244,7 +3244,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         };
       // a friend of the hero keeps to the one it fights until that one is dead (then the next on the list);
       // the enemies look round for the nearest all the time
-      const bool keep = !n.hostile && alive(n.foe);
+      // (but not when two others beat it already: then it looks whether another enemy is free - all the friends
+      // stood in a heap round one orc while the others beat them from behind)
+      const bool keep = !n.hostile && alive(n.foe) && attackers[size_t(n.foe)]-1<2;
       if((n.hostile || n.ally) && !keep &&
          (n.fight<=1 || n.fight==7 || !alive(n.foe)) && !(n.fight==7 && n.foe==-2 && n.cool>0 && n.hostile)) {
         // the friends of the hero look over all the living enemies near (as far as the hero sees them fight)
@@ -3269,7 +3271,12 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           if(others>=3 && n.hostile) continue;
           // the one it fights kept (else, two near alike, it turned from one to the other each moment and stood);
           // one it could not get to lately (the backs of the others before it) only when there is no other
-          const float score = e+250.f*float(others)+(others>=3 ? 1500.f : 0.f)-(k==n.foe ? 200.f : 0.f)
+          // a friend of the hero: two on one at most while another enemy is about (else to the crowded one too)
+          const float crowd = n.hostile ? 250.f*float(others)+(others>=3 ? 1500.f : 0.f)
+                                        : 450.f*float(others)+(others>=2 ? 2500.f : 0.f);
+          // an enemy that beats it (or one of the friends from behind): the friend turns on it first
+          const bool onUs = !n.hostile && (m.foe==self || (m.foe>=0 && m.fighting() && npcs[size_t(m.foe)].ally));
+          const float score = e+crowd-(onUs ? 300.f : 0.f)-(k==n.foe ? 200.f : 0.f)
                               +(k==n.avoidFoe && n.avoidT>0 ? 900.f : 0.f);
           if(score<best*0.95f) { best = score; pick = k; }
           }
@@ -3280,7 +3287,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           for(int k:nearFighters) {
             if(k==self || !alive(k) || !enemyOfBattle(npcs[size_t(k)])) continue;
             const float ex = npcs[size_t(k)].pos.x-n.pos.x, ez = npcs[size_t(k)].pos.z-n.pos.z;
-            if(ex*ex+ez*ez<bd) { bd = ex*ex+ez*ez; pick = k; }
+            const int others = attackers[size_t(k)]-(n.foe==k ? 1 : 0);
+            const float sc = std::sqrt(ex*ex+ez*ez)+450.f*float(others)+(others>=2 ? 2500.f : 0.f);   // the least beset
+            if(sc<bd) { bd = sc; pick = k; }
             }
           }
         // shouts only from the enemies: the friends of the hero kept calling out the whole fight
@@ -3289,6 +3298,13 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           shouts.push_back({n.voice,n.hostile ? (rnd()<0.5f ? "dieenemy" : "intruder")
                                               : n.militia && !freed ? "revolutionready"
                                               : (pick>=0 && npcs[size_t(pick)].e.kind=="orc" ? (!freed && !raiders.empty() && rnd()<0.5f ? "runrevolution" : "thereareorcs") : "diemonster"),n.pos});
+        // the count of who fights whom kept true at once: the others choosing in the same moment see it (all the
+        // friends took the same orc when the one before died)
+        if(n.foe!=pick) {
+          auto slot = [&](int f) -> int* { return f==-1 ? &attackers[npcs.size()] : (f>=0 && size_t(f)<npcs.size() ? &attackers[size_t(f)] : nullptr); };
+          if(int* a = n.fighting() ? slot(n.foe) : nullptr) *a = std::max(0,*a-1);
+          if(int* a = slot(pick))  ++*a;
+          }
         n.foe = pick;
         }
       const Float3 tp = n.foe==-1 ? hero : (n.foe>=0 ? npcs[size_t(n.foe)].pos : n.pos);
@@ -3488,7 +3504,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
                 {
                   const Float3 mt = m.foe==-1 ? hero : (m.foe>=0 && size_t(m.foe)<npcs.size() ? npcs[size_t(m.foe)].pos : m.pos);
                   const float ox = mt.x-m.pos.x, oz = mt.z-m.pos.z;
-                  if((m.foe==-2 || ox*ox+oz*oz>260.f*260.f) && (m.hostile ? n.ally : n.hostile) && mi!=self) {
+                  // (a friend of the hero also when two others beat its own already)
+                  const bool crowded = !m.hostile && m.foe>=0 && size_t(m.foe)<npcs.size() && attackers[size_t(m.foe)]>=3;
+                  if((m.foe==-2 || ox*ox+oz*oz>260.f*260.f || crowded) && (m.hostile ? n.ally : n.hostile) && mi!=self) {
                     m.foe = self;
                     if(m.fight==0 || m.fight==7) { m.fight = 1; m.cool = 0; }
                     }
