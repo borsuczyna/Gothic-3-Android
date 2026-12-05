@@ -15,6 +15,7 @@
 
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
+- Fix 175: Kamera na początku nowej gry (i po wczytaniu) nie wpada pod ziemię: przed pierwszą klatką gry kolizja wokół bohatera jest gotowa, bohater stoi na ziemi, a kamera od razu za nim – wcześniej przez pierwsze chwile była w punkcie startu, często pod powierzchnią.
 - Fix 173: Powalenie bohatera zatrzymywało całą bitwę: wszyscy walczący (także towarzysze i orkowie bijący się z innymi) stawali na 9 s; teraz od bohatera odchodzą tylko ci, którzy walczyli z nim, reszta walczy dalej.
 - Fix 174: Orkowie nie wchodzą w bohatera (krok postaci nie zbliża jej do niego bliżej niż na zasięg ciała) – wcześniej wchodzili, a rozpychanie ciał trzęsło nimi; Hamlar broni Ardei niezależnie od sektora, w którym jest zapisany (był w sektorze fabuły, nie Ardei). W logu przy końcu napadu: `raid over: …` ze stanem każdego orka (do wyjaśnienia „Ardea wolna” przy żywych orkach).
 - Fix 172: Bohater nie przenika przez postacie: krok nie może go zbliżyć do ciała, w którego zasięgu się znajdzie (z ciała może wyjść), a przy ciele sunie bokiem – wcześniej po zablokowaniu przez postać poślizg liczył tylko ściany (bez kierunku od ciała) i puszczał go dalej, a kiedy już w kimś stał, blokada w ogóle nie działała. W logu: `walk: <imię> in the way, sliding round / stopped`, `bodies: <imię> pushed off the hero, … cm apart of …`.

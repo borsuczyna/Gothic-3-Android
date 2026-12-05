@@ -566,6 +566,21 @@ void Viewer::render() {
           ambience->musicSoon();
           }
         camPos = loadAt;
+        if(walk) {
+          // the hero stands on the ground before the first frame of the game (else the camera showed the ground from
+          // below until the collision was there and he was set down)
+          world->prepareCollision(heroPos);
+          float y = 0;
+          if(!placed && world->collisionReady() &&
+             (world->groundHeight(heroPos.x,heroPos.z,heroPos.y+200.f,y) ||
+              world->groundHeight(heroPos.x,heroPos.z,heroPos.y+100000.f,y))) {
+            heroPos.y = y;
+            placed    = true;
+            onGround  = true;
+            }
+          const Float3 f = forward();
+          camPos = heroPos + Float3{0,kEyeHeight,0} - f*kCamDistance;
+          }
         }
       }
     else if(world!=nullptr)
