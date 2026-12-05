@@ -2063,6 +2063,7 @@ void World::loadNpcs() {
     }
   size_t fromSys = 0, hidden = 0, creatures = 0, noBody = 0;
   std::map<std::string,int> offSectors, gothaBodies;
+  size_t undeadN = 0;
   std::map<std::string,int> noBodyWords;
   std::string noBodyNames;
   std::map<std::string,int> kinds;
@@ -2154,6 +2155,18 @@ void World::loadNpcs() {
         // original does it in its code (Script_Game.dll), here they are allies until the raiders are dead
         n.defender = ln=="hamlar";      // the smith of Ardea fights the raid too, whatever his template or sector
         if(!n.ally && (sector.find("ardea")!=std::string::npos || n.defender)) { n.militia = true; n.ally = true; }
+        // the undead on the human skeleton (zombies, skeletons, mummies, undead priests of Gotha and the tombs):
+        // enemies of everyone (Script_Game.dll IsUndead; their templates have no party of the hero)
+        // (not the dead put there: Gotha_Patrol_Down in a mummy's body, the hanged Gotha_Hang - by the name, a guess)
+        const std::string lb = g3::lowerName(e.body);
+        const bool corpse = ln.find("_down")!=std::string::npos || ln.find("hang")!=std::string::npos;
+        if(!corpse && (lb.find("_body_slavezombie")!=std::string::npos || lb.find("_body_skeleton")!=std::string::npos ||
+           lb.find("_body_mummy")!=std::string::npos || lb.find("_body_undeadpriest")!=std::string::npos)) {
+          n.ally = n.militia = false;
+          n.hostile = true;
+          n.undead = true;
+          ++undeadN;
+          }
         }
       // enemies: the creatures, but of the orcs only the raiders of Ardea at the beginning (the others are at peace)
       if(!e.kind.empty()) {
@@ -2329,6 +2342,8 @@ void World::loadNpcs() {
           std::to_string(hidden) + " in sectors switched off, " + std::to_string(creatures) + " creatures:" +
           [&]{ std::string k; for(auto& [n,c]:kinds) k += " " + n + " " + std::to_string(c); return k; }() + "), motions " +
           std::to_string(npcMotions.size()));
+  if(onLog)
+    onLog("undead on the human skeleton (enemies): " + std::to_string(undeadN));
   if(onLog && !offSectors.empty()) {
     std::string l;
     for(auto& [k,c]:offSectors) l += " " + k + " " + std::to_string(c);

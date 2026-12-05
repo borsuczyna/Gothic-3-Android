@@ -683,6 +683,7 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
       // are looked for in raw bytes, and the items of the world (chests, cups) gave false bodies otherwise
       NpcEntry c;
       c.name = e.name;
+      std::string heroBody, heroHead;
       bool isNpc = false;
       size_t visAt = 0;
       for(size_t q=s0; q+2<=own; ++q) {
@@ -704,11 +705,24 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
             c.body = t;
             c.kind = k;
             }
+          else if(k=="Hero" && heroBody.empty())
+            heroBody = t;
           }
         else if(t.find("_Head_")!=std::string::npos && !begins(t,"G3_Head_")) {
           if(t.find("Animated")!=std::string::npos) { if(c.headAnim.empty()) c.headAnim = t; }
           else if(c.head.empty()) c.head = t;
           }
+        else if(begins(t,"G3_Head_") && heroHead.empty() && t.find("Animated")==std::string::npos)
+          heroHead = t;
+        }
+      // the undead of Gotha (Gotha_SlaveZombie_01, Gotha_Skeleton_01): a body on the human skeleton
+      // (G3_Hero_Body_SlaveZombie.fxa, G3_Hero_Body_Skeleton.fxa, mummies G3_Hero_Body_Mummy.fxa) after the
+      // animation block, without the slots of a person (no G3_Hero_Skeleton.fxa, often no head): a person of that body
+      if(c.body.empty() && !heroBody.empty()) {
+        c.body = heroBody;
+        c.kind.clear();
+        c.head = heroHead;
+        c.headAnim.clear();
         }
       if(c.body.empty())
         return false;

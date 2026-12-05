@@ -356,7 +356,10 @@ albo `G3_Hero_Body_SlaveZombie`. Szablony nieumarłych Gothy: `NPC/_Monster/Slav
 
 Gotha na początku gry (próbki sektorów): `G3_Myrtana_01_Gotha_NPC_01` (włączony) – 23 orków przy bramie
 (ok. x 34000–38700, z 39600–44200); `G3_Myrtana_01_Gotha_NPC_02` (wyłączony, flaga 0 w `.sec`) – 30 rebeliantów i
-uwolnionych niewolników (Gotha po odbiciu). W żadnym z nich nie ma nieumarłych; demon `Gotha_Demon_01` i zwłoki
+uwolnionych niewolników (Gotha po odbiciu). Nieumarli też są w `Gotha_NPC_01` (37: `Gotha_SlaveZombie_01/02`, `Gotha_Skeleton_01/02`; `encja.py`): ciało na
+szkielecie człowieka (`G3_Hero_Body_SlaveZombie.fxa`, `G3_Hero_Body_Skeleton.fxa`) za blokiem
+`eCVisualAnimation_PS`, bez gniazd osoby (`G3_Hero_Skeleton.fxa`) i bez głowy, ruchy `Hero_*` (np.
+`Hero_Sneak_1H_…`), broń z `TS_Weaponry_Zombie_Club` / `TS_Weaponry_Skeleton_Sword/Shield`. Demon `Gotha_Demon_01` i zwłoki
 (`Gotha_Patrol_Down` z ciałem `G3_Hero_Body_Mummy`, powieszony `Gotha_Hang`) są w SysDyn.
 
 Zestaw łupów (`gCTreasureSet_PS`): `TreasureDistribution` (`gETreasureDistribution`: Plunder, Unique, Trophy,

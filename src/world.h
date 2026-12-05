@@ -643,6 +643,7 @@ class World {
       bool                                  militia = false;    // a man of Ardea: fights the raiders until they fall
       bool                                  raider = false;     // one of the orcs of the raid on Ardea
       bool                                  defender = false;   // fights for his town whatever his alignment (Hamlar)
+      bool                                  undead = false;     // a zombie, skeleton, mummy on the human skeleton (an enemy)
       bool                                  provoked = false;   // an orc of a town at peace struck by the hero
       std::vector<Float3>                   path;               // the way it goes (findPath)
       Float3                                prevPos;            // where it was the frame before (its real speed)
