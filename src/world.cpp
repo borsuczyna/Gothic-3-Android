@@ -476,6 +476,7 @@ void World::loadHeroMotions() {
     if(data.empty())
       return -1;
     auto m = std::make_unique<g3::Motion>(g3::loadMotion(data));
+    m->move = g3::motionMoveOf(file);
     if(m->tracks.empty()) {
       heroLog += "hero motion " + file + ": unreadable\n";
       return -1;
@@ -569,9 +570,12 @@ void World::loadHeroMotions() {
   if(a.stumble[0]<0) a.stumble[0] = motion(base+"stumblel_hit_n_fwd_",true);
   a.stumble[1] = motion(sword+"stumbler_hit_n_fwd_",true);
   if(a.stumble[1]<0) a.stumble[1] = motion(base+"stumbler_hit_n_fwd_",true);
-  if(a.stumble[0]<0) a.stumble[0] = motion(sword+"quickstumble_hit_n_fwd_",true);
-  a.knock = motion(base+"lieknockdown_begin_n_fwd_",true);
-  if(a.knock<0) a.knock = motion(sword+"lieknockdown_begin_n_fwd_",true);
+  a.quick = motion(sword+"quickstumble_hit_n_fwd_",true);
+  if(a.stumble[0]<0) a.stumble[0] = a.quick;
+  // knocked down with the weapon in hand (Hero_Stand_None_1H_P0_LieKnockDown_Begin: 150 cm back in 1.2 s), else
+  // without one
+  a.knock = motion(sword+"lieknockdown_begin_n_fwd_",true);
+  if(a.knock<0) a.knock = motion(base+"lieknockdown_begin_n_fwd_",true);
   a.lie   = motion("hero_lieknockdown_none_none_p0_ambient_loop_n_fwd_",false);
   a.getUp = motion("hero_lieknockdown_none_none_p0_stand_begin_n_fwd_",true);
   a.die   = motion("hero_lieknockdown_none_none_p0_die_begin_n_fwd_",true);
@@ -755,8 +759,10 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
       };
     switch(a.react) {
       case 1: {
-        const int m = a.stumble[a.rng&1]>=0 ? a.stumble[a.rng&1] : a.stumble[0];
-        if(a.cur==a.stumble[0] || a.cur==a.stumble[1]) { if(done()) { a.react = 0; want = a.stand; } else want = a.cur; }
+        // reeling (OnHit: every blow that is not parried): the motion chosen with the blow; hit again, from its start
+        const int m = a.reactMotion>=0 ? a.reactMotion : (a.stumble[a.rng&1]>=0 ? a.stumble[a.rng&1] : a.stumble[0]);
+        if(a.reactAgain) { a.reactAgain = false; want = m; restart = true; }
+        else if(a.cur==m) { if(done()) { a.react = 0; want = a.stand; } else want = a.cur; }
         else play(m,0);
         break;
         }
@@ -1864,6 +1870,7 @@ void World::loadNpcs() {
     auto data = vfs.read(f);
     if(data.empty()) return;
     auto m = std::make_unique<g3::Motion>(g3::loadMotion(data));
+    m->move = g3::motionMoveOf(f);
     if(m->tracks.empty()) return;
     if(m->duration<=0) m->duration = 0.05f;
     npcMotions.push_back(std::move(m));
@@ -1913,6 +1920,8 @@ void World::loadNpcs() {
   personFight.hit2   = personFight.hit;
   personFight.stumble[0] = day("hero_stand_none_1h_p0_stumblel_hit_n_fwd_");
   personFight.stumble[1] = day("hero_stand_none_1h_p0_stumbler_hit_n_fwd_");
+  personFight.quick      = day("hero_stand_none_1h_p0_quickstumble_hit_n_fwd_");
+  personFight.paradeStumble = day("hero_parade_none_1h_p0_paradestumblel_hit_n_fwd_");
   // down from the stance with the weapon (Hero_Stand_None_1H_P0_LieKnockDown_Begin), lying with it, up again;
   // the unarmed ones of the game only where those are missing
   personFight.die    = day("hero_stand_none_1h_p0_lieknockdown_begin_n_fwd_");
@@ -2023,6 +2032,7 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
     auto data = vfs.read(f);
     if(data.empty()) return;
     auto m = std::make_unique<g3::Motion>(g3::loadMotion(data));
+    m->move = g3::motionMoveOf(f);
     if(m->tracks.empty()) return;
     if(m->duration<=0) m->duration = 0.05f;
     set.list.push_back(std::move(m));
@@ -2054,6 +2064,13 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
     set.stumble[0] = role({pre+"stumblel_hit_n_fwd_"});
     set.stumble[1] = role({pre+"stumbler_hit_n_fwd_"});
     set.stand2     = role({k+"_stand_none_2h_p0_move_stand_n_fwd_"});
+    set.stumble2[0] = role({k+"_stand_none_2h_p0_stumblel_hit_n_fwd_"});
+    set.stumble2[1] = role({k+"_stand_none_2h_p0_stumbler_hit_n_fwd_"});
+    set.quick      = role({pre+"quickstumble_hit_n_fwd_",k+"_stand_none_fist_p0_quickstumble_hit_n_fwd_",
+                           k+"_stand_none_1h_p0_quickstumble_hit_n_fwd_"});
+    set.quick2     = role({k+"_stand_none_2h_p0_quickstumble_hit_n_fwd_"});
+    set.paradeStumble = role({k+"_parade_none_2h_p0_paradestumblel_hit_n_fwd_",k+"_parade_none_1h_p0_paradestumblel_hit_n_fwd_",
+                              k+"_parade_none_fist_p0_paradestumblel_hit_n_fwd_"});
     set.run2       = role({k+"_stand_none_2h_p0_move_run_n_fwd_"});
     set.raise2     = role({k+"_stand_none_2h_p0_attack_raise_n_fwd_"});
     set.hit2       = role({k+"_stand_none_2h_p0_attack_hit_n_fwd_"});
@@ -2615,8 +2632,15 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
 
 void World::heroKnockDown() {
   if(heroAnim) heroAnim->react = 2;
-  // beaten down: he flies back along the blow as he falls (about 1.6 m), then lies
-  heroKnockV = {heroHitDir.x*380.f,0,heroHitDir.z*380.f}; heroKnockT = 0.42f;
+  // beaten down: carried back along the blow as far as the falling motion says (150 cm over 1.2 s), then lies
+  heroKnockT = 0;
+  if(heroAnim && heroAnim->knock>=0) {
+    const auto& mo = *heroAnim->motions[size_t(heroAnim->knock)];
+    if(mo.move>0 && mo.duration>0.05f) {
+      heroKnockV = {heroHitDir.x*mo.move/mo.duration,0,heroHitDir.z*mo.move/mo.duration};
+      heroKnockT = mo.duration;
+      }
+    }
   // the orcs of a town he provoked have beaten him: they leave it at that (no battle for the town)
   for(auto& n:npcs)
     if(n.provoked) {
@@ -3319,17 +3343,24 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       // reeling from a blow: not again and again (several beating one held it reeling the whole time, it never
       // struck back; under the blows of the hero it jumped at each one). After it reels it shrugs blows off for a
       // while - an orc longer than a man - and in its own blow it is not stopped at all.
+      // reeling from a blow (OnHit of the scripts): every blow not parried, whatever it did (FullStop) - a quick
+      // stumble for a weak one, else a stumble to the left or right; with the two-handed weapon its own motions.
+      // The body is carried back along the blow as far as the motion says (below, fight 4)
       auto stagger = [&]() {
-        if(n.staggerCool>0 || n.fight==3) {
-          if(!n.voice.empty() && rnd()<0.15f) shouts.push_back({n.voice,"aargh",n.pos});
-          return;
-          }
-        n.staggerCool = n.e.kind=="orc" ? 2.2f : (n.e.kind.empty() ? 1.2f : 1.6f);
         n.fight = 4; n.fightT = 0;
         if(!n.voice.empty() && rnd()<0.6f) shouts.push_back({n.voice,"aargh",n.pos});
+        const bool two = n.weapon!=nullptr && fs->hit2>=0;
+        const int side = rnd()<0.5f ? 0 : 1;
+        int m = -1;
+        if(n.hitStrength<2) m = two && fs->quick2>=0 ? fs->quick2 : fs->quick;
+        if(m<0) m = two && fs->stumble2[side]>=0 ? fs->stumble2[side] : fs->stumble[side];
+        if(m<0) m = fs->stumble[0];
         c.cur = -1;
-        setMotion(fs->stumble[rnd()<0.5f ? 0 : 1]);
+        setMotion(m);
         if(c.cur<0) c.cur = 0;
+        if(onLog && debugFight && m>=0)
+          onLog("reels: " + n.e.name + " (strength " + std::to_string(n.hitStrength) + ", " +
+                std::to_string(int(motions[size_t(m)]->move)) + " cm in " + std::to_string(int(motions[size_t(m)]->duration*100.f)) + "/100 s)");
         };
       // hit by someone else (an ally, an enemy): staggering or falling, asked for in their turn
       if(n.hitReq==1 && !n.down()) { n.hitReq = 0; stagger(); }
@@ -3405,7 +3436,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             ++n.parries; n.parryT = 0;
             n.fightT = 0;
             heroAnim->hitStop = 0.09f;
-            n.knockX = fwdHero.x*90.f; n.knockZ = fwdHero.z*90.f; n.knockT = 0.14f;    // weapon on weapon: back a little
+            // weapon on weapon: pushed back holding the parade (ZS_ParadeStumble, 90 cm), then free again
+            n.hitDirX = fwdHero.x; n.hitDirZ = fwdHero.z;
+            if(fs->paradeStumble>=0) { n.fight = 4; n.fightT = 0; n.blocking = -1; c.cur = -1; setMotion(fs->paradeStumble); }
             sfx.push_back({"sfx_col_fight_wh_me_me_",n.pos});
             if(onLog) onLog("parade: " + n.e.name + " (" + std::to_string(n.parries) + " in a row)");
             }
@@ -3415,10 +3448,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // less than a man (about 20 or 30 cm); out of the one striking too, so the blade does not pass in it
           {
             heroAnim->hitStop = 0.14f;     // the blade halts in the body (met there: bladeMeets)
-            // thrown back along the blow as in the game (a stumble carries 1 m: GetCombatMoveLength), an orc a
-            // little less than a man, the first part fastest
-            const float k = n.e.kind=="orc" ? 260.f : 320.f;
-            n.knockX = fwdHero.x*k; n.knockZ = fwdHero.z*k; n.knockT = 0.32f;
+            // which way and how hard (OnHit): the hero's blows are attacks (force 2), his level with the one-handed
+            // weapon 0 (no Perk_1H_2/3 yet), the orc's by its level
+            n.hitDirX = fwdHero.x; n.hitDirZ = fwdHero.z;
+            n.hitStrength = g3::rules::hitStrength(2,0,g3::rules::fightLevelOfNpc(
+                              g3::rules::npcCurrentLevel(std::max(1,n.level),std::max(n.level,n.levelMax),heroLevel)));
           }
           n.hp -= float(g3::rules::afterProtection(int(heroBlow+0.5f),g3::rules::npcProtection(n.levelMax),altBalance));
           sfx.push_back({"sfx_col_fight_wh_me_fl_",n.pos});
@@ -3455,6 +3489,18 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       n.fightT += dt;
       n.parryT += dt; n.sinceStrike += dt;
       n.avoidT = std::max(0.f,n.avoidT-dt);
+      // reeling or falling: carried back along the blow as far as the motion says, evenly over it (walls stop it)
+      if((n.fight==4 || n.fight==5) && c.cur>=0 && size_t(c.cur)<motions.size() && (n.hitDirX!=0 || n.hitDirZ!=0)) {
+        const auto& mo = *motions[size_t(c.cur)];
+        if(mo.move>0 && mo.duration>0.05f && c.t<mo.duration) {
+          const float v = mo.move/mo.duration*std::min(dt,mo.duration-c.t+dt);
+          if(shove(n,n.hitDirX*v,n.hitDirZ*v)) {
+            float gy = 0;
+            if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && std::fabs(gy-n.pos.y)<120.f) n.pos.y = gy;
+            placeNpc(n);
+            }
+          }
+        }
       // pushed by a blow: along it while the push lasts, slowing; walls and steps stop it (shove)
       if(n.knockT>0 && !n.down()) {
         const float f = std::min(dt,n.knockT);
@@ -3718,11 +3764,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
               if(combatEnabled && td<230.f && !parried) {
                 heroDamage += dmg;
                 lastHitByBeast = n.e.kind!="orc" && n.e.kind!="goblin";
-                // the blow throws him back (a stumble: about a metre, the first part fastest)
-                if(td>1.f) {
-                  heroHitDir = {-tx/td,0,-tz/td};
-                  heroKnockV = {heroHitDir.x*300.f,0,heroHitDir.z*300.f}; heroKnockT = 0.28f;
-                  }
+                // which way and how hard (OnHit): the viewer makes him reel with it (heroStagger)
+                if(td>1.f) heroHitDir = {-tx/td,0,-tz/td};
+                heroHitStrength = g3::rules::hitStrength(g3::rules::hitForce(n.lastMove==3 ? 3 : 1),
+                                                         g3::rules::fightLevelOfNpc(g3::rules::npcCurrentLevel(std::max(1,n.level),std::max(n.level,n.levelMax),heroLevel)),0);
                 }
               }
             else if(n.foe>=0 && td<230.f && alive(n.foe)) {
@@ -3755,9 +3800,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
               else {
               m.hp -= float(g3::rules::afterProtection(int(dmg+0.5f),g3::rules::npcProtection(std::max(m.level,m.levelMax)),altBalance));
               sfx.push_back({n.weapon && n.e.kind=="orc" ? "sfx_col_fight_hit_axe_" : (n.weapon ? "sfx_col_fight_wh_me_fl_" : "sfx_col_fight_hit_staff_"),m.pos});
-              if(td>1.f) { const float k = m.e.kind=="orc" ? 130.f : 180.f; m.knockX = -tx/td*k; m.knockZ = -tz/td*k; m.knockT = 0.15f; }
+
               if(m.hp<=0) {
                 m.hitReq = 2;
+                if(td>1.f) { m.hitDirX = -tx/td; m.hitDirZ = -tz/td; }
                 if(m.battle>=0) startBattle(m.battle);   // an orc of a town killed (by a friend too): the town rises
                 if(m.hostile && !m.voice.empty()) shouts.push_back({m.voice,"dead",m.pos});
                 sfx.push_back({"sfx_ani_clothes_",m.pos});
@@ -3767,8 +3813,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
                 if(onLog) onLog(n.e.name + " beat " + m.e.name);
                 }
               else {
-                if(rnd()<(m.e.kind=="orc" ? 0.3f : 0.5f))
-                  m.hitReq = 1;
+                // every blow makes it reel (OnHit), as hard as the levels of the two say
+                m.hitReq = 1;
+                m.hitStrength = g3::rules::hitStrength(2,g3::rules::fightLevelOfNpc(std::max(n.level,1)),g3::rules::fightLevelOfNpc(std::max(m.level,1)));
+                if(td>1.f) { m.hitDirX = -tx/td; m.hitDirZ = -tz/td; }
                 // struck by one while its own is out of reach: at once against the one striking it (it does not
                 // stand being beaten)
                 const int mi = int(&m-npcs.data());

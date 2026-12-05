@@ -185,10 +185,25 @@ class World {
       }
     // a blow taken staggers him only now and then and not in the middle of his own blow (several enemies would
     // keep him staggering: he could never strike back)
+    // hit (OnHit of the scripts): every blow not parried makes him reel - a quick stumble for a weak one, else a
+    // stumble - and carries him back as far as the motion says (the hero with a one-handed weapon: 1 m in 0.4 s)
     void           heroStagger() {
-      if(heroAnim && heroAnim->react==0 && heroAnim->attack==0 && !heroAnim->parrying && staggerCool<=0) {
-        heroAnim->react = 1; staggerCool = 2.5f;
+      if(!heroAnim || heroAnim->react>=2) return;
+      auto& a = *heroAnim;
+      const int s = a.stumble[a.rng&1]>=0 ? a.stumble[a.rng&1] : a.stumble[0];
+      const int m = heroHitStrength<2 && a.quick>=0 ? a.quick : s;
+      if(m<0) return;
+      a.reactAgain = a.react==1;
+      a.react = 1; a.reactMotion = m;
+      a.attack = 0; a.parrying = false;
+      const auto& mo = *a.motions[size_t(m)];
+      if(mo.move>0 && mo.duration>0.05f) {
+        heroKnockV = {heroHitDir.x*mo.move/mo.duration,0,heroHitDir.z*mo.move/mo.duration};
+        heroKnockT = mo.duration;
         }
+      if(onLog && debugFight)
+        onLog("hero reels (strength " + std::to_string(heroHitStrength) + ", " + std::to_string(int(mo.move)) + " cm in " +
+              std::to_string(int(mo.duration*100.f)) + "/100 s)");
       }
     // the enemy to show the life of (top of the screen): the nearest one fighting the hero
     // (the one he last struck or aims at comes first: as the focus of the game)
@@ -429,6 +444,9 @@ class World {
       // hit and beaten: 1 staggering, 2 falling, 3 lying, 4 getting up, 5 dying, 6 dead
       int                                   react = 0;
       int                                   stumble[2] = {-1,-1}, knock = -1, lie = -1, getUp = -1, die = -1;
+      int                                   quick = -1;          // a quick stumble (a weak blow)
+      bool                                  reactAgain = false;  // hit again while reeling: the reeling starts over
+      int                                   reactMotion = -1;    // the reeling chosen (stumble or quick)
       int                                   cur = -1, prev = -1;
       float                                 t = 0, tPrev = 0, fade = 1;
       float                                 idleWait = 8;
@@ -492,6 +510,8 @@ class World {
       int                                   lastMove = 0;       // the move it chose last (gEAction): not the same attack twice
       float                                 sinceStrike = 9;    // since its own blow landed (CanHit: still recovering)
       float                                 staggerCool = 0;    // reeled lately: blows do not stagger it now
+      float                                 hitDirX = 0, hitDirZ = 0;   // the way the last blow carries the body
+      int                                   hitStrength = 2;    // of the last blow (OnHit): under 2 a quick stumble
       int                                   blockSwing = -1;    // the blow of the hero it decided about
       int                                   blocking = -1;      // the blow of the hero its weapon is up against
       float                                 fightT = 0, cool = 0;
@@ -648,6 +668,9 @@ class World {
       int getUp = -1;                                       // getting up after a knock-down (people)
       int parade = -1, parade2 = -1;                        // the weapon raised against a blow (1h, 2h)
       int strafe[2] = {-1,-1};                              // stepping aside round the one fought (left, right)
+      int quick = -1, quick2 = -1;                          // a quick stumble (a weak blow), with the 2h weapon
+      int stumble2[2] = {-1,-1};                            // reeling with the 2h weapon (orcs: 2 m back)
+      int paradeStumble = -1;                               // pushed back holding the parade (90 cm)
       };
     std::map<std::string,MotionSet>   kindMotions;
     MotionSet                         personFight;        // indices into npcMotions
@@ -655,6 +678,7 @@ class World {
     float                             heroDamage = 0;     // taken since the viewer last asked
     Float3                            heroKnockV, heroHitDir{0,0,1};   // thrown back: speed; the way the last blow went
     float                             heroKnockT = 0;
+    int                               heroHitStrength = 2;               // of the last blow taken (OnHit)
     std::vector<Shout>                shouts;
     float                             staggerCool = 0;
     std::vector<Sfx>                  sfx;

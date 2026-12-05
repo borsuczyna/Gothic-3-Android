@@ -1,4 +1,6 @@
 #pragma once
+#include <cstdlib>
+#include <cctype>
 
 #include <cstdint>
 #include <string>
@@ -32,7 +34,18 @@ struct Motion {
     };
   std::vector<Track> tracks;
   float              duration = 0;
+  float              move = 0;     // how far the motion carries the body (cm), from the end of its file name
   };
+// The motions of the game do not move their root: how far the body goes during one is the number at the end of its
+// file name (..._P<n>_<cm>[_L|_R|_U].xmot): a blow 118, an orc reeling from a blow in front 200 (0.8 s), the hero 100
+// (0.4 s), falling down 150 (1.2 s), a parade stumble 90. The engine carries the body that far over the motion.
+inline float motionMoveOf(const std::string& file) {
+  size_t e = file.rfind(".xmot");
+  if(e==std::string::npos) e = file.size();
+  size_t p = file.rfind("_p",e);
+  if(p==std::string::npos || p+3>=e || !std::isdigit(static_cast<unsigned char>(file[p+2])) || file[p+3]!='_') return 0;
+  return float(std::atof(file.c_str()+p+4));
+  }
 Motion loadMotion(const std::vector<uint8_t>& data);
 // The movement of the mouth of a line (<Language>_LipSyncData/INFO_..._<Language>.xlip): GENOMFLE, u16 1, u32 count,
 // count x (f32 time in seconds, u32 pose); the pose is a frame of <head>_LipSync.xmot (25 a second)

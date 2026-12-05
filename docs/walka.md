@@ -157,6 +157,49 @@ Struktura walki 0x10118AF0 jest liczona od nowa przy każdym wyborze.
   - tuż po własnym ciosie: parada 38%;
   - poza zasięgiem własnego ciosu: parada 65%.
 
+## Trafienie (`OnHit`, 0x1002b580) i ruch w animacjach
+
+**Ruch zapisany w nazwie animacji.** Animacje gry nie przesuwają korzenia szkieletu (miednica rusza się o kilkanaście centymetrów). To, jak daleko silnik niesie ciało w trakcie animacji, zapisane jest w liczbie na końcu nazwy pliku (`…_P<n>_<cm>[_L|_R|_U].xmot`):
+
+| Animacja | Ruch | Czas |
+|---|---|---|
+| `Hero_Stand_None_1H_P0_Attack_Hit_N_Fwd/Left/Right` | 118 / 140 / 127 cm | 0,32 s |
+| `Orc_Stand_None_2H_P0_Attack_Hit_N_Fwd/Left/Right` | 140 / 150 / 100 cm | 0,48 s |
+| `Hero_Stand_None_1H_P0_StumbleL/R_Hit_N_Fwd` (cios z przodu) / `_N_Back` (z tyłu) | 100 / 90 cm | 0,4 s |
+| `Hero_Stand_None_1H_P0_QuickStumble_Hit_N_Fwd` | 90 cm | 0,4 s (potem `Recover` 0,56 s) |
+| `Orc_Stand_None_2H_P0_StumbleL/R_Hit_N_Fwd` / `_N_Back` | 200 / 90 cm | 0,8 / 0,4 s (potem `Recover` 0,16 s) |
+| `Orc_Stand_None_2H_P0_QuickStumble_Hit_N_Fwd` | 200 cm | |
+| `…_Parade_None_1H/2H_P0_ParadeStumbleL/R_Hit_N_Fwd` | 90 cm | |
+| `Hero_Stand_None_1H_P0..P3_LieKnockDown_Begin_N_Fwd` | 150 cm | 1,2 s |
+| `Orc_Stand_None_2H_P0_LieKnockOut_Begin_N_Fwd` | 200 cm | |
+
+W silniku: `g3::motionMoveOf` (liczba z nazwy) i `Motion::move`. Przy zachwianiu i upadku ciało jest niesione równo przez cały czas animacji wzdłuż ciosu.
+
+**Reakcja na cios.** Każdy cios, który nie został sparowany, przerywa to, co trafiona postać robiła (`FullStop`). Postać dostaje zadanie zależne od siły ciosu:
+
+- **Siła ciosu.** `siła = moc ruchu + poziom walki bijącego − poziom walki trafionego (−1 z tarczą)`, najmniej 1 (0x1002b3a0 − 0x1002b470).
+- **Moc ruchu** (0x1002b3a0):
+  - Attack, SimpleWhirl, Whirl, Pierce: 2;
+  - PowerAttack i SprintAttack: 2–4, zależnie od fazy;
+  - Hack: 4;
+  - szybkie ciosy, obroty i reszta: 0.
+- **Poziom walki** (0x1002afc0):
+  - postać: poziom ≥45 → 3, ≥30 → 2, ≥15 → 1, inaczej 0;
+  - bohater: talent broni w ręku (jednoręczna: `Perk_1H_3` → 2, `Perk_1H_2` → 1, brak → 0; podobnie topór, kostur, `Perk_1H1H_*`).
+- **Wybór reakcji** (0x1002d0c5):
+  - siła <2: `ZS_QuickStumble`;
+  - 2–3: `ZS_Stumble`;
+  - ≥4 w walce wręcz: `ZS_SitKnockDown`.
+- **Brak życia:**
+  - siła <3: `ZS_LieKnockDown`;
+  - siła ≥3: `ZS_Unconscious`;
+  - pchnięcie (Pierce) przy braku życia: `ZS_PiercedDead`/`ZS_PiercedKO`.
+- **Cios sparowany:** obrońca dostaje `ZS_ParadeStumble` (siła 1–2) albo `ZS_HeavyParadeStumble` (≥3).
+- **Efekt zderzenia przy paradzie:**
+  - `eff_col_wh_01_me_me` (metal o metal);
+  - `eff_col_weaponhitslevel_metal_wood_01`.
+- **Trafienie kością `_Head`:** obrażenia ×2.
+
 ## Do odczytania
 
 1. Reszta gałęzi wręcz `SelectCombatMove` (0x1004ffb0, zestaw ataku 0x10006e60, tablice dla celu w paradzie),

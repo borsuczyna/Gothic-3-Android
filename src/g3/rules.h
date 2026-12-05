@@ -147,4 +147,25 @@ template<class Rnd> int duelMove(const DuelChoice& c, Rnd&& rnd) {   // rnd(n): 
   for(auto& e : top) { const int w = e.score==best ? 3 : (e.score!=last ? 2 : 1); for(int k=0;k<w;++k) lot.push_back(e.move); }
   return lot[size_t(rnd(int(lot.size())))];
   }
+
+// ---- what a blow does to the one it lands on (Script_Game.dll OnHit, 0x1002b580; docs/walka.md "Trafienie").
+// The force of the blow by the move of the one striking (0x1002b3a0): Attack, SimpleWhirl, Whirl, Pierce 2; a power
+// attack and a sprint attack 2 to 4 (by the phase of the move); Hack 4; quick attacks, turns, others 0.
+inline int hitForce(int action, int phase = 0) {
+  switch(action) {
+    case 1: case 6: case 10: case 11: return 2;
+    case 2: case 9:                   return phase<2 ? 2 : 3;
+    case 14:                          return 4;
+    default:                          return 0;
+    }
+  }
+// The fighting level of a character (0x1002afc0): its level 45 and more 3, 30 2, 15 1, else 0; the hero by his
+// talent with the weapon in hand (one-handed: Perk_1H_3 2, Perk_1H_2 1, none 0)
+inline int fightLevelOfNpc(int level) { return level>=45 ? 3 : level>=30 ? 2 : level>=15 ? 1 : 0; }
+// The strength: force + level of the one striking - level of the one struck (+1 with a shield), at least 1.
+// Under 2 a quick stumble (ZS_QuickStumble), 2 and 3 a stumble (ZS_Stumble), 4 and more in close combat it is sat
+// down (ZS_SitKnockDown). With no life left: under 3 knocked down (ZS_LieKnockDown), else unconscious.
+inline int hitStrength(int force, int levelStriking, int levelStruck, bool shield = false) {
+  return std::max(1,force+levelStriking-levelStruck-(shield ? 1 : 0));
+  }
 }
