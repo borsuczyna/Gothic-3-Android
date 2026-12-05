@@ -35,8 +35,19 @@ void Dialogs::load(std::vector<g3::Info> all) {
 bool Dialogs::hasFinisher(const std::string& q) const {
   if(finished.empty())
     for(auto& in:infos)
-      if((in.cond==8 || in.cond==9) && !in.quest.empty()) const_cast<std::set<std::string>&>(finished).insert(lower(in.quest));
+      if(in.cond==8 && !in.quest.empty()) const_cast<std::set<std::string>&>(finished).insert(lower(in.quest));
   return finished.count(lower(q))>0;
+  }
+
+bool Dialogs::prerequisitesDone(const std::string& q, const State& st) const {
+  const QuestDef* d = quest(q);
+  if(d==nullptr)
+    return true;
+  for(auto& f:d->finished) {
+    const int s = st.quest(f);
+    if(s==NotStarted || s==Running) return false;      // (Lost: arena fights, not kept here)
+    }
+  return true;
   }
 
 bool Dialogs::has(const std::string& owner) const {
@@ -85,49 +96,71 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
     if(!st.known.count(k)) return false;
   for(auto& k:in.knowsNot)
     if(st.known.count(k)) return false;
+  // CondItems (gCInfo_PS::AreConditionsFulfilled): the player has at least the amount; an amount of 0 means he must
+  // not have it at all
   bool itemsOk = true;
   for(size_t i=0; i<in.items.size(); ++i) {
     const int want = i<in.itemAmounts.size() ? int(in.itemAmounts[i]) : 1;
-    if(items && items(in.items[i])<std::max(1,want)) itemsOk = false;
+    if(!items) continue;
+    if(want==0 ? items(in.items[i])>0 : items(in.items[i])<want) itemsOk = false;
     }
   if(in.gold>0 && items && items("It_Gold")<in.gold)
     return false;
   const int q = in.quest.empty() ? -1 : st.quest(in.quest);
+  // gEInfoCondType (the values of Game.dll's enum, the checks of gCInfo_PS::AreConditionsFulfilled 0x101c3370):
+  // 2 Hello, 3 General, 5 Open, 6 Activator, 7 Running, 8 Delivery, 9 PartDelivery, 10 Success, 11 DoCancel,
+  // 12 Failed, 13 Cancelled, 16 Teach, 17 Trade, 19 Ready, 20 Lost, 21 Reactivator, 22 Won, 50 NothingToSay, 51 End
   switch(in.cond) {
-    case 3:                     // no condition of a quest
-    case 2:                     // the person greets (first meeting)
+    case 3:                     // General: no condition of a quest
+    case 2:                     // Hello: the person greets (first meeting)
       return itemsOk;
-    case 5: case 19:            // before the quest
-      return itemsOk && (q<0 || q==NotStarted);
-    case 6:                     // begins the quest
-      return itemsOk && (q<0 || q==NotStarted);
-    case 7: case 11:            // while the quest runs
+    case 5: case 6:             // Open, Activator: the quest open and its FinishedQuests over
+      return itemsOk && (q<0 || (q==NotStarted && prerequisitesDone(in.quest,st)));
+    case 19:                    // Ready: the quest open or running (not over yet)
+      return itemsOk && (q<0 || q==NotStarted || q==Running);
+    case 7: case 11:            // Running, DoCancel: while the quest runs
       return itemsOk && (q<0 || q==Running);
-    case 8: case 9: {           // finishes the quest: when its goal can be checked
+    case 12:                    // Failed
+      return itemsOk && q==Closed;
+    case 8: case 9: {           // Delivery, PartDelivery: the quest running, by its gEQuestType
       if(q>=0 && q!=Running)
         return false;
-      if(!in.items.empty())
-        return itemsOk;
       const QuestDef* d = quest(in.quest);
       if(d==nullptr)
-        return false;
-      if(d->type==1) {          // a report: told to the one it is for
-        for(auto& e:d->delivery)
-          if(lower(e)==lower(in.owner)) return true;
-        return false;
+        return in.cond==8 && !in.items.empty() && itemsOk;
+      if(d->type==0) {          // HasItems: told to its DestinationEntity; Delivery when the player has all the
+                                // DeliveryEntities, PartDelivery when he has some of them but not all
+        if(!d->destination.empty() && lower(d->destination)!=lower(in.owner))
+          return false;
+        if(!items)
+          return false;
+        int have = 0, full = 0;
+        for(size_t i=0; i<d->delivery.size(); ++i) {
+          const int n = items(d->delivery[i]), want = i<d->amounts.size() ? std::max(1,d->amounts[i]) : 1;
+          if(n>0)     ++have;
+          if(n>=want) ++full;
+          }
+        if(d->delivery.empty())
+          return false;
+        const bool all = full==int(d->delivery.size());
+        return itemsOk && (in.cond==8 ? all : (have>0 && !all));
         }
-      if(d->type==0 && items) { // bring items: the player has them all
-        for(size_t i=0; i<d->delivery.size(); ++i)
-          if(items(d->delivery[i])<(i<d->amounts.size() ? std::max(1,d->amounts[i]) : 1)) return false;
-        return !d->delivery.empty();
-        }
-      if(d->type==7)            // lead (him) somewhere: when they are there
-        return st.known.count("G3A_Arrived_"+in.quest)>0;
-      // kill, defeat, drive away, bring a person, reach a place, free a town: the goal is watched in the game
-      // (Viewer::questGoals) and known as G3A_Goal_<quest> when it is reached
-      return st.known.count("G3A_Goal_"+lower(in.quest))>0;
+      if(in.cond==9)            // PartDelivery exists only for HasItems
+        return false;
+      if(d->type==1)            // Report: only the quest running (the info belongs to the one it is for)
+        return itemsOk;
+      if(d->type==7)            // FollowNpc: the DeliveryEntities at the DestinationEntity
+        return itemsOk && st.known.count("G3A_Arrived_"+in.quest)>0;
+      // Kill, Defeat, DriveAway, BringNpc, EnterArea, FreeEnclave, ...: the goal is watched in the game
+      // (Viewer::questGoals) and known as G3A_Goal_<quest> when it is reached. (Game.dll checks Defeat by the
+      // defeat flag of the DestinationEntity, BringNpc by the distance of the DeliveryEntities to it; for Kill,
+      // DriveAway and the types from 8 on it asks only for the running quest - the goal check stands in for the
+      // quest manager that we do not have)
+      return itemsOk && st.known.count("G3A_Goal_"+lower(in.quest))>0;
       }
-    case 10:                    // after the quest succeeded
+    case 13: case 20: case 22:  // Cancelled, Lost, Won: statuses not kept yet
+      return false;
+    case 10:                    // Success: after the quest succeeded
       return itemsOk && q==Success;
     default:
       return false;             // conditions not known yet (teaching, arena, trading, ...)
@@ -167,7 +200,7 @@ int Dialogs::told(const g3::Info& in, State& st) {
     st.quests[in.quest] = Running;
     return Running;
     }
-  if((in.cond==8 || in.cond==9) && st.quest(in.quest)==Running) {
+  if(in.cond==8 && st.quest(in.quest)==Running) {   // (PartDelivery: a part handed over, the quest goes on)
     st.quests[in.quest] = Success;
     return Success;
     }
@@ -205,6 +238,7 @@ void Dialogs::loadQuest(const std::string& ini) {
     else if(k=="DestinationEntity") d.destination = v;
     else if(k=="DeliveryEntities")  d.delivery = list(v);
     else if(k=="DeliveryAmounts")   for(auto& x:list(v)) d.amounts.push_back(std::atoi(x.c_str()));
+    else if(k=="FinishedQuests")    d.finished = list(v);
     }
   if(!d.name.empty())
     quests[lower(d.name)] = std::move(d);

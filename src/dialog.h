@@ -38,6 +38,7 @@ class Dialogs {
       int                      xp = 0;
       std::vector<std::string> delivery;     // DeliveryEntities (items, persons, the place)
       std::vector<int>         amounts;      // DeliveryAmounts
+      std::vector<std::string> finished;     // FinishedQuests: begun only when these are over (not open, running, lost)
       };
     void            loadQuest(const std::string& ini);
     size_t          questCount() const { return quests.size(); }
@@ -48,6 +49,8 @@ class Dialogs {
     void   setTowns(std::set<std::string> t) { towns = std::move(t); }
     // the quest has an info that finishes it (condition 8 or 9); without one it ends when its goal is reached
     bool   hasFinisher(const std::string& quest) const;
+    // FinishedQuests of a quest all over (gCQuest_PS::AreFinishedQuestsFinished: none of them Open, Running or Lost)
+    bool   prerequisitesDone(const std::string& quest, const State& st) const;
     size_t size() const { return infos.size(); }
     bool   has(const std::string& owner) const;
 
