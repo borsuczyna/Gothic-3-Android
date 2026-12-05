@@ -112,6 +112,10 @@ class Viewer final : public Tempest::Window {
     std::array<std::string,10> quick;
     std::string              weapon;               // template of the weapon he wears (empty: none)
     std::string              armour;               // template of the armour he wears (empty: none)
+    std::array<std::string,3> jewels;              // worn: the amulet, two rings (their ModAttrib while worn)
+    static bool              isJewel(const g3::ItemTemplate& t);
+    void                     wearJewel(const std::string& name);
+    void                     jewelMods(const g3::ItemTemplate& t, int sign);
     void                     equipArmour(const std::string& name);
     int                      heroProtection(int type) const;   // percent (g3::rules), 0 blade, 1 impact, 2 missile
     void                     equipWeapon(const std::string& name);

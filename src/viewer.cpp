@@ -1360,6 +1360,10 @@ void Viewer::menuAction(int a) {
         equipWeapon(weapon==n ? std::string() : n);
         }
       }
+    else if(a==1314) {
+      if(invSel>=0 && size_t(invSel)<inventory.size())
+        wearJewel(inventory[size_t(invSel)].tmpl.name);
+      }
     else if(a==1313) {
       // eat, drink: one less; the entry gone when the last one
       if(invSel>=0 && size_t(invSel)<inventory.size() && useItem(size_t(invSel)) && size_t(invSel)>=inventory.size())
@@ -1981,7 +1985,7 @@ void Viewer::paintInventory(Painter& p) {
       };
     if(e.count>1)
       stat("Ilość",std::to_string(e.count),light);
-    if(weapon==e.tmpl.name)
+    if(weapon==e.tmpl.name || armour==e.tmpl.name || std::find(jewels.begin(),jewels.end(),e.tmpl.name)!=jewels.end())
       stat("Założone","",green);
     stat(text("HUD_GoldValue","Wartość w złocie"),thousands(e.tmpl.gold),goldC);
     // what it does: the damage of a weapon, the protection of armour, what eating or drinking gives
@@ -1990,10 +1994,10 @@ void Viewer::paintInventory(Painter& p) {
       static const char* pn[3] = {"Ochrona przed ostrzem","Ochrona przed obuchem","Ochrona przed pociskami"};
       for(int k=0; k<3; ++k) if(e.tmpl.prot[k]>0) stat(pn[k],std::to_string(e.tmpl.prot[k]),light);
       }
-    if(e.tmpl.category==4)
+    if(e.tmpl.category==4 || (e.tmpl.category==2 && !e.tmpl.armor))
       for(auto& m:e.tmpl.mods) {
         const std::string nm = m.tag=="HP" ? text("ATTRIB_HP","Energia życiowa") : m.tag=="SP" ? text("ATTRIB_SP","Wytrzymałość") :
-                               m.tag=="MP" ? text("ATTRIB_MP","Mana") : m.tag;
+                               m.tag=="MP" ? text("ATTRIB_MP","Mana") : text("ATTRIB_" + m.tag,m.tag.c_str());
         const std::string v  = m.op==0 ? "+" + std::to_string(m.value) :
                                m.op==1 ? "+" + std::to_string(m.value) + " maks." :
                                m.op==2 ? "+" + std::to_string(m.value) + "%" :
@@ -2018,6 +2022,8 @@ void Viewer::paintInventory(Painter& p) {
       button(vx+147,vy+358,140,armour==e.tmpl.name ? "Zdejmij" : "Załóż",1312);
     else if(e.tmpl.category==4 && !e.tmpl.mods.empty())
       button(vx+147,vy+358,140,"Użyj",1313);
+    else if(isJewel(e.tmpl))
+      button(vx+147,vy+358,140,std::find(jewels.begin(),jewels.end(),e.tmpl.name)!=jewels.end() ? "Zdejmij" : "Załóż",1314);
     }
 
   }   // the inventory page
@@ -2091,6 +2097,8 @@ bool Viewer::saveGame(int i) {
       out << "yaw=" << heroYaw << "\n" << "camera=" << yaw << " " << pitch << "\n";
       out << "hour=" << hour << "\n" << "day=" << gameDay << "\n" << "gold=" << gold << "\n";
       out << "xp=" << attr.level << " " << attr.xp << " " << attr.lp << "\n";
+      out << "attr=" << attr.str << " " << attr.dex << " " << attr.intel << " " << attr.smith << " " << attr.thief << " "
+          << attr.alchemy << "\n";
       for(auto& k:talkState.known)
         out << "known=" << k << "\n";
       for(auto& [q,v]:talkState.quests)
@@ -2125,6 +2133,9 @@ bool Viewer::saveGame(int i) {
         out << "weapon=" << weapon << "\n";
       if(!armour.empty())
         out << "armour=" << armour << "\n";
+      for(size_t j=0; j<jewels.size(); ++j)
+        if(!jewels[j].empty())
+          out << "jewel" << j << "=" << jewels[j] << "\n";
       for(int q=0; q<10; ++q)
         if(!quick[size_t(q)].empty())
           out << "quick" << q << "=" << quick[size_t(q)] << "\n";
@@ -2163,6 +2174,7 @@ void Viewer::resetGame() {
     world->setTakenItems({});
   // the hero begins with a plain one-handed sword (until the beginning of the story is played)
   weapon.clear();
+  jewels = {};
   if(!armour.empty()) equipArmour(std::string());
   if(world!=nullptr) {
     world->setHeroWeapon("");
@@ -2218,6 +2230,7 @@ bool Viewer::loadGame(int i) {
   std::vector<size_t> dead, looted;                 // the fallen, the searched
   std::vector<std::tuple<int,Float3,std::string>> story;   // going with the hero, staying elsewhere
   std::string wpn, arm;
+  std::array<std::string,3> jw;      // worn jewellery (its attributes are in the saved ones already)
   std::vector<std::pair<std::string,int>> battlesSaved;
   Stats st;
   while(std::getline(in,line)) {
@@ -2231,6 +2244,7 @@ bool Viewer::loadGame(int i) {
     if(k=="gold")   g  = std::atoi(v.c_str());
     if(k=="day")    day = std::max(1,std::atoi(v.c_str()));
     if(k=="xp")     std::sscanf(v.c_str(),"%d %d %d",&at.level,&at.xp,&at.lp);
+    if(k=="attr")   std::sscanf(v.c_str(),"%d %d %d %d %d %d",&at.str,&at.dex,&at.intel,&at.smith,&at.thief,&at.alchemy);
     if(k=="known")  ts.known.insert(v);
     if(k=="quest") {
       auto sp = v.find(' ');
@@ -2261,6 +2275,7 @@ bool Viewer::loadGame(int i) {
     if(k=="end")    complete = true;
     if(k=="weapon") wpn = v;
     if(k=="armour") arm = v;
+    if(k.size()==6 && k.rfind("jewel",0)==0 && k[5]>='0' && k[5]<='2') jw[size_t(k[5]-'0')] = v;
     if(k=="stats")  std::sscanf(v.c_str(),"%f %f %f %f %f %f",&st.hp,&st.hpMax,&st.mana,&st.manaMax,&st.sta,&st.staMax);
     if(k=="item") {
       auto sp = v.find(' ');
@@ -2311,6 +2326,7 @@ bool Viewer::loadGame(int i) {
   world->setTakenItems(taken);
   equipWeapon(wpn);
   equipArmour(arm);
+  jewels = jw;
   if(world->onLog)
     world->onLog("loaded game " + std::to_string(i+1) + ": " + std::to_string(inventory.size()) + " items, " +
                  std::to_string(taken.size()) + " taken from the world");
@@ -2350,6 +2366,48 @@ int Viewer::heroProtection(int type) const {
   return 0;
   }
 
+// Jewellery: amulets (It_Am_*) and rings (It_Ring_*, the artefact rings) - gEItemCategory 2 without protection
+// of armour. One amulet and two rings; while worn their ModAttrib count: an attribute (STR, DEX...) added, the most
+// of life, stamina, mana raised (HP op 1).
+bool Viewer::isJewel(const g3::ItemTemplate& t) {
+  if(t.category!=2 || t.armor || t.mods.empty())
+    return false;
+  const std::string n = g3::lowerName(t.name);
+  return n.find("_am_")!=std::string::npos || n.find("ring")!=std::string::npos || n.find("amulet")!=std::string::npos ||
+         n.find("artefact")!=std::string::npos;
+  }
+
+void Viewer::jewelMods(const g3::ItemTemplate& t, int sign) {
+  for(auto& m:t.mods) {
+    int* at = m.tag=="STR" ? &attr.str : m.tag=="DEX" ? &attr.dex : m.tag=="INT" ? &attr.intel :
+              m.tag=="SMT" ? &attr.smith : m.tag=="THF" ? &attr.thief : m.tag=="ALC" ? &attr.alchemy : nullptr;
+    if(at!=nullptr) { *at += sign*m.value; continue; }
+    float *val = m.tag=="HP" ? &stats.hp : m.tag=="SP" ? &stats.sta : m.tag=="MP" ? &stats.mana : nullptr;
+    float *max = m.tag=="HP" ? &stats.hpMax : m.tag=="SP" ? &stats.staMax : m.tag=="MP" ? &stats.manaMax : nullptr;
+    if(max!=nullptr && m.op==1) {
+      *max = std::max(1.f,*max+float(sign*m.value));
+      *val = std::min(*val,*max);
+      }
+    }
+  }
+
+void Viewer::wearJewel(const std::string& name) {
+  const InvItem* it = nullptr;
+  for(auto& e:inventory) if(e.tmpl.name==name) it = &e;
+  if(it==nullptr || !isJewel(it->tmpl))
+    return;
+  for(auto& j:jewels)
+    if(j==name) { jewelMods(it->tmpl,-1); j.clear(); return; }   // worn: off
+  const std::string n = g3::lowerName(name);
+  const bool amulet = n.find("_am_")!=std::string::npos || n.find("amulet")!=std::string::npos;
+  size_t slot = amulet ? 0 : (jewels[1].empty() ? 1 : 2);
+  if(!jewels[slot].empty()) {
+    for(auto& e:inventory) if(e.tmpl.name==jewels[slot]) jewelMods(e.tmpl,-1);
+    }
+  jewels[slot] = name;
+  jewelMods(it->tmpl,+1);
+  }
+
 // Eating, drinking (gEItemCategory_Alchemy: food, potions, plants): the ModAttrib of the item on the life (HP),
 // stamina (SP) and mana (MP) of the hero - an apple HP +5 % of the most, fried meat +20 %, booze SP +50 %, the potion
 // of life HPMax +4 for good. The operations as EAttribModOperation of Game.dll.
@@ -2367,6 +2425,15 @@ bool Viewer::useItem(size_t at) {
     else if(m.tag=="SP") { val = &stats.sta;  max = &stats.staMax;  name = "ATTRIB_SP"; }
     else if(m.tag=="MP") { val = &stats.mana; max = &stats.manaMax; name = "ATTRIB_MP"; }
     if(val==nullptr) {
+      // the attributes for good (a potion or a plant of strength: STR +2, +1): ATTRIB_<tag>
+      int* at = m.tag=="STR" ? &attr.str : m.tag=="DEX" ? &attr.dex : m.tag=="INT" ? &attr.intel :
+                m.tag=="SMT" ? &attr.smith : m.tag=="THF" ? &attr.thief : m.tag=="ALC" ? &attr.alchemy : nullptr;
+      if(at!=nullptr && (m.op==0 || m.op==1)) {
+        *at += m.value;
+        if(!what.empty()) what += ", ";
+        what += text("ATTRIB_" + m.tag,m.tag.c_str()) + " +" + std::to_string(m.value);
+        continue;
+        }
       if(world && world->onLog) world->onLog("use " + e.tmpl.name + ": " + m.tag + " not known yet");
       continue;
       }
