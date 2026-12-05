@@ -220,4 +220,37 @@ inline int fightLevelOfNpc(int level) { return level>=45 ? 3 : level>=30 ? 2 : l
 inline int hitStrength(int force, int levelStriking, int levelStruck, bool shield = false) {
   return std::max(1,force+levelStriking-levelStruck-(shield ? 1 : 0));
   }
+
+// How the one struck reels (OnHit, 0x1002ce6e..0x1002d119), when it has life left and the blow was not parried:
+//  - in its own SprintAttack it does not reel at all (the damage is still taken);
+//  - without its weapon drawn (combat mode 0, 0x10003240), or when it is neither a man nor an orc (0x10010f20:
+//    gESpecies Human 0 or Orc 5 only - skeletons, goblins and all beasts too), always a stumble (ZS_Stumble);
+//  - else strength 4 and more in close combat: knocked to sitting (ZS_SitKnockDown); 2 and 3 a stumble; under 2 a
+//    quick stumble (ZS_QuickStumble).
+// There is no time in which it shrugs further blows off: every blow not parried makes it reel again.
+enum class Reel { None, Quick, Stumble, SitDown };
+inline Reel reelOf(int strength, bool humanOrOrc, bool weaponDrawn, bool melee, bool inSprintAttack = false) {
+  if(inSprintAttack)              return Reel::None;
+  if(!weaponDrawn || !humanOrOrc) return Reel::Stumble;
+  if(strength>=4 && melee)        return Reel::SitDown;
+  return strength>=2 ? Reel::Stumble : Reel::Quick;
+  }
+
+// The blow of a creature on a man or an orc, neither of them the hero (OnHit, 0x1002bff3..0x1002c07e): a creature
+// (neither a man nor an orc) striking one that is gets a fifth of its blow, a summoned one (gEPartyMemberType
+// Summoned 5) half - before the protection of the one struck is taken off.
+inline int creatureBlowOnPerson(int damage, bool summoned = false) { return summoned ? damage/2 : damage/5; }
+
+// The blow by the move it is struck with (OnHit, 0x1002c255, the gEAction of the one striking), on what the
+// protection left: QuickAttack/R/L half, HackAttack double, PowerAttack and SprintAttack double (with a weapon in
+// each hand, gEUseType 2 in both, only in the last phase of the move); other moves as they are. Not under 0.
+inline int blowByMove(int damage, int action, bool lastPhase = true, bool twoWeapons = false) {
+  switch(action) {
+    case 3: case 4: case 5: damage /= 2; break;
+    case 14:                damage *= 2; break;
+    case 2: case 9:         if(!twoWeapons || lastPhase) damage *= 2; break;
+    default:                break;
+    }
+  return std::max(0,damage);
+  }
 }

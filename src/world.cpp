@@ -3532,10 +3532,12 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       // The body is carried back along the blow as far as the motion says (below, fight 4)
       auto stagger = [&]() {
         if(n.sitPhase!=0) return;      // knocked to sitting: it gets up first
+        const bool wasFighting = n.fight!=0;     // its weapon drawn (combat mode of OnHit)
         n.fight = 4; n.fightT = 0;
-        // (a guess, not read from the scripts: the blows of the others do not make it reel again for a while - the
-        // reeling 0.8 s and as long again for an orc, 0.5 s for the others; else three friends of the hero beating
-        // one orc kept it reeling the whole fight and it never struck once)
+        // (ours, not the game's: OnHit of Script_Game.dll has no such time - there every blow not parried makes it
+        // reel again. Here the blows of the others do not make it reel again for a while - the reeling 0.8 s and as
+        // long again for an orc, 0.5 s for the others; else three friends of the hero beating one orc kept it
+        // reeling the whole fight and it never struck once)
         n.staggerCool = n.e.kind=="orc" ? 1.6f : 0.9f;
         if(!n.voice.empty() && rnd()<0.6f) shouts.push_back({n.voice,"aargh",n.pos});
         const bool two = n.weapon!=nullptr && fs->hit2>=0;
@@ -3543,18 +3545,23 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         // from behind: the blow goes the way it faces (it reels forward: _Hit_N_Back)
         const bool back = n.hitDirX*std::sin(n.yaw)+n.hitDirZ*std::cos(n.yaw)>0.3f;
         int m = -1;
-        // strength 4 and more in close combat (OnHit): down to sitting (ZS_SitKnockDown), up again after
+        // which reeling (OnHit, g3::rules::reelOf): a man or an orc fighting by the strength of the blow - 4 and more
+        // down to sitting (ZS_SitKnockDown, up again after), under 2 a quick stumble, else a stumble; one not
+        // fighting (no weapon drawn) and every other kind (beasts, skeletons, goblins) always a stumble
+        const bool humanOrOrc = n.e.kind.empty() || n.e.kind=="orc";
+        const auto reel = g3::rules::reelOf(n.hitStrength,humanOrOrc,wasFighting,true);
         const int sd = two && fs->sitDown2>=0 ? fs->sitDown2 : fs->sitDown;
-        if(n.hitStrength>=4 && sd>=0) { m = sd; n.sitPhase = 1; }
+        if(reel==g3::rules::Reel::SitDown && sd>=0) { m = sd; n.sitPhase = 1; }
         if(m<0 && back) m = two && fs->stumbleBack2[side]>=0 ? fs->stumbleBack2[side] : fs->stumbleBack[side];
-        if(m<0 && n.hitStrength<2) m = two && fs->quick2>=0 ? fs->quick2 : fs->quick;
+        if(m<0 && reel==g3::rules::Reel::Quick) m = two && fs->quick2>=0 ? fs->quick2 : fs->quick;
         if(m<0) m = two && fs->stumble2[side]>=0 ? fs->stumble2[side] : fs->stumble[side];
         if(m<0) m = fs->stumble[0];
         c.cur = -1;
         setMotion(m);
         if(c.cur<0) c.cur = 0;
         if(onLog && debugFight && m>=0)
-          onLog(std::string(n.sitPhase==1 ? "knocked to sitting: " : back ? "reels (from behind): " : "reels: ") + n.e.name + " (strength " + std::to_string(n.hitStrength) + ", " +
+          onLog(std::string(n.sitPhase==1 ? "knocked to sitting: " : back ? "reels (from behind): " : "reels: ") + n.e.name + " (strength " + std::to_string(n.hitStrength) +
+                (reel==g3::rules::Reel::Quick ? ", quick" : reel==g3::rules::Reel::SitDown ? ", sit" : ", stumble") + ", " +
                 std::to_string(int(motions[size_t(m)]->move)) + " cm in " + std::to_string(int(motions[size_t(m)]->duration*100.f)) + "/100 s)");
         };
       if(n.fight!=4) n.sitPhase = 0;
@@ -4059,7 +4066,15 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
                   }
                 }
               else {
-              m.hp -= float(g3::rules::afterProtection(int(dmg+0.5f),g3::rules::npcProtection(std::max(m.level,m.levelMax)),altBalance));
+              // a creature striking a man or an orc (OnHit): a fifth of its blow, before the protection
+              int blow = int(dmg+0.5f);
+              const bool nPerson = n.e.kind.empty() || n.e.kind=="orc", mPerson = m.e.kind.empty() || m.e.kind=="orc";
+              if(!nPerson && mPerson) {
+                blow = g3::rules::creatureBlowOnPerson(blow);
+                if(onLog && debugFight) onLog("blow of " + n.e.name + " on " + m.e.name + ": a creature on a person, " +
+                                              std::to_string(int(dmg+0.5f)) + " -> " + std::to_string(blow));
+                }
+              m.hp -= float(g3::rules::afterProtection(blow,g3::rules::npcProtection(std::max(m.level,m.levelMax)),altBalance));
               sfx.push_back({n.weapon && n.e.kind=="orc" ? "sfx_col_fight_hit_axe_" : (n.weapon ? "sfx_col_fight_wh_me_fl_" : "sfx_col_fight_hit_staff_"),m.pos});
 
               if(m.hp<=0) {

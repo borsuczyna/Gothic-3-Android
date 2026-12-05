@@ -231,6 +231,50 @@ W silniku: `g3::motionMoveOf` (liczba z nazwy) i `Motion::move`. Przy zachwianiu
   - `eff_col_weaponhitslevel_metal_wood_01`.
 - **Trafienie kością `_Head`:** obrażenia ×2.
 
+## `OnHit` dokładniej: zatoczenie, obrażenia, `CanHit`
+
+Odczytane z `Script_Game.dll` (0x1002b580–0x1002d150) i `Script.dll`.
+
+**Zatoczenie (gdy zostało życie, a cios nie był sparowany; 0x1002ce6e–0x1002d119):**
+- Trafiony w trakcie własnego `SprintAttack` (9) nie zatacza się wcale, obrażenia dostaje.
+- Bez dobytej broni (tryb walki 0, 0x10003240) – zawsze `ZS_Stumble`.
+- Gatunek inny niż człowiek (0) i ork (5) (0x10010f20; także szkielet, goblin i wszystkie zwierzęta) – zawsze `ZS_Stumble`.
+- Człowiek i ork: siła ≥4 w walce wręcz → `ZS_SitKnockDown`; 2–3 → `ZS_Stumble`; <2 → `ZS_QuickStumble`.
+- **Nie ma czasu odporności.** Każdy niesparowany cios zatacza od nowa (`FullStop` + `SetTask`). Nasze `staggerCool`
+  (Fix 233) to własne obejście, nie zasada gry.
+- W silniku: `g3::rules::reelOf`.
+
+**Obrażenia (kolejność jak w kodzie):**
+1. Stwór (nie człowiek i nie ork) bije człowieka lub orka, a żaden z nich nie jest graczem: obrażenia /5
+   (stwór przywołany, `gEPartyMemberType` Summoned 5: /2), jeszcze przed ochroną (0x1002bff3–0x1002c07e).
+   W silniku: `g3::rules::creatureBlowOnPerson`.
+2. Trafienie kością głowy (0x1002af20): ×2.
+3. Ochrona trafionego (0x1002de50): `obrażenia − obrażenia·ochrona/100`; u gracza w `ExtendedContent` wersja
+   z odejmowaniem (opisana przy `afterProtection`).
+4. Według akcji bijącego (0x1002c255, tablica skoków 0x1002d154):
+   - `QuickAttack/R/L` – połowa;
+   - `HackAttack` – ×2;
+   - `PowerAttack` i `SprintAttack` – ×2 (z bronią w każdej ręce, `gEUseType` 2 w obu, tylko w ostatniej fazie ruchu, `StatePosition` 2);
+   - reszta bez zmian; najmniej 0.
+
+   W silniku: `g3::rules::blowByMove`. Jeszcze nieużywane, bo NPC grają każdy cios jako zwykły atak.
+5. `ExtendedContent`: trafiony nie-gracz, a bijący z `AttackReason` Arena (18) – połowa.
+
+`gEAttackReason` (kolejność z `Game.dll`): 0 None, 1 LeaveZone, 2 Livestock, 3 StopThief, 4 Theft,
+5 UseInteractObject, 6 ReactToWeapon, 7 Angry, 8 StopFight, 9 ReactToDamage, 10 GateGuard, 11 Intruder, 12 Enemy,
+13 Murder, 14 Prey, 15 DriveAway, 16 PlayerCommand, 17 Duel, 18 Arena, 19 Revolution, 20 Kill.
+
+**`PSNpc::CanHit(x)` (`Script.dll` 0x1000bd00):**
+- prawda, gdy pole +0x34 postaci = 2 albo `AttackReason` = 18 (Arena);
+- prawda, gdy wyłączone są zarówno `ExtendedContent`, jak i `AIMode`;
+- inaczej: `LastHitTimestamp + x ≤ teraz`, w sekundach zegara gry (`gCClock_PS::GetTimeStampInSeconds`);
+  znacznik z przyszłości jest zerowany.
+
+`LastHitTimestamp` bohatera działa jak licznik. Każdy cios gracza (`PS_Melee_*`, 0x1007eb4f) dodaje do niego
+stałą: Attack +85, SimpleWhirl +90, QuickAttack +90, WhirlAttack +75, PowerAttack +60, PierceAttack i HackAttack +40.
+Gdzie indziej (0x100b1167) licznik spada o 50 (najniżej 0). Do odczytania: kto ustawia znacznik postaciom
+i jak szybko płynie zegar gry względem sekund.
+
 ## Trafienie ostrzem i kształty kości
 
 - Cios bohatera trafia tylko przy dotknięciu ciała ostrzem (od 10% do 92% ruchu ciosu). Bez dotknięcia jest chybieniem.
