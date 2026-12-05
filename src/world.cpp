@@ -1869,10 +1869,15 @@ const World::MotionSet* World::setOf(const NpcChar& c) const {
 // The weapon of a character: the first item of its weapon treasure sets (TS_Weaponry_*) that has a model and damage
 void World::armNpc(Npc& n) {
   n.armed = true;
+  // its template: <folder>_<name>.tple with a character in it (Level of gCNPC_PS). Not the treasure set of the same
+  // ending: Trophies_Monster_TS_Trophy_Wolf.tple ends like Wolf_Wolf.tple and came first
   const std::string me = "_" + g3::lowerName(n.e.name) + ".tple";
   std::vector<uint8_t> tdata;
-  for(auto& f:vfs.find(me))
-    if(f.ends_with(me)) { tdata = vfs.read(f); break; }
+  for(auto& f:vfs.find(me)) {
+    if(!f.ends_with(me) || f.find("_ts_")!=std::string::npos) continue;
+    auto d = vfs.read(f);
+    if(g3::npcTemplateLevel(d)>=0) { tdata = std::move(d); break; }
+    }
   if(tdata.empty())
     return;
   if(n.level<0) n.level = g3::npcTemplateLevel(tdata);
