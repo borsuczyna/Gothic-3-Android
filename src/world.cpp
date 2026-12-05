@@ -646,6 +646,11 @@ void World::loadHeroMotions() {
   a.eatEnd     = motion("hero_stand_none_meat_p0_use_end_n_fwd_",true);
   a.drinkBegin = motion("hero_stand_none_potion_p0_use_begin_n_fwd_",true);
   a.drinkEnd   = motion("hero_stand_none_potion_p0_use_end_n_fwd_",true);
+  a.chestBegin = motion("hero_kneel_none_none_p0_openchest_begin_n_fwd_",true);
+  a.chestLoop  = motion("hero_kneel_none_none_p0_openchest_loop_n_fwd_",false);
+  a.chestEnd   = motion("hero_kneel_none_none_p0_openchest_end_n_fwd_",true);
+  heroLog += "hero chest motions (OpenChest _N_): " + std::to_string(a.chestBegin) + "/" + std::to_string(a.chestLoop) +
+             "/" + std::to_string(a.chestEnd) + "\n";
   // the moments a foot is set down in the gaits (for the steps): where a foot is lowest, once per foot and cycle
   {
     const int feet[2] = {a.skeleton.find("Hero_Left_Foot_Foot_1"),a.skeleton.find("Hero_Right_Foot_Foot_1")};
@@ -907,6 +912,14 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
         want      = a.stand;
         }
       }
+    }
+  else if(a.kneel!=0 && !st.air) {
+    // at a chest: kneeling down, kneeling while its window is open, getting up when it is closed
+    if(a.kneel==1 && a.cur==a.chestBegin && done()) { a.kneel = 2; want = a.chestLoop; restart = true; }
+    else if(a.kneel==1 && a.cur!=a.chestBegin)       { want = a.chestBegin; restart = true; }
+    else if(a.kneel==3 && a.cur!=a.chestEnd)         { want = a.chestEnd; restart = true; }
+    else if(a.kneel==3 && done())                    { a.kneel = 0; want = a.stand; }
+    else want = a.cur;
     }
   else if(a.taking!=0 && !st.air) {
     // taking: down to the item, the hand closes on it, up again
@@ -1764,6 +1777,13 @@ void World::stopChestAnim() {
   }
 
 void World::startChestAnim(Cell& c, const Cell::Chest& chest, const g3::PlacedObject& o) {
+  // the hero kneels at it (not with the weapon in his hand: a guess, the game puts it away first)
+  if(heroAnim) {
+    auto& a = *heroAnim;
+    if(a.chestBegin>=0 && a.chestLoop>=0 && a.chestEnd>=0 && a.stance==0 && !a.inHand && a.react==0 &&
+       a.taking==0 && a.drawing==0 && a.attack==0)
+      a.kneel = 1;
+    }
   if(chestAnim.phase>=0 || chestAnim.ch)
     stopChestAnim();          // (the frames of the one before: dropped only now, after the frames in flight)
   if(chest.inst>=c.instances.size())
@@ -1865,6 +1885,9 @@ void World::startChestAnim(Cell& c, const Cell::Chest& chest, const g3::PlacedOb
   }
 
 void World::updateChest(float dt, uint8_t frame, bool open) {
+  // the window closed: the hero gets up
+  if(!open && heroAnim && (heroAnim->kneel==1 || heroAnim->kneel==2))
+    heroAnim->kneel = 3;
   if(chestAnim.phase<0 || !chestAnim.ch)
     return;
   auto& c = *chestAnim.ch;

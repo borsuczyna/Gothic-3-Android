@@ -754,7 +754,8 @@ void Viewer::render() {
       world->blowTarget = -1;
       if(!world->heroArmed()) world->focusNpc = -1;   // the weapon put away: no enemy in focus
       }
-    if(world!=nullptr && walk && (screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint))
+    if(world!=nullptr && walk && (screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint ||
+                                  (screen==Screen::Loot && lootChest)))      // (kneeling at the open chest)
       {
       World::HeroState st;
       st.speed  = screen!=Screen::Game ? 0.f : heroSpeed;

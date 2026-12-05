@@ -399,7 +399,7 @@ class World {
     bool heroStriking() const { return heroAnim && heroAnim->attack!=0; }
     bool heroParrying() const { return heroAnim && heroAnim->parrying && heroAnim->attack==0; }
     bool heroBusy() const { return heroAnim && (heroAnim->taking!=0 || heroAnim->drawing!=0 || heroAnim->attack!=0 ||
-                                                heroAnim->parrying); }
+                                                heroAnim->parrying || heroAnim->kneel!=0); }
     // fighting with the weapon drawn: a blow (tapped again during it: the next one of the combo), the parade
     // while held; the step of a blow forward (cm/s, the viewer moves him)
     bool  heroAttack();
@@ -512,6 +512,9 @@ class World {
       int                                   eatBegin = -1, eatEnd = -1;       // Hero_Stand_None_Meat_P0_Use_*
       int                                   drinkBegin = -1, drinkEnd = -1;   // Hero_Stand_None_Potion_P0_Use_*
       int                                   taking = 0;      // 1 reaching down, 2 rising with it
+      // opening a chest: Hero_Kneel_None_None_P0_OpenChest_Begin/Loop/End _N_ (the motions of the one using it)
+      int                                   chestBegin = -1, chestLoop = -1, chestEnd = -1;
+      int                                   kneel = 0;       // 1 kneeling down, 2 at the open chest, 3 rising
       uint32_t                              grabs = 0;
       uint32_t                              uses = 0;
       std::vector<int>                      idles;
