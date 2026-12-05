@@ -127,10 +127,28 @@ void Ambience::fighting(bool on) {
       if(best.empty() || (f.find("myrtana")!=std::string::npos && best.find("myrtana")==std::string::npos)) best = f;
       }
     musicFight.file = best;
+    fightUsual = best;
     if(log) log("music of fighting: " + (best.empty() ? std::string("none found") : best));
     }
   if(on) fightLeft = 8.f;
   fightOn = on || fightLeft>0;
+  }
+
+void Ambience::fightPiece(const std::string& file) {
+  if(!fightLooked) {
+    // the usual one looked for first (once)
+    const bool was = fightOn; const float left = fightLeft;
+    fighting(true);
+    fightOn = was; fightLeft = left;
+    }
+  const std::string want = file.empty() ? fightUsual : file;
+  if(want.empty() || want==musicFight.file)
+    return;
+  if(musicFight.playing) musicFight.fx.pause();
+  musicFight.fx      = Tempest::SoundEffect();
+  musicFight.playing = false;
+  musicFight.file    = want;
+  if(log) log("music of fighting: " + want);
   }
 
 void Ambience::prepareMusic() {

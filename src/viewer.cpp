@@ -2198,6 +2198,7 @@ bool Viewer::loadGame(int i) {
   downMode = 0;
   toastUntil = 0;
   deathMusic = SoundEffect();
+  jingle = SoundEffect();
   if(ambience) ambience->unsilence();
   focus = takeWhat = World::Focus{};
   sprintOn = fastTime = false;
@@ -2695,7 +2696,20 @@ void Viewer::storyUpdate() {
     if(!freedNow)
       return;
     talkState.known.insert("G3A_ArdeaFreed");
-    toast = text("G3A_ArdeaFreed","Ardea jest wolna!");
+    // the won revolution: its piece of music, a cheer for the hero, the quest of the revolution of the town done
+    playJingle("myrtana_revolutionwon_day_01.ogg");
+    if(int f = world->nearestFriend(heroPos); f>=0)
+      playShout(world->npcVoice(size_t(f)),"revolutionhero",world->npcPos(size_t(f)));
+    if(D.quest("Ardea_Revolution")!=nullptr && talkState.quest("Ardea_Revolution")!=Dialogs::Success) {
+      if(talkState.quest("Ardea_Revolution")==Dialogs::NotStarted) {
+        talkState.quests["Ardea_Revolution"] = Dialogs::Running;
+        talkState.began["Ardea_Revolution"] = {gameDay,hour};
+        talkState.order.push_back("Ardea_Revolution");
+        }
+      talkState.quests["Ardea_Revolution"] = Dialogs::Success;
+      questChanged("Ardea_Revolution",Dialogs::Success);
+      }
+    toast = text("G3A_ArdeaFreed","Ardea jest wolna!") + (toast.empty() ? std::string() : "  " + toast);
     toastUntil = now+3500;
     storyAt = now+4000;
     if(world->onLog) world->onLog("story: Ardea freed");
@@ -3502,6 +3516,9 @@ void Viewer::updateSounds(float dt) {
     const float p[3] = {at.x,at.y,at.z};
     ambience->fire(has,p,d);
   }
+  // the revolution of Ardea: its own piece of fighting while the raiders live and the hero is in the town
+  if(world!=nullptr)
+    ambience->fightPiece(world->raidGoesOn() && world->cityAt(heroPos)=="ardea" ? "myrtana_revolution_day_01.ogg" : "");
   ambience->fighting(world!=nullptr && world->fightingNow());
   const bool worldOn = screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Inventory ||
                        screen==Screen::Loot || (started && screen==Screen::Pause);
@@ -3619,6 +3636,22 @@ void Viewer::playDeathMusic() {
     Sound snd(rd);
     deathMusic = sound->load(snd);
     deathMusic.play();
+    }
+  catch(const std::exception&) {}
+  }
+
+void Viewer::playJingle(const std::string& file) {
+  if(!sound || world==nullptr || settings.music==0)
+    return;
+  try {
+    auto data = world->readFile(file);
+    if(data.empty()) { if(world->onLog) world->onLog("music " + file + ": none"); return; }
+    MemReader rd(data.data(),data.size());
+    Sound snd(rd);
+    jingle = sound->load(snd);
+    jingle.play();
+    // the other music quiet meanwhile
+    if(ambience) ambience->silence(std::max(3.f,float(jingle.timeLength())/1000.f));
     }
   catch(const std::exception&) {}
   }

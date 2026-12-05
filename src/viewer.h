@@ -217,6 +217,8 @@ class Viewer final : public Tempest::Window {
     void                     playFrom(const std::string& pre, const std::string& tail, const Float3& at, float loud);
     uint32_t                 shoutPick = 12345;
     void                     playDeathMusic();
+    Tempest::SoundEffect     jingle;             // a piece once over the music (the won revolution)
+    void                     playJingle(const std::string& file);
     std::unique_ptr<Tempest::SoundDevice> sound;
     Tempest::SoundEffect     music;
     bool                     musicTried = false;

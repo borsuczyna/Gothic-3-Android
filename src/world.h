@@ -117,6 +117,9 @@ class World {
     std::string    cityAt(const Float3& p) const;
     // the story (Ardea): all orcs of the beginning dead; the persons by entity; following, leading, staying
     bool           ardeaFreed();
+    bool           raidGoesOn() { return !ardeaFreed() && !raiders.empty(); }
+    int            nearestFriend(const Float3& p) const;      // an ally with a voice near p (-1: none)
+    std::string    npcVoice(size_t i) const { return i<npcs.size() ? npcs[i].voice : std::string(); }
     int            npcByEntity(const std::string& name) const;
     bool           cityCentre(const std::string& city, Float3& out) const;
     void           setFollow(size_t i, int mode, const Float3& to = Float3{});

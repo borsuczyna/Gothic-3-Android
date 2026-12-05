@@ -2274,6 +2274,18 @@ void World::separateNpcs(const Float3& hero) {
     }
   }
 
+int World::nearestFriend(const Float3& p) const {
+  int best = -1;
+  float bd = 2500.f*2500.f;
+  for(size_t i=0; i<npcs.size(); ++i) {
+    const auto& n = npcs[i];
+    if(!n.ch || n.off || n.fight>=5 || n.voice.empty() || !(n.ally || n.militia)) continue;
+    const float dx = n.pos.x-p.x, dz = n.pos.z-p.z, d = dx*dx+dz*dz;
+    if(d<bd) { bd = d; best = int(i); }
+    }
+  return best;
+  }
+
 int World::npcByEntity(const std::string& name) const {
   const std::string k = g3::lowerName(name);
   for(size_t i=0; i<npcs.size(); ++i)
@@ -2496,8 +2508,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           if(e<best*0.95f) { best = e; pick = k; }
           }
         if(n.foe!=pick && n.fight==0 && pick!=-2 && !n.voice.empty())
+          // the revolution of Ardea: the people rise (RevolutionReady), the friends call to it (RunRevolution)
           shouts.push_back({n.voice,n.hostile ? (rnd()<0.5f ? "dieenemy" : "intruder")
-                                              : (pick>=0 && npcs[size_t(pick)].e.kind=="orc" ? "thereareorcs" : "diemonster"),n.pos});
+                                              : n.militia && !freed ? "revolutionready"
+                                              : (pick>=0 && npcs[size_t(pick)].e.kind=="orc" ? (!freed && !raiders.empty() && rnd()<0.5f ? "runrevolution" : "thereareorcs") : "diemonster"),n.pos});
         n.foe = pick;
         }
       const Float3 tp = n.foe==-1 ? hero : (n.foe>=0 ? npcs[size_t(n.foe)].pos : n.pos);

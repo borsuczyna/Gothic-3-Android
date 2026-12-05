@@ -34,6 +34,8 @@ class Ambience {
     void prepareMusic();
     // a fight goes on: the music of fighting (a piece of the game named for it) instead of that of exploring
     void fighting(bool on);
+    // the piece of fighting: a revolution of a town (myrtana_revolution_day_01) or the usual one ("" back to it)
+    void fightPiece(const std::string& file);
     // no music for a while (the hero died: the music of death alone)
     void silence(float seconds) { silenceT = std::max(silenceT,seconds); fightLeft = 0; fightOn = false; }
     void unsilence() { silenceT = 0; }
@@ -61,6 +63,7 @@ class Ambience {
 
     Loop                      day, night, wind, musicDay, musicNight, crackle, musicFight;
     bool                      fightOn = false, fightLooked = false;
+    std::string               fightUsual;         // the usual piece of fighting (fightPiece("") goes back to it)
     float                     fightLeft = 0;      // the music of fighting goes on a while after the last blow
     float                     silenceT = 0;
     float                     firePos[3] = {0,0,0};
