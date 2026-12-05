@@ -2213,7 +2213,7 @@ void World::loadNpcs() {
     }
   size_t fromSys = 0, hidden = 0, creatures = 0, noBody = 0;
   std::map<std::string,int> offSectors, gothaBodies;
-  size_t undeadN = 0;
+  size_t undeadN = 0, corpsesN = 0;
   std::map<std::string,int> noBodyWords;
   std::string noBodyNames;
   std::map<std::string,int> kinds;
@@ -2310,12 +2310,34 @@ void World::loadNpcs() {
         // (not the dead put there: Gotha_Patrol_Down in a mummy's body, the hanged Gotha_Hang - by the name, a guess)
         const std::string lb = g3::lowerName(e.body);
         const bool corpse = ln.find("_down")!=std::string::npos || ln.find("hang")!=std::string::npos;
-        if(!corpse && (lb.find("_body_slavezombie")!=std::string::npos || lb.find("_body_skeleton")!=std::string::npos ||
-           lb.find("_body_mummy")!=std::string::npos || lb.find("_body_undeadpriest")!=std::string::npos)) {
+        const bool mummy  = lb.find("_body_mummy")!=std::string::npos;
+        const bool whole  = lb.find("_body_slavezombie")!=std::string::npos || lb.find("_body_skeleton")!=std::string::npos;
+        // their heads: the game has one head of the undead, G3_Head_Hero_AncientMummy_01 (that of the mummies); the
+        // bodies of the zombies and skeletons have their skull in them (no head of theirs among the files). A head
+        // read with them came from the strings of a neighbour (a mummy with the head of a man, a zombie with that of
+        // a mummy): the mummy gets its own, the others none (from the names of the files, a guess)
+        if(whole || mummy) {
+          std::string h;
+          if(mummy && vfs.exists("g3_head_hero_ancientmummy_01.xact")) h = "G3_Head_Hero_AncientMummy_01.fxa";
+          if(onLog && g3::lowerName(n.e.head)!=g3::lowerName(h))
+            onLog("undead " + e.name + " (" + e.body + "): head " + (n.e.head.empty() ? std::string("none") : n.e.head) +
+                  " -> " + (h.empty() ? std::string("none") : h));
+          n.e.head = h; n.e.headAnim.clear(); n.e.hair.clear(); n.e.beard.clear(); n.e.headVariant.clear();
+          }
+        if(!corpse && (whole || mummy || lb.find("_body_undeadpriest")!=std::string::npos)) {
           n.ally = n.militia = false;
           n.hostile = true;
           n.undead = true;
           ++undeadN;
+          }
+        // the dead put in the world (Gotha_Patrol_Down, the hanged Gotha_Hang without their gallows, whose model
+        // is not read yet): lying dead from the start, not standing about (by the name, a guess)
+        if(corpse && sys) {
+          n.ally = n.militia = false;
+          n.hostile = true;       // (an enemy lying: it does not get up again)
+          n.hp = 0; n.hpMax = 1;
+          n.fight = 6;
+          ++corpsesN;
           }
         }
       // enemies: the creatures, but of the orcs only the raiders of Ardea at the beginning (the others are at peace)
@@ -2493,7 +2515,7 @@ void World::loadNpcs() {
           [&]{ std::string k; for(auto& [n,c]:kinds) k += " " + n + " " + std::to_string(c); return k; }() + "), motions " +
           std::to_string(npcMotions.size()));
   if(onLog)
-    onLog("undead on the human skeleton (enemies): " + std::to_string(undeadN));
+    onLog("undead on the human skeleton (enemies): " + std::to_string(undeadN) + ", the dead lying from the start: " + std::to_string(corpsesN));
   if(onLog && !offSectors.empty()) {
     std::string l;
     for(auto& [k,c]:offSectors) l += " " + k + " " + std::to_string(c);
