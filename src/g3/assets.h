@@ -43,7 +43,13 @@ struct PlacedObject {
   bool        light = false;       // eCStaticPointLight_PS
   float       lightColor[3] = {1,1,1};
   };
-std::vector<PlacedObject> loadSectorObjects(const std::vector<uint8_t>& data);
+// What a reading of objects left out (the log of the loading of the world)
+struct SectorScan {
+  size_t meshBlocks = 0;                  // property blocks with a mesh or a tree
+  size_t placed     = 0;                  // of them given to an entity (the others are lost)
+  std::vector<std::string> notVisual;     // ResourceFileName of blocks without StaticLightingType (not drawn)
+  };
+std::vector<PlacedObject> loadSectorObjects(const std::vector<uint8_t>& data, SectorScan* scan = nullptr);
 
 // A person of the world (the NPC entities of the locations, *_NPC_*.lrentdat): where it stands and what it
 // is made of (actor files of the body and the head, the variant of the face picture)

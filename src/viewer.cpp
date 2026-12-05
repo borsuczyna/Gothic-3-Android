@@ -598,6 +598,9 @@ void Viewer::render() {
       char buf[96];
       std::snprintf(buf,sizeof(buf),"fps %.0f, hour %.1f, drawn %zu",fps,hour,world->stats().drawn);
       world->onLog(buf);
+      // the loading of the world again every two minutes (cells come and go as he walks)
+      if(++fpsLogs%12==0 && screen!=Screen::Loading)
+        world->logLoadReport();
       }
     if(world!=nullptr && screen==Screen::Loading) {
       // the loading screen: cells as many as fit in ~60 ms, then the frame
@@ -625,6 +628,7 @@ void Viewer::render() {
         if(world->onLog)
           world->onLog("loading screen: " + std::to_string(Application::tickCount()-loadBegan) + " ms, " + std::to_string(loadTotal) + " cells, " +
                        std::to_string(warmTotal) + " pieces of the first frames (places of cities, collision, people near)");
+        world->logLoadReport();
         if(ambience) {
           ambience->prepareMusic();     // decoded behind the last frame of the loading screen
           ambience->musicSoon();

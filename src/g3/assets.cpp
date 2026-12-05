@@ -267,7 +267,7 @@ bool isMatrix(const float* v) {
 
 }
 
-std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d) {
+std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, SectorScan* scan) {
   std::vector<PlacedObject> out;
   std::vector<std::string>  S;
   size_t end = 0;
@@ -312,7 +312,11 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d) {
       }
     if(visual && !mesh.empty())
       meshes.emplace_back(at,mesh);
+    else if(scan!=nullptr && !mesh.empty())
+      scan->notVisual.push_back(mesh);
     });
+  if(scan!=nullptr)
+    scan->meshBlocks += meshes.size();
 
   // vegetation (eCVegetation_PS): a list of eCVegetation_Mesh (MeshFilePath, in order = index) followed by
   // instance records: u16 0, u16 mesh, float3 position, quaternion (x,y,z,w), float scale xz, float scale y, u32 colour
@@ -399,6 +403,7 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d) {
     if(mi<meshes.size() && meshes[mi].first<next) {
       o.mesh = meshes[mi].second;
       has = true;
+      if(scan!=nullptr) ++scan->placed;
       }
     for(size_t k=xi; k<extras.size() && extras[k].at<next; ++k) {
       if(!extras[k].effect.empty())

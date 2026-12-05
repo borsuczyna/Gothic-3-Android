@@ -82,9 +82,13 @@ class World {
     struct Stats {
       size_t sectors = 0, objects = 0, meshes = 0, textures = 0, cells = 0;
       size_t missingMeshes = 0, badMeshes = 0;
+      size_t missingTextures = 0, badTextures = 0;    // no .ximg / one not read (shown white)
+      size_t lostMeshes = 0;                          // meshes of a cell no entity was found for
       size_t drawn = 0;
       };
     const Stats& stats() const { return st; }
+    // the loading of the world in the log: textures, meshes, what the cells hold that is not drawn
+    void logLoadReport();
 
     std::function<void(const std::string&)> onLog;  // progress messages (the log file of the application)
 
@@ -710,6 +714,11 @@ class World {
 
     std::unordered_map<std::string, std::unique_ptr<GpuMesh>>            meshes;
     std::unordered_map<std::string, std::unique_ptr<Tempest::Texture2d>> textures;
+    size_t                                problemLines = 0;    // lines of the log about what was not loaded
+    void                                  loadProblem(const std::string& what);
+    std::map<std::string,size_t>          cellClasses;         // classes (*_PS) in the cells loaded: in how many
+    std::map<std::string,size_t>          notVisualKinds;      // files of blocks not drawn, by their extension
+    size_t                                censusCells = 0;
     struct MaterialRef { std::string texture; float cutoff = 0; float uvScale = 1; bool water = false; std::string texture2; };
     std::unordered_map<std::string, MaterialRef> materials;
     std::unordered_set<std::string> cutoutTextures;

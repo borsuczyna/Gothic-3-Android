@@ -17,6 +17,7 @@
 
 #include "g3/ini.h"
 #include "g3/assets.h"
+#include "g3/genome.h"
 #include "g3/actor.h"
 #include "g3/rules.h"
 
@@ -5206,7 +5207,23 @@ const Texture2d* World::texture(const std::string& name) {
     g3::Image img;
     auto data = vfs.read(key + ".ximg");
     const TexQ* q = texQualityOf(key);
-    if(!data.empty() && g3::loadImage(data,img,q ? q->skip : 0,q ? q->min : 0)) {
+    if(data.empty()) {
+      ++st.missingTextures;
+      loadProblem("texture " + key + ": no .ximg (white)");
+      }
+    else if(!g3::loadImage(data,img,q ? q->skip : 0,q ? q->min : 0)) {
+      // the formats read are DXT1/3/5; another one (uncompressed, a number of D3DFORMAT) is named here
+      ++st.badTextures;
+      std::string f;
+      for(int i=0; i<4; ++i) {
+        const unsigned char ch = static_cast<unsigned char>(img.fourcc[i]);
+        if(ch>=32 && ch<127) f += char(ch);
+        else { char b[8]; std::snprintf(b,sizeof(b),"\\x%02x",ch); f += b; }
+        }
+      loadProblem("texture " + key + ": not read, format '" + f + "', " + std::to_string(img.width) + "x" + std::to_string(img.height) +
+                  ", " + std::to_string(data.size()) + " bytes (white)");
+      }
+    else {
       MemReader rd(img.dds.data(),img.dds.size());
       Pixmap    pm(rd);
       tex = std::make_unique<Texture2d>(device.texture(pm));
@@ -5226,7 +5243,8 @@ const Texture2d* World::texture(const std::string& name) {
       }
     }
   catch(const std::exception& e) {
-    Log::e("texture ",name,": ",e.what());
+    ++st.badTextures;
+    loadProblem("texture " + key + ": " + e.what() + " (white)");
     }
   auto* ret = tex ? tex.get() : &white;
   textures[key] = std::move(tex);
@@ -5347,6 +5365,7 @@ const World::GpuMesh* World::mesh(const std::string& name) {
     }
   if(data.empty()) {
     ++st.missingMeshes;
+    loadProblem("mesh " + key + (key.ends_with(".xlmsh") ? ": none of its levels found" : ": no file") + " (not drawn)");
     } else {
     try {
       g3::Mesh m = g3::loadMesh(data);
@@ -5428,7 +5447,7 @@ const World::GpuMesh* World::mesh(const std::string& name) {
       }
     catch(const std::exception& e) {
       ++st.badMeshes;
-      Log::e("mesh ",name,": ",e.what());
+      loadProblem("mesh " + key + ": " + e.what() + " (not drawn)");
       gm.reset();
       }
     }
@@ -5570,8 +5589,25 @@ void World::loadCell(int64_t key, Cell& c) {
   c.loaded = true;
   if(!c.file.empty()) {
     auto data = vfs.read(c.file);
-    for(auto& o:g3::loadSectorObjects(data))
+    g3::SectorScan scan;
+    for(auto& o:g3::loadSectorObjects(data,&scan))
       addObject(c,o.mesh,o.m,o.vegetation ? kVegetationRange : 0.f);
+    st.lostMeshes += scan.meshBlocks-std::min(scan.meshBlocks,scan.placed);
+    for(auto& f:scan.notVisual) {
+      const auto dot = f.find_last_of('.');
+      ++notVisualKinds[dot==std::string::npos ? std::string("(none)") : g3::lowerName(f.substr(dot))];
+      }
+    // which kinds of things (classes *_PS) the cells hold: what is drawn and what is not read yet
+    std::vector<std::string> S;
+    size_t end = 0;
+    if(g3::readStringTable(data,S,end)) {
+      ++censusCells;
+      for(auto& x:S)
+        if(x.size()>4 && x.ends_with("_PS") && (x.starts_with("eC") || x.starts_with("gC")))
+          ++cellClasses[x];
+      }
+    if(data.empty())
+      loadProblem("cell " + std::to_string(c.x) + "," + std::to_string(c.z) + ": no file " + c.file);
     }
   for(auto& o:c.locations) {
     if(!o.mesh.empty()) {
@@ -5673,6 +5709,31 @@ size_t World::pendingCells(const Float3& cam) const {
       ++n;
     }
   return n;
+  }
+
+void World::loadProblem(const std::string& what) {
+  // each thing not loaded once in the log (the first 80; the counts in the report)
+  if(onLog && problemLines<80) {
+    ++problemLines;
+    onLog("not loaded: " + what);
+    }
+  }
+
+void World::logLoadReport() {
+  if(!onLog)
+    return;
+  onLog("world loaded: " + std::to_string(st.cells) + " cells, " + std::to_string(st.objects) + " objects, " +
+        std::to_string(st.meshes) + " meshes (" + std::to_string(st.missingMeshes) + " missing, " + std::to_string(st.badMeshes) +
+        " unreadable, " + std::to_string(st.lostMeshes) + " without an entity), " + std::to_string(st.textures) + " textures (" +
+        std::to_string(st.missingTextures) + " missing, " + std::to_string(st.badTextures) + " unreadable)");
+  std::string l = "classes in " + std::to_string(censusCells) + " cells (files holding them):";
+  for(auto& [k,n]:cellClasses) l += " " + k + " " + std::to_string(n);
+  onLog(l);
+  if(!notVisualKinds.empty()) {
+    std::string v = "files of blocks not drawn (no StaticLightingType):";
+    for(auto& [k,n]:notVisualKinds) v += " " + k + " " + std::to_string(n);
+    onLog(v);
+    }
   }
 
 void World::loadAll(const Float3& cam) {
