@@ -27,6 +27,7 @@ struct Mesh {
   float bboxMax[3] = {};
   uint32_t declared = 0;  // submeshes the header announces
   uint32_t lost     = 0;  // of them not read: header not found, or no positions / indices
+  std::string note;       // why a submesh was searched for or lost (log)
   };
 
 // Reads a compiled static mesh (.xcmsh, eCResourceMeshComplex_PS) in all three known variants.

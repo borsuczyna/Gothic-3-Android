@@ -2,6 +2,8 @@
 #include "genome.h"
 
 #include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <stdexcept>
 
 using namespace g3;
@@ -43,14 +45,65 @@ uint32_t guessElemSize(const Stream& s, size_t p, uint32_t n) {
   return 0;
   }
 
-// submesh header: u16 version (4 or 5), u32 466
-size_t findSubMesh(const Stream& s, size_t from) {
-  for(size_t q=from; q+6<=s.size(); ++q) {
-    uint16_t v = s.peek<uint16_t>(q);
-    if((v==4 || v==5) && s.peek<uint32_t>(q+2)==466)
-      return q;
+// the material of a submesh header at q: an inline string or (GENOMFLE) an index into the table, ending in .xshmat.
+// Returns its size in bytes, 0 when there is none
+size_t materialAt(const Stream& s, size_t q) {
+  auto isMat = [](std::string_view v) {
+    if(v.size()<8) return false;
+    std::string e(v.substr(v.size()-7));
+    for(auto& c:e) c = char(std::tolower(uint8_t(c)));
+    return e==".xshmat";
+    };
+  if(s.table!=nullptr) {
+    const uint16_t id = s.peek<uint16_t>(q);
+    return id<s.table->size() && isMat((*s.table)[id]) ? 2 : 0;
     }
+  const uint16_t len = s.peek<uint16_t>(q);
+  if(len<8 || len>260 || q+2+len>s.size())
+    return 0;
+  const char* c = reinterpret_cast<const char*>(s.data()+q+2);
+  for(size_t k=0; k<len; ++k)
+    if(uint8_t(c[k])<32 || uint8_t(c[k])>126)
+      return 0;
+  return isMat(std::string_view(c,len)) ? 2+len : 0;
+  }
+
+// submesh header: u16 version, u32, bCBox (6 floats, min <= max), u32, material, u32 stream count, first stream.
+// Recognised by this shape, not by the version: the version 4|5 with 466 after it held in Myrtana, but in the
+// landscape of Varant only the first of the submeshes was found (the others lost, half of the ground missing)
+bool isSubMesh(const Stream& s, size_t q) {
+  if(q+36>s.size())
+    return false;
+  const uint16_t v = s.peek<uint16_t>(q);
+  if(v==0 || v>64)
+    return false;
+  for(int a=0; a<3; ++a) {
+    const float lo = s.peek<float>(q+6+4*a), hi = s.peek<float>(q+18+4*a);
+    if(!std::isfinite(lo) || !std::isfinite(hi) || lo>hi || std::fabs(lo)>1e7f || std::fabs(hi)>1e7f)
+      return false;
+    }
+  const size_t ml = materialAt(s,q+34);
+  if(ml==0)
+    return false;
+  const uint32_t streams = s.peek<uint32_t>(q+34+ml);
+  return streams>0 && streams<64 && isStreamHeader(s,q+34+ml+4);
+  }
+
+size_t findSubMesh(const Stream& s, size_t from) {
+  for(size_t q=from; q+36<=s.size(); ++q)
+    if(isSubMesh(s,q))
+      return q;
   return size_t(-1);
+  }
+
+std::string hexAt(const Stream& s, size_t q, size_t n) {
+  static const char* h = "0123456789abcdef";
+  std::string r;
+  for(size_t k=0; k<n && q+k<s.size(); ++k) {
+    const uint8_t b = s.peek<uint8_t>(q+k);
+    r += h[b>>4]; r += h[b&15]; r += ' ';
+    }
+  return r;
   }
 
 }
@@ -89,20 +142,39 @@ Mesh g3::loadMesh(const std::vector<uint8_t>& data) {
   Mesh mesh;
   mesh.declared = count;
   bool first = true;
+  size_t afterMaterial = s.pos();   // of the previous submesh: a search from there when the end of its streams is wrong
+  std::string streamsOf;            // types and element sizes of the streams of the previous submesh (log)
+  size_t exactEnd = size_t(-1);     // where the previous submesh ends, read as the game reads it
   for(uint32_t i=0; i<count; ++i) {
     if(i>0) {
-      size_t q = findSubMesh(s,s.pos());
+      // the next element right where the reading of the previous one ended; a search only when it is not there
+      size_t q = exactEnd!=size_t(-1) && isSubMesh(s,exactEnd) ? exactEnd : size_t(-1);
+      if(q==size_t(-1) && mesh.note.empty())
+        mesh.note = "submesh " + std::to_string(i) + " not at the end of the previous one (searched)";
       if(q==size_t(-1))
+        q = findSubMesh(s,s.pos());
+      if(q==size_t(-1)) {
+        q = findSubMesh(s,afterMaterial);
+        if(q!=size_t(-1))
+          mesh.note += "; submesh " + std::to_string(i) + " found before the end of the streams " + streamsOf;
+        }
+      if(q==size_t(-1)) {
+        mesh.note += "; submesh " + std::to_string(i) + " not found; after the streams" + streamsOf + " (at " +
+                      std::to_string(s.pos()) + " of " + std::to_string(s.size()) + "): " + hexAt(s,s.pos(),40);
         break;
+        }
       s.seek(q);
       }
-    s.get<uint16_t>(); s.get<uint32_t>();
+    streamsOf.clear();
+    const uint16_t version = s.get<uint16_t>();
+    s.get<uint32_t>();             // (the "466" of the files of Myrtana: a value of the element, not a mark)
     float bb[6];
     for(auto& f:bb)
       f = s.get<float>();
     s.get<uint32_t>();
     SubMesh sm;
     sm.material = s.str();
+    afterMaterial = s.pos();
 
     std::vector<float>    pos, nrm, uv;
     std::vector<uint8_t>  color, blend;
@@ -117,6 +189,7 @@ Mesh g3::loadMesh(const std::vector<uint8_t>& data) {
         es = guessElemSize(s,s.pos(),n);
       if(es==0)
         throw std::runtime_error("mesh: unknown stream type " + std::to_string(type));
+      streamsOf += " " + std::to_string(type) + "x" + std::to_string(es) + (elemSize(type)==0 ? "?" : "");
       const size_t bytes = size_t(n)*es;
       if(s.pos()+bytes>s.size())
         throw std::runtime_error("mesh: stream out of file");
@@ -131,6 +204,26 @@ Mesh g3::loadMesh(const std::vector<uint8_t>& data) {
       }
     if(!s.ok())
       throw std::runtime_error("mesh: truncated submesh");
+    // after the streams, as eCMeshElement::Read (Engine.dll 0x101c1580) reads them by the version:
+    //   version > 2: two u32 arrays (u8, u32 n, n x u32; 0x101bdf70)
+    //   version > 1: u8, u32 n, n x {two u32 arrays, bCVector, bCMatrix, bCVector2} (0x101c1d10)
+    //   version > 3: u32 n, n x {bCSphere, u32, u32} (0x101d1f60), then one more u32 array
+    {
+      Stream t = s;   // on a copy: a wrong guess must not spoil the reader
+      auto array = [&]() { t.get<uint8_t>(); const uint32_t n = t.get<uint32_t>(); t.skip(size_t(n)*4); };
+      if(version>2) { array(); array(); }
+      if(version>1) {
+        t.get<uint8_t>();
+        const uint32_t n = t.get<uint32_t>();
+        for(uint32_t k=0; k<n && t.ok(); ++k) { array(); array(); t.skip(12+64+8); }
+        }
+      if(version>3) {
+        const uint32_t n = t.get<uint32_t>();
+        t.skip(size_t(n)*(16+4+4));
+        array();
+        }
+      exactEnd = t.ok() ? t.pos() : size_t(-1);
+    }
     if(pos.empty() || idx.empty())
       continue;
 

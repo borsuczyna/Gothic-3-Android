@@ -5425,6 +5425,10 @@ const World::GpuMesh* World::mesh(const std::string& name) {
                          key.find("grass")!=std::string::npos  || key.find("_herb")!=std::string::npos ||
                          key.find("underbrush")!=std::string::npos || key.find("_bush")!=std::string::npos;
       const bool landscape = key.find("_landscape_")!=std::string::npos;
+      if(!landscape && m.lost>0 && onLog && lostLogged<20) {
+        ++lostLogged;
+        onLog("mesh " + key + ": " + std::to_string(m.lost) + " of " + std::to_string(m.declared) + " parts LOST | " + m.note);
+        }
       int         landCut = 0;
       std::string landInfo;
       std::vector<g3::Vertex> vbo;
@@ -5498,7 +5502,8 @@ const World::GpuMesh* World::mesh(const std::string& name) {
         ++landLogged;
         onLog("terrain " + key + ": " + std::to_string(m.subMeshes.size()) + " of " + std::to_string(m.declared) + " parts" +
               (m.lost>0 ? " (" + std::to_string(m.lost) + " LOST)" : "") +
-              (landCut>0 ? ", " + std::to_string(landCut) + " were alpha-tested (no more)" : "") + ":" + landInfo);
+              (landCut>0 ? ", " + std::to_string(landCut) + " were alpha-tested (no more)" : "") + ":" + landInfo +
+              (m.note.empty() ? "" : " | " + m.note));
         }
       if(!gm->solidIdx.empty()) {
         gm->cpuPos.resize(vbo.size());

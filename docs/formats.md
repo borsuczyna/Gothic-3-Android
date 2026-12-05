@@ -57,7 +57,6 @@ Część plików `.tple` nie ma opakowania GENOMFLE i zaczyna się od `GENOMETP`
 Napisy zapisane bezpośrednio (u16 długość + znaki). Nagłówek klasy: `u16 1, u8 0, u16 verA, u16 verB, u32 size`.
 Gdy `verA == 1` (większość siatek z `_compiledMesh.pak`), dalej jest nazwa obiektu, GUID (16 B) i u32.
 Trzeci wariant jest opakowany w GENOMFLE: wszystkie napisy (klasa, właściwości, materiały) są wtedy indeksami u16 do tablicy napisów.
-Nagłówek submesha zawsze zaczyna się od `u16 4|5, u32 466`.
 Po nagłówku klasy i właściwościach
 (`BoundingBox`, `ResourcePriority`) lista submeshy. Każdy submesh:
 
@@ -78,7 +77,17 @@ u32 streamCount, strumienie:
 | 15, 73 | dodatkowe UV | 2 × float |
 | 64 | tangenty | 3 × float |
 
-Po strumieniach każdego submesha występują dodatkowe dane (jeszcze nieopisane); kolejny submesh odnajdywany jest po nazwie materiału. Wersja submesha bywa 4 lub 5.
+Submesh czyta `eCMeshElement::Read` (`Engine.dll` 0x101c1580): `u16 wersja`, `u32` (w Myrtanie często 466, ale to
+zwykła wartość, nie znacznik – w Varancie inna, przez co szukanie po „466” gubiło wszystkie submeshe poza pierwszym),
+`bCBox`, `u32`, materiał, `u32` liczba strumieni i strumienie (`eCVertexStructArrayBase`). Po strumieniach, zależnie od wersji:
+
+```
+wersja > 2: dwie tablice u32 (u8, u32 n, n × u32)                         – 0x101bdf70
+wersja > 1: u8, u32 n, n × {dwie tablice u32, bCVector, bCMatrix, bCVector2} – 0x101c1d10
+wersja > 3: u32 n, n × {bCSphere, u32, u32}, potem jeszcze jedna tablica u32  – 0x101d1f60
+```
+
+Kolejny submesh zaczyna się zaraz po tych danych (rozmiar `bCSphere` przyjęty jako 16 B: wektor i promień).
 
 ## `.xlmsh` – siatka z poziomami szczegółowości
 
