@@ -2256,9 +2256,23 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
                            k+"_lieknockdown_none_1h_p0_die_begin_n_fwd_",k+"_lieknockout_none_none_p0_die_begin_n_fwd_",
                            k+"_lieknockout_none_2h_p0_die_begin_n_fwd_"});
     const std::string dieName = lastFound;
+    // lying dead at the end: the pose of the dead (LieDead) first - the dying on the ground ends in it; the pose of
+    // one knocked down (LieKnockDown) only when the kind has no other
+    set.dead       = role({k+"_liedead_none_none_p0_ambient_loop_n_fwd_",k+"_liedead_none_none_p0_ambient_loop_",
+                           k+"_lieknockdown_none_none_p0_ambient_loop_n_fwd_"});
+    const std::string deadName = lastFound;
+    // a blow from behind: the same motions ending in _N_Back (down forward, on the face), where the kind has them
+    auto backRole = [&](const std::string& fwdFile) -> int {
+      const auto at = fwdFile.find("_n_fwd_");
+      if(fwdFile=="-" || at==std::string::npos) return -1;
+      return role({fwdFile.substr(0,at)+"_n_back_"});
+      };
+    set.fallB = backRole(fallName);
+    set.dieB  = backRole(dieName);
+    set.deadB = backRole(deadName);
     if(onLog)
-      onLog("dying of " + kind + ": fall " + fallName + ", on the ground " + dieName);
-    set.dead       = role({k+"_lieknockdown_none_none_p0_ambient_loop_n_fwd_",k+"_liedead_none_none_p0_ambient_loop_"});
+      onLog("dying of " + kind + ": fall " + fallName + ", on the ground " + dieName + ", lying " + deadName +
+            " (from behind: " + std::to_string(set.fallB) + "/" + std::to_string(set.dieB) + "/" + std::to_string(set.deadB) + ")");
     }
   if(onLog)
     onLog("motions of " + kind + ": " + std::to_string(set.list.size()) + " (run " + std::to_string(set.run) +
@@ -4139,23 +4153,42 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             n.fight = 1; setMotion(mStand);
             }
           break;
-        case 5:
-          // the fall from standing, then the dying on the ground (each where the kind has it), then lying dead
-          if(c.cur==fs->fall && fs->fall>=0) {
-            if(c.t>=mdur(fs->fall)) {
-              if(fs->die>=0) { c.cur = fs->die; c.t = 0; }
+        case 5: {
+          // the fall from standing, then the dying on the ground (each where the kind has it), then lying dead; a
+          // blow from behind with the motions ending in _N_Back (down forward, on the face) where the kind has all
+          // of them (a fall forward and a lying on the back did not fit)
+          const bool bk = n.deathBack;
+          const int fall = bk ? fs->fallB : fs->fall, die = bk ? fs->dieB : fs->die;
+          if(c.cur==fall && fall>=0) {
+            if(c.t>=mdur(fall)) {
+              if(die>=0) { c.cur = die; c.t = 0; }
               else n.fight = 6;
               }
             }
-          else if(c.cur==fs->die && fs->die>=0) {
-            if(c.t>=mdur(fs->die)) n.fight = 6;
+          else if(c.cur==die && die>=0) {
+            if(c.t>=mdur(die)) n.fight = 6;
             }
-          else if(fs->fall>=0) { c.cur = fs->fall; c.t = 0; }
-          else if(fs->die>=0)  { c.cur = fs->die;  c.t = 0; }
-          else n.fight = 6;
+          else {
+            // falling now: which way (the blow went the way it faces: from behind)
+            const bool behind = n.hitDirX*std::sin(n.yaw)+n.hitDirZ*std::cos(n.yaw)>0.3f;
+            n.deathBack = behind && fs->fallB>=0 && (fs->die<0 || fs->dieB>=0) && (fs->dead<0 || fs->deadB>=0);
+            const int f2 = n.deathBack ? fs->fallB : fs->fall, d2 = n.deathBack ? fs->dieB : fs->die;
+            if(f2>=0)      { c.cur = f2; c.t = 0; }
+            else if(d2>=0) { c.cur = d2; c.t = 0; }
+            else {
+              // no motion of falling (wolves, goblins, ogres...: the game lets their body fall by physics,
+              // ZS_RagDollDead): the pose of the dead faded into slowly, as if the body sank down
+              n.fight = 6;
+              c.fadeTime = 0.6f;
+              }
+            if(onLog && debugFight) onLog("falls: " + n.e.name + (n.deathBack ? " (forward, from behind)" : "") +
+                                          (f2<0 && d2<0 ? " (no motion of falling: sinks into lying)" : ""));
+            }
           break;
+          }
         case 6:
-          if(fs->dead>=0) setMotion(fs->dead);
+          if((n.deathBack ? fs->deadB : fs->dead)>=0) setMotion(n.deathBack ? fs->deadB : fs->dead);
+          else if(fs->dead>=0) setMotion(fs->dead);
           else if(fs->die>=0)  { c.cur = fs->die;  c.t = mdur(fs->die); }
           else if(fs->fall>=0) { c.cur = fs->fall; c.t = mdur(fs->fall); }
           // an ally is only beaten: it gets up again after a while
@@ -4224,10 +4257,12 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     // a new motion: the last pose of the one before fades into it (falling, being struck, the stance after a blow)
     if(c.cur!=c.shown) {
       if(c.shown>=0 && size_t(c.shown)<c.bound.size()) { c.prev = c.shown; c.tPrev = c.tShown; c.fade = 0; }
+      // (the slow fade of a body with no motion of falling only into its lying; any other change a fifth of a second)
+      if(!(n.fight==6 && c.fadeTime>0.2f)) c.fadeTime = 0.2f;
       c.shown = c.cur;
       }
     c.tShown = std::min(c.t,motions[size_t(c.cur)]->duration);
-    c.fade   = std::min(1.f,c.fade+dt/0.2f);
+    c.fade   = std::min(1.f,c.fade+dt/std::max(0.05f,c.fadeTime));
     if(c.prev>=0 && c.fade<1.f && size_t(c.prev)<c.bound.size())
       c.skeleton.pose(c.bound[size_t(c.cur)],c.tShown,&c.bound[size_t(c.prev)],c.tPrev,1.f-c.fade,c.mats);
     else

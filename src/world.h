@@ -514,6 +514,7 @@ class World {
       // the motion before, faded out over a fifth of a second (no jump from one pose to the next)
       int                                   shown = -1, prev = -1;
       float                                 tShown = 0, tPrev = 0, fade = 1;
+      float                                 fadeTime = 0.2f;    // of the fade into the motion shown now
       int                                   drawFrame = -1;
       uint32_t                              rng = 1;
       // talking: the poses of the mouth (<animated head>_LipSync.xmot) and the movement of the line
@@ -564,6 +565,7 @@ class World {
       float                                 hitDirX = 0, hitDirZ = 0;   // the way the last blow carries the body
       int                                   hitStrength = 2;    // of the last blow (OnHit): under 2 a quick stumble
       int                                   sitPhase = 0;       // knocked to sitting: 1 going down, 2 getting up
+      bool                                  deathBack = false;  // the blow that felled it came from behind
       int                                   blockSwing = -1;    // the blow of the hero it decided about
       int                                   blocking = -1;      // the blow of the hero its weapon is up against
       float                                 fightT = 0, cool = 0;
@@ -743,6 +745,7 @@ class World {
       int stumbleBack[2] = {-1,-1}, stumbleBack2[2] = {-1,-1};   // reeling from a blow from behind (90 cm forward)
       int sitDown = -1, sitDown2 = -1, sitUp = -1, sitUp2 = -1;   // knocked to sitting (strength 4 and more), up again
       int fall = -1;                                        // dying: the fall from standing to the ground (then die)
+      int fallB = -1, dieB = -1, deadB = -1;                // the same for a blow from behind (_N_Back: down on the face)
       };
     std::map<std::string,MotionSet>   kindMotions;
     MotionSet                         personFight;        // indices into npcMotions

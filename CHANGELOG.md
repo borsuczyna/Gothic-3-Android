@@ -16,6 +16,12 @@
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
 - Fix 176: Pasek życia wroga u góry ekranu jak paski bohatera: najpierw ramka gry, potem czerwone życie w jej środku (12..188 × 4..16 z 201 × 19) – ramka rysowana na wierzchu zasłaniała życie i pasek wyglądał na pusty.
+- Fix 237: upadanie po śmierci.
+  - Po umieraniu na ziemi zabity leży w pozie martwego (`LieDead`). Dotąd silnik przełączał go na pozę powalonego (`LieKnockDown`), w której gra kończy inne ruchy, więc ciało nagle przeskakiwało i kładło się płasko.
+  - Zabity ciosem z tyłu pada do przodu, na twarz: ruchy `_N_Back` upadku, umierania i leżenia, gdy rodzaj ma je wszystkie (np. orkowie).
+  - Stwory bez animacji upadku (wilk, goblin, ogr i większość zwierząt) mają w plikach gry tylko pozę leżenia, bo w oryginale pada je fizyka (`ZS_RagDollDead`). Teraz przechodzą do niej powoli (0,6 s) zamiast od razu leżeć.
+
+  W logu: `dying of <rodzaj>: … lying <plik> (from behind: …)` i w trybie testowym `falls: <postać>`.
 - Fix 236: orkowie częściej parują ciosy bohatera. Log pokazał, że ork wybierał paradę mniej więcej co trzeci raz, ale udały się tylko 3. Przyczyny:
   - parada działała tylko przeciw ciosowi, przeciw któremu ją wybrano – następny cios kombinacji przechodził przez uniesioną broń. Teraz trzymana parada zatrzymuje każdy cios z przodu (jak `CanParade` w `Script_Game.dll`: bijący w polu widzenia), także ciosy innych postaci;
   - ork zataczający się po poprzednim ciosie (0,8 s) nie mógł wybrać nic, więc kombinacja bohatera zawsze przechodziła. Teraz po połowie zatoczenia może jeszcze unieść broń do parady albo odskoczyć (bez własnego ciosu). To nasze przybliżenie, nie odczytane ze skryptów.
