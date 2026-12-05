@@ -32,6 +32,10 @@ struct ItemTemplate {
   // to the most, 4 set the value, 5 set the most, 6 set the value to a percentage) and the amount
   struct Mod { std::string tag; int op = 0; int value = 0; };
   std::vector<Mod> mods;
+  // the blade of a weapon (eCStrip_PS OffsetLeft/OffsetRight: where the trail of a blow is drawn, in the space of
+  // its model; the long sword of a paladin 0,0,10 .. 0,0,110)
+  bool        blade = false;
+  float       bladeFrom[3] = {}, bladeTo[3] = {};
   };
 // false when the template is not an item
 bool loadItemTemplate(const std::vector<uint8_t>& data, const std::string& fileName, ItemTemplate& out);

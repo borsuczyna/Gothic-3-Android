@@ -32,6 +32,10 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         std::memcpy(&out.amount,pr.data,4);
       else if(pr.name=="Category" && pr.size==6)
         out.category = pr.enumValue();
+      else if((pr.name=="OffsetLeft" || pr.name=="OffsetRight") && pr.type=="bCVector" && pr.size==12) {
+        std::memcpy(pr.name=="OffsetLeft" ? out.bladeFrom : out.bladeTo,pr.data,12);
+        if(pr.name=="OffsetRight") out.blade = true;
+        }
       else if(pr.name=="DamageAmount" && pr.type=="long" && pr.size==4) {
         int32_t v = 0;
         std::memcpy(&v,pr.data,4);

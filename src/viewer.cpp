@@ -2344,10 +2344,11 @@ bool Viewer::loadGame(int i) {
 void Viewer::equipWeapon(const std::string& name) {
   weapon.clear();
   std::string mesh;
+  const g3::ItemTemplate* t = nullptr;
   for(auto& e:inventory)
-    if(!name.empty() && e.tmpl.name==name) { weapon = name; mesh = e.tmpl.mesh; }
+    if(!name.empty() && e.tmpl.name==name) { weapon = name; mesh = e.tmpl.mesh; t = &e.tmpl; }
   if(world!=nullptr)
-    world->setHeroWeapon(mesh);
+    world->setHeroWeapon(mesh,t!=nullptr && t->blade ? t->bladeFrom : nullptr,t!=nullptr && t->blade ? t->bladeTo : nullptr);
   }
 
 void Viewer::equipArmour(const std::string& name) {

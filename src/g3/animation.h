@@ -53,6 +53,7 @@ class Skeleton {
     void                  finish();      // after all addNodes: bind pose
     size_t                size() const { return nodes.size(); }
     int                   find(const std::string& name) const;
+    int                   parentOf(int i) const { return i>=0 && size_t(i)<parent.size() ? parent[size_t(i)] : -1; }
     std::string           nodeName(int i) const { return i>=0 && size_t(i)<nodes.size() ? nodes[size_t(i)].name : std::string(); }
     // where a node is in a pose (its skinning matrices)
     Vec3                  position(const std::vector<Affine>& skin, int node) const;

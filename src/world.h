@@ -306,7 +306,7 @@ class World {
     void  heroParry(bool held);
     float heroLunge() const { return heroAnim ? heroAnim->lunge : 0.f; }
     // the weapon of the hero (an .xcmsh; empty: none): on his back, drawn into the right hand
-    void setHeroWeapon(const std::string& mesh);
+    void setHeroWeapon(const std::string& mesh, const float* bladeFrom = nullptr, const float* bladeTo = nullptr);
     bool heroHasWeapon() const { return heroWeapon!=nullptr; }
     bool heroArmed() const { return heroAnim && (heroAnim->stance==1 || heroAnim->drawing==1); }
     // draws or puts away the weapon (with the motions); false when there is no weapon or no motions
@@ -663,7 +663,10 @@ class World {
     float                             fightLogT = 0;
   public:
     Float3                            bladeA, bladeB;       // the blade of the hero in a blow (world)
-    bool                              bladeOk = false;
+    Float3                            bladePrevA, bladePrevB; // the frame before (the blade sweeps between them)
+    bool                              bladeOk = false, bladePrevOk = false;
+    Float3                            bladeFrom{0,0,10}, bladeTo{0,0,110};   // along the weapon (eCStrip_PS)
+    bool                              bladeKnown = false;
     bool                              bladeMeets(const Npc& n) const;
     bool                              debugFight = false;   // the test mode: the fighters written to the log
     int                               heroLevel = 1;        // the characters grow with him (GetCurrentLevel)

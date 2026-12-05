@@ -1218,26 +1218,65 @@ float World::personRadius(const Npc& n) const {
   return std::max(40.f,(30.f+bodyReach(n.e.kind))*n.scale);
   }
 
-// the blade of the hero meets the body of one: the distance of the blade to the upright of the body (from the
-// feet to the head) under the radius of the body
-bool World::bladeMeets(const Npc& n) const {
-  if(!bladeOk) return false;
-  const float h = n.e.kind.empty() ? 180.f : n.e.kind=="orc" ? 200.f : 60.f+2.f*bodyReach(n.e.kind)*n.scale;
-  const Float3 p0{n.pos.x,n.pos.y+20.f,n.pos.z}, p1{n.pos.x,n.pos.y+h,n.pos.z};
-  // closest points of the two segments
-  const Float3 d1{bladeB.x-bladeA.x,bladeB.y-bladeA.y,bladeB.z-bladeA.z}, d2{p1.x-p0.x,p1.y-p0.y,p1.z-p0.z};
-  const Float3 r{bladeA.x-p0.x,bladeA.y-p0.y,bladeA.z-p0.z};
+// the blade of the hero meets the body of one. As in the game: the bones of a character have collision shapes
+// that move with its motion (eCVisualAnimation_PS SkeletonCollisionEnabled), the weapon has its own
+// (eCCollisionShape_PS, group Weapon), and its touch is the blow (gCTouchDamage_PS OnTouchDamage). Here: each bone
+// from its parent a capsule (the trunk thicker), the blade a segment, swept from the last frame to this one (a
+// blow moves the tip half a metre in a frame: it would jump over an arm).
+static float segSegDist2(const Float3& a0, const Float3& a1, const Float3& b0, const Float3& b1) {
   auto dot = [](const Float3& a, const Float3& b) { return a.x*b.x+a.y*b.y+a.z*b.z; };
+  const Float3 d1{a1.x-a0.x,a1.y-a0.y,a1.z-a0.z}, d2{b1.x-b0.x,b1.y-b0.y,b1.z-b0.z}, r{a0.x-b0.x,a0.y-b0.y,a0.z-b0.z};
   const float a = dot(d1,d1), e = dot(d2,d2), f = dot(d2,r), c = dot(d1,r), b = dot(d1,d2);
   const float den = a*e-b*b;
-  float sA = den>1e-4f ? std::clamp((b*f-c*e)/den,0.f,1.f) : 0.f;
-  float tB = e>1e-4f ? (b*sA+f)/e : 0.f;
-  if(tB<0.f) { tB = 0.f; sA = a>1e-4f ? std::clamp(-c/a,0.f,1.f) : 0.f; }
-  else if(tB>1.f) { tB = 1.f; sA = a>1e-4f ? std::clamp((b-c)/a,0.f,1.f) : 0.f; }
-  const Float3 q1{bladeA.x+d1.x*sA,bladeA.y+d1.y*sA,bladeA.z+d1.z*sA}, q2{p0.x+d2.x*tB,p0.y+d2.y*tB,p0.z+d2.z*tB};
-  const Float3 dd{q1.x-q2.x,q1.y-q2.y,q1.z-q2.z};
+  float s = den>1e-4f ? std::clamp((b*f-c*e)/den,0.f,1.f) : 0.f;
+  float t = e>1e-4f ? (b*s+f)/e : 0.f;
+  if(t<0.f) { t = 0.f; s = a>1e-4f ? std::clamp(-c/a,0.f,1.f) : 0.f; }
+  else if(t>1.f) { t = 1.f; s = a>1e-4f ? std::clamp((b-c)/a,0.f,1.f) : 0.f; }
+  const Float3 dd{a0.x+d1.x*s-b0.x-d2.x*t,a0.y+d1.y*s-b0.y-d2.y*t,a0.z+d1.z*s-b0.z-d2.z*t};
+  return dot(dd,dd);
+  }
+
+bool World::bladeMeets(const Npc& n) const {
+  if(!bladeOk) return false;
+  // the blade now and at three moments between the last frame and this one
+  Float3 A[4], B[4];
+  int steps = 1;
+  A[0] = bladeA; B[0] = bladeB;
+  if(bladePrevOk)
+    for(int k=1; k<4; ++k) {
+      const float w = float(k)/4.f;
+      auto mix = [w](const Float3& p, const Float3& q) { return Float3{q.x+(p.x-q.x)*w,q.y+(p.y-q.y)*w,q.z+(p.z-q.z)*w}; };
+      A[k] = mix(bladePrevA,bladeA); B[k] = mix(bladePrevB,bladeB); steps = 4;
+      }
+  const bool orc = n.e.kind=="orc";
+  if(n.ch && !n.ch->mats.empty()) {
+    const auto& c = *n.ch;
+    const float thin = (orc ? 14.f : 10.f)*n.scale, thick = (orc ? 30.f : 22.f)*n.scale;
+    for(int i=0; size_t(i)<c.skeleton.size(); ++i) {
+      const int p = c.skeleton.parentOf(i);
+      if(p<0) continue;
+      const std::string nm = c.skeleton.nodeName(i);
+      if(nm.find("Slot")!=std::string::npos || nm.find("Weapon")!=std::string::npos || nm.find("Finger")!=std::string::npos ||
+         nm.find("Nub")!=std::string::npos)
+        continue;
+      const g3::Affine gi = c.skeleton.global(c.mats,i), gp = c.skeleton.global(c.mats,p);
+      const Float3 b0 = n.model.transformPoint({gp.t[0],gp.t[1],gp.t[2]});
+      const Float3 b1 = n.model.transformPoint({gi.t[0],gi.t[1],gi.t[2]});
+      const bool trunk = nm.find("Spine")!=std::string::npos || nm.find("Pelvis")!=std::string::npos ||
+                         nm.find("Neck")!=std::string::npos || nm.find("Head")!=std::string::npos;
+      const float r = trunk ? thick : thin;
+      for(int k=0; k<steps; ++k)
+        if(segSegDist2(A[k],B[k],b0,b1)<r*r) return true;
+      }
+    return false;
+    }
+  // no skeleton at hand: an upright from the feet to the head
+  const float h = n.e.kind.empty() ? 180.f : orc ? 200.f : 60.f+2.f*bodyReach(n.e.kind)*n.scale;
+  const Float3 p0{n.pos.x,n.pos.y+20.f,n.pos.z}, p1{n.pos.x,n.pos.y+h,n.pos.z};
   const float rad = personRadius(n)*0.8f;
-  return dot(dd,dd)<rad*rad;
+  for(int k=0; k<steps; ++k)
+    if(segSegDist2(A[k],B[k],p0,p1)<rad*rad) return true;
+  return false;
   }
 
 bool World::blowTargetAt(Float3& at) const {
@@ -1649,8 +1688,10 @@ void World::heroParry(bool held) {
     heroAnim->parryHeld = held && heroAnim->stance==1;
   }
 
-void World::setHeroWeapon(const std::string& meshName) {
+void World::setHeroWeapon(const std::string& meshName, const float* from, const float* to) {
   heroWeapon = meshName.empty() ? nullptr : mesh(meshName);
+  bladeKnown = from!=nullptr && to!=nullptr;
+  if(bladeKnown) { bladeFrom = {from[0],from[1],from[2]}; bladeTo = {to[0],to[1],to[2]}; }
   if(heroWeapon==nullptr && heroAnim) {
     // no weapon: back to the unarmed motions at once
     useSet(*heroAnim,0);
@@ -3099,18 +3140,28 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     heroStrikeDone = false;
   // the blade of the hero in the world (from the hand slot through the middle of the weapon to its tip): a blow
   // lands where it meets a body, not at a fixed moment of the motion
+  bladePrevOk = bladeOk; bladePrevA = bladeA; bladePrevB = bladeB;
   bladeOk = false;
   if(heroAnim && heroWeapon && heroAnim->inHand && heroAnim->attack==2) {
     const Mat4 wm = heroAnim->weaponLocal*heroModel;
-    const Float3 c = heroWeapon->center;
-    const float cl = std::sqrt(c.x*c.x+c.y*c.y+c.z*c.z);
-    if(cl>1.f) {
-      const float k = (cl+heroWeapon->radius)/cl;
-      bladeA = wm.transformPoint({c.x*0.25f,c.y*0.25f,c.z*0.25f});
-      bladeB = wm.transformPoint({c.x*k,c.y*k,c.z*k});
+    if(bladeKnown) {
+      // the blade as the template gives it (the trail of the blow)
+      bladeA = wm.transformPoint(bladeFrom);
+      bladeB = wm.transformPoint(bladeTo);
       bladeOk = true;
       }
+    else {
+      const Float3 c = heroWeapon->center;
+      const float cl = std::sqrt(c.x*c.x+c.y*c.y+c.z*c.z);
+      if(cl>1.f) {
+        const float k = (cl+heroWeapon->radius)/cl;
+        bladeA = wm.transformPoint({c.x*0.25f,c.y*0.25f,c.z*0.25f});
+        bladeB = wm.transformPoint({c.x*k,c.y*k,c.z*k});
+        bladeOk = true;
+        }
+      }
     }
+  else bladePrevOk = false;
   // each blow of the hero (its raising begins): the enemies before him decide at once whether they block it
   {
     const int att = heroAnim ? heroAnim->attack : 0;
