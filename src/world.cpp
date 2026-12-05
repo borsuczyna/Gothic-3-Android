@@ -1659,6 +1659,7 @@ bool World::openChest(const Focus& f, const std::function<int(const std::string&
   auto opened = chestLoot.find(ch.id);
   if(opened!=chestLoot.end()) {        // opened before: the lock stays open (Status set to unlocked)
     out = opened->second;
+    startChestAnim(ci->second,ch,o);
     return true;
     }
   // the texts of the game: HUD_MissingItem_Interact followed by the name of the thing (the order a guess),
@@ -1745,7 +1746,149 @@ bool World::openChest(const Focus& f, const std::function<int(const std::string&
     for(auto& [name,n]:out) l += " " + std::to_string(n) + " " + name;
     onLog("chest " + o.mesh + " holds:" + (l.empty() ? std::string(" nothing") : l));
     }
+  startChestAnim(ci->second,ch,o);
   return true;
+  }
+
+void World::stopChestAnim() {
+  // its still model back in its place
+  auto ci = cells.find(chestAnim.cell);
+  if(ci!=cells.end() && chestAnim.inst<ci->second.instances.size() && chestAnim.still) {
+    auto& in = ci->second.instances[chestAnim.inst];
+    if(chestAnim.ch)
+      for(auto& fr:chestAnim.ch->frames)
+        if(in.mesh==fr.get()) in.mesh = chestAnim.still;
+    }
+  device.waitIdle();       // the frames in flight still draw its skinned model
+  chestAnim = ChestAnim();
+  }
+
+void World::startChestAnim(Cell& c, const Cell::Chest& chest, const g3::PlacedObject& o) {
+  if(chestAnim.phase>=0 || chestAnim.ch)
+    stopChestAnim();          // (the frames of the one before: dropped only now, after the frames in flight)
+  if(chest.inst>=c.instances.size())
+    return;
+  // the motions of the lid: those of the item (_I_) in the use of a chest by the hero kneeling (the same for all
+  // chests of the game; the _N_ ones are of the one opening it)
+  if(!chestMotionsTried) {
+    chestMotionsTried = true;
+    std::string l;
+    for(const char* ph:{"begin","loop","end"}) {
+      const std::string prefix = std::string("hero_kneel_none_none_p0_openchest_") + ph + "_i_";
+      std::unique_ptr<g3::Motion> m;
+      for(auto& f:vfs.find(prefix)) {
+        if(!f.starts_with(prefix) || !f.ends_with(".xmot")) continue;
+        auto d = vfs.read(f);
+        if(d.empty()) continue;
+        m = std::make_unique<g3::Motion>(g3::loadMotion(d));
+        if(m->tracks.empty()) { m.reset(); continue; }
+        if(m->duration<=0) m->duration = 0.05f;
+        break;
+        }
+      l += std::string(" ") + ph + (m ? " " + std::to_string(m->tracks.size()) + " tracks " +
+                                        std::to_string(int(m->duration*1000.f)) + " ms" : std::string(" missing"));
+      chestMotions.push_back(std::move(m));
+      }
+    if(onLog) onLog("motions of the chest lid (OpenChest _I_):" + l);
+    }
+  if(chestMotions.size()<3 || !chestMotions[0] || !chestMotions[1] || !chestMotions[2])
+    return;
+  // its model skinned: the meshes of its actor on the bones of its own skeleton
+  std::string f = g3::lowerName(o.mesh);
+  if(f.ends_with(".fxa")) f = f.substr(0,f.size()-4) + ".xact";
+  if(!f.ends_with(".xact"))
+    return;                // a chest of a still model: no lid to move
+  auto data = vfs.read(f);
+  if(data.empty())
+    return;
+  auto ch = std::make_unique<NpcChar>();
+  ch->person  = false;
+  ch->motions = &chestMotions;
+  auto meshes = g3::loadActor(data);
+  const auto map = ch->skeleton.addNodes(g3::loadActorNodes(data));
+  std::vector<g3::Vertex> vbo;
+  std::vector<uint32_t>   ibo;
+  std::vector<Part>       parts;
+  std::string             log;
+  for(auto& m:meshes) {
+    if(m.indices.empty())
+      continue;
+    if(m.influences.size()!=m.vertices.size()) {
+      if(onLog) onLog("chest " + f + ": a mesh without bone weights, the lid does not move");
+      return;
+      }
+    for(auto in:m.influences) {
+      for(auto& b:in.bone) b = b<map.size() ? map[b] : uint16_t(0);
+      ch->influences.push_back(in);
+      }
+    Part part;
+    part.first = uint32_t(ibo.size());
+    part.count = uint32_t(m.indices.size());
+    const uint32_t base = uint32_t(vbo.size());
+    vbo.insert(vbo.end(),m.vertices.begin(),m.vertices.end());
+    for(auto i:m.indices) ibo.push_back(base+i);
+    part.tex = actorTexture(m,meshes,part.cutoff,log);
+    parts.push_back(part);
+    }
+  if(vbo.empty() || ch->influences.size()!=vbo.size())
+    return;
+  ch->skeleton.finish();
+  ch->bind = vbo;
+  size_t matched = 0;
+  for(auto& m:chestMotions) {
+    ch->bound.push_back(ch->skeleton.bind(*m));
+    for(int n:ch->bound.back().node) if(n>=0) ++matched;
+    }
+  const auto& still = c.instances[chest.inst];
+  for(auto& fr:ch->frames) {
+    fr = std::make_unique<GpuMesh>();
+    fr->parts  = parts;
+    fr->center = still.mesh->center;
+    fr->radius = still.mesh->radius;
+    fr->top    = still.mesh->top;
+    fr->vbo    = device.vbo(Tempest::BufferHeap::Upload,vbo);
+    fr->ibo    = device.ibo(ibo);
+    }
+  if(onLog)
+    onLog("chest " + f + " opens: " + std::to_string(ch->skeleton.size()) + " bones, " + std::to_string(matched) +
+          " tracks of the motions on them" + (log.empty() ? std::string() : "; " + log));
+  if(matched==0)
+    return;                // the motions move none of its bones: it stays still
+  chestAnim.id    = chest.id;
+  for(auto& [k,cc]:cells) if(&cc==&c) chestAnim.cell = k;
+  chestAnim.inst  = chest.inst;
+  chestAnim.still = still.mesh;
+  chestAnim.ch    = std::move(ch);
+  chestAnim.phase = 0;
+  chestAnim.ch->cur = 0;
+  chestAnim.ch->t   = 0;
+  }
+
+void World::updateChest(float dt, uint8_t frame, bool open) {
+  if(chestAnim.phase<0 || !chestAnim.ch)
+    return;
+  auto& c = *chestAnim.ch;
+  auto ci = cells.find(chestAnim.cell);
+  if(ci==cells.end() || chestAnim.inst>=ci->second.instances.size()) { chestAnim = ChestAnim(); return; }
+  auto& in = ci->second.instances[chestAnim.inst];
+  // the window closed: the lid goes down (End); after it the still model again
+  if(!open && chestAnim.phase<2) { chestAnim.phase = 2; c.cur = 2; c.t = 0; }
+  c.t += dt;
+  const float dur = (*c.motions)[size_t(c.cur)]->duration;
+  if(chestAnim.phase==0 && c.t>=dur) { chestAnim.phase = 1; c.cur = 1; c.t = 0; }
+  else if(chestAnim.phase==1)        c.t = std::fmod(c.t,std::max(dur,0.05f));
+  else if(chestAnim.phase==2 && c.t>=dur) {
+    in.mesh = chestAnim.still;
+    chestAnim.phase = -1;          // its frames are dropped with the next chest (still drawn in flight now)
+    return;
+    }
+  c.skeleton.pose(c.bound[size_t(c.cur)],std::min(c.t,(*c.motions)[size_t(c.cur)]->duration),nullptr,0,0,c.mats);
+  g3::skin(c.bind,c.influences,c.mats,c.out);
+  auto& f = c.frames[frame%c.frames.size()];
+  if(f) {
+    f->vbo.update(c.out);
+    in.mesh = f.get();
+    }
   }
 
 void World::takeChestLoot(uint64_t id, std::vector<std::pair<std::string,int>> left) {
@@ -1768,6 +1911,11 @@ bool World::takeItem(const Focus& f, g3::ItemTemplate& out) {
   for(auto& o:c.items)
     if(o.instance>it.instance)
       --o.instance;
+  for(auto& o:c.chests)
+    if(o.inst!=SIZE_MAX && o.inst>it.instance)
+      --o.inst;
+  if(chestAnim.phase>=0 && chestAnim.cell==f.cell && chestAnim.inst!=SIZE_MAX && chestAnim.inst>it.instance)
+    --chestAnim.inst;
   collisionDirty = true;
   return true;
   }
@@ -1807,9 +1955,11 @@ void World::setTakenItems(const std::unordered_set<uint64_t>& t) {
     if(!c.loaded)
       continue;
     st.objects -= c.instances.size();
+    if(chestAnim.phase>=0 && chestAnim.cell==k) stopChestAnim();
     c.instances.clear();
     c.fires.clear();
     c.items.clear();
+    c.chests.clear();      // registered again with the cell (else each reload added them once more)
     c.loaded = false;
     --st.cells;
     }
@@ -6066,7 +6216,10 @@ void World::loadCell(int64_t key, Cell& c) {
           c.items.push_back({before,&it->second,Float3{o.m[12],o.m[13],o.m[14]},id});
         continue;
         }
+      const size_t before = c.instances.size();
       addObject(c,o.mesh,o.m);
+      if(o.useType==106 && c.instances.size()>before && !c.chests.empty() && c.chests.back().loc==size_t(&o-c.locations.data()))
+        c.chests.back().inst = before;      // its model: the lid moves when it is opened
       }
     if(!o.light && o.effect.empty())
       continue;
@@ -6113,6 +6266,7 @@ bool World::update(const Float3& cam) {
     const float dx = float(c.x)-cam.x, dz = float(c.z)-cam.z;
     if(std::sqrt(dx*dx+dz*dz)>loadRadius+20000.f) {
       st.objects -= c.instances.size();
+      if(chestAnim.phase>=0 && chestAnim.cell==k) stopChestAnim();
       c.instances.clear();
       c.instances.shrink_to_fit();
       c.fires.clear();

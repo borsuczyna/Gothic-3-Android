@@ -673,6 +673,7 @@ void Viewer::render() {
       world->heroLevel  = attr.level;
       world->altBalance = settings.altBalance!=0;
       world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint) ? dt : 0.f,frame);
+      world->updateChest(dt,frame,screen==Screen::Loot && lootChest);
       if(walk) storyUpdate();
       if(float hurt = world->takeHeroDamage(); hurt>0.f && downMode==0 && !conGod) {
         // his armour (GetProtection, AssessHit); the blows of the enemies are blade blows

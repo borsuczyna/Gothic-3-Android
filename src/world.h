@@ -142,6 +142,9 @@ class World {
     bool  openChest(const Focus& f, const std::function<int(const std::string&)>& count,
                     std::vector<std::pair<std::string,int>>& out, std::string& msg, uint64_t& id);
     void  takeChestLoot(uint64_t id, std::vector<std::pair<std::string,int>> left);   // what stays in it
+    // the lid of the chest opened last: Hero_Kneel_None_None_P0_OpenChest_Begin/Loop/End _I_ (the motions of the
+    // item in the use of a chest), Begin then Loop while its window is open, End when it is closed
+    void  updateChest(float dt, uint8_t frame, bool open);
     // saved games: chests opened (their id) and what is left in them
     const std::unordered_map<uint64_t,std::vector<std::pair<std::string,int>>>& chestStates() const { return chestLoot; }
     void  setChestStates(std::unordered_map<uint64_t,std::vector<std::pair<std::string,int>>> c) { chestLoot = std::move(c); }
@@ -758,7 +761,8 @@ class World {
       std::vector<Fire>                fires;      // fires, torches, candles and other lights
       struct Item { size_t instance; const g3::ItemTemplate* tmpl; Float3 pos; uint64_t id; };
       std::vector<Item>                items;      // items lying there (their instances can be taken away)
-      struct Chest { Float3 pos; uint64_t id; size_t loc; };   // loc: its object in locations
+      // loc: its object in locations; inst: its model in instances (none: SIZE_MAX)
+      struct Chest { Float3 pos; uint64_t id; size_t loc; size_t inst = SIZE_MAX; };
       std::vector<Chest>               chests;     // chests (gEUseType_Chest) standing there
       bool                             loaded = false;
       };
@@ -898,6 +902,20 @@ class World {
     // chests opened: what is left in them (made from their treasure sets and stacks when first opened)
     std::unordered_map<uint64_t,std::vector<std::pair<std::string,int>>> chestLoot;
     int                               chestLogged = 0;
+    // the chest being opened or closed: its model skinned in the motions of the lid, drawn in place of its still model
+    struct ChestAnim {
+      uint64_t                 id = 0;
+      int64_t                  cell = 0;
+      size_t                   inst = SIZE_MAX;
+      const GpuMesh*           still = nullptr;
+      std::unique_ptr<NpcChar> ch;
+      int                      phase = -1;      // 0 Begin, 1 Loop, 2 End, -1 none
+      };
+    ChestAnim                         chestAnim;
+    std::vector<std::unique_ptr<g3::Motion>> chestMotions;   // Begin, Loop, End of the item (_I_)
+    bool                              chestMotionsTried = false;
+    void                              startChestAnim(Cell& c, const Cell::Chest& ch, const g3::PlacedObject& o);
+    void                              stopChestAnim();
     int                               actorObjLogged = 0;
     void                              loadItems();
     float                             loadRadius = 20000.f;
