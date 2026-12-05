@@ -3239,7 +3239,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       if(n.hitReq==1 && !n.down()) { n.hitReq = 0; stagger(); }
       if(n.hitReq==2 && !n.down()) { n.hitReq = 0; n.fight = 5; n.fightT = 0; }
       n.hitReq = 0;
-      if(n.hpMax>0 && n.hp<=0 && !n.down()) { n.fight = 5; n.fightT = 0; }   // no life left: down, whatever it did
+      if(n.hpMax>0 && n.hp<=0 && !n.down() && n.fight!=8) { n.fight = 5; n.fightT = 0; }   // no life left: down, whatever it did
       // the parade (Script_Game.dll, CanParade and OnHit): one with a weapon who sees the hero (in its field of view)
       // and is not in a blow of its own holds its weapon against his. Decided the moment he raises it (it does not
       // wait for the blow to land: the weapon is up before), and held while his blow lasts. Each parade one after
@@ -3253,11 +3253,15 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         const float hf = (ax*fwdHero.x+az*fwdHero.z)/std::max(d,1.f);     // he faces it
         const float fx = std::sin(n.yaw), fz = std::cos(n.yaw);
         const bool sees = -(ax*fx+az*fz)>0.f;
-        const bool free = n.fight==0 || n.fight==1 || n.fight==2 || n.fight==4 || n.fight==7 || n.fight==9;
+        // not while it raises its own blow nor while it reels from his last one: so a blow that lands opens the way
+        // for the next of his combination (CanParade of the scripts: only one standing ready parades)
+        const bool free = n.fight==0 || n.fight==1 || n.fight==7 || n.fight==9;
         if(hf>0.5f && sees && free) {
           n.blockSwing = heroSwing;
           if(n.parryT>2.5f) n.parries = 0;
-          const float chance = (n.e.kind=="orc" ? 0.7f : 0.45f)*std::pow(0.6f,float(n.parries));
+          // the blow that comes next in a combination (the second, the third) is parried less: the hero who keeps his
+          // rhythm gets through
+          const float chance = (n.e.kind=="orc" ? 0.45f : 0.3f)*std::pow(0.5f,float(n.parries))*(heroAnim->combo>0 ? 0.5f : 1.f);
           if(rnd()<chance) {
             n.blocking = heroSwing;
             n.fight = 9; n.fightT = 0;
@@ -3667,7 +3671,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           else if(fs->die>=0) { c.cur = fs->die; c.t = mdur(fs->die); }
           // an ally is only beaten: it gets up again after a while
           // (a man of a town beaten in its battle too: only enemies stay down)
-          if((n.ally || n.militia || (c.person && !n.hostile)) && n.fightT>12.f) { n.fight = 8; n.fightT = 0; c.cur = -1; setMotion(fs->getUp>=0 ? fs->getUp : 0); }
+          // getting up: its life back at once (else, still at none, it fell again the moment it began to rise - the
+          // slaves of Ardea fell and rose and fell)
+          if((n.ally || n.militia || (c.person && !n.hostile)) && n.fightT>12.f) { n.hp = std::max(n.hp,n.hpMax*0.5f); n.fight = 8; n.fightT = 0; c.cur = -1; setMotion(fs->getUp>=0 ? fs->getUp : 0); }
           break;
         case 8:
           if(c.t>=mdur(c.cur)) { n.fight = 0; n.hp = n.hpMax*0.5f; n.foe = -2; setMotion(0); }
