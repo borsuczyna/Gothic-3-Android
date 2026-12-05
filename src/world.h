@@ -134,6 +134,16 @@ class World {
         heroAnim->react = 1; staggerCool = 2.5f;
         }
       }
+    // the enemy to show the life of (top of the screen): the nearest one fighting the hero
+    bool           enemyBar(const Float3& hero, std::string& title, float& life) const {
+      float best = 900.f*900.f; bool any = false;
+      for(auto& n:npcs) {
+        if(!n.ch || !n.hostile || n.fight<1 || (n.fight>4 && n.fight!=7) || n.hpMax<=0) continue;
+        const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z, d = dx*dx+dz*dz;
+        if(d<best) { best = d; title = n.title; life = std::clamp(n.hp/n.hpMax,0.f,1.f); any = true; }
+        }
+      return any;
+      }
     bool           fightingNow() const { for(auto& n:npcs) if(n.fight>=1 && n.fight<=4) return true; return false; }
     void           heroKnockDown() { if(heroAnim) heroAnim->react = 2; }
     void           heroGetUp() { if(heroAnim && heroAnim->react==3) heroAnim->react = 4; }

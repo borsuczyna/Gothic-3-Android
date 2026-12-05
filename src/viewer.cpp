@@ -1227,6 +1227,8 @@ void Viewer::menuAction(int a) {
       world->takeLoot(lootNpcI);
       if(!got.empty()) { toast = "Zabrano: " + got; toastUntil = Application::tickCount()+3000; }
       }
+    if(lootList.empty() && world!=nullptr)
+      world->takeLoot(lootNpcI);               // nothing on it: not searched again
     lootList.clear();
     screen = Screen::Game;
     return;
@@ -2410,6 +2412,28 @@ void Viewer::paintHud(Painter& p) {
   const Color goldC(0.92f,0.80f,0.52f,1.f), light(0.95f,0.92f,0.85f,1.f);
   fontItem.setPixelSize(H*0.042f*uiScale());
   fontSmall.setPixelSize(H*0.030f*uiScale());
+  // the life of the enemy fighting him: its name and a red bar at the top of the screen
+  if(walk && world!=nullptr) {
+    std::string en;
+    float life = 0;
+    if(world->enemyBar(heroPos,en,life)) {
+      const float bw = 201*H/768.f*1.5f, bh = 19*H/768.f*1.5f;
+      const float bx = (W-bw)*0.5f, by = H*0.035f;
+      p.setBrush(Brush(Color(0.05f,0.02f,0.02f,0.85f)));
+      p.drawRect(int(bx+bh*0.35f),int(by+bh*0.25f),int(bw-bh*0.7f),int(bh*0.5f));
+      p.setBrush(Brush(Color(0.72f,0.07f,0.05f,1.f)));
+      p.drawRect(int(bx+bh*0.35f),int(by+bh*0.25f),int((bw-bh*0.7f)*life),int(bh*0.5f));
+      sprite(p,hud::statusbar,bx,by,bw,bh);
+      if(!en.empty()) {
+        p.setFont(fontSmall);
+        const float tw = textW(fontSmall,en);
+        p.setBrush(Brush(Color(0,0,0,0.8f)));
+        p.drawText(int((W-tw)*0.5f+1),int(by+bh+H*0.035f+1),en);
+        p.setBrush(Brush(light));
+        p.drawText(int((W-tw)*0.5f),int(by+bh+H*0.035f),en);
+        }
+      }
+  }
   if(walk && focus.valid && focus.talk) {
     // the name of the person over its head (FocusNameBone of the game), with a dark shadow
     const Float3 q = focus.pos;
@@ -3377,7 +3401,9 @@ void Viewer::updateSounds(float dt) {
     ambience->fire(has,p,d);
   }
   ambience->fighting(world!=nullptr && world->fightingNow());
-  ambience->update(dt,hour,lis,fw,screen==Screen::Game || screen==Screen::Dialog,settings.music!=0);
+  const bool worldOn = screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Inventory ||
+                       screen==Screen::Loot || (started && screen==Screen::Pause);
+  ambience->update(dt,hour,lis,fw,worldOn,settings.music!=0);
   // the steps of the hero, on what he walks on
   const uint32_t s = world->heroSteps();
   if(s!=lastStep) {
@@ -3390,7 +3416,11 @@ void Viewer::updateSounds(float dt) {
   }
 
 void Viewer::updateMusic() {
-  const bool want = settings.music && screen!=Screen::Game && screen!=Screen::Dialog && screen!=Screen::Video && world!=nullptr;
+  // the piece of the title: in the main menu and the menus around it before a game is played; in the game (the bag,
+  // a loot, a talk, the pause) the music of the world goes on
+  const bool inGame = started && screen!=Screen::Main;
+  const bool want = settings.music && !inGame && screen!=Screen::Game && screen!=Screen::Dialog &&
+                    screen!=Screen::Video && screen!=Screen::Loading && world!=nullptr;
   if(want && !musicTried) {
     musicTried = true;
     try {
@@ -3581,6 +3611,8 @@ void Viewer::paintLoot(Painter& p) {
   // its place on the page: the left window (the loot of the game), shifted to the middle of the screen
   const float ox = 356;   // (1024-312)/2 - 14: centred
   auto LX = [&](float v) { return X(v+ox); };
+  p.setBrush(Brush(Color(0.11f,0.11f,0.11f,1.f)));        // the picture is partly transparent: solid under it
+  p.drawRect(int(LX(18)),int(Y(20)),int(304*S),int(630*S));
   sprite(p,hud::lootPool,LX(14),Y(16),312*S,638*S);
   centred(fontItem,19,focus.title.empty() ? std::string("Łup") : focus.title,LX(40),LX(300),Y(16+20),head);
   // the buttons: Alles nehmen (26,42..146,78), Schliessen (166,42..286,78)
