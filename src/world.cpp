@@ -2399,6 +2399,26 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   staggerCool = std::max(0.f,staggerCool-dt);
   if(dt>0)
     separateNpcs(hero);
+  // the fights going on: who is fought by how many (no more than three on one; the others pick another or wait)
+  attackers.assign(npcs.size()+1,0);
+  for(int k:nearFighters) {
+    const auto& m = npcs[size_t(k)];
+    if((m.fight>=1 && m.fight<5) || m.fight==7) {
+      if(m.foe==-1) ++attackers[npcs.size()];
+      else if(m.foe>=0 && size_t(m.foe)<npcs.size()) ++attackers[size_t(m.foe)];
+      }
+    }
+  if(debugFight && (fightLogT -= dt)<=0 && onLog) {
+    fightLogT = 2.f;
+    std::string line = "fight:";
+    for(int k:nearFighters) {
+      const auto& m = npcs[size_t(k)];
+      if(m.fight==0 && m.foe==-2) continue;
+      line += " " + m.e.name + "[" + std::to_string(m.fight) + " foe " + (m.foe>=0 ? npcs[size_t(m.foe)].e.name : std::to_string(m.foe)) +
+              " hp " + std::to_string(int(m.hp)) + "]";
+      }
+    onLog(line);
+    }
   // those who may fight near the hero (enemies, allies): the targets are looked for among them
   nearFighters.clear();
   for(size_t i=0; i<npcs.size(); ++i) {
@@ -2471,6 +2491,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       if(n.hitReq==1 && n.fight<5) { n.hitReq = 0; stagger(); }
       if(n.hitReq==2 && n.fight<5) { n.hitReq = 0; n.fight = 5; n.fightT = 0; }
       n.hitReq = 0;
+      if(n.hpMax>0 && n.hp<=0 && n.fight<5) { n.fight = 5; n.fightT = 0; }   // no life left: down, whatever it did
       // the blow of the hero: once, at a third of his striking motion; the nearest enemy before him
       if(n.hostile && heroAnim && heroAnim->attack==2 && heroAnim->cur>=0 && !heroStrikeDone && n.fight<5 &&
          heroAnim->t>=heroAnim->motions[size_t(heroAnim->cur)]->duration*0.35f && d<230.f && std::fabs(n.pos.y-hero.y)<150.f) {
@@ -2497,15 +2518,23 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         const auto& m = npcs[size_t(t)];
         return m.ch && m.fight<5 && !m.off && (n.hostile ? m.ally : m.hostile);
         };
-      if(n.fight<=1 || n.fight==7 || !alive(n.foe)) {
+      if((n.fight<=1 || n.fight==7 || !alive(n.foe)) && !(n.fight==7 && n.foe==-2 && n.cool>0)) {
         float best = n.hostile ? 1400.f : 1500.f;
         int pick = -2;
         if(n.hostile && combatEnabled && std::fabs(n.pos.y-hero.y)<400.f && d<best) { best = d; pick = -1; }
+        if(pick==-1) best += 250.f*float(std::max(0,attackers[npcs.size()]-(n.foe==-1 ? 1 : 0)));
         for(int k:nearFighters) {
           if(k==self || !alive(k)) continue;
           const auto& m = npcs[size_t(k)];
+          if(std::fabs(m.pos.y-n.pos.y)>200.f) continue;            // above or below: not to be reached
           const float ex = m.pos.x-n.pos.x, ez = m.pos.z-n.pos.z, e = std::sqrt(ex*ex+ez*ez);
-          if(e<best*0.95f) { best = e; pick = k; }
+          // the friends of the hero go for the enemies that fight (an animal grazing far off is left alone)
+          if(!n.hostile && m.foe==-2 && m.fight==0 && e>600.f) continue;
+          // three on one at most: the others take another, nearer or not
+          const int others = attackers[size_t(k)]-(n.foe==k ? 1 : 0);
+          if(others>=3) continue;
+          const float score = e+250.f*float(others);
+          if(score<best*0.95f) { best = score; pick = k; }
           }
         if(n.foe!=pick && n.fight==0 && pick!=-2 && !n.voice.empty())
           // the revolution of Ardea: the people rise (RevolutionReady), the friends call to it (RunRevolution)
@@ -2529,16 +2558,27 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           if(n.foe!=-2) n.fight = 1;
           break;
         case 1: case 7: {
-          if(n.foe==-2) { n.fight = 0; setMotion(0); break; }
-          n.yawTarget = std::atan2(tp.x-n.pos.x,tp.z-n.pos.z);
-          n.turning = true;
+          if(n.foe==-2 && n.fight==1) { n.fight = 0; setMotion(0); break; }
+          if(n.foe!=-2) {
+            n.yawTarget = std::atan2(tp.x-n.pos.x,tp.z-n.pos.z);
+            n.turning = true;
+            }
           if(n.fight==7) {
             n.cool -= dt;
             setMotion(mStand);
-            if(n.cool<=0) n.fight = 1;
+            if(n.cool<=0) { n.fight = n.foe==-2 ? 0 : 1; n.stuck = 0; n.lastTd = 1e9f; }
             break;
             }
           if(td>3000.f) { n.fight = 0; n.foe = -2; setMotion(mStand); break; }
+          // not getting nearer (others in the way, a fence): close enough strikes, else another one later
+          if(td>n.lastTd-3.f) n.stuck += dt; else n.stuck = 0;
+          n.lastTd = td;
+          if(n.stuck>1.2f && td>150.f) {
+            n.stuck = 0;
+            if(td<240.f) { n.fight = 2; n.fightT = 0; c.cur = -1; setMotion(mRaise>=0 ? mRaise : (mHit>=0 ? mHit : mStand)); if(mRaise<0) { n.fight = 3; n.struck = false; } break; }
+            n.foe = -2; n.fight = 7; n.cool = 0.6f+rnd(); setMotion(mStand);
+            break;
+            }
           if(td>150.f) {
             setMotion(mRun>=0 ? mRun : mStand);
             const float step = std::min(runSpeed*dt,td-140.f);

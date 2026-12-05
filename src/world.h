@@ -450,6 +450,7 @@ class World {
       Float3                                guideTo;
       bool                                  arrived = false;    // led him there
       bool                                  stayed = false;     // stays where it was left (SetRoutine)
+      float                                 stuck = 0, lastTd = 0;   // running at the foe without getting nearer
       bool                                  militia = false;    // a man of Ardea: fights the raiders until they fall
       int                                   alignment = -1;     // gEPoliticalAlignment of its template: 1 orc,
                                                                 // 3 rebel, 8 slave (see docs/formats.md)
@@ -560,6 +561,11 @@ class World {
     const MotionSet*                  motionsOf(const std::string& kind);
     std::map<std::string,std::pair<Float3,int>> cityCentres;   // the middle of the people of each city (ardea)
     bool                              freed = false;
+    std::vector<int>                  attackers;            // how many fight each one (this frame); [npcs]: hero
+    float                             fightLogT = 0;
+  public:
+    bool                              debugFight = false;   // the test mode: the fighters written to the log
+  private:
     std::vector<size_t>               raiders;              // the orcs of the raid on Ardea
     bool                              raidersLooked = false;
     void                              separateNpcs(const Float3& hero);

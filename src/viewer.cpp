@@ -572,6 +572,7 @@ void Viewer::render() {
       world->heroBlow = 10.f+float(attr.str)+float(wd)/4.f;
       world->hourNow = hour;
       world->talkNpc = screen==Screen::Dialog ? int(talk.npc) : -1;
+      world->debugFight = settings.test;
       world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog) ? dt : 0.f,frame);
       if(walk) storyUpdate();
       if(float hurt = world->takeHeroDamage(); hurt>0.f && downMode==0) {
