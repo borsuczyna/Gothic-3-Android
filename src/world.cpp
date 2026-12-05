@@ -1969,6 +1969,21 @@ void World::loadNpcs() {
       }
       n.homeYaw = n.yaw;
       n.off   = !on;
+      // a creature that keeps its files in its template (Deer: NPC/_Monster/Deer.lrtpl), not in the entity: read
+      // as a person it got strings that matched by chance (a woman with the head of Lee). Its kind from its name,
+      // where the game has the body of that kind (G3_Deer_Body_01.xact)
+      if(e.kind.empty()) {
+        const std::string tok = g3::lowerName(e.name.substr(0,e.name.find('_')));
+        if(!tok.empty() && tok!="pc" && tok!="hero" && vfs.exists("g3_"+tok+"_body_01.xact")) {
+          for(auto* x : {&e,&n.e}) {
+            x->kind = tok;
+            x->body = "G3_" + e.name.substr(0,e.name.find('_')) + "_Body_01.fxa";
+            x->head.clear(); x->headAnim.clear(); x->hair.clear(); x->beard.clear(); x->headVariant.clear(); x->motion.clear();
+            }
+          if(onLog && kindByName.insert(tok).second)
+            onLog("creature by its name: " + e.name + " -> " + tok + " (G3_" + e.name.substr(0,e.name.find('_')) + "_Body_01)");
+          }
+        }
       if(!e.kind.empty()) { ++creatures; ++kinds[e.kind]; }
       // the friends of the hero at the beginning: they fight the enemies with him
       if(e.kind.empty()) {

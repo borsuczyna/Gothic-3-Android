@@ -784,6 +784,7 @@ class World {
       std::map<int,int> recover;
       };
     std::map<std::string,MotionSet>   kindMotions;
+    std::set<std::string>             kindByName;         // creatures known by the name of their entity (logged once)
     MotionSet                         personFight;        // indices into npcMotions
     std::vector<int>                  nearFighters;
     float                             heroDamage = 0;     // taken since the viewer last asked
