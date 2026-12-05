@@ -185,11 +185,22 @@ class World {
     void           setNpcDead(size_t i) { if(i<npcs.size()) { npcs[i].fight = 6; npcs[i].hp = 0; npcs[i].hpMax = 1; } }
     bool           npcLooted(size_t i) const { return i<npcs.size() && npcs[i].looted; }
     void           setNpcLooted(size_t i) { if(i<npcs.size()) { npcs[i].looted = true; npcs[i].weapon = nullptr; } }
+    // where a body lies and what is still on it (once searched): kept in saves, so a body is where it fell and
+    // carries the same after loading
+    bool           npcLootMade(size_t i) const { return i<npcs.size() && npcs[i].lootMade && !npcs[i].looted; }
+    const std::vector<std::pair<std::string,int>>& npcLoot(size_t i) const { return npcs[i].loot; }
+    void           setNpcLoot(size_t i, std::vector<std::pair<std::string,int>> l) {
+      if(i<npcs.size()) { npcs[i].lootMade = true; npcs[i].loot = std::move(l); }
+      }
+    void           setNpcBodyAt(size_t i, const Float3& p, float yaw) {
+      if(i<npcs.size()) { npcs[i].pos = p; npcs[i].yaw = npcs[i].yawTarget = yaw; placeNpc(npcs[i]); }
+      }
+    float          npcYaw(size_t i) const { return i<npcs.size() ? npcs[i].yaw : 0.f; }
     void           reviveAll() {
       freed = false;
       for(auto& n:npcs) {
         if(n.militia) n.ally = true;
-        n.fight = 0; n.hp = n.hpMax = 0; n.looted = false; n.armed = false;
+        n.fight = 0; n.hp = n.hpMax = 0; n.looted = false; n.armed = false; n.lootMade = false; n.loot.clear();
         if(n.follow!=0 || n.stayed) { n.follow = 0; n.arrived = false; n.stayed = false; n.pos = n.home = n.start; n.phase = -1; n.walk = 0; placeNpc(n); }
         }
       }

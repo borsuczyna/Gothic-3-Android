@@ -1679,7 +1679,8 @@ std::vector<std::pair<std::string,int>> World::lootNpc(size_t i) {
     k[0] = char(std::toupper(uint8_t(k[0])));
     n.treasure.push_back("TS_Trophy_" + k);
     }
-  uint32_t rng = uint32_t(std::lround(std::fabs(n.pos.x*3.f+n.pos.z*7.f)))|1u;
+  // drawn from where it stood at first (not where it fell: the same body carried other things after loading)
+  uint32_t rng = uint32_t(std::lround(std::fabs(n.start.x*3.f+n.start.z*7.f)))|1u;
   auto rnd = [&]() { rng = rng*1664525u+1013904223u; return rng>>8; };
   for(auto& ts:n.treasure) {
     // the goods of a trader and what is picked from its pockets are not on its body
@@ -3448,6 +3449,12 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       }
     else if(n.ch && d>std::max(7000.f,near+2000.f))
       n.ch.reset();
+    // the one the hero talks to looks at him the whole talk (its day turned it away again: the hero spoke to its back);
+    // sitting or lying it stays as it is
+    if(int(&n-npcs.data())==talkNpc && !n.down() && !(n.walk==2 && n.action>0)) {
+      const float y = std::atan2(hero.x-n.pos.x,hero.z-n.pos.z);
+      if(std::fabs(std::remainder(y-n.yaw,6.2831853f))>0.05f) { n.yawTarget = y; n.turning = true; }
+      }
     if(n.turning) {
       // turning to someone: the shortest way, about a quarter turn in 0.4 s
       float diff = std::remainder(n.yawTarget-n.yaw,6.2831853f);

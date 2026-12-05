@@ -2151,8 +2151,16 @@ bool Viewer::saveGame(int i) {
         for(auto& [who,key]:lines)
           out << "qlog=" << q << "\t" << who << "\t" << key << "\n";
       if(world!=nullptr)
-        for(auto i:world->deadNpcs())
+        for(auto i:world->deadNpcs()) {
           out << (world->npcLooted(i) ? "looted=" : "dead=") << i << "\n";
+          const Float3 p = world->npcPos(i);
+          out << "body=" << i << " " << p.x << " " << p.y << " " << p.z << " " << world->npcYaw(i) << "\n";
+          if(world->npcLootMade(i)) {
+            out << "bodyloot=" << i;
+            for(auto& [name,n]:world->npcLoot(i)) out << "\t" << n << " " << name;
+            out << "\n";
+            }
+          }
       if(world!=nullptr)
         for(auto& [i,m]:world->storyNpcs()) {
           const Float3 p = world->npcPos(i);
@@ -2267,6 +2275,9 @@ bool Viewer::loadGame(int i) {
   std::unordered_set<uint64_t> taken;
   std::vector<std::pair<std::string,bool>> secs;   // sectors switched by the story
   std::vector<size_t> dead, looted;                 // the fallen, the searched
+  struct Body { size_t i; Float3 p; float yaw; };
+  std::vector<Body> bodies;                         // where they lie
+  std::vector<std::pair<size_t,std::vector<std::pair<std::string,int>>>> bodyLoot;   // what is still on them
   std::vector<std::tuple<int,Float3,std::string>> story;   // going with the hero, staying elsewhere
   std::string wpn, arm;
   std::array<std::string,3> jw;      // worn jewellery (its attributes are in the saved ones already)
@@ -2303,6 +2314,24 @@ bool Viewer::loadGame(int i) {
       }
     if(k=="dead") dead.push_back(size_t(std::strtoull(v.c_str(),nullptr,10)));
     if(k=="looted") { dead.push_back(size_t(std::strtoull(v.c_str(),nullptr,10))); looted.push_back(dead.back()); }
+    if(k=="body") {
+      std::istringstream ss(v);
+      size_t i = 0; Float3 p; float y = 0;
+      if(ss >> i >> p.x >> p.y >> p.z >> y) bodies.push_back({i,p,y});
+      }
+    if(k=="bodyloot") {
+      std::vector<std::pair<std::string,int>> l;
+      size_t a = v.find('\t');
+      const size_t i = size_t(std::strtoull(v.substr(0,a).c_str(),nullptr,10));
+      while(a!=std::string::npos) {
+        size_t b = v.find('\t',a+1);
+        const std::string e = v.substr(a+1,b==std::string::npos ? std::string::npos : b-a-1);
+        const auto sp = e.find(' ');
+        if(sp!=std::string::npos) l.emplace_back(e.substr(sp+1),std::atoi(e.c_str()));
+        a = b;
+        }
+      bodyLoot.emplace_back(i,std::move(l));
+      }
     if(k=="sector" && v.size()>2) secs.emplace_back(v.substr(2),v[0]=='1');
     if(k=="battle" && v.size()>2) battlesSaved.emplace_back(v.substr(2),v[0]-'0');
     if(k=="story") {
@@ -2346,6 +2375,10 @@ bool Viewer::loadGame(int i) {
     world->setBattleState(town,st);
   for(auto i:looted)
     world->setNpcLooted(i);
+  for(auto& b:bodies)
+    world->setNpcBodyAt(b.i,b.p,b.yaw);
+  for(auto& [i,l]:bodyLoot)
+    world->setNpcLoot(i,std::move(l));
   for(auto& [m,p,e]:story)
     if(int i = world->npcByEntity(e); i>=0) {
       if(m==1) { world->stayAt(size_t(i),p); world->setFollow(size_t(i),1); }
@@ -3475,6 +3508,11 @@ void Viewer::dialogCamera(float dt) {
   const Float3 look = normalize(mid-camPos);
   yaw   = std::atan2(look.x,look.z);
   pitch = std::asin(std::clamp(look.y,-1.f,1.f));
+  // the hero turns to the one he talks to (he talked to a wall)
+  if(dx*dx+dz*dz>1.f) {
+    const float want = std::atan2(dx,dz);
+    heroYaw += std::clamp(std::remainder(want-heroYaw,6.2831853f),-4.f*dt,4.f*dt);
+    }
   world->setHero(true,heroPos,heroYaw);
   }
 
