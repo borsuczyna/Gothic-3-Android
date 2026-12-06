@@ -1,5 +1,7 @@
 # Walka według skryptów gry (`Script_Game.dll`)
 
+> **Fix 399:** walka jest wyłączona (`World::combatOn = false`) na czas budowy nowego silnika walki mieczem. Opis niżej dotyczy starej walki, która zostaje w kodzie do wglądu.
+
 Odczytane narzędziem `tools/dis.py` z `scripts/Script_Game.dll` (wersja z Community Patchem). Plików DLL ani ich
 deasemblacji nie trzymamy w repozytorium. Tu są tylko zasady i liczby, z których piszemy własny kod.
 

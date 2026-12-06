@@ -2574,6 +2574,7 @@ const g3::ItemTemplate* World::findItem(std::initializer_list<const char*> words
   }
 
 bool World::heroAttack() {
+  if(!combatOn) return false;     // (fighting switched off: a new sword fight is being made)
   if(!heroAnim || heroAnim->stance!=1 || heroAnim->atkHit[0]<0 || heroAnim->drawing!=0 || heroAnim->taking!=0)
     return false;
   auto& a = *heroAnim;
@@ -4956,6 +4957,7 @@ void World::heroKnockDown(bool killed) {
 // ThereIsAFight (ZS_WatchFight) at most every 8 s. The perception of the game (its senses, walls) is not read:
 // within 10 m it sees him.
 void World::reactToWeapon(float dt, const Float3& hero) {
+  if(!combatOn) return;     // (fighting switched off: no warnings that end in an attack)
   warnShoutT += dt;
   fightWatchT += dt;
   const bool armed = heroArmed() && heroWeapon!=nullptr;
@@ -6100,7 +6102,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       }
     // (nor does it walk on the spot: its walk stopped where the talk began)
     if(int(&n-npcs.data())==talkNpc && (n.walk==1 || n.walk==3)) { n.walk = 2; n.action = 0; n.path.clear(); }
-    if(fs && (n.hostile || n.ally || n.battle>=0 || (n.militia && n.fight!=0) || downPerson || inHisSwing) && dt>0 && int(&n-npcs.data())!=talkNpc) {
+    // fighting switched off (combatOn: the old fight is out, a new sword fight is being made): nobody fights, the
+    // ones that were fighting stop where they are and go on with their day
+    if(!combatOn && n.fight!=0 && !n.down() && n.fight!=8) { n.fight = 0; n.foe = -2; n.blocking = -1; c.cur = 0; c.t = 0; }
+    if(combatOn && fs && (n.hostile || n.ally || n.battle>=0 || (n.militia && n.fight!=0) || downPerson || inHisSwing) && dt>0 && int(&n-npcs.data())!=talkNpc) {
       const int self = int(&n-npcs.data());
       if(n.hpMax<=0) {
         if(!n.armed)
@@ -7422,6 +7427,7 @@ bool World::groundHeight(float x, float z, float yMax, float& y) const {
 void World::readGameIni(const std::string& dir, int quality) {
   iniDir = dir;
   g3::Ini ge3;
+  if(onLog && !combatOn) onLog("fight: switched off (combatOn false: the old sword fight is out, a new one is being made)");
   if(ge3.load(dir+"/ge3.ini")) {
     roi      = std::clamp(ge3.getF("Engine.Setup","Entity.ROI",4000.f),2000.f,12000.f);
     aiModeCP = ge3.getB("Game","AIMode",true);

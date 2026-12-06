@@ -283,6 +283,9 @@ class World {
     // fighting: the enemies run at the hero and strike; his blows hurt them (World::updateNpcs)
     bool           combatEnabled = false;
     bool           freedKnown = false;
+    // the fight (the blows of the hero, the fighting of the people and creatures) off: the old one is out, a new
+    // sword fight is being made. True gives the old one back
+    bool           combatOn = false;
     bool           orcsHostile = true;      // the raiders of Ardea attack (the beginning of the story)
     float          hourNow = 9.f;           // the hour of the day (the plans of the people)
     int            talkNpc = -1;            // the person the hero talks to (stays where it is)   // set by the viewer: in the game, not in talks or menus
