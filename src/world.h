@@ -1016,6 +1016,7 @@ class World {
     const MotionSet*                  setOf(const NpcChar& c) const;
     void                              placeNpc(Npc& n);
     const MotionSet*                  motionsOf(const std::string& kind);
+    std::unordered_set<std::string> pointsNowhere;   // GUIDs of places of routines found in no world file (not searched again)
     std::map<std::string,std::pair<Float3,int>> cityCentres;   // the middle of the people of each city (ardea)
     bool                              freed = false;
     std::vector<int>                  attackers;

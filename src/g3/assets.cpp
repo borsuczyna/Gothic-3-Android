@@ -929,11 +929,42 @@ std::vector<std::pair<std::string,g3::GuidEntity>> g3::findEntities(const std::v
       o[i] = uint8_t(v(g[size_t(i)*2])*16+v(g[size_t(i)*2+1]));
       }
     };
+  // the ids of the lists of places of the people (WorkingPoints ...): a GUID found in one of those is a reference of a
+  // person to its place (the files of people, *_npc_*.lrentdat), not the place itself
+  std::vector<uint16_t> lists;
+  for(const char* w:{"WorkingPoints","RelaxingPoints","SleepingPoints"}) {
+    auto li = std::find(S.begin(),S.end(),std::string(w));
+    if(li!=S.end()) lists.push_back(uint16_t(li-S.begin()));
+    }
+  auto inList = [&](size_t off) {
+    // the property: u16 name, u16 type, u16, u32 size, u8 1, u32 count, count elements of 16..24 bytes from q+15
+    for(size_t back=15; back<=15+32*24 && back<=off; ++back) {
+      const size_t q = off-back;
+      uint16_t x = 0;
+      std::memcpy(&x,d.data()+q,2);
+      if(std::find(lists.begin(),lists.end(),x)==lists.end()) continue;
+      uint32_t size = 0, cnt = 0;
+      std::memcpy(&size,d.data()+q+6,4);
+      if(q+15>end) continue;
+      std::memcpy(&cnt,d.data()+q+11,4);
+      if(cnt==0 || cnt>32 || size<5 || (size-5)%cnt!=0) continue;
+      const size_t stride = (size-5)/cnt;
+      if(stride<16 || stride>24) continue;
+      if(off+16<=q+10+size && (back-15)%stride==0) return true;
+      }
+    return false;
+    };
   for(auto& g:guids) {
     if(g.size()!=32) continue;
     uint8_t raw[16];
     unhex(g,raw);
-    auto it = std::search(d.begin(),d.begin()+std::ptrdiff_t(end),raw,raw+16);
+    auto from = d.begin();
+    auto it = d.begin()+std::ptrdiff_t(end);
+    while(true) {
+      it = std::search(from,d.begin()+std::ptrdiff_t(end),raw,raw+16);
+      if(it==d.begin()+std::ptrdiff_t(end) || lists.empty() || !inList(size_t(it-d.begin()))) break;
+      from = it+1;
+      }
     if(it==d.begin()+std::ptrdiff_t(end)) continue;
     const size_t off = size_t(it-d.begin());
     auto e = std::upper_bound(ents.begin(),ents.end(),off);

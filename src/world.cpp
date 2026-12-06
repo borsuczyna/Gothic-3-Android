@@ -4081,6 +4081,14 @@ bool World::setRoutine(size_t i, const std::string& name, std::string& why, bool
     std::string l = g3::lowerName(name);
     size_t a = 0;
     while(a<=l.size()) { size_t b = l.find('_',a); if(b==std::string::npos) b = l.size(); if(b>a) towns.push_back(l.substr(a,b-a)); a = b+1; }
+    // and its words by capitals (GothaPrison: gotha, prison)
+    const std::string& o = n.e.routines[size_t(idx)];
+    std::string w;
+    for(size_t c=0; c<=o.size(); ++c) {
+      const bool cut = c==o.size() || o[c]=='_' || (std::isupper(static_cast<unsigned char>(o[c])) && !w.empty());
+      if(cut) { if(w.size()>=3 && std::find(towns.begin(),towns.end(),w)==towns.end()) towns.push_back(w); w.clear(); }
+      if(c<o.size() && o[c]!='_') w += char(std::tolower(static_cast<unsigned char>(o[c])));
+      }
     const auto a0 = n.sector.find("_01_"), b0 = n.sector.find("_npc");
     if(a0!=std::string::npos && b0!=std::string::npos && b0>a0+4) towns.push_back(n.sector.substr(a0+4,b0-a0-4));
   }
@@ -4089,9 +4097,13 @@ bool World::setRoutine(size_t i, const std::string& name, std::string& why, bool
     if(t.size()<3) continue;
     bool any = false;
     for(auto& f:vfs.find("_"+t+"_")) {
-      if(!f.ends_with("_shyb.node") || f.find("navzone")!=std::string::npos) continue;
-      any = true;
-      for(auto& [g,e]:g3::findEntities(vfs.read(f),guids)) found.emplace(g,e);
+      // its places: in the static files of the town (_shyb.node) or among its dynamic entities (.lrentdat; a guess
+      // for those not in any node: Braga, Monastery, GothaPrison of the friends)
+      const bool node = f.ends_with("_shyb.node"), dyn = f.ends_with(".lrentdat");
+      if((!node && !dyn) || f.find("navzone")!=std::string::npos) continue;
+      if(node) any = true;
+      for(auto& [g,e]:g3::findEntities(vfs.read(f),guids))
+        if(found.emplace(g,e).second && dyn && onLog) onLog("routine: point " + e.name + " of " + n.e.name + " in " + f);
       }
     if(any && !placesDone.count(t)) resolvePlaces(t);
     if(found.size()>=guids.size()) break;
@@ -4107,6 +4119,32 @@ bool World::setRoutine(size_t i, const std::string& name, std::string& why, bool
         if(found.emplace(g,e).second && onLog) onLog("routine: point " + e.name + " of " + n.e.name + " in " + f);
         }
       if(found.size()>=guids.size()) break;
+      }
+    // nor there: the dynamic entities of the whole world (not the lights, effects, maps)
+    size_t dynFiles = 0;
+    const auto t0 = std::chrono::steady_clock::now();
+    rest.clear();
+    for(auto& g:guids) if(!found.count(g) && !pointsNowhere.count(g)) rest.push_back(g);
+    if(!rest.empty()) {
+      for(auto& f:vfs.find(".lrentdat")) {
+        bool skip = false;
+        for(const char* w:{"_lights_","_vfx","levelmesh","_border_","_map","maps"}) if(f.find(w)!=std::string::npos) skip = true;
+        if(skip) continue;
+        ++dynFiles;
+        for(auto& [g,e]:g3::findEntities(vfs.read(f),rest))
+          if(found.emplace(g,e).second && onLog) onLog("routine: point " + e.name + " of " + n.e.name + " in " + f);
+        if(found.size()>=guids.size()) break;
+        }
+      }
+    for(auto& g:guids) if(!found.count(g)) pointsNowhere.insert(g);
+    if(found.size()<guids.size() && onLog) {
+      std::string miss;
+      for(auto& g:guids) if(!found.count(g)) miss += " " + g.substr(0,8);
+      const long ms = long(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-t0).count());
+      std::string ts;
+      for(auto& t:towns) ts += " " + t;
+      onLog("routine: " + n.e.name + " " + name + ": points not in any world file (towns:" + ts + "; " +
+            std::to_string(dynFiles) + " dynamic files searched in " + std::to_string(ms) + " ms; not found:" + miss + ")");
       }
     }
   int got = 0;
