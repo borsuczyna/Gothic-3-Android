@@ -2831,6 +2831,10 @@ bool Viewer::useItem(size_t at) {
 bool Viewer::castTeleport(size_t at) {
   if(world==nullptr || at>=inventory.size())
     return false;
+  // (not again while the place is still loading: each use loaded it anew - three times in a row in a test)
+  if(Application::tickCount()<teleportAt+3000 || screen==Screen::Loading)
+    return true;
+  teleportAt = Application::tickCount();
   auto& e = inventory[at];
   const std::string nm = e.tmpl.name, low = g3::lowerName(nm);
   const size_t k = low.find("teleport");
@@ -3930,6 +3934,7 @@ void Viewer::storyUpdate() {
       return;
       }
   const uint64_t now = Application::tickCount();
+  if(talkState.known.count("G3A_ArdeaFreed")) world->setArdeaFreedKnown();
   const bool freedNow = world->ardeaFreed();       // also after loading: the people of Ardea stop fighting
   if(!talkState.known.count("G3A_ArdeaFreed")) {
     if(!freedNow)

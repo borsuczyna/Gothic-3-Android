@@ -190,6 +190,10 @@ class World {
     std::string    regionAt(const Float3& p) const;
     // the story (Ardea): all orcs of the beginning dead; the persons by entity; following, leading, staying
     bool           ardeaFreed();
+    // the story knows Ardea is free (G3A_ArdeaFreed of a loaded game): the raiders are not counted again - after
+    // loading they are not all down (or not there), freed stayed false and the people of Ardea fighters at the side
+    // of the hero for good: none to strike, none reacting to his weapon
+    void           setArdeaFreedKnown() { freedKnown = true; }
     bool           raidGoesOn() { return !ardeaFreed() && !raiders.empty(); }
     // the freeing of a town held by the orcs (Geldern, Montera...): the hero strikes one of its orcs and the town
     // rises: all its orcs fight, its slaves and rebels with him, the friends hunt the orcs over the town until the
@@ -270,6 +274,7 @@ class World {
     bool           isTown(const std::string& c) const { return cityCentres.count(g3::lowerName(c))>0; }
     // fighting: the enemies run at the hero and strike; his blows hurt them (World::updateNpcs)
     bool           combatEnabled = false;
+    bool           freedKnown = false;
     bool           orcsHostile = true;      // the raiders of Ardea attack (the beginning of the story)
     float          hourNow = 9.f;           // the hour of the day (the plans of the people)
     int            talkNpc = -1;            // the person the hero talks to (stays where it is)   // set by the viewer: in the game, not in talks or menus

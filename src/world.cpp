@@ -4228,8 +4228,10 @@ bool World::setRoutine(size_t i, const std::string& name, std::string& why, bool
   n.task.clear(); n.taskSub.clear(); n.action = 0;
   n.phase = -1; n.walk = 0;
   if(now) { n.pos = n.home; n.yaw = n.yawTarget = n.homeYaw; n.fileYSet = false; placeNpc(n); }   // (a loaded game)
+  int want = 0;
+  for(int k=0; k<3; ++k) if(size_t(idx)<n.e.points[k].size()) ++want;     // (its places of work, rest, sleep)
   why = "routine " + n.e.routines[size_t(idx)] + " (" + std::to_string(idx) + "): " + std::to_string(got) + " of " +
-        std::to_string(guids.size()) + " points found, home " + std::to_string(int(n.home.x)) + "," + std::to_string(int(n.home.z));
+        std::to_string(want) + " points found, home " + std::to_string(int(n.home.x)) + "," + std::to_string(int(n.home.z));
   if(onLog) onLog("routine: " + n.e.name + " -> " + why);
   return true;
   }
@@ -5208,7 +5210,7 @@ bool World::ardeaFreed() {
     ++all;
     if(npcs[i].down()) ++dead;
     }
-  freed = all>0 && dead==all;
+  freed = (all>0 && dead==all) || freedKnown;
   if(freed && onLog) {
     std::string l = "raid over: " + std::to_string(dead) + " of " + std::to_string(all) + " raiders down;";
     for(auto i:raiders)

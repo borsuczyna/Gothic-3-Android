@@ -136,6 +136,7 @@ class Viewer final : public Tempest::Window {
     Tempest::Point           quickOrigin() const;  // top left of the bar
     void                     useQuick(int i);
     bool                     useItem(size_t at);   // eat, drink (Alchemy: its ModAttrib); one less in the bag
+    uint64_t                 teleportAt = 0;
     bool                     castTeleport(size_t at);   // a rune or scroll of teleport (MagicTeleport of Script_Game.dll)
     // saved games: 5 slots in <app folder>/saves/slot<N>.sav (text)
     static constexpr int     kSlots = 5;
