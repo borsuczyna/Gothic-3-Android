@@ -414,6 +414,60 @@ void Viewer::bindScript() {
     },"[postać] (nasze: 1 nie żyje)");
   script.bind("PlayerOpenInventory",[this,ok](const C&) { screen = Screen::Inventory; return ok("ekwipunek"); },"");
 
+  // --- the states of the routines (Script_Game.dll ZS_*): the person goes to its own point of that state (as
+  // SelectRoutineTask would send it) or takes it where it stands; the others by what they lead to
+  for(const char* n : {"ZS_Smith","ZS_Grind","ZS_Cook","ZS_Barbecue","ZS_Alchemy","ZS_Study","ZS_CarryStones","ZS_Digger",
+                       "ZS_Farmer","ZS_Woodwork","ZS_Lumberjack","ZS_Sleep","ZS_SlaveBabe","ZS_Boss","ZS_Bard","ZS_HangAround",
+                       "ZS_Preach","ZS_Guard","ZS_Trader","ZS_Pray","ZS_OrcParty","ZS_RunToAttackPoint","ZS_AnimalSleep",
+                       "ZS_Monster","ZS_Ambient","ZS_StandUp"})
+    script.bind(n,[this,person,ok,fail,n](const C& c) {
+      const int i = person(c,0);
+      if(i<0) return fail(std::string(n) + ": nie ma takiej postaci");
+      if(!world->setTask(size_t(i),n,c.from)) return fail(std::string(n) + ": bez zmiany");
+      return ok(world->npcEntity(size_t(i)) + " -> " + world->npcTask(size_t(i)));
+      },"[postać] - stan rutyny: do swojego punktu tego stanu albo na miejscu");
+  script.bind("ZS_Attack",[this,person,ok,fail](const C& c) {
+    const int i = person(c,0);
+    if(i<0) return fail("ZS_Attack: nie ma takiej postaci");
+    world->npcAttackHero(size_t(i));
+    return ok(world->npcEntity(size_t(i)) + " atakuje bohatera");
+    },"[postać] - na razie tylko bohatera");
+  for(const char* n : {"ZS_Dead","ZS_RagDollDead","ZS_PiercedDead"})
+    script.bind(n,[this,person,ok,fail,n](const C& c) {
+      const int i = person(c,0);
+      if(i<0) return fail(std::string(n) + ": nie ma takiej postaci");
+      world->killNpc(size_t(i));
+      return ok(world->npcEntity(size_t(i)) + " ginie");
+      },"[postać]");
+  script.bind("ZS_FollowPlayer",[this,person,ok,fail](const C& c) {
+    const int i = person(c,0);
+    if(i<0) return fail("ZS_FollowPlayer: nie ma takiej postaci");
+    world->setFollow(size_t(i),1);
+    return ok(world->npcEntity(size_t(i)) + " idzie z bohaterem");
+    },"[postać]");
+  script.bind("ZS_WaitForPlayer",[this,person,ok,fail](const C& c) {
+    const int i = person(c,0);
+    if(i<0) return fail("ZS_WaitForPlayer: nie ma takiej postaci");
+    world->setFollow(size_t(i),0);
+    world->stayHere(size_t(i));
+    return ok(world->npcEntity(size_t(i)) + " czeka na bohatera");
+    },"[postać] - zostaje na miejscu");
+  script.bind("ZS_TravelToDestination",[this,who,ok,fail](const C& c) {
+    // (the destination of the game is a navigation point of the party: here x z or a person, as _AI_Goto_Ext)
+    const int i = who(c.self.empty() ? c.arg(0) : c.self);
+    if(i<0) return fail("ZS_TravelToDestination: nie ma takiej postaci");
+    const size_t at = c.self.empty() ? 1 : 0;
+    Float3 to;
+    char* e1 = nullptr; char* e2 = nullptr;
+    const float x = std::strtof(c.arg(at).c_str(),&e1), z = std::strtof(c.arg(at+1).c_str(),&e2);
+    if(!c.arg(at).empty() && !c.arg(at+1).empty() && *e1==0 && *e2==0) to = Float3{x,0,z};
+    else if(const int j = who(c.target.empty() ? c.arg(at) : c.target); j==-2) to = heroPos;
+    else if(j>=0) to = world->npcPos(size_t(j));
+    else return fail("ZS_TravelToDestination: dokąd? (x z albo postać)");
+    world->setFollow(size_t(i),4,to);
+    return ok(world->npcEntity(size_t(i)) + " idzie do " + std::to_string(int(to.x)) + " " + std::to_string(int(to.z)));
+    },"<postać> <x z|postać|player>");
+
   if(world!=nullptr && world->onLog)
     world->onLog("game script: " + std::to_string(gs::dllIndex().size()) + " functions in the index of the DLLs, " +
                  std::to_string(script.boundOfIndex()) + " of them ours, " + std::to_string(script.boundCount()) + " bound in all");

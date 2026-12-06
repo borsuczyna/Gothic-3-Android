@@ -190,6 +190,10 @@ class World {
     bool           cityCentre(const std::string& city, Float3& out) const;
     void           setFollow(size_t i, int mode, const Float3& to = Float3{});
     int            followMode(size_t i) const { return i<npcs.size() ? npcs[i].follow : 0; }
+    // a state of the routines (ZS_Smith, ZS_Sleep, ZS_HangAround ...) set by a script: to its own point of that
+    // state when it has one, else at its place; false: not a state of the routines
+    bool           setTask(size_t i, const std::string& zs, const std::string& from);
+    std::string    npcTask(size_t i) const { return i<npcs.size() ? npcs[i].task + (npcs[i].taskSub.empty() ? "" : "_" + npcs[i].taskSub) : std::string(); }
     bool           guideArrived(size_t i) const { return i<npcs.size() && npcs[i].arrived; }
     void           stayHere(size_t i);       // SetRoutine: its places become where it stands now
     void           stayAt(size_t i, const Float3& p);
@@ -681,6 +685,9 @@ class World {
       float                                 homeYaw = 0;
       int                                   phase = -1;
       float                                 arrivedHour = -1;   // the hour it came to its destination (OnProcessRoutine waits)
+      // its state (ZS_*): SelectRoutineTask for the point of its routine, CurrentTask of the world file for those
+      // that stay where they are, or set by a script; taskSub: the part of the state (Anvil, Bench, Bed ...)
+      std::string                           task, taskSub;
       int                                   walk = 0;
       Float3                                target;
       float                                 targetYaw = 0;
@@ -847,6 +854,13 @@ class World {
     size_t                            npcGestureEnd = 0;  // then the motions of the day: walking, sitting, sleeping
     std::vector<std::string>          npcGestureKind;     // per gesture (from npcIdleEnd): ambient, angry, point...
     int                               npcWalk = -1, npcSitBench = -1, npcSitGround = -1, npcSleepBed = -1, npcSleepGround = -1;
+    // the motions of the states at their points (anvil, forge, sitstool, pickore ...): the action word -> npcMotions
+    std::unordered_map<std::string,int> npcTaskMotion;
+    int                               taskMotion(const char* act) const;
+    bool                              seatedMotion(int m) const;   // sitting, lying, kneeling (not a work at a point)
+    // SelectRoutineTask (Script_Game.dll 0x100a9440): the state for the use of a point (gEInteractionUseType), by
+    // the kind of the person (empty: human, "orc", else a creature); sub: its part, act: our motion there
+    static std::string routineTask(const std::string& kind, int use, std::string& sub, const char*& act);
     std::unordered_map<std::string,bool> placesDone;      // cities whose places were looked up
     void                              resolvePlaces(const std::string& city);
     void                              planDay(Npc& n, float dt, bool near);

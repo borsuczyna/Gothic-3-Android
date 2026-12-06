@@ -629,6 +629,27 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
           }
         }
     }
+    // gCScriptRoutine_PS CurrentTask: a bCString, a string index (u16) after the name of the property, its type,
+    // u16, u32 size 2
+    {
+      const size_t own0 = i+1<nx ? ents[i+1].first : s1;
+      auto it = std::find(S.begin(),S.end(),std::string("CurrentTask"));
+      if(it!=S.end()) {
+        const uint16_t id = uint16_t(it-S.begin());
+        for(size_t q=s0; q+12<=own0; ++q) {
+          uint16_t x = 0;
+          std::memcpy(&x,d.data()+q,2);
+          if(x!=id) continue;
+          uint32_t size = 0;
+          std::memcpy(&size,d.data()+q+6,4);
+          if(size!=2) continue;
+          uint16_t v = 0;
+          std::memcpy(&v,d.data()+q+10,2);
+          if(v<S.size() && S[v].rfind("ZS_",0)==0) e.task = S[v];
+          break;
+          }
+        }
+    }
     // its own things: eCTemplateEntityProxy (17 00 00 00 01 00 01 GUID) of its inventory stacks, the Amount before
     {
       static const char* hx = "0123456789abcdef";

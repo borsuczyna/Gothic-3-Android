@@ -83,6 +83,9 @@ struct NpcEntry {
   std::string kind;          // a creature (orc, goblin, lurker, wolf, ...): the word of G3_<Kind>_Body_*; empty: a person
   // its places of the day (gCNavigation_PS WorkingPoints, RelaxingPoints, SleepingPoints): GUIDs (hex) of entities
   std::vector<std::string> points[3];
+  // gCScriptRoutine_PS CurrentTask: the state it is at when the world loads (ZS_Guard, ZS_HangAround, ZS_Sleep,
+  // ZS_Smith ...; empty for most: their routine gives it)
+  std::string task;
   // what it carries itself (gCInventory_PS of the entity: Ardea_Orkboss has It_Map_World): template GUID, amount
   std::vector<std::pair<std::string,int>> inventory;
   };

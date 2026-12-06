@@ -2575,6 +2575,7 @@ void World::loadNpcs() {
       n.sector = sector;
       n.home   = n.pos;
       n.start  = n.pos;
+      n.task   = e.task;     // CurrentTask of the world file (until its routine gives another)
       {
         const auto a = sector.find("_01_"), b = sector.find("_npc");
         if(a!=std::string::npos && b!=std::string::npos && b>a+4) {
@@ -2750,6 +2751,36 @@ void World::loadNpcs() {
   npcSitGround   = day("hero_sitground_none_none_p0_ambient_loop_n_fwd_");
   npcSleepBed    = day("hero_sleepbed_none_none_p0_ambient_loop_n_right_");
   npcSleepGround = day("hero_sleepground_none_none_p0_ambient_loop_n_fwd_");
+  // the motions of the states at their points (ZS_Smith_Anvil, ZS_Digger_PickOre, ZS_HangAround_Stool ...): per
+  // action word the looped one of a man (hero_*), unarmed and facing forward where there are several (which file
+  // the game's interaction takes is not read: the loop of the action is our choice)
+  {
+    static const char* acts[] = {"anvil","forge","grindstone","coolweapon","cauldron","barbecue","fry","alchemy",
+                                 "bookstand","fieldwork","rakefield","digground","pickore","pickground","sawlog",
+                                 "repair","lumberjack","cleanfloor","fan","dance","waterpipe","drinkwaterbarrel",
+                                 "pee","stoneplate","orcdrum","orcdance","listen","handsonhips","armscrossed","think",
+                                 "lute","openchest","sitstool","sitthrone","kneel"};
+    std::string got, miss;
+    for(const char* a:acts) {
+      const std::string w = std::string("_")+a+"_";
+      std::string best;
+      int bestScore = -100;
+      for(auto& f:vfs.find(w)) {
+        if(!f.starts_with("hero_") || !f.ends_with(".xmot") || f.find("lipsync")!=std::string::npos) continue;
+        int sc = 0;
+        if(f.find("_loop")!=std::string::npos)      sc += 4;
+        if(f.find("_none_none_")!=std::string::npos) sc += 2;
+        if(f.find("_n_fwd_")!=std::string::npos)     sc += 1;
+        if(f.find("_begin")!=std::string::npos || f.find("_end_")!=std::string::npos) sc -= 5;
+        if(sc>bestScore || (sc==bestScore && f<best)) { bestScore = sc; best = f; }
+        }
+      const int k = best.empty() ? -1 : day(best);
+      if(k>=0) { npcTaskMotion[a] = k; got += std::string(" ") + a + "=" + best; }
+      else     miss += std::string(" ") + a;
+      }
+    if(onLog)
+      onLog("task motions: " + std::to_string(npcTaskMotion.size()) + got + (miss.empty() ? "" : "; missing:" + miss));
+  }
   // fighting (the allies of the hero): with a one-handed weapon as the hero, knocked down and getting up
   personFight.stand2 = day("hero_stand_none_1h_p0_move_stand_n_fwd_");
   personFight.run    = day("hero_stand_none_1h_p0_move_run_n_fwd_");
@@ -2836,6 +2867,13 @@ void World::loadNpcs() {
           std::to_string(hidden) + " in sectors switched off, " + std::to_string(creatures) + " creatures:" +
           [&]{ std::string k; for(auto& [n,c]:kinds) k += " " + n + " " + std::to_string(c); return k; }() + "), motions " +
           std::to_string(npcMotions.size()));
+  if(onLog) {
+    std::map<std::string,int> tasks;
+    for(auto& n:npcs) if(!n.e.task.empty()) ++tasks[n.e.task];
+    std::string l = "states from the world file (CurrentTask):";
+    for(auto& [t,c]:tasks) l += " " + t + " " + std::to_string(c);
+    onLog(l);
+    }
   if(onLog)
     onLog("undead on the human skeleton (enemies): " + std::to_string(undeadN) + ", the dead lying from the start: " + std::to_string(corpsesN));
   if(onLog && !notPeople.empty()) {
@@ -3551,13 +3589,30 @@ void World::planDay(Npc& n, float dt, bool near) {
     n.target    = p ? p->pos : n.home;
     n.targetYaw = p ? p->yaw : n.homeYaw;
     n.action    = 0;
+    const std::string was = n.task;
     if(p) {
-      std::string nm = g3::lowerName(p->name);
-      if(p->use==83 || p->use==84 || nm.find("bench")!=std::string::npos || nm.find("stool")!=std::string::npos) n.action = npcSitBench;
-      else if(p->use==88 || p->use==89 || nm.find("campfire")!=std::string::npos) n.action = npcSitGround;
-      else if(nm.find("bed")!=std::string::npos) n.action = npcSleepBed;
+      // SelectRoutineTask: the state for the use of the point, and its motion there
+      const char* act = nullptr;
+      n.task = routineTask(n.e.kind,p->use,n.taskSub,act);
+      n.action = taskMotion(act);
+      if(p->use<0) {
+        // the use of the point not read: by its name, as before
+        std::string nm = g3::lowerName(p->name);
+        if(nm.find("bench")!=std::string::npos || nm.find("stool")!=std::string::npos) n.action = npcSitBench;
+        else if(nm.find("campfire")!=std::string::npos) n.action = npcSitGround;
+        else if(nm.find("bed")!=std::string::npos) n.action = npcSleepBed;
+        }
+      }
+    else {
+      // no routine (fewer than two points): the state of the world file stays (CurrentTask), standing
+      n.task = n.e.task.empty() ? std::string("ZS_HangAround") : n.e.task;
+      n.taskSub.clear();
       }
     if(n.action<0) n.action = 0;
+    if(n.task!=was && near && onLog)
+      onLog("task: " + n.e.name + " " + n.task + (n.taskSub.empty() ? "" : " (" + n.taskSub + ")") +
+            (p ? " at its " + std::string(ph==0 ? "working" : ph==1 ? "relaxing" : "sleeping") + " point, use " + std::to_string(p->use) : " (world file)") +
+            ", motion " + std::to_string(n.action) + " (from routine)");
     const float dx = n.target.x-n.pos.x, dz = n.target.z-n.pos.z;
     if(!near || dx*dx+dz*dz<60.f*60.f) {
       n.pos = n.target; n.yaw = n.yawTarget = n.targetYaw; n.walk = 2; n.turning = false;
@@ -3608,6 +3663,153 @@ void World::planDay(Npc& n, float dt, bool near) {
     n.turning   = true;      // to the way it goes (moveTo turned it)
     placeNpc(n);
     }
+  }
+
+bool World::seatedMotion(int m) const {
+  if(m<=0) return false;
+  if(m==npcSitBench || m==npcSitGround || m==npcSleepBed || m==npcSleepGround) return true;
+  for(const char* a:{"sitstool","sitthrone","kneel"})
+    if(auto it = npcTaskMotion.find(a); it!=npcTaskMotion.end() && it->second==m) return true;
+  return false;
+  }
+
+int World::taskMotion(const char* act) const {
+  if(act==nullptr) return 0;
+  const std::string a = act;
+  if(a=="sitbench")    return npcSitBench>=0    ? npcSitBench    : 0;
+  if(a=="sitground")   return npcSitGround>=0   ? npcSitGround   : 0;
+  if(a=="sleepbed")    return npcSleepBed>=0    ? npcSleepBed    : 0;
+  if(a=="sleepground") return npcSleepGround>=0 ? npcSleepGround : 0;
+  auto it = npcTaskMotion.find(a);
+  return it!=npcTaskMotion.end() ? it->second : 0;
+  }
+
+// SelectRoutineTask (Script_Game.dll 0x100a9440), after its checks of the arena, the guide, the party and the
+// travellers: the state by the use of the destination point (gEInteractionUseType, index use-57 into its table).
+// The part of the state (sub) is what the state does at such a point (ZS_Smith_Anvil, ZS_HangAround_Bench ...);
+// act is the motion we play there (the word of its file; a guess where the state picks among several: guard and
+// trader stand, the boss stands with the hands on the hips, the shrine kneels)
+std::string World::routineTask(const std::string& kind, int use, std::string& sub, const char*& act) {
+  sub.clear();
+  act = nullptr;
+  if(!kind.empty() && kind!="orc") {
+    // the creatures: sleeping on the ground, roaming / eating, else ambient
+    if(use==75)               { sub = "SleepGround"; act = "sleepground"; return "ZS_AnimalSleep"; }
+    if(use==103 || use==109)  { sub = "Roam"; return "ZS_Monster"; }
+    return "ZS_Ambient";
+    }
+  const bool orc = kind=="orc";
+  // the orcs do no work of the men: hanging around instead; their drums, dance and boulder are a party
+  if(orc && ((use>=65 && use<=73) || (use>=76 && use<=78) || use==82)) return "ZS_HangAround";
+  if(orc && use==98)  { sub = "OrcDance";   act = "orcdance"; return "ZS_OrcParty"; }
+  if(orc && use==100) { sub = "OrcDrum";    act = "orcdrum";  return "ZS_OrcParty"; }
+  if(orc && use==102) { sub = "OrcBoulder";                   return "ZS_OrcParty"; }
+  switch(use) {
+    case 57:  sub = "Anvil";       act = "anvil";            return "ZS_Smith";
+    case 58:  sub = "Forge";       act = "forge";            return "ZS_Smith";
+    case 59:                       act = "grindstone";       return "ZS_Grind";
+    case 60:                       act = "cauldron";         return "ZS_Cook";
+    case 61:                       act = "barbecue";         return "ZS_Barbecue";
+    case 62:  sub = "Alchemy";     act = "alchemy";          return "ZS_Alchemy";
+    case 63:  sub = "Bookshelf";   act = "bookstand";        return "ZS_Study";      // (no motion of a shelf: the stand's)
+    case 64:  sub = "Bookstand";   act = "bookstand";        return "ZS_Study";
+    case 65: case 66:                                        return "ZS_CarryStones";
+    case 67:  sub = "PickOre";     act = "pickore";          return "ZS_Digger";
+    case 68:  sub = "PickGround";  act = "pickground";       return "ZS_Digger";
+    case 69:  sub = "DigGround";   act = "digground";        return "ZS_Digger";
+    case 70:  sub = "FieldWork";   act = "fieldwork";        return "ZS_Farmer";
+    case 71:  sub = "Repair";      act = "repair";           return "ZS_Woodwork";
+    case 72:  sub = "SawLog";      act = "sawlog";           return "ZS_Woodwork";
+    case 73:                       act = "lumberjack";       return "ZS_Lumberjack";
+    case 74:  sub = "Bed";         act = "sleepbed";         return "ZS_Sleep";
+    case 75:  sub = "Ground";      act = "sleepground";      return "ZS_Sleep";
+    case 76:  sub = "CleanFloor";  act = "cleanfloor";       return "ZS_SlaveBabe";
+    case 77:  sub = "Dance";       act = "dance";            return "ZS_SlaveBabe";
+    case 78:  sub = "FanBoss";     act = "fan";              return "ZS_SlaveBabe";
+    case 79:  sub = "Stand";       act = "handsonhips";      return "ZS_Boss";
+    case 80:  sub = "Throne";      act = "sitthrone";        return "ZS_Boss";
+    case 81:  sub = "Pace";                                  return "ZS_Boss";
+    case 82:                       act = "lute";             return "ZS_Bard";
+    case 83:  sub = "Stool";       act = "sitstool";         return "ZS_HangAround";
+    case 84:  sub = "Bench";       act = "sitbench";         return "ZS_HangAround";
+    case 85:  sub = "Waterpipe";   act = "waterpipe";        return "ZS_HangAround";
+    case 86:  sub = "WaterBarrel"; act = "drinkwaterbarrel"; return "ZS_HangAround";
+    case 88: case 89: case 90:
+              sub = "SitGround";   act = "sitground";        return "ZS_HangAround";
+    case 92:                                                 return "ZS_Preach";
+    case 94:  sub = "Stand";                                 return "ZS_HangAround";
+    case 95:                                                 return "ZS_Guard";
+    case 96:  sub = "Stand";                                 return "ZS_Trader";
+    case 97:  sub = "Listener";    act = "listen";           return "ZS_HangAround";
+    case 98:                       act = "orcdance";         return "ZS_HangAround";
+    case 99:                       act = "stoneplate";       return "ZS_HangAround";
+    case 100:                      act = "orcdrum";          return "ZS_HangAround";
+    case 105: sub = "Pee";         act = "pee";              return "ZS_HangAround";
+    case 106: sub = "Chest";       act = "openchest";        return "ZS_HangAround";
+    case 107: sub = "Shrine";      act = "kneel";            return "ZS_Pray";
+    case 108:                                                return "ZS_RunToAttackPoint";
+    default:                                                 return "ZS_HangAround";
+    }
+  }
+
+bool World::setTask(size_t i, const std::string& zs, const std::string& from) {
+  if(i>=npcs.size()) return false;
+  static const char* states[] = {"ZS_Smith","ZS_Grind","ZS_Cook","ZS_Barbecue","ZS_Alchemy","ZS_Study","ZS_CarryStones",
+                                 "ZS_Digger","ZS_Farmer","ZS_Woodwork","ZS_Lumberjack","ZS_Sleep","ZS_SlaveBabe","ZS_Boss",
+                                 "ZS_Bard","ZS_HangAround","ZS_Preach","ZS_Guard","ZS_Trader","ZS_Pray","ZS_OrcParty",
+                                 "ZS_RunToAttackPoint","ZS_AnimalSleep","ZS_Monster","ZS_Ambient"};
+  auto& n = npcs[i];
+  if(g3::lowerName(zs)=="zs_standup") {
+    // ZS_StandUp (ContinueRoutine for AIMode 8): up from the bench, the bed, the ground - standing where it is
+    n.action = 0; n.taskSub.clear();
+    if(n.walk==2) n.arrivedHour = hourNow;
+    if(onLog) onLog("task: " + n.e.name + " ZS_StandUp, stands (from " + (from.empty() ? std::string("script") : from) + ")");
+    return true;
+    }
+  std::string st;
+  for(const char* s:states) if(g3::lowerName(zs)==g3::lowerName(s)) st = s;
+  if(st.empty()) return false;
+  // its own point of that state (of the three of its routine): it goes there, as the routine would send it
+  const Npc::Place* p = nullptr;
+  int pk = -1;
+  for(int k=0; k<3 && p==nullptr; ++k) {
+    if(!n.place[k].ok) continue;
+    std::string sub; const char* act = nullptr;
+    if(routineTask(n.e.kind,n.place[k].use,sub,act)==st) { p = &n.place[k]; pk = k; }
+    }
+  n.follow  = 0;
+  n.stayed  = false;
+  n.task    = st;
+  n.taskSub.clear();
+  n.action  = 0;
+  const float h = hourNow;
+  // the phase of the day it is in now: planDay keeps it there until the next one
+  n.phase = h<6.f ? 2 : (h<20.f ? 0 : 1);
+  if(p) {
+    const char* act = nullptr;
+    routineTask(n.e.kind,p->use,n.taskSub,act);
+    n.action    = std::max(0,taskMotion(act));
+    n.target    = p->pos;
+    n.targetYaw = p->yaw;
+    n.walk      = 1;
+    n.route     = navRoute(n.pos,n.target);
+    n.routeAt   = 0;
+    }
+  else {
+    // no point of it: the state where it stands (sleeping on the ground, praying on its knees, else standing)
+    const char* act = st=="ZS_Sleep" || st=="ZS_AnimalSleep" ? "sleepground" : st=="ZS_Pray" ? "kneel" : nullptr;
+    if(act) n.taskSub = st=="ZS_Pray" ? "Shrine" : "Ground";
+    n.action    = std::max(0,taskMotion(act));
+    n.target    = n.pos;
+    n.targetYaw = n.yaw;
+    n.walk      = 2;
+    n.arrivedHour = h;
+    }
+  if(onLog)
+    onLog("task: " + n.e.name + " " + st + (n.taskSub.empty() ? "" : " (" + n.taskSub + ")") +
+          (p ? " -> its point " + std::to_string(pk) + " (use " + std::to_string(p->use) + ")" : " where it stands") +
+          ", motion " + std::to_string(n.action) + " (from " + (from.empty() ? std::string("script") : from) + ")");
+  return true;
   }
 
 // The story: going with the hero (1), coming to him to speak (2), leading him somewhere (3, waiting when he stays
@@ -4393,8 +4595,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         }
       }
     // the one the hero talks to looks at him the whole talk (its day turned it away again: the hero spoke to its back);
-    // sitting or lying it stays as it is
-    if(int(&n-npcs.data())==talkNpc && !n.down() && !(n.walk==2 && n.action>0)) {
+    // sitting or lying it stays as it is (at a work, the anvil, the field: it leaves the work and looks at him)
+    if(int(&n-npcs.data())==talkNpc && !n.down() && !(n.walk==2 && seatedMotion(n.action))) {
       const float y = std::atan2(hero.x-n.pos.x,hero.z-n.pos.z);
       if(std::fabs(std::remainder(y-n.yaw,6.2831853f))>0.05f) { n.yawTarget = y; n.turning = true; }
       }
@@ -5291,7 +5493,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       // the motions of fighting: looped while running or dead, held at their end otherwise
       if(n.fight==1 || n.fight==6 || n.fight==7) c.t = std::fmod(c.t,std::max(dur,0.05f));
       }
-    else if(c.person && (n.walk==1 || n.walk==3 || (n.walk==2 && n.action>0))) {
+    else if(c.person && (n.walk==1 || n.walk==3 ||
+                         // (talking to the hero: the work at its point waits - standing with the gestures of talks;
+                         // sitting and lying stay)
+                         (n.walk==2 && n.action>0 && (int(&n-npcs.data())!=talkNpc || seatedMotion(n.action))))) {
       // walking to its place (running after the hero), or sitting or sleeping there: looped
       int m = n.walk==3 && personFight.run>=0 ? personFight.run : n.walk!=2 ? (npcWalk>=0 ? npcWalk : 0) : n.action;
       // walking but not getting on (a crate, a wall, others in the way): it stands, no walking on the spot

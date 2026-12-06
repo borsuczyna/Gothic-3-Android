@@ -410,6 +410,76 @@ na miejsce czeka co najmniej 0,6 h czasu gry, zanim ruszy dalej: 2160 przyjęte 
 jest zgadywana. Jeszcze nie przeniesione:
 - losowy wolny punkt kotwicy;
 - wybór punktu według `RoutineNames` po `SetRoutine`;
-- godziny zwierząt i orków (te nie mają u nas rutyny dnia);
-- zadania `CurrentTask` z pliku.
+- godziny zwierząt i orków (te nie mają u nas rutyny dnia).
+
+### Wybór stanu: `SelectRoutineTask` (Script_Game 0x100a9440)
+
+Po wyborze celu skrypt wybiera stan ZS_ (Fix 305–307). Najpierw sprawdza kolejno:
+
+| warunek | stan |
+|---|---|
+| arena | `ZS_Arena` |
+| przewodnik | `ZS_GuidePlayer` |
+| drużyna | `ZS_FollowPlayer` albo `ZS_WaitForPlayer`, gdy czeka |
+| podróż | `ZS_TravelToDestination` |
+| członek drużyny typu 4 | `ZS_FollowNPC` |
+
+W pozostałych przypadkach stan zależy od typu użycia punktu docelowego (`gEInteractionUseType`, indeks
+`use − 57` w tablicy skryptu). Dla ludzi:
+
+| stan | typy użycia punktu |
+|---|---|
+| `ZS_Smith` | 57 Anvil, 58 Forge |
+| `ZS_Grind` | 59 GrindStone |
+| `ZS_Cook` | 60 Cauldron |
+| `ZS_Barbecue` | 61 Barbecue |
+| `ZS_Alchemy` | 62 Alchemy |
+| `ZS_Study` | 63 Bookshelf, 64 Bookstand |
+| `ZS_CarryStones` | 65 TakeStone, 66 DropStone |
+| `ZS_Digger` | 67 PickOre, 68 PickGround, 69 DigGround |
+| `ZS_Farmer` | 70 Field |
+| `ZS_Woodwork` | 71 Repair, 72 SawLog |
+| `ZS_Lumberjack` | 73 |
+| `ZS_Sleep` | 74 Bed, 75 SleepGround |
+| `ZS_SlaveBabe` | 76 CleanFloor, 77 Dance, 78 FanBoss |
+| `ZS_Boss` | 79 Boss, 80 Throne, 81 Pace |
+| `ZS_Bard` | 82 |
+| `ZS_Preach` | 92 |
+| `ZS_Guard` | 95 |
+| `ZS_Trader` | 96 |
+| `ZS_Pray` | 107 Shrine |
+| `ZS_RunToAttackPoint` | 108 AttackPoint |
+| `ZS_HangAround` | 83–91, 93, 94, 97–106 oraz każdy inny typ |
+
+Orki (gatunek 5) dostają tę samą tablicę z dwiema zmianami: prace ludzi (65–73, 76–78, 82) dają `ZS_HangAround`,
+a 98 OrcDance, 100 OrcDrum i 102 OrcBoulder dają `ZS_OrcParty`. Pozostałe gatunki: 75 → `ZS_AnimalSleep`,
+103 EatGround albo 109 Roam → `ZS_Monster`, reszta → `ZS_Ambient`.
+
+Port (`World::routineTask`, `World::planDay`): przy każdej zmianie pory dnia NPC dostaje stan swojego punktu i jego
+część (`ZS_Smith` + `Anvil`, `ZS_HangAround` + `Bench`). Na miejscu gra pętlę ruchu tej czynności, czyli pliku
+`hero_*_<czynność>_*.xmot`: kowadło, palenisko, kamień szlifierski, kocioł, rożen, alchemia, pulpit, pole, kopanie
+rudy i ziemi, piła, naprawa, drwal, sprzątanie, wachlarz, taniec, fajka wodna, beczka z wodą, lutnia, skrzynia,
+stołek, tron, klęczenie. Ruchy szuka się w archiwach według nazwy czynności; preferowana jest pętla bez broni,
+przodem. To nasz wybór, bo nie odczytano, który plik bierze interakcja gry. Zgadywane:
+- strażnik i handlarz stoją;
+- szef trzyma ręce na biodrach;
+- przy kapliczce NPC klęczy;
+- półka z książkami używa ruchu pulpitu.
+
+Kto nie ma rutyny (mniej niż dwa punkty), zachowuje stan z pliku świata (`gCScriptRoutine_PS.CurrentTask`, czytane w
+`loadNpcEntities`). Podczas rozmowy z bohaterem pracujący przerywa ruch i patrzy na niego. Siedzący i śpiący zostają,
+jak są.
+
+Skrypty i konsola (`src/gamescript.cpp`):
+- stany rutyn (`ZS_Smith` … `ZS_Ambient`) wysyłają postać do jej własnego punktu tego stanu, a gdy go nie ma,
+  przyjmuje stan na miejscu (`ZS_Sleep` na ziemi, `ZS_Pray` na kolanach). Pora dnia trzyma go do następnej zmiany;
+- `ZS_StandUp`: wstaje;
+- `ZS_Attack`: atakuje bohatera;
+- `ZS_Dead`, `ZS_RagDollDead`, `ZS_PiercedDead`: ginie;
+- `ZS_FollowPlayer`: idzie z bohaterem;
+- `ZS_WaitForPlayer`: zostaje na miejscu;
+- `ZS_TravelToDestination <x z|postać>`: idzie tam i zostaje.
+
+Pozostałe stany (`ZS_Flee`, `ZS_GuidePlayer`, `ZS_HealSelf`, reakcje `ZS_ReactTo*`, magia) dalej trafiają do listy
+brakujących funkcji w logu.
 
