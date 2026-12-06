@@ -3516,7 +3516,20 @@ void Viewer::storyUpdate() {
       if(!D.open(*in,talkState,items)) {
         bool sends = false;
         for(auto& l:in->lines) if(g3::lowerName(l.command)=="setroutine") sends = true;
-        if(sends) waiting += " " + in->name + "[" + D.whyClosed(*in,talkState,items) + "]";
+        if(sends) {
+          waiting += " " + in->name + "[" + D.whyClosed(*in,talkState,items) + "]";
+          // the info it comes after, when that one is of sh too: what that one waits for (once)
+          if(!in->parent.empty() && waiting.find(" " + in->parent + "{")==std::string::npos)
+            for(const g3::Info* pa : D.all("sh"))
+              if(pa->name==in->parent) {
+                std::string k;
+                for(auto& x:pa->knows) k += " " + x;
+                waiting += " " + pa->name + "{c" + std::to_string(pa->cond) + " t" + std::to_string(pa->type) +
+                           (pa->quest.empty() ? "" : " quest " + pa->quest) + (k.empty() ? "" : " knows" + k) +
+                           (pa->parent.empty() ? "" : " after " + pa->parent) + ": " +
+                           (talkState.known.count(pa->name) ? std::string("told") : D.open(*pa,talkState,items) ? std::string("open") : D.whyClosed(*pa,talkState,items)) + "}";
+                }
+          }
         continue;
         }
       std::string done;
@@ -4450,14 +4463,39 @@ void Viewer::paintDialog(Painter& p) {
 
   // the choices (IDD_VIEW_DIALOG at 22,534; its list 60,22 - 918,191): at the bottom of the screen, five rows,
   // more with the arrows of the theme
-  vx0 = 22; vy0 = 534; sx0 = (W-980.f*S)*0.5f; sy0 = H-213.f*S-H*0.015f;
-  sprite(p,HudSprite{"g3_hud_backgrounds_17.dds",1,1,980,213},X(22),Y(534),980*S,213*S);
+  // the labels first: the window as wide as the longest of them needs (at most the 980 of the game, at least 360),
+  // its frame in three pieces - the ends as they are, the middle stretched or narrowed
+  auto labelOf = [&](const g3::Info* in) {
+    std::string s;
+    if(in!=nullptr && world!=nullptr)
+      s = world->gameText(Dialogs::label(*in));
+    if(in!=nullptr && in->cond==16 && !s.empty())
+      s += teachPrice(*in);
+    if(s.empty())
+      s = "Koniec";
+    return s;
+    };
   const size_t rows = size_t(std::clamp(int(5.f/fe+0.05f),3,5));
-  const float  lx = 22+60, ly = 534+22, lw = 830, rowH = 169.f/float(rows);
+  const bool   arrows = talk.choices.size()>rows;
+  float wp = 360.f;
+  {
+    fontItem.setPixelSize(19*S*fe);
+    float longest = 0;
+    for(auto* in:talk.choices) longest = std::max(longest,textW(fontItem,labelOf(in))/S);
+    wp = std::clamp(longest+60.f+62.f+(arrows ? 40.f : 0.f)+12.f,360.f,980.f);
+  }
+  vx0 = 22; vy0 = 534; sx0 = (W-wp*S)*0.5f; sy0 = H-213.f*S-H*0.015f;
+  {
+    const float e = std::min(120.f,wp*0.5f);
+    sprite(p,HudSprite{"g3_hud_backgrounds_17.dds",1,1,int(e),213},X(22),Y(534),e*S,213*S);
+    if(wp>2*e) sprite(p,HudSprite{"g3_hud_backgrounds_17.dds",1+int(e),1,980-2*int(e),213},X(22+e),Y(534),(wp-2*e)*S,213*S);
+    sprite(p,HudSprite{"g3_hud_backgrounds_17.dds",1+980-int(e),1,int(e),213},X(22+wp-e),Y(534),e*S,213*S);
+  }
+  const float  lx = 22+60, ly = 534+22, lw = wp-60-62-(arrows ? 40.f : 0.f), rowH = 169.f/float(rows);
   const size_t maxScroll = talk.choices.size()>rows ? talk.choices.size()-rows : 0;
   talk.scroll = std::min(talk.scroll,maxScroll);
   if(maxScroll>0) {
-    const float ax = 22+918-34;
+    const float ax = 22+wp-74;          // (906 of the 980 of the game)
     sprite(p,hud::arrowUp,  X(ax),Y(ly+4),30*S,30*S,talk.scroll>0 ? Color(1,1,1,1) : Color(0.5f,0.5f,0.5f,1));
     sprite(p,hud::arrowDown,X(ax),Y(ly+169-34),30*S,30*S,talk.scroll<maxScroll ? Color(1,1,1,1) : Color(0.5f,0.5f,0.5f,1));
     menuItems.push_back({X(ax-10),Y(ly),50*S,60*S,2700});
@@ -4466,14 +4504,7 @@ void Viewer::paintDialog(Painter& p) {
   const size_t n = std::min(talk.choices.size(),rows);
   for(size_t i=0; i<n; ++i) {
     const size_t k = talk.scroll+i;
-    const g3::Info* in = talk.choices[k];
-    std::string s;
-    if(in!=nullptr && world!=nullptr)
-      s = world->gameText(Dialogs::label(*in));
-    if(in!=nullptr && in->cond==16 && !s.empty())
-      s += teachPrice(*in);
-    if(s.empty())
-      s = "Koniec";
+    std::string s = labelOf(talk.choices[k]);
     const int action = 2600+int(k);
     const bool down  = menuPressed==action;
     fontItem.setPixelSize(19*S*fe);

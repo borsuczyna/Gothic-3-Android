@@ -60,7 +60,10 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
   // things elsewhere (Gorn in Ardea, in the prison of Gotha); PC_Hero/: everywhere
   // Also without ConditionOwnerNearEntity: any part of the Folder that is a town of the world binds it there (Gorn
   // in Ardea offered the talks of his later meetings: Myrtana/Gotha/..., the prison and the rebels)
-  if(!in.folder.empty() && in.folder.rfind("PC_Hero",0)!=0) {
+  // (not for an info of a quest that runs: its end is told where the quest leads - Gorn's at FP_Reddock, his info
+  // in the folder of Ardea. The folder is no condition of the game, only our guess of the place)
+  const bool questRuns = !in.quest.empty() && st.quest(in.quest)==Running;
+  if(!questRuns && !in.folder.empty() && in.folder.rfind("PC_Hero",0)!=0) {
     std::string f = lower(in.folder);
     std::string bound;
     size_t a = 0;
