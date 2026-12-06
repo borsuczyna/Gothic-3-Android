@@ -829,3 +829,49 @@ podmieniany adres powrotu, żeby zapisać wynik. Wywołania silnika (`PSRoutine:
 - `OnRansackBody` (0x1001fd70): ruch `gEAction` 66, faza 4 (przyklęknięcie). Zabiera `It_Gold` z ciała, mówi
   `RansackGold_00..02` albo `ShitNoGold`, potem faza 6 (wstaje) i ewentualnie `ZS_FetchWeapon`.
   `WantToRansack` (0x100117c0): ciało powalone i bez `PropertyRansacked`, które od razu ustawia.
+
+## Sprawdzenie z dekompilacją Ghidry (`tools/ghidra`)
+
+Kod C z Ghidry potwierdza dotychczasowy odczyt `AssessHit` (0x1002b580, w tym pliku dotąd nazywanego `OnHit`)
+z jednym wyjątkiem: cios stwora w człowieka lub orka (żaden z nich nie jest bohaterem) to **1/10** ciosu
+(`imul 0x66666667; sar edx,2`), a nie 1/5. Przywołany stwór (`gEPartyMemberType` 5) zadaje 1/2.
+
+Przebieg `AssessHit`, gdy cios nie zabija:
+- **siła reakcji:**
+  - czar → 2;
+  - pocisk → 0 przy mnożniku trafienia < 0,6, inaczej 2;
+  - wręcz → `hitForce` napastnika − poziom walki trafionego, co najmniej 1;
+- **parada** (`CanParade`):
+  - kosztuje staminę równą połowie ciosu; przy postawie parady trafionego (akcja 9, faza 2) 3/4 tego,
+    a z `Perk_Shield_2` 1/2;
+  - życie traci się tylko o brakującą staminę;
+  - potem `ZS_ParadeStumble` przy sile < 3, `ZS_HeavyParadeStumble` przy ≥ 3;
+  - paradę pocisku (tarcza, `CanParadeMissile`) opłaca się całym ciosem (z `Perk_Shield_2` połową);
+- **bez parady, życie zostaje** (pierwsza pasująca reguła):
+  - trafiony w swoim `SprintAttack` nie reaguje;
+  - siła < 1 → `PipiStumble`;
+  - `PierceAttack` w człowieka/orka → `ZS_PierceStumble`;
+  - zamrożenie → `ZS_Freeze` na (obrażenia/20, co najmniej 5)·12;
+  - bez broni w ręku albo nie człowiek/ork → `ZS_Stumble`;
+  - siła > 3 w trybie walki 1 → `ZS_SitKnockDown`;
+  - siła < 2 → `ZS_QuickStumble`;
+  - inaczej → `ZS_Stumble`;
+- **życie się kończy:**
+  - `IsDeadlyDamage` → `ZS_RagDollDead`;
+  - `PierceAttack` w człowieka → `ZS_PiercedKO`;
+  - siła > 2 → `ZS_Unconscious`;
+  - inaczej → `ZS_LieKnockDown`;
+- **postać nie do zabicia** (`CanBeKilled` = 0, nie bohater): cios najwyżej 30, a 0, gdy byłby większy niż
+  zostałe życie.
+
+`ZS_Attack_Loop` (0x10014d70) – picie mikstury (ruch 0x31, `ZS_Attack_DrinkPotion`):
+- warunki: klasa postaci (`gEClass`) inna niż 1 i 2, życie < 40%, w plecaku `It_Potion_Health`, cel dalej niż
+  700 cm;
+- gdy cel jest w trybie walki 1 i ma groźną broń (`HasDangerousWeapon`), postać nie pije.
+
+Port tego jeszcze nie ma.
+
+`PS_Melee_Loop` (0x1007e7c0) – cel bohatera:
+- cel z zablokowanego celu, jeśli jest w ±45° w poziomie i w pionie;
+- inaczej postać w skupieniu (`GetFocusEntity`);
+- inaczej bieżący napastnik do 500 cm.

@@ -237,9 +237,10 @@ inline Reel reelOf(int strength, bool humanOrOrc, bool weaponDrawn, bool melee, 
   }
 
 // The blow of a creature on a man or an orc, neither of them the hero (OnHit, 0x1002bff3..0x1002c07e): a creature
-// (neither a man nor an orc) striking one that is gets a fifth of its blow, a summoned one (gEPartyMemberType
-// Summoned 5) half - before the protection of the one struck is taken off.
-inline int creatureBlowOnPerson(int damage, bool summoned = false) { return summoned ? damage/2 : damage/5; }
+// (neither a man nor an orc) striking one that is gets a tenth of its blow (imul 0x66666667, sar 2: /10, checked
+// in the decompiled C of Ghidra; read as a fifth before), a summoned one (gEPartyMemberType Summoned 5) half -
+// before the protection of the one struck is taken off.
+inline int creatureBlowOnPerson(int damage, bool summoned = false) { return summoned ? damage/2 : damage/10; }
 
 // The blow by the move it is struck with (OnHit, 0x1002c255, the gEAction of the one striking), on what the
 // protection left: QuickAttack/R/L half, HackAttack double, PowerAttack and SprintAttack double (with a weapon in

@@ -68,8 +68,8 @@ jeden test. Kolejność:
    nie czytamy (klasy, właściwości, wartości wyliczeń, nieczytane modele). Najpierw szukać tutaj, zanim poprosi się
    o próbki albo log; o świeży raport prosić po większych zmianach czytników.
 2. **Dekompilacja DLL** (`Script_Game.dll`, `Game.dll`, `Engine.dll`) – **jak** gra to robi. Pseudokod C zamiast
-   czytania asemblera funkcja po funkcji: w środowisku Claude dekompilator z PyPI (angr; Ghidry nie da się pobrać,
-   GitHub poza repozytorium jest zablokowany), `Game.dll` ma eksportowane nazwy klas i metod. DLL i wynik dekompilacji
+   czytania asemblera funkcja po funkcji: w środowisku Claude Ghidra 11.4 bez okna (`tools/ghidra/decompile.sh`, pobierana z wydań
+   na GitHubie do scratchpadu, JDK 21 jest w systemie), `Game.dll` ma eksportowane nazwy klas i metod. DLL i wynik dekompilacji
    tylko w scratchpadzie, **nigdy w repozytorium** (scratchpad bywa czyszczony – wtedy poprosić o DLL ponownie). Do
    repozytorium trafia nasza implementacja i opis w `docs/walka.md` / `docs/formats.md` (adresy funkcji, wzory,
    wyliczenia), jak dotąd.
