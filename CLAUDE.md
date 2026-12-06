@@ -77,6 +77,55 @@ jeden test. Kolejność:
 Z obu naraz: plan paczki (np. zamki z minigrą wytrycha, perki, stany SI `ZS_*`, handel), implementacja całego
 systemu, jeden commit, jeden test użytkownika. Nowe rzeczy zostawiają ślad w logu, żeby jeden test wystarczył.
 
+## Praca z Ghidrą
+
+DLL przysyła użytkownik (Dysk Google albo w rozmowie). Trzymamy je w `<scratchpad>/dll/`, nigdy w repozytorium.
+
+1. **Ghidra:** pobrać `ghidra_11.4.2_PUBLIC_20250826.zip` z wydań NationalSecurityAgency/ghidra na GitHubie i
+   rozpakować do scratchpadu. JDK 21 jest w systemie.
+2. **Dekompilacja wszystkiego naraz** (w tle, bo trwa długo; `sleep` jest zablokowany, czekać przez zadanie w tle):
+
+   ```
+   tools/ghidra/decompile.sh <scratchpad>/gh/ghidra_11.4.2_PUBLIC <scratchpad>/dll <scratchpad>/decomp
+   ```
+
+   Wynik: `decomp/<DLL>.c`, każda funkcja zaczyna się od `// ==== ADRES NAZWA`. Czas: `Script_Game.dll` ok. 7 min,
+   `Script.dll` ok. 2 min, `Game.dll` i `Engine.dll` dłużej.
+3. **Szukanie funkcji:**
+   - nazwy skryptów (`ZS_*`, `_AI_*`, `On*`, `Is*`/`Can*`/`Get*`) i adresy są w `src/gamescript_index.inc`;
+   - `Game.dll` i `Engine.dll` mają eksportowane nazwy klas i metod (`gCCharacterMovement_PS::…`, `PSAnimation::…`);
+   - wywołania silnika ze `Script_Game.dll` idą przez importy, więc w pseudokodzie widać ich nazwy;
+   - przydatne: wyciąć funkcję do `<scratchpad>/fight/NAZWA.c` i czytać po kawałku.
+4. **Stałe:** liczby zmiennoprzecinkowe są w pseudokodzie jako adresy (`DAT_10107748`). Odczytać je z sekcji
+   `.rdata` DLL (krótki skrypt w Pythonie w scratchpadzie) i zapisać wartość obok adresu w `docs/walka.md`.
+5. **Do repozytorium:** tylko nasza implementacja i opis (adres funkcji, warunki, wzory, stałe, wyliczenia) w
+   `docs/walka.md` / `docs/formats.md`. Bez kopiowania pseudokodu.
+6. **Paczka dla użytkownika:** wynik dekompilacji można spakować i wysłać na jego Dysk Google, gdy o to poprosi.
+   Wtedy plik idzie jako odwołanie `sha256:<hex>:<ścieżka>` z `disableConversionToGoogleType`.
+
+Scratchpad bywa czyszczony. Wtedy poprosić o DLL ponownie i dekompilować od nowa.
+
+## Jak poprawiamy grę (pętla)
+
+1. **Wzór z PC:**
+   - nagranie albo zrzuty z Winlatora (klatki z `ffmpeg`);
+   - log loggera `tools/g3logger`. To zastępczy `Script_Game.dll` dla gry na PC: zapisuje stany `ZS_*`, polecenia
+     `_AI_*`, wywołania silnika (`SetTask`, `Teleport`, powód ataku…) z czasem, kto i z kim. Instalacja w
+     `tools/g3logger/README.md`, wynik `G3Logger\g3dll-log.txt`.
+2. **Ustalić, co gra robi:**
+   - z logu PC: które funkcje i w jakiej kolejności;
+   - z dekompilacji: ich warunki i liczby;
+   - z `skan.py`: wartości szablonów.
+3. **Porównać z portem.** Szukać przede wszystkim naszych dodatków, które oryginał nie ma (przykład: „worek
+   treningowy” z Fix 296 usunięty w Fix 395). Wartości zgadywane zastępować odczytanymi.
+4. **Zaimplementować cały system naraz** (kilka poprawek w jednym commicie). Zgadywane rzeczy oznaczyć w
+   komentarzu, w `docs/walka.md` i w odpowiedzi.
+5. **Ślad w logu portu:** każda nowa rzecz pisze linię z nazwą funkcji gry, liczbami i przyczyną (np.
+   `ragdoll: … pushed up to N cm/s`), żeby jeden test pokazał, co zadziałało.
+6. **Sprawdzić kompilację** (sekcja wyżej), commit, push. Napisać „kompiluje się, w grze nie sprawdzone” i co
+   użytkownik ma sprawdzić w logu.
+7. **Test użytkownika:** log z telefonu i, gdy trzeba, ten sam fragment na PC z loggerem. Różnice wracają do kroku 2.
+
 ## Układ kodu
 
 - `src/world.cpp/.h` – świat, postacie, SI i walka (`updateNpcs`), animacje bohatera, kolizje, rysowanie.
