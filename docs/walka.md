@@ -900,17 +900,31 @@ Na nagraniu z PC zabity ork leci do tyłu wzdłuż ciosu i w ciągu około sekun
 - Inne gałęzie: gatunki 3 i 1 osobno; magia obszarowa: siła 80000 ze spadkiem 1 − d/500, co najmniej 0,2.
 - `SetTimeScale(0.35)`, gdy tryb ruchu to 7. Potem `ZS_RagDollDead_Loop`.
 
-W porcie szmaciana lalka (Fix 396) została usunięta w Fix 397 na prośbę użytkownika. Śmierć to znów animacja
-upadku, a widoczną fizykę ciosu daje pchnięcie ostrzem (niżej).
+W porcie (`World::ragdoll`, Fix 396, przywrócone w Fix 398 po ciosie zabójczym) nie ma PhysX. Ciało to cząstki w
+węzłach szkieletu, w przestrzeni modelu (model zostaje tam, gdzie postać padła):
+
+- kości trzymają długość (Verlet, 8 przebiegów więzów na krok ≤ 1/60 s);
+- węzły-bracia są połączone sztywno (barki, biodra); miękkie połączenie z dziadkiem (0,25) usztywnia stawy;
+- grawitacja, ziemia pod każdą cząstką (`groundHeight` co 0,1 s) z tarciem;
+- poza odbudowywana z cząstek: węzeł obrócony tak, żeby jego dzieci leżały przy swoich cząstkach;
+- spoczynek po 0,5 s ruchu poniżej 2 cm/s albo po 6 s.
+
+Zgadywane: pchnięcie 300 cm/s całego ciała wzdłuż ciosu, do 350 cm/s więcej i 120 cm/s w górę tam, gdzie ostrze
+trafiło (spadek na 90 cm). Na nagraniu z PC ork leci około 2 m w pół sekundy. Ogłuszeni nie stają się lalką. Brak
+ograniczeń kątów w stawach. Log: `ragdoll: … pushed up to N cm/s …`, `ragdoll: … at rest after T s (moved up to D cm)`.
 
 ### Pchnięcie ostrzem i obrót barku (Fix 397, nasze, zgadywane)
 
 Wzór od użytkownika z gry na PC: bohater uderzając mieczem przesuwa przeciwnika ostrzem, a trafiony obraca się w
 barkach o około 45°. Nie jest to odczytane z DLL (tam trafiony dostaje tylko ruch zachwiania z `_AI_Stumble`).
 
+- **Gdzie trafia (nagranie z PC):** cięcia poziome i ukośne przez pierś i bark orka, na wysokości barków.
 - **Pchnięcie przy trafieniu:** w kierunku ruchu ostrza zmieszanym pół na pół z kierunkiem od bohatera, czyli od
-  miejsca trafienia. Prędkość to 25% prędkości ostrza, ograniczona do 180–380 cm/s. Wygasa ze stałą 0,1 s, co daje
-  18–38 cm (mechanizm `impX/impZ`, ściany zatrzymują).
+  miejsca trafienia. Prędkość to 30% prędkości ostrza, ograniczona do 250–480 cm/s (Fix 398; wcześniej 180–380).
+  Wygasa ze stałą 0,1 s, co daje 25–48 cm, około pół kroku jak na PC (mechanizm `impX/impZ`, ściany zatrzymują).
+- **Odchylenie torsu (Fix 398):** najniższy węzeł kręgosłupa pochyla górę ciała o 15° w stronę pchnięcia, z tym
+  samym przebiegiem w czasie co obrót.
+- **Cios zabójczy:** po nim szmaciana lalka (wyżej).
 - **Ciągnięcie:** przez 0,25 s, dopóki ostrze jest w ciele (`bladeMeets`), ciało przesuwa się o 60% drogi ostrza w
   tym kierunku.
 - **Obrót barku (`World::turnShoulders`):** węzły kręgosłupa (nazwy z `spine`) obracają się wokół osi pionowej,

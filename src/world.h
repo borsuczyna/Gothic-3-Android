@@ -702,6 +702,21 @@ class World {
       const std::vector<std::unique_ptr<g3::Motion>>* motions = nullptr;
       size_t                                idleEnd = 0;
       bool                                  person = true;
+      // killed: the body as a rag doll (ZS_RagDollDead: gCCharacterMovement_PS::SetMovementMode(14), PhysX bodies on
+      // the bones). Ours: a particle on each node (model space, the model frozen where it died), the bones held at
+      // their length, gravity, the ground; the pose rebuilt from the particles (World::ragdoll)
+      struct Rag {
+        bool                                on = false, tried = false, rest = false;
+        float                               t = 0, still = 0, groundT = 0;
+        std::vector<Float3>                 p, prev, p0;    // the particles now, a substep before, at the start
+        std::vector<float>                  floor;           // the ground under each particle (model y)
+        std::vector<g3::Affine>             g0, skin0;       // the nodes and the skinning at the start
+        std::vector<std::vector<int>>       kids;
+        struct Link { int a, b; float len, k; };
+        std::vector<Link>                   links;
+        std::vector<g3::Affine>             mats;            // the pose at rest (kept)
+        };
+      Rag                                   rag;
       // the shoulders turned by a blow (the nodes of the spine, from the root up; per node all below it)
       std::vector<int>                      spine;
       std::vector<std::vector<int>>         spineSub;
@@ -1134,6 +1149,7 @@ class World {
     void                              followHero(Npc& n, const Float3& hero, float dt, bool near);
     bool                              ransackStep(Npc& n, float dt, bool near);
     void                              turnShoulders(Npc& n, float dt);   // the shoulders turned by a blow of the hero
+    void                              ragdoll(Npc& n, float dt);   // a killed body as a rag doll (ZS_RagDollDead)
     float                             worldMapArea[4] = {};
     bool                              hasWorldMap = false;
     std::vector<Instance>             horizon;      // low detail world, drawn beyond the loaded cells
