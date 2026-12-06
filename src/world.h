@@ -148,6 +148,8 @@ class World {
     // the lid of the chest opened last: Hero_Kneel_None_None_P0_OpenChest_Begin/Loop/End _I_ (the motions of the
     // item in the use of a chest), Begin then Loop while its window is open, End when it is closed
     void  updateChest(float dt, uint8_t frame, bool open);
+    // he is on his knees and the lid is up (or there are no such motions): the window of its things may show
+    bool  chestOpened() const;
     // saved games: chests opened (their id) and what is left in them
     const std::unordered_map<uint64_t,std::vector<std::pair<std::string,int>>>& chestStates() const { return chestLoot; }
     void  setChestStates(std::unordered_map<uint64_t,std::vector<std::pair<std::string,int>>> c) { chestLoot = std::move(c); }

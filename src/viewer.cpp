@@ -702,7 +702,11 @@ void Viewer::render() {
       world->heroLevel  = attr.level;
       world->altBalance = settings.altBalance!=0;
       world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint) ? dt : 0.f,frame);
-      world->updateChest(dt,frame,screen==Screen::Loot && lootChest);
+      world->updateChest(dt,frame,(screen==Screen::Loot && lootChest) || chestPending!=0);
+      if(chestPending!=0 && (world->chestOpened() || Application::tickCount()-chestPending>4000)) {
+        chestPending = 0;
+        if(screen==Screen::Game) screen = Screen::Loot;
+        }
       if(screen!=Screen::Loot)
         world->endHeroKneel(1);
       if(screen!=Screen::Dialog && screen!=Screen::Trade)
@@ -779,6 +783,7 @@ void Viewer::render() {
                                   screen==Screen::Loot))      // (kneeling at the open chest or the body searched)
       {
       World::HeroState st;
+      if(chestPending!=0) heroSpeed = 0;     // on his knees before the chest, its window coming
       st.speed  = screen!=Screen::Game ? 0.f : heroSpeed;
       st.dir    = heroDir;
       st.sprint = heroSprint;
@@ -1171,7 +1176,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         if(world->openChest(focus,[this](const std::string& n){ return itemCount(n); },lootList,msg,id)) {
           lootChest   = true;
           lootChestId = id;
-          screen      = Screen::Loot;
+          chestPending = Application::tickCount();   // the window after he knelt and the lid opened (updateChest)
           }
         else if(!msg.empty()) {
           toast = msg;
@@ -3636,8 +3641,11 @@ void Viewer::storyUpdate() {
     const std::string arrived = "G3A_Arrived_" + q;
     if(talkState.known.count(arrived)) continue;
     if(world->guideArrived(size_t(i))) {
+      // ZS_GuidePlayer_Wait (Script_Game 0x10013e90 on IsOnDestination): it stays at the place facing the hero
+      // and speaks to him when he comes (its important info, AssessTalk). Before: it was sent to come to him
+      // (mode 2), which the friends' waiting at the fire turned into its routine - back to Ardea
       talkState.known.insert(arrived);
-      world->setFollow(size_t(i),2);
+      if(world->onLog) world->onLog("story: " + d->delivery[0] + " at " + d->destination + ", waits for the hero there");
       continue;
       }
     if(world->followMode(size_t(i))!=3) {
@@ -3655,6 +3663,25 @@ void Viewer::storyUpdate() {
         world->onLog("story: no place for " + d->destination);
       }
     }
+  // a guide at its place speaks to the hero when he is within 4 m and it has an important info for him (the end of
+  // Gorn_ShowReddock at FP_Reddock)
+  if(screen==Screen::Game)
+    for(auto& [q,st]:talkState.quests) {
+      if(st!=Dialogs::Running || !talkState.known.count("G3A_Arrived_"+q)) continue;
+      const auto* d = D.quest(q);
+      if(d==nullptr || d->delivery.empty()) continue;
+      const int i = world->npcByEntity(d->delivery[0]);
+      if(i<0 || !world->npcAlive(size_t(i)) || world->followMode(size_t(i))!=3) continue;
+      const Float3 p = world->npcPos(size_t(i));
+      const float dx = p.x-heroPos.x, dz = p.z-heroPos.z;
+      if(dx*dx+dz*dz>400.f*400.f) continue;
+      talkState.place = world->cityAt(p);
+      guardContext(size_t(i),d->delivery[0]);
+      if(D.important(d->delivery[0],talkState,items)==nullptr) continue;
+      if(world->onLog) world->onLog("story: " + d->delivery[0] + " speaks to the hero at " + d->destination);
+      talkBegin(size_t(i),world->npcTitle(size_t(i)));
+      return;
+      }
   const uint64_t now = Application::tickCount();
   const bool freedNow = world->ardeaFreed();       // also after loading: the people of Ardea stop fighting
   if(!talkState.known.count("G3A_ArdeaFreed")) {

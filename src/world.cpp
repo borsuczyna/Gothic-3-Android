@@ -2259,23 +2259,35 @@ void World::startChestAnim(Cell& c, const Cell::Chest& chest, const g3::PlacedOb
   chestAnim.ch->t   = 0;
   }
 
+bool World::chestOpened() const {
+  return (!heroAnim || heroAnim->kneelKind!=0 || heroAnim->kneel!=1) && (chestAnim.phase<0 || !chestAnim.ch || chestAnim.phase>=1);
+  }
+
 void World::updateChest(float dt, uint8_t frame, bool open) {
-  // the window closed: the hero gets up
-  if(!open && heroAnim && heroAnim->kneelKind==0 && (heroAnim->kneel==1 || heroAnim->kneel==2))
-    heroAnim->kneel = 3;
-  if(chestAnim.phase<0 || !chestAnim.ch)
+  // the order of the game: he kneels, then the lid opens (Begin), then the window; the window closed: the lid goes
+  // down (End), then he gets up
+  auto getUp = [&]() {
+    if(heroAnim && heroAnim->kneelKind==0 && (heroAnim->kneel==1 || heroAnim->kneel==2))
+      heroAnim->kneel = 3;
+    };
+  if(chestAnim.phase<0 || !chestAnim.ch) {
+    if(!open) getUp();
     return;
+    }
   auto& c = *chestAnim.ch;
   auto ci = cells.find(chestAnim.cell);
   if(ci==cells.end() || chestAnim.inst>=ci->second.instances.size()) { chestAnim = ChestAnim(); return; }
   auto& in = ci->second.instances[chestAnim.inst];
   // the window closed: the lid goes down (End); after it the still model again
   if(!open && chestAnim.phase<2) { chestAnim.phase = 2; c.cur = 2; c.t = 0; }
-  c.t += dt;
+  // the lid waits while he is still going down on his knees
+  const bool kneeling = heroAnim && heroAnim->kneelKind==0 && heroAnim->kneel==1;
+  if(!(chestAnim.phase==0 && kneeling)) c.t += dt;
   const float dur = (*c.motions)[size_t(c.cur)]->duration;
   if(chestAnim.phase==0 && c.t>=dur) { chestAnim.phase = 1; c.cur = 1; c.t = 0; }
   else if(chestAnim.phase==1)        c.t = std::fmod(c.t,std::max(dur,0.05f));
   else if(chestAnim.phase==2 && c.t>=dur) {
+    getUp();
     in.mesh = chestAnim.still;
     chestAnim.phase = -1;          // its frames are dropped with the next chest (still drawn in flight now)
     return;
@@ -2384,6 +2396,9 @@ std::vector<std::pair<std::string,int>> World::lootNpc(size_t i) {
   if(n.lootMade)
     return n.loot;
   n.lootMade = true;
+  // its template (the treasure sets) is read when it is armed; a body of a loaded game never was (it lay dead from
+  // the start): without it an orc had only its trophies, of which only meat is taken - empty
+  if(!n.armed) { armNpc(n); n.weapon = nullptr; }
   if(n.treasure.empty() && !n.e.kind.empty()) {
     // no template found for it (beasts of the whole world have names of their own): the trophies of its kind
     std::string k = n.e.kind;
@@ -4210,8 +4225,16 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
     const bool run = dist>600.f && personFight.run>=0;
     n.walk = run ? 3 : 1;
     const float step = std::min((run ? 400.f : 150.f)*dt,dist);
+    const Float3 before = n.pos;
     moveTo(n,Float3{n.pos.x+gx,n.pos.y,n.pos.z+gz},step);
     ground();
+    // a step up more than 120 cm (onto a fence, a rock - it climbed them and stood on top) or down more than 250 cm
+    // (off a cliff): not taken. It stays, is stuck after a while and goes round (dayStuck, detours)
+    if(n.pos.y-before.y>120.f || before.y-n.pos.y>250.f) {
+      if(onLog && n.dayStuck<=0.f) onLog("walk: " + n.e.name + " does not take a step of " + std::to_string(int(n.pos.y-before.y)) + " cm at " +
+                                           std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.z)));
+      n.pos = before;
+      }
     n.turning   = true;
     placeNpc(n);
     };
@@ -4244,7 +4267,9 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
     }
   if(n.follow==3) {
     const float gx = n.guideTo.x-n.pos.x, gz = n.guideTo.z-n.pos.z, dg = std::sqrt(gx*gx+gz*gz);
-    if(dg<1200.f) {
+    // there: within 2.5 m of the place (it went to FP_Reddock itself, up the stairs; before 12 m: it stopped below
+    // and the friends' routine took it back). Stuck again and again near it: there too
+    if(dg<250.f || (dg<1500.f && n.dayStuckN>=4)) {
       if(!n.arrived && onLog) onLog("guide: " + n.e.name + " arrived, " + std::to_string(int(dg)) + " cm from the place");
       n.arrived = true; stand(); return;
       }
