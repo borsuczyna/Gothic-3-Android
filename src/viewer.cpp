@@ -3592,6 +3592,13 @@ void Viewer::storyUpdate() {
     std::string waiting;     // (what the infos of sh that send someone somewhere wait for: written when it changes)
     for(const g3::Info* in : D.all("sh")) {
       if(in->knows.empty() && in->parent.empty()) continue;
+      // the infos in Test_Quests/Storyhelper are the developers' shortcuts for testing (SKALVERAM3912-3917 after
+      // BPANKRATZ31641 would send the friends away at once), not a part of the story
+      {
+        std::string fo = in->folder;
+        for(auto& c:fo) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if(fo.rfind("test_quests",0)==0) continue;
+      }
       if(talkState.known.count(in->name)) continue;
       if(!D.open(*in,talkState,items)) {
         bool sends = false;
@@ -3825,7 +3832,10 @@ void Viewer::storyUpdate() {
   Float3 gather{};
   bool hasGather = false;
   if(int h = world->npcByEntity("Hamlar"); h>=0) {
-    const Float3 hp = world->npcPos(size_t(h));
+    // by his place in the world file, not where he is now (in the battle he fights at the gate: a new game found
+    // another fire there, 50 m from the one found after loading)
+    Float3 hp = world->npcHome(size_t(h));
+    if(hp.x==0.f && hp.y==0.f && hp.z==0.f) hp = world->npcPos(size_t(h));
     Float3 f; float fd = 0;
     // a campfire, a fireplace or a cooking fire, not a torch on a wall (the friends were put by a torch, up a
     // wall or in a house)

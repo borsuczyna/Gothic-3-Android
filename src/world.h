@@ -177,6 +177,7 @@ class World {
     bool           entityPosFind(const std::string& name, const std::string& town, Float3& out) const;
     std::string    npcTitle(size_t i) const;
     Float3         npcPos(size_t i) const;
+    Float3         npcHome(size_t i) const { return i<npcs.size() ? npcs[i].home : Float3{}; }   // where it stood in the file
     void           npcFace(size_t i, const Float3& at);   // the person turns to it (smoothly)
     // the hands of the person move as in a talk for a while (a line of its voice without a talk)
     void           npcGesture(size_t i, float seconds) { if(i<npcs.size() && npcs[i].ch) npcs[i].ch->talkLeft = seconds; }
