@@ -3848,7 +3848,11 @@ void World::planDay(Npc& n, float dt, bool near) {
     if(n.dayStuck>1.5f) {
       n.dayStuck = 0;
       const float tx = n.target.x-n.pos.x, tz = n.target.z-n.pos.z, td = std::sqrt(tx*tx+tz*tz);
-      if((last && td<150.f) || (td<600.f && n.dayStuckN>=5)) {
+      // (or stopped eight times anywhere: its place cannot be reached from here - RebNovice_04 in Ardea went round
+      // 20 m from its place for minutes; it waits here and tries again with its next plan of the day)
+      if((last && td<150.f) || (td<600.f && n.dayStuckN>=5) || n.dayStuckN>=8) {
+        if(n.dayStuckN>=8 && td>=600.f && onLog)
+          onLog("day: " + n.e.name + " cannot reach its place (" + std::to_string(int(td)) + " cm), waits where it is");
         // as good as there (or near it and stopped five times: a slave by the forge of Ardea, 4 m off for minutes) (a bench or a crate on its very place): it stays where it stands
         n.walk = 2; n.yawTarget = n.targetYaw; n.turning = true; n.dayStuckN = 0;
         n.arrivedHour = h;
@@ -5970,7 +5974,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             static const char* stock[] = {"sheep","pig","chicken","cow","goat"};   // (the kinds: guessed)
             bool farm = false;
             for(auto* k:stock) if(n.e.kind.find(k)!=std::string::npos) farm = true;
-            if(n.e.kind.empty()) addCrime(idx,n.hp<=0 ? 4 : 2);
+            // (a person he provoked only falls unconscious: no Murder, an Attack)
+            if(n.e.kind.empty()) addCrime(idx,n.hp<=0 && !n.provoked ? 4 : 2);
             else if(farm && n.hp<=0) addCrime(idx,1);
             }
           sfx.push_back({"sfx_col_fight_wh_me_fl_",n.pos});
@@ -5988,7 +5993,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
                                                      (isBig ? "bigmonsterkilled" : "monsterkilled"),npcs[size_t(f)].pos});
               }
             killXp += g3::rules::killXp(n.level,!n.e.kind.empty() && n.e.kind!="orc" && n.e.kind!="goblin",altBalance);
-            if(onLog) onLog("killed " + n.e.name);
+            if(onLog) onLog((n.provoked && n.e.kind.empty() ? "defeated (unconscious) " : "killed ") + n.e.name);
             }
           else {
             byHero = true;
@@ -6471,7 +6476,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // of them (a fall forward and a lying on the back did not fit)
           const bool bk = n.deathBack;
           // (one only beaten - a friend of the hero, a man of a town - gets up later: it falls and lies, no dying)
-          const bool getsUp = n.ally || n.militia || (c.person && !n.hostile);
+          // (and one fighting him only because he provoked it - struck, his weapon not put away, a talk: in the game
+          // a person beaten falls unconscious and gets up, only a finishing move kills; before, those died)
+          const bool getsUp = n.ally || n.militia || (c.person && (!n.hostile || n.provoked));
           const int fall = bk ? fs->fallB : fs->fall, die = getsUp ? -1 : (bk ? fs->dieB : fs->die);
           if(c.cur==fall && fall>=0) {
             if(c.t>=mdur(fall)) {
@@ -6510,13 +6517,20 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // (a man of a town beaten in its battle too: only enemies stay down)
           // getting up: its life back at once (else, still at none, it fell again the moment it began to rise - the
           // slaves of Ardea fell and rose and fell)
-          if((n.ally || n.militia || (c.person && !n.hostile)) && n.fightT>12.f) {
+          if((n.ally || n.militia || (c.person && (!n.hostile || n.provoked))) && n.fightT>12.f) {
             const int up = n.deathBack && fs->getUpB>=0 ? fs->getUpB : fs->getUp;
             n.hp = std::max(n.hp,n.hpMax*0.5f); n.fight = 8; n.fightT = 0; c.cur = -1; setMotion(up>=0 ? up : 0);
             }
           break;
         case 8:
-          if(c.t>=mdur(c.cur)) { n.fight = 0; n.hp = n.hpMax*0.5f; n.foe = -2; setMotion(0); }
+          if(c.t>=mdur(c.cur)) {
+            n.fight = 0; n.hp = n.hpMax*0.5f; n.foe = -2; setMotion(0);
+            // up again after a fight he provoked: it leaves it at that (LastFightAgainstPlayer: it remembers)
+            if(n.provoked) {
+              n.provoked = false; n.hostile = false; n.foughtHero = true; n.attackReason = 0; n.warn = 0;
+              if(onLog) onLog("defeated " + n.e.name + " gets up (the fight with the hero over)");
+              }
+            }
           break;
         case 9: {
           // the parade held while the blow of the hero lasts (the next of his combo too), then the answer at once:
