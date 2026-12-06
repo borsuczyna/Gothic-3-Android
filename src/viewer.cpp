@@ -660,9 +660,15 @@ void Viewer::render() {
         world->endHeroKneel(3);     // the talk with the statue over: he gets up     // the window of a body gone some other way (a loaded game): he gets up
       if(walk) storyUpdate();
       if(walk) { crimesUpdate(); guardsUpdate(); scriptSelfTest(); scriptTick(); }
-      for(auto& sh:world->takeShouts())
-        playShout(sh.voice,sh.key,sh.pos);
-      if(walk) fightTick((screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint) ? dt : 0.f);
+      const bool worldRunning = started && (screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint);
+      auto shouts = world->takeShouts();
+      if(worldRunning) {
+        for(auto& sh:shouts)
+          playShout(sh.voice,sh.key,sh.pos);
+        }
+      else if(!shouts.empty() && world->onLog)
+        world->onLog("shouts: discarded " + std::to_string(shouts.size()) + " while the world is paused");
+      if(walk && worldRunning) fightTick(dt);
       }
     if(world!=nullptr && walk && (screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint ||
                                   screen==Screen::Loot))      // (kneeling at the open chest or the body searched)
@@ -1541,7 +1547,11 @@ void Viewer::menuAction(int a) {
       optionsPage = 0;
       break;
     case ActAbout:    screen = Screen::About; break;
-    case ActMainMenu: screen = Screen::Main;  break;
+    case ActMainMenu:
+      shoutsPlaying.clear();
+      fightPlaying.clear();
+      screen = Screen::Main;
+      break;
     case ActBack:
       if(screen==Screen::Options && optionsPage!=0) { optionsPage = 0; break; }   // a group: back to the groups
       screen = (screen==Screen::Options) ? optionsBack : (screen==Screen::Save || screen==Screen::Load) ? saveBack
