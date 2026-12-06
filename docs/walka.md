@@ -910,6 +910,7 @@ węzłach szkieletu, w przestrzeni modelu (model zostaje tam, gdzie postać pad�
 - grawitacja, ziemia pod każdą cząstką (`groundHeight` co 0,1 s) z tarciem;
 - poza odbudowywana z cząstek: węzeł obrócony tak, żeby jego dzieci leżały przy swoich cząstkach;
 - spoczynek po 0,5 s ruchu poniżej 2 cm/s albo po 6 s.
+- zmiana czasu kroku przelicza prędkość cząstek; podczas pauzy zachowana jest ostatnia poza.
 
 Zgadywane: prędkość ciosu zabójczego ×1,5, ograniczona do 80–160 cm/s dla całego ciała, lokalnie do 80 cm/s więcej
 i 60 cm/s w górę w promieniu 90 cm od trafienia. Ogłuszeni nie stają się lalką. Brak ograniczeń kątów w stawach.
@@ -987,6 +988,8 @@ Test na komputerze: `combat_check` (cel CMake poza Androidem).
 - **Ruchy:** `World::fightMoves(rodzaj, …)` szuka plików po początkach nazw: `<k>_stand_none_<broń>_p0_attack_{raise,hit,recover}_n_{fwd,left,right}_`, `powerattack_*`, `quickattack{r,l}_*`, `parade_begin`, `<k>_parade_none_<broń>_p0_move_stand` / `paradestumblel_hit`, `quickstumble_hit`, `stumble{l,r}_hit`, `sitknockdown`, `lieknockdown_begin` / `ambient_loop`. Broń ruchów to ta, którą ma zwykły cios (ludzie `1h`, orkowie zwykle `2h`). Ruchu odskoku nie znamy: szukamy słów `jumpback`/`dodge`/`evade`, a bez takiego pliku zostaje sam ruch ciała (150 cm). Okno trafienia to 15–85% ruchu ciosu (zgadywane).
 - **Ciała:** NPC przesuwa się przez `stepNpc` (ściany, stopnie, bohater), a bohater promieniami na wysokości kolan i piersi z poślizgiem wzdłuż ściany. Wysokość nóg pochodzi z `groundHeight`.
 - **Animacje:** NPC dostaje `fClip`/`fRate`/`fLoop`, a odtwarza je `fightNpcMotion`. Bohater dostaje `HeroAnim::fightClip`, który ma pierwszeństwo w `animateHero`. Gdy walka nie gra ruchu, NPC biegnie (`run`) albo stoi z bronią (`stand2`).
+- **Powalenie i wstawanie:** dobierana jest para `SitKnockDown` i `Stand` dla tej samej broni. Jeśli brakuje jednego z ruchów, zamiast wstawania z nieosiągniętej pozy używane jest zatoczenie. Kolejne trafienia nie przerywają wstawania (przybliżenie portu). Log podaje wybrane nazwy i numery ruchów.
+- **Okrzyki:** trafienie i śmierć używają kluczy `AARGH`, `DOWN` i `DEAD` z `OnHit`, a przy znalezieniu przeciwnika ork używa `DIEENEMY` (wybór przybliżony). Głos pochodzi z właściwości `Voice` szablonu; log podaje klucz lub brak głosu.
 - **Kto z kim:** drużyna 0 to bohater, sprzymierzeńcy i milicja, drużyna 1 to wrogowie (`hostile`), drużyna 2 to postronni (`kBystanders`). Do walki wchodzą wrogowie i przyjaciele do 25 m od bohatera, a przy wyciągniętej broni każdy do 9 m. Wychodzą powyżej 30 m albo po śmierci.
 - **SI (`FightImpl::Brain`, zgadywana):**
   - w zasięgu uderza od razu: przerwa 0,35–1,25 s, krótsza dla lepszych; 15% silny cios, 15% szybki;

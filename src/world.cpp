@@ -876,6 +876,8 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   int  want    = -1;
   bool restart = false;
   const bool fightMotion = a.fightClip>=0 && size_t(a.fightClip)<a.motions.size() && a.drawing==0;
+  const bool fightHeld = a.fightHold>0.f;
+  a.fightHold = std::max(0.f,a.fightHold-dt);
   if(fightMotion) {
     // the fight (src/combat) plays its motion: a blow, the parade, reeling, falling; each asked anew from its start
     want = a.fightClip;
@@ -1028,7 +1030,7 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   if(fightMotion && a.cur==a.fightClip) {
     rate = a.fightRate;
     // hitstop of the fight: the blow stands still a moment where it met
-    if(a.fightHold>0.f) { a.fightHold = std::max(0.f,a.fightHold-dt); rate = 0.f; }
+    if(fightHeld) rate = 0.f;
     }
   const float tOld = a.t;
   a.t = std::max(0.f,a.t+dt*rate);
@@ -4816,7 +4818,11 @@ void World::ragdoll(Npc& n, float dt) {
   auto& c = *n.ch;
   auto& r = c.rag;
   const size_t count = c.skeleton.size();
-  if(count<2 || c.mats.size()<count) { r.tried = true; return; }
+  if(count<2 || c.mats.size()<count) {
+    r.tried = true;
+    if(onLog) onLog("ragdoll: " + n.e.name + " unavailable: missing skeleton or pose");
+    return;
+    }
   g3::Affine model;
   for(int i=0; i<3; ++i) {
     for(int j=0; j<3; ++j) model.r[i][j] = n.model.m[j*4+i];
@@ -4839,6 +4845,7 @@ void World::ragdoll(Npc& n, float dt) {
     r.tried = r.on = true;
     r.t = r.still = r.groundT = 0;
     r.skin0.assign(c.mats.begin(),c.mats.begin()+long(count));
+    r.mats = r.skin0;
     r.g0.resize(count); r.p0.resize(count); r.kids.assign(count,{});
     r.links.clear();
     for(size_t i=0; i<count; ++i) {
@@ -4871,6 +4878,7 @@ void World::ragdoll(Npc& n, float dt) {
     if(dir.length()<0.01f) dir = Float3{std::sin(n.yaw),0,std::cos(n.yaw)};
     dir = normalize(dir);
     const Float3 at = n.deathHitKnown ? n.deathHitPoint : n.pos+Float3{0,110.f*n.scale,0};
+    // Approximate speeds in cm/s; the PhysX impulse units have not been converted to this solver.
     const float baseSpeed = n.deathHitKnown ? std::clamp(n.deathHitVelocity.length()*1.5f,80.f,160.f) : 80.f;
     float maxSpeed = 0;
     for(size_t i=0; i<count; ++i) {
@@ -4887,6 +4895,7 @@ void World::ragdoll(Npc& n, float dt) {
     n.deathHitKnown = false;
     }
 
+  if(dt<=0.f) { c.mats = r.mats; return; }
   dt = std::min(dt,0.05f);
   r.t += dt;
   r.groundT -= dt;
@@ -4909,7 +4918,7 @@ void World::ragdoll(Npc& n, float dt) {
       if(!simulated(int(i))) continue;
       const Float3 velocity = r.p[i]-r.prev[i];
       r.prev[i] = r.p[i];
-      r.p[i] = r.p[i]+velocity*0.995f+gravity*(h*h);
+      r.p[i] = r.p[i]+velocity*(h/r.previousStep)*std::pow(0.995f,h*60.f)+gravity*(h*h);
       }
     for(int iteration=0; iteration<8; ++iteration) {
       for(const auto& link:r.links) {
@@ -4927,6 +4936,7 @@ void World::ragdoll(Npc& n, float dt) {
         r.prev[i].z = r.p[i].z-(r.p[i].z-r.prev[i].z)*0.6f;
         if(r.prev[i].y<r.p[i].y) r.prev[i].y = r.p[i].y;
         }
+      r.previousStep = h;
       }
     }
   float moved = 0;
@@ -4999,10 +5009,10 @@ void World::ragdoll(Npc& n, float dt) {
     make(int(i));
     c.mats[i] = g3::affineMul(delta[i],r.skin0[i]);
     }
+  r.mats.assign(c.mats.begin(),c.mats.begin()+long(count));
   r.still = moved*n.scale<2.f*dt ? r.still+dt : 0.f;
   if(r.still>=0.5f || r.t>=6.f) {
     r.rest = true;
-    r.mats.assign(c.mats.begin(),c.mats.begin()+long(count));
     if(onLog) {
       float far = 0;
       for(size_t i=0; i<count; ++i)
@@ -5260,7 +5270,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         c.skeleton.overlay(c.lipBound,float(k[i].second)*0.04f,float(k[j].second)*0.04f,w,c.mats);
         }
       }
-    if(n.deathRagdoll && (n.fight==5 || n.fight==6) && (c.rag.on || !c.rag.tried))
+    if(n.deathRagdoll && (n.fight==5 || n.fight==6) && (c.rag.on || (n.deathHitKnown && !c.rag.tried)))
       ragdoll(n,dt);
     g3::skin(c.bind,c.influences,c.mats,c.out);
     // the weapon: in the hand while fighting, else on the back (the friends of the hero walk with it there)

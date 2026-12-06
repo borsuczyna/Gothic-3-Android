@@ -31,7 +31,8 @@ struct Body : IPhysicsBody {
 
 struct Anim : IAnimationDriver {
   float lastRate = 1.f; int holds = 0;
-  void play(int, float r, bool) override { lastRate = r; }
+  std::vector<int> clips;
+  void play(int clip, float r, bool) override { lastRate = r; clips.push_back(clip); }
   void hold(float) override { ++holds; }
   bool weaponSegment(Vec3&, Vec3&) const override { return false; }
   };
@@ -112,6 +113,50 @@ int main() {
     const float carried = d.ob.p.z-120.f;
     std::printf("  orc carried %.0f cm of the 200 cm motion\n",carried);
     expect(carried>=60.f && carried<=75.f,"the orc is carried back about 70 cm, not 200");
+  }
+  std::printf("-- knockdown and get-up motions\n");
+  {
+    MoveSet moves;
+    moves.sitDown.valid = moves.sitUp.valid = true;
+    moves.sitDown.clip = 10; moves.sitDown.duration = 0.5f;
+    moves.sitUp.clip = 11; moves.sitUp.duration = 0.5f;
+    Duel d(1000,80.f,false,moves);
+    FighterData hero; hero.hero = true; hero.fightLevel = 2; hero.strength = 40;
+    d.cs.setData(d.hero,hero);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(2.f);
+    auto down = std::find(d.oa.clips.begin(),d.oa.clips.end(),10);
+    auto up = std::find(d.oa.clips.begin(),d.oa.clips.end(),11);
+    expect(down!=d.oa.clips.end() && up!=d.oa.clips.end() && down<up,"sit-down precedes get-up");
+    expect(d.cs.view(d.orc).state==State::Idle,"fighter returns to idle after getting up");
+  }
+  {
+    MoveSet moves;
+    moves.sitUp.valid = true; moves.sitUp.clip = 11;
+    moves.stumbleR.valid = true; moves.stumbleR.clip = 12;
+    Duel d(1000,80.f,false,moves);
+    FighterData hero; hero.hero = true; hero.fightLevel = 2; hero.strength = 40;
+    d.cs.setData(d.hero,hero);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(2.f);
+    expect(std::find(d.oa.clips.begin(),d.oa.clips.end(),12)!=d.oa.clips.end(),"missing sit-down uses stumble");
+    expect(std::find(d.oa.clips.begin(),d.oa.clips.end(),11)==d.oa.clips.end(),"does not get up from a pose it never reached");
+  }
+  {
+    MoveSet moves;
+    moves.sitDown.valid = moves.sitUp.valid = true;
+    moves.sitDown.clip = 10; moves.sitDown.duration = 1.5f;
+    moves.sitUp.clip = 11; moves.sitUp.duration = 0.5f;
+    Duel d(1000,80.f,false,moves);
+    FighterData hero; hero.hero = true; hero.fightLevel = 2; hero.strength = 40;
+    d.cs.setData(d.hero,hero);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(0.7f);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(2.5f);
+    expect(d.ev.outcomes.size()>=2,"second blow lands during knockdown");
+    expect(std::count(d.oa.clips.begin(),d.oa.clips.end(),10)==1,"second blow does not restart the fall");
+    expect(std::find(d.oa.clips.begin(),d.oa.clips.end(),11)!=d.oa.clips.end(),"fighter can still get up");
   }
   std::printf("-- a parry in its window\n");
   {

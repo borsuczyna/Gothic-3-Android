@@ -560,7 +560,7 @@ class World {
       std::array<std::unique_ptr<GpuMesh>,2> frames;
       struct Rag {
         bool on = false, tried = false, rest = false;
-        float t = 0, still = 0, groundT = 0;
+        float t = 0, still = 0, groundT = 0, previousStep = 1.f/60.f;
         std::vector<Float3> p, prev, p0;
         std::vector<float> floor;
         std::vector<g3::Affine> g0, skin0, mats;

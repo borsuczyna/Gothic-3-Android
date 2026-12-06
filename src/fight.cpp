@@ -109,18 +109,22 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
       if(f.starts_with(k+"_") && f.ends_with(".xmot")) { const int i = load(f); if(i>=0) { ms.dodge = data(i); dodgeName = f; break; } }
     }
   // knocked to sitting (ZS_SitKnockDown): from standing down, from sitting up, with the weapon of the blows first
-  for(int down=1; down>=0; --down) {
-    int found = -1;
-    for(auto& w:ws) {
-      for(auto& f:vfs.find("sitknockdown")) {
-        if(!f.ends_with(".xmot") || f.find("_"+w+"_")==std::string::npos) continue;
-        const bool fromStand = f.starts_with(k+"_stand_");
-        const bool toStand   = f.starts_with(k+"_sitknockdown_") && f.find("_stand_")!=std::string::npos;
-        if(down ? fromStand : toStand) { found = load(f); if(found>=0) break; }
+  std::string sitDownName = "-", sitUpName = "-";
+  for(const auto& w:ws) {
+    std::string downName, upName;
+    int down = -1, up = -1;
+    for(const auto& f:vfs.find("sitknockdown")) {
+      if(!f.ends_with(".xmot") || f.find("_"+w+"_")==std::string::npos) continue;
+      if(down<0 && f.starts_with(k+"_stand_")) { down = load(f); if(down>=0) downName = f; }
+      if(up<0 && f.starts_with(k+"_sitknockdown_") && f.find("_stand_")!=std::string::npos) {
+        up = load(f); if(up>=0) upName = f;
         }
-      if(found>=0) break;
       }
-    (down ? ms.sitDown : ms.sitUp) = data(found);
+    if(down>=0 && up>=0) {
+      ms.sitDown = data(down); ms.sitUp = data(up);
+      sitDownName = downName; sitUpName = upName;
+      break;
+      }
     }
   // down and lying dead (the hero; the others fall by the dying of World)
   std::string fallName;
@@ -134,7 +138,7 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
   log += " weapon " + ws[0] + ", blows " + std::to_string(blows) + "/3, power " + has(ms.blows[1][0].hit) +
          ", quick " + has(ms.blows[2][0].hit) + has(ms.blows[2][1].hit) + ", recover " + has(ms.blows[0][0].recover) +
          ", parade " + has(ms.paradeBegin) + has(ms.paradeHold) + has(ms.paradeStumble) + ", reel " + has(ms.quickStumble) +
-         has(ms.stumbleL) + has(ms.stumbleR) + ", sit " + has(ms.sitDown) + has(ms.sitUp) + ", down " + has(ms.fall) +
+         has(ms.stumbleL) + has(ms.stumbleR) + ", sit " + sitDownName + " / " + sitUpName + ", down " + has(ms.fall) +
          has(ms.dead) + ", jump back " + dodgeName;
   return ms;
   }
@@ -188,7 +192,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     void play(int clip, float rate, bool loop) override {
       if(!w.heroAnim) return;
       auto& a = *w.heroAnim;
-      a.fightClip = clip; a.fightRate = rate; a.fightLoop = loop; ++a.fightSeq; a.fightHold = 0;
+      a.fightClip = clip; a.fightRate = rate; a.fightLoop = loop; ++a.fightSeq;
       }
     void hold(float s) override { if(w.heroAnim) w.heroAnim->fightHold = std::max(w.heroAnim->fightHold,s); }
     bool weaponSegment(combat::Vec3&, combat::Vec3&) const override { return false; }   // reach and arc decide
@@ -217,7 +221,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     NpcDrv(World& w, size_t i) : w(w), i(i) {}
     void play(int clip, float rate, bool loop) override {
       auto& n = w.npcs[i];
-      n.fClip = clip; n.fRate = rate; n.fLoop = loop; ++n.fSeq; n.fHold = 0;
+      n.fClip = clip; n.fRate = rate; n.fLoop = loop; ++n.fSeq;
       }
     void hold(float s) override { auto& n = w.npcs[i]; n.fHold = std::max(n.fHold,s); }
     bool weaponSegment(combat::Vec3&, combat::Vec3&) const override { return false; }
@@ -384,6 +388,16 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
 
   // ICombatEvents
   void sound(const std::string& name, const combat::Vec3& at) { w.fightSounds.push_back({name,fv(at)}); }
+  void shout(combat::FighterId id, const char* key) {
+    if(auto* s = slotOf(id)) {
+      auto& n = w.npcs[s->npc];
+      if(!n.voice.empty()) {
+        w.shouts.push_back({n.voice,key,n.pos});
+        if(w.onLog) w.onLog("fight: " + n.e.name + " StartSaySVM " + key + " (" + n.voice + ")");
+        }
+      else if(w.onLog) w.onLog("fight: " + n.e.name + " StartSaySVM " + key + " skipped: no Voice");
+      }
+    }
   void onActionStarted(combat::FighterId id, combat::Action a, int) override {
     if(!combat::isAttack(a)) return;
     const auto v = cs->view(id);
@@ -393,6 +407,8 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     }
   void onHit(const combat::HitEvent& e) override {
     sound("sfx_col_fight_wh_me_fl_",e.point);      // metal on flesh
+    if(e.outcome!=combat::Outcome::Killed && e.reel!=combat::Reel::None)
+      shout(e.victim,e.reel==combat::Reel::SitDown ? "down" : "aargh");
     // the hero struck someone who was not his enemy: it fights him now (AssessHit)
     if(e.attacker==hero)
       if(auto* s = slotOf(e.victim)) {
@@ -406,6 +422,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
   void onBlocked(const combat::HitEvent& e) override { sound("sfx_col_fight_wh_me_me_",e.point); }
   void onParried(const combat::HitEvent& e) override { sound("sfx_col_fight_wh_me_me_",e.point); }
   void onKill(const combat::HitEvent& e) override {
+    shout(e.victim,"dead");
     if(auto* s = slotOf(e.victim)) {
       auto& n = w.npcs[s->npc];
       n.deathRagdoll = true;
@@ -686,6 +703,8 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
         consider(o.id,cs.view(o.id).pos,1500.f);
       }
     cs.setTarget(s.id,best);
+    if(was==combat::kNone && best!=combat::kNone && F.isOrc(n))
+      F.shout(s.id,"dieenemy");
     if(best!=was && onLog && best!=combat::kNone)
       onLog("fight: " + n.e.name + " (team " + std::to_string(d.team) + ", level " + std::to_string(d.level) + ", hp " +
             std::to_string(int(n.hp)) + "/" + std::to_string(int(n.hpMax)) + ") goes for " + F.nameOf(best) + " at " +
@@ -792,10 +811,12 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
 // The motion of a fighter (fight 1): the one the fight asked for, else running to its foe or standing ready
 void World::fightNpcMotion(Npc& n, NpcChar& c, float dt) {
   const auto& motions = *c.motions;
+  const bool held = n.fHold>0.f;
+  n.fHold = std::max(0.f,n.fHold-dt);
   if(n.fClip>=0 && size_t(n.fClip)<motions.size()) {
     if(n.fSeq!=n.fShown || c.cur!=n.fClip) { c.cur = n.fClip; c.t = 0; n.fShown = n.fSeq; }
     c.t += dt*(n.fRate-1.f);          // (c.t went on by dt already)
-    if(n.fHold>0.f) { n.fHold = std::max(0.f,n.fHold-dt); c.t -= dt*n.fRate; }   // hitstop: stands where it met
+    if(held) c.t -= dt*n.fRate;   // hitstop: stands where it met
     const float d = std::max(0.05f,motions[size_t(c.cur)]->duration);
     c.t = n.fLoop ? std::fmod(std::max(0.f,c.t),d) : std::clamp(c.t,0.f,d);
     return;

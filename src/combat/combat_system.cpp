@@ -647,14 +647,23 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
   }
 
 void CombatSystem::stagger(Fighter& f, Reel r, const Vec3& dir, char side) {
-  if(r==Reel::None || f.state==State::Dead) return;
+  if(r==Reel::None || f.state==State::Dead || f.state==State::KnockDown) return;
   const MoveData* m = nullptr;
   State s = State::Stagger;
   switch(r) {
     case Reel::Quick:   m = &f.moves.quickStumble; break;
     // _AI_Stumble: StumbleL when the motion of the blow ends _L, else StumbleR
     case Reel::Stumble: m = side=='L' ? &f.moves.stumbleL : &f.moves.stumbleR; break;
-    case Reel::SitDown: m = &f.moves.sitDown; s = State::KnockDown; f.sitUp = false; break;
+    case Reel::SitDown:
+      if(f.moves.sitDown.valid && f.moves.sitUp.valid) {
+        m = &f.moves.sitDown; s = State::KnockDown; f.sitUp = false;
+        }
+      else {
+        m = side=='L' ? &f.moves.stumbleL : &f.moves.stumbleR;
+        r = Reel::Stumble;
+        log("fight: " + f.data.name + " missing paired sit-down/get-up motions; using stumble");
+        }
+      break;
     default: break;
     }
   if(m && !m->valid && r==Reel::Stumble) m = side=='L' ? &f.moves.stumbleR : &f.moves.stumbleL;
@@ -668,6 +677,9 @@ void CombatSystem::stagger(Fighter& f, Reel r, const Vec3& dir, char side) {
   const float carryScale = tuning_.reelCarryScale*(f.data.species==5 ? tuning_.orcReelCarryScale : 1.f);
   f.carryTotal = (f.move && f.move->moveLength>0 ? f.move->moveLength : 40.f)*carryScale;
   f.carryEase  = true;
+  if(s==State::KnockDown)
+    log("fight: " + f.data.name + " sit-down clip " + std::to_string(f.move->clip) +
+        ", get-up clip " + std::to_string(f.moves.sitUp.clip));
   events_.onStagger(f.id,r,dir);
   }
 

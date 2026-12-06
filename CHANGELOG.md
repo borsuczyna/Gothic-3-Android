@@ -13,6 +13,10 @@
 
 ## Historia
 
+- Fix 423: zatrzymanie animacji przy kontakcie z ciosem nie znika już podczas zmiany ruchu na zachwianie; zegary animacji i walki pozostają zsynchronizowane.
+- Fix 422: przywrócono okrzyki postaci walczących z głosu odczytanego z szablonu: trafienie, powalenie i śmierć, a przy rozpoczęciu walki także zawołanie orka. Log podaje klucz okrzyku lub brak głosu.
+- Fix 421: upadek i wstawanie korzystają z pary ruchów dla tej samej broni; bez pełnej pary postać zatacza się zamiast wstawać z pozy, do której nie dotarła. Ragdoll po śmierci zachowuje prędkość przy zmianie liczby klatek i nie wraca do pozy stojącej przy pauzie.
+
 ### 0.3.0 – przedmioty i drzewa
 - Fix 92: Pełny ekran w grze i w launcherze: bez paska stanu i przycisków nawigacji Androida (pokazują się na chwilę po przesunięciu od krawędzi), obraz także pod wycięciem aparatu.
 - Fix 176: Pasek życia wroga u góry ekranu jak paski bohatera: najpierw ramka gry, potem czerwone życie w jej środku (12..188 × 4..16 z 201 × 19) – ramka rysowana na wierzchu zasłaniała życie i pasek wyglądał na pusty.
