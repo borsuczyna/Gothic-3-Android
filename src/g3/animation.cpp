@@ -140,6 +140,9 @@ void sampleTrack(const g3::Motion::Track& tr, float t, Vec3& p, Quat& q) {
 
 }
 
+g3::Affine g3::affineMul(const Affine& a, const Affine& b) { return mul(a,b); }
+g3::Affine g3::affineInverse(const Affine& a)              { return inverse(a); }
+
 std::vector<g3::ActorNode> g3::loadActorNodes(const std::vector<uint8_t>& d) {
   std::vector<ActorNode> out;
   chunks(d,"FXA ",2,[&](uint32_t id, uint32_t ver, size_t b, size_t size) {

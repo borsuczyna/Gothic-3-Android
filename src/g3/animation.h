@@ -67,6 +67,8 @@ struct Affine {
   float r[3][3] = {{1,0,0},{0,1,0},{0,0,1}};
   float t[3]    = {0,0,0};
   };
+Affine affineMul(const Affine& a, const Affine& b);   // a*b
+Affine affineInverse(const Affine& a);
 
 // The skeleton of a character (the nodes of its body and head, merged by name), the motions bound to it and the
 // skinning of its meshes on the CPU.

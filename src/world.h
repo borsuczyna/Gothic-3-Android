@@ -702,6 +702,21 @@ class World {
       const std::vector<std::unique_ptr<g3::Motion>>* motions = nullptr;
       size_t                                idleEnd = 0;
       bool                                  person = true;
+      // killed: the body as a rag doll (ZS_RagDollDead: gCCharacterMovement_PS::SetMovementMode(14), PhysX bodies on
+      // the bones). Ours: a particle on each node (model space, the model frozen where it died), the bones held at
+      // their length, gravity, the ground; the pose rebuilt from the particles (World::ragdoll)
+      struct Rag {
+        bool                                on = false, tried = false, rest = false;
+        float                               t = 0, still = 0, groundT = 0;
+        std::vector<Float3>                 p, prev, p0;    // the particles now, a substep before, at the start
+        std::vector<float>                  floor;           // the ground under each particle (model y)
+        std::vector<g3::Affine>             g0, skin0;       // the nodes and the skinning at the start
+        std::vector<std::vector<int>>       kids;
+        struct Link { int a, b; float len, k; };
+        std::vector<Link>                   links;
+        std::vector<g3::Affine>             mats;            // the pose at rest (kept)
+        };
+      Rag                                   rag;
       };
     struct Npc {
       g3::NpcEntry                          e;
@@ -734,6 +749,8 @@ class World {
       float                                 twist = 0;           // turned by a blow: the yaw still to come (rad)
       float                                 carryK = 1;          // of the carry of this reeling (the hero's blows: less)
       int                                   reelSide = -1;       // the next reeling: 0 StumbleL, 1 StumbleR, -1 by lot
+      bool                                  hitPtOk = false;     // where the last blow of the hero met it (world): the
+      Float3                                hitPt, hitSwing;     // rag doll is pushed there, along the swing (unit)
       float                                 hitDirX = 0, hitDirZ = 0;   // the way the last blow carries the body
       int                                   hitStrength = 2;    // of the last blow (OnHit): under 2 a quick stumble
       int                                   sitPhase = 0;       // knocked to sitting: 1 going down, 2 getting up
@@ -1124,6 +1141,7 @@ class World {
     float                             freedCheck = 0;
     void                              followHero(Npc& n, const Float3& hero, float dt, bool near);
     bool                              ransackStep(Npc& n, float dt, bool near);
+    void                              ragdoll(Npc& n, float dt);   // a killed body as a rag doll (ZS_RagDollDead)
     float                             worldMapArea[4] = {};
     bool                              hasWorldMap = false;
     std::vector<Instance>             horizon;      // low detail world, drawn beyond the loaded cells

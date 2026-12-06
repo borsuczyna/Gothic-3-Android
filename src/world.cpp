@@ -4379,6 +4379,206 @@ bool World::setTask(size_t i, const std::string& zs, const std::string& from) {
 
 // The story: going with the hero (1), coming to him to speak (2), leading him somewhere (3, waiting when he stays
 // behind). Walking near, running farther; straight over the ground (no navigation outside the towns).
+// A killed body as a rag doll. In the game ZS_RagDollDead (Script_Game.dll 0x1001c4a0) switches the body to the
+// physics of PhysX (gCCharacterMovement_PS::SetMovementMode(14)) and pushes it where the weapon that killed it is
+// (PSAnimation::AddForceAtPos: the forward axis of the weapon of the last inflictor times 7000 for one kind of use,
+// 10000 for another, 15000 else, at its position); on the PC recording the orc felled by a sword flies back along the
+// blow and sprawls on the ground within about a second. Ours, as PhysX is not here: a particle on each node of the
+// skeleton (model space - the model stays where the body fell), the bones held at their length (Verlet, the links
+// solved over and over), the shoulders and hips held by links between brothers, the joints stiffened a little by
+// soft links to the grandparent, gravity, the ground under each particle with friction. The pose is rebuilt from the
+// particles: each node turned so its children lie where their particles are. The speeds of the push are guessed (the
+// forces of PhysX are in its own units of mass): 160 cm/s for the whole body along the blow, up to 380 cm/s more and
+// 90 cm/s up where the blade met it (falling off over 90 cm).
+void World::ragdoll(Npc& n, float dt) {
+  auto& c = *n.ch;
+  auto& r = c.rag;
+  const size_t N = c.skeleton.size();
+  if(N<2 || c.mats.size()<N) { r.tried = true; return; }
+  // model <-> world (the model: a turn about y and a scale, row vectors)
+  g3::Affine M;
+  for(int i=0; i<3; ++i) {
+    for(int j=0; j<3; ++j) M.r[i][j] = n.model.m[j*4+i];
+    M.t[i] = n.model.m[12+i];
+    }
+  const g3::Affine Mi = g3::affineInverse(M);
+  auto xf = [](const g3::Affine& a, const Float3& p) {
+    return Float3{a.r[0][0]*p.x+a.r[0][1]*p.y+a.r[0][2]*p.z+a.t[0], a.r[1][0]*p.x+a.r[1][1]*p.y+a.r[1][2]*p.z+a.t[1],
+                  a.r[2][0]*p.x+a.r[2][1]*p.y+a.r[2][2]*p.z+a.t[2]};
+    };
+  auto xd = [](const g3::Affine& a, const Float3& p) {
+    return Float3{a.r[0][0]*p.x+a.r[0][1]*p.y+a.r[0][2]*p.z, a.r[1][0]*p.x+a.r[1][1]*p.y+a.r[1][2]*p.z,
+                  a.r[2][0]*p.x+a.r[2][1]*p.y+a.r[2][2]*p.z};
+    };
+  if(r.rest) { c.mats = r.mats; return; }
+  // nodes driven by the particles (a root has none: it follows a child)
+  auto sim = [&](int i) { return i>=0 && size_t(i)<N && c.skeleton.parentOf(i)>=0; };
+  if(!r.on) {
+    r.tried = true; r.on = true; r.rest = false; r.t = 0; r.still = 0; r.groundT = 0;
+    r.skin0.assign(c.mats.begin(),c.mats.begin()+long(N));
+    r.g0.resize(N); r.p0.resize(N); r.kids.assign(N,{}); r.links.clear();
+    for(size_t i=0; i<N; ++i) {
+      r.g0[i] = c.skeleton.global(c.mats,int(i));
+      r.p0[i] = Float3{r.g0[i].t[0],r.g0[i].t[1],r.g0[i].t[2]};
+      if(int pa = c.skeleton.parentOf(int(i)); pa>=0 && size_t(pa)<N) r.kids[size_t(pa)].push_back(int(i));
+      }
+    auto link = [&](int a, int b, float k) { r.links.push_back({a,b,(r.p0[size_t(a)]-r.p0[size_t(b)]).length(),k}); };
+    for(size_t i=0; i<N; ++i) {
+      const int pa = c.skeleton.parentOf(int(i));
+      if(!sim(int(i))) continue;
+      if(sim(pa)) {
+        link(int(i),pa,1.f);
+        if(int gp = c.skeleton.parentOf(pa); sim(gp)) link(int(i),gp,0.25f);
+        }
+      }
+    for(size_t i=0; i<N; ++i) {
+      const auto& k = r.kids[i];
+      for(size_t a=0; a<k.size(); ++a)
+        for(size_t b=a+1; b<k.size(); ++b)
+          if(sim(k[a]) && sim(k[b])) link(k[a],k[b],1.f);
+      }
+    r.p = r.p0; r.prev = r.p0;
+    r.floor.assign(N,-1e9f);
+    // the push (world speeds, cm/s), turned into model space
+    const float sc = std::max(0.01f,n.scale);
+    Float3 dir = n.hitPtOk ? n.hitSwing : Float3{n.hitDirX,0,n.hitDirZ};
+    dir.y = 0; dir = normalize(dir);
+    const Float3 at = n.hitPtOk ? n.hitPt : n.pos+Float3{0,110.f*sc,0};
+    const float h0 = 1.f/60.f;
+    float vMax = 0;
+    for(size_t i=0; i<N; ++i) {
+      const Float3 w = xf(M,r.p0[i]);
+      const float f = std::max(0.f,1.f-(w-at).length()/90.f);
+      const Float3 vw = dir*(160.f+380.f*f)+Float3{0,90.f*f,0};
+      vMax = std::max(vMax,vw.length());
+      r.prev[i] = r.p0[i]-xd(Mi,vw)*h0;
+      }
+    if(onLog) onLog("ragdoll: " + n.e.name + " (ZS_RagDollDead: " + std::to_string(N) + " nodes, " + std::to_string(r.links.size()) +
+                    " links) pushed up to " + std::to_string(int(vMax)) + " cm/s " + (n.hitPtOk ? "where the blade met it" : "at the chest") +
+                    " along the blow");
+    n.hitPtOk = false;
+    }
+  // the step: substeps of at most 1/60 s
+  dt = std::min(dt,0.05f);
+  r.t += dt;
+  r.groundT -= dt;
+  if(r.groundT<=0) {
+    r.groundT = 0.1f;
+    for(size_t i=0; i<N; ++i) {
+      if(!sim(int(i))) continue;
+      const Float3 w = xf(M,r.p[i]);
+      float gy = 0;
+      if(groundHeight(w.x,w.z,w.y+80.f,gy)) r.floor[i] = xf(Mi,Float3{w.x,gy,w.z}).y+3.f/std::max(0.01f,n.scale);
+      }
+    }
+  const Float3 g = xd(Mi,Float3{0,-981.f,0});
+  const int steps = std::max(1,int(std::ceil(dt*60.f-1e-3f)));
+  const float h = dt/float(steps);
+  std::vector<Float3> before = r.p;
+  for(int s=0; s<steps; ++s) {
+    for(size_t i=0; i<N; ++i) {
+      if(!sim(int(i))) continue;
+      const Float3 v = r.p[i]-r.prev[i];
+      r.prev[i] = r.p[i];
+      r.p[i] = r.p[i]+v*0.995f+g*(h*h);
+      }
+    for(int it=0; it<8; ++it) {
+      for(const auto& l:r.links) {
+        Float3 d = r.p[size_t(l.b)]-r.p[size_t(l.a)];
+        const float len = d.length();
+        if(len<1e-4f) continue;
+        const float k = (len-l.len)/len*0.5f*l.k;
+        r.p[size_t(l.a)] = r.p[size_t(l.a)]+d*k;
+        r.p[size_t(l.b)] = r.p[size_t(l.b)]-d*k;
+        }
+      for(size_t i=0; i<N; ++i) {
+        if(!sim(int(i)) || r.p[i].y>=r.floor[i]) continue;
+        r.p[i].y = r.floor[i];
+        // friction on the ground: most of the sliding lost
+        r.prev[i].x = r.p[i].x-(r.p[i].x-r.prev[i].x)*0.6f;
+        r.prev[i].z = r.p[i].z-(r.p[i].z-r.prev[i].z)*0.6f;
+        if(r.prev[i].y<r.p[i].y) r.prev[i].y = r.p[i].y;
+        }
+      }
+    }
+  float moved = 0;
+  for(size_t i=0; i<N; ++i) if(sim(int(i))) moved = std::max(moved,(r.p[i]-before[i]).length());
+  // the pose: each node driving children turned (two children: its whole frame; one: the shortest turn) and moved
+  // to its particle; the others carried along by their parent (a root by its first driving child)
+  auto fromTo = [](Float3 a, Float3 b) {
+    g3::Affine R;
+    a = normalize(a); b = normalize(b);
+    const Float3 v = cross(a,b);
+    const float co = dot(a,b);
+    if(co<-0.9999f) return R;     // (turned right round: not in one step of a body)
+    const float k = 1.f/(1.f+co);
+    const float vx[3][3] = {{0,-v.z,v.y},{v.z,0,-v.x},{-v.y,v.x,0}};
+    for(int i=0; i<3; ++i)
+      for(int j=0; j<3; ++j) {
+        float s = 0;
+        for(int q=0; q<3; ++q) s += vx[i][q]*vx[q][j];
+        R.r[i][j] = (i==j ? 1.f : 0.f)+vx[i][j]+s*k;
+        }
+    return R;
+    };
+  auto frame = [](Float3 a, Float3 b, float F[3][3]) {
+    const Float3 e1 = normalize(a), e3n = cross(a,b);
+    if(e3n.length()<1e-3f*a.length()*b.length()) return false;
+    const Float3 e3 = normalize(e3n), e2 = cross(e3,e1);
+    const Float3 e[3] = {e1,e2,e3};
+    for(int j=0; j<3; ++j) { F[0][j] = e[j].x; F[1][j] = e[j].y; F[2][j] = e[j].z; }
+    return true;
+    };
+  std::vector<g3::Affine> delta(N);
+  std::vector<char> state(N,0);   // 0 not yet, 1 being made, 2 made
+  std::function<const g3::Affine&(int)> make = [&](int i) -> const g3::Affine& {
+    auto& D = delta[size_t(i)];
+    if(state[size_t(i)]==2 || state[size_t(i)]==1) return D;
+    state[size_t(i)] = 1;
+    std::vector<int> dk;
+    for(int k:r.kids[size_t(i)]) if(sim(k) && (r.p0[size_t(k)]-r.p0[size_t(i)]).length()>0.5f) dk.push_back(k);
+    if(sim(i) && !dk.empty()) {
+      const Float3 p0 = r.p0[size_t(i)], p1 = r.p[size_t(i)];
+      g3::Affine R;
+      float F0[3][3], F1[3][3];
+      if(dk.size()>=2 && frame(r.p0[size_t(dk[0])]-p0,r.p0[size_t(dk[1])]-p0,F0) && frame(r.p[size_t(dk[0])]-p1,r.p[size_t(dk[1])]-p1,F1)) {
+        for(int a=0; a<3; ++a)
+          for(int b=0; b<3; ++b) R.r[a][b] = F1[a][0]*F0[b][0]+F1[a][1]*F0[b][1]+F1[a][2]*F0[b][2];
+        }
+      else {
+        Float3 m0{}, m1{};
+        for(int k:dk) { m0 = m0+r.p0[size_t(k)]; m1 = m1+r.p[size_t(k)]; }
+        R = fromTo(m0*(1.f/float(dk.size()))-p0,m1*(1.f/float(dk.size()))-p1);
+        }
+      const Float3 rp = xd(R,p0);
+      R.t[0] = p1.x-rp.x; R.t[1] = p1.y-rp.y; R.t[2] = p1.z-rp.z;
+      D = R;
+      }
+    else if(int pa = c.skeleton.parentOf(i); pa>=0 && size_t(pa)<N) D = make(pa);
+    else {
+      for(int k:r.kids[size_t(i)]) if(sim(k)) { D = make(k); break; }
+      }
+    state[size_t(i)] = 2;
+    return D;
+    };
+  for(size_t i=0; i<N; ++i) {
+    make(int(i));
+    c.mats[i] = g3::affineMul(delta[i],r.skin0[i]);
+    }
+  // at rest: hardly moving for half a second, or after 6 s
+  r.still = moved*n.scale<2.f*dt ? r.still+dt : 0.f;    // (under 2 cm/s)
+  if(r.still>=0.5f || r.t>=6.f) {
+    r.rest = true;
+    r.mats.assign(c.mats.begin(),c.mats.begin()+long(N));
+    if(onLog) {
+      float far = 0;
+      for(size_t i=0; i<N; ++i) if(sim(int(i))) far = std::max(far,(r.p[i]-r.p0[i]).length()*n.scale);
+      onLog("ragdoll: " + n.e.name + " at rest after " + std::to_string(r.t).substr(0,4) + " s (moved up to " +
+            std::to_string(int(far)) + " cm)");
+      }
+    }
+  }
+
 // ZS_RansackBody of Script_Game.dll (0x1001f7c0; the wish to: WantToRansack 0x100117c0, after ZS_Attack_End
 // 0x1001a610). The log of the PC game (tools/g3logger, the raid on Ardea): Milten, 0.16 s after the orc he fought
 // fell, SetTask ZS_RansackBody with the body as target, _AI_Goto_Ext to it; there (OnRansackBody 0x1001fd70) the
@@ -6102,6 +6302,15 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             if(ol>1.f) { n.hitDirX = ox/ol; n.hitDirZ = oz/ol; }
           }
           n.carryK = 1;
+          // where the blade met it and the way it swung (the push of a rag doll if this blow kills)
+          n.hitPtOk = bladeOk;
+          if(bladeOk) {
+            n.hitPt = (bladeA+bladeB)*0.5f;
+            const Float3 sw = bladePrevOk ? bladeB-bladePrevB : Float3{};
+            n.hitSwing = std::hypot(sw.x,sw.z)>1.f ? normalize(Float3{sw.x,0,sw.z}) : Float3{n.hitDirX,0,n.hitDirZ};
+            // (the swing across the body: half of it along the way from the hero, so it is thrown back, not aside)
+            n.hitSwing = normalize(n.hitSwing*0.5f+Float3{n.hitDirX,0,n.hitDirZ});
+            }
           if(heroAnim->cur>=0 && size_t(heroAnim->cur)<heroAnim->motions.size())
             n.reelSide = heroAnim->motions[size_t(heroAnim->cur)]->side=='L' ? 0 : 1;
           if(onLog) {
@@ -6174,7 +6383,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       n.parryT += dt; n.sinceStrike += dt;
       n.avoidT = std::max(0.f,n.avoidT-dt);
       // reeling or falling: carried back along the blow as far as the motion says, evenly over it (walls stop it)
-      if((n.fight==4 || n.fight==5) && c.cur>=0 && size_t(c.cur)<motions.size() && (n.hitDirX!=0 || n.hitDirZ!=0)) {
+      // (a rag doll: the body is carried by its own physics, the model stays where it fell)
+      if(c.rag.on) { n.impX = n.impZ = 0; n.twist = 0; }
+      if((n.fight==4 || n.fight==5) && !c.rag.on && c.cur>=0 && size_t(c.cur)<motions.size() && (n.hitDirX!=0 || n.hitDirZ!=0)) {
         const auto& mo = *motions[size_t(c.cur)];
         if(mo.move>0 && mo.duration>0.05f && c.t<mo.duration) {
           const float carry = n.fight==4 ? npcReelCarry(mo.move)*n.carryK : fallCarry(mo.move);
@@ -6573,7 +6784,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
                 // dead or unconscious (IsDeadlyDamage): by the weapon of the one striking (a person without one:
                 // its fists, taken as a blunt blow - a guess; a creature: its bite, not blunt)
                 m.knockedOut = !blowIsDeadly(m,n.weapon ? n.weaponDamageType : (nPerson ? 1 : 0),false);
-                if(td>1.f) { m.hitDirX = -tx/td; m.hitDirZ = -tz/td; }
+                if(td>1.f) { m.hitDirX = -tx/td; m.hitDirZ = -tz/td; } m.hitPtOk = false;
                 if(m.battle>=0) startBattle(m.battle);   // an orc of a town killed (by a friend too): the town rises
                 if(m.hostile && !m.voice.empty()) shouts.push_back({m.voice,"dead",m.pos});
                 sfx.push_back({"sfx_ani_clothes_",m.pos});
@@ -6593,7 +6804,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
                 // every blow makes it reel (OnHit), as hard as the levels of the two say
                 m.hitReq = 1;
                 m.hitStrength = g3::rules::hitStrength(g3::rules::hitForce(n.blowMove,2),g3::rules::fightLevelOfNpc(std::max(n.level,1)),g3::rules::fightLevelOfNpc(std::max(m.level,1)));
-                if(td>1.f) { m.hitDirX = -tx/td; m.hitDirZ = -tz/td; }
+                if(td>1.f) { m.hitDirX = -tx/td; m.hitDirZ = -tz/td; } m.hitPtOk = false;
                 // struck by one while its own is out of reach: at once against the one striking it (it does not
                 // stand being beaten)
                 const int mi = int(&m-npcs.data());
@@ -6808,6 +7019,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         c.skeleton.overlay(c.lipBound,float(k[i].second)*0.04f,float(k[j].second)*0.04f,w,c.mats);
         }
       }
+    // killed (not unconscious): the body a rag doll from the pose of the moment it fell (ZS_RagDollDead)
+    if(!n.down() || n.knockedOut) { c.rag.on = false; c.rag.tried = false; c.rag.rest = false; }
+    if(c.rag.on || (!c.rag.tried && n.fight==5 && n.fightT<0.3f && !n.knockedOut)) ragdoll(n,dt);
     g3::skin(c.bind,c.influences,c.mats,c.out);
     // the weapon: in the hand while fighting, else on the back (the friends of the hero walk with it there)
     const int wslot = n.weaponInHand() ? c.handSlot : c.backSlot;

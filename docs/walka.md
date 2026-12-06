@@ -887,3 +887,31 @@ Port tego jeszcze nie ma.
   `_AI_PowerAttack`, `_AI_PierceAttack`, `_AI_SimpleWhirl`, `_AI_GetUpAttack`).
 - Nasze dawne dodatki usunięte w Fix 395, bo nie ma ich w grze: spowolnienie ostrza w ciele do 30% (worek
   treningowy), impuls 450 cm/s i obrót do 70°.
+
+### Śmierć jako szmaciana lalka (`ZS_RagDollDead`, 0x1001c4a0)
+
+Na nagraniu z PC zabity ork leci do tyłu wzdłuż ciosu i w ciągu około sekundy rozkłada się na ziemi. W grze robi to
+`ZS_RagDollDead`:
+
+- `PSCharacterMovement::SetMovementMode(0xe)`: ciało przechodzi w fizykę PhysX (ruch 14).
+- Gdy jest ostatni zadający cios (`GetLastInflictor`): `PSAnimation::AddForceAtPos(siła, pozycja)`. Siła to oś
+  „do przodu” macierzy broni zadającego (wiersz +0x20 pozy) razy wielkość, przyłożona w pozycji zadającego.
+  Wielkość według `gEUseType` broni: 4 → 7000 (`0x10107748`), 7 → 10000 (`0x1010774c`), inne → 15000 (`0x10107750`).
+- Inne gałęzie: gatunki 3 i 1 osobno; magia obszarowa: siła 80000 ze spadkiem 1 − d/500, co najmniej 0,2.
+- `SetTimeScale(0.35)`, gdy tryb ruchu to 7. Potem `ZS_RagDollDead_Loop`.
+
+W porcie (`World::ragdoll`, Fix 396) nie ma PhysX, więc ciało to cząstki w węzłach szkieletu, w przestrzeni modelu
+(model zostaje tam, gdzie postać padła):
+
+- kości trzymają długość (Verlet, 8 przebiegów więzów na krok ≤ 1/60 s);
+- węzły-bracia są połączone sztywno (barki, biodra); miękkie połączenie z dziadkiem (0,25) usztywnia stawy;
+- grawitacja, ziemia pod każdą cząstką (`groundHeight` co 0,1 s) z tarciem;
+- poza odbudowywana z cząstek: węzeł obrócony tak, żeby jego dzieci leżały przy swoich cząstkach (dwoje dzieci: cała
+  rama, jedno: najkrótszy obrót); liście i korzeń niesione przez rodzica lub dziecko;
+- spoczynek po 0,5 s ruchu poniżej 2 cm/s albo po 6 s; poza zostaje.
+
+Zgadywane (siły PhysX są w jego jednostkach masy, nie da się ich przeliczyć wprost): pchnięcie 160 cm/s całego ciała
+wzdłuż ciosu, do 380 cm/s więcej i 90 cm/s w górę tam, gdzie ostrze trafiło (spadek na 90 cm). Kierunek: połowa
+zamachu ostrza i kierunek od bohatera. Ogłuszeni (`IsDeadlyDamage` fałsz) nie stają się lalką: wstają po walce. Brak
+ograniczeń kątów w stawach (kolano może się zgiąć do tyłu). Log: `ragdoll: … pushed up to N cm/s …` i
+`ragdoll: … at rest after T s (moved up to D cm)`.
