@@ -4448,6 +4448,23 @@ std::vector<Float3> World::longPath(const Float3& from, const Float3& to) const 
       }
     return c;
     };
+  // the paths of the game in the towns (gCNavPath_PS: through the gate of Ardea, not over its fence onto the cliff):
+  // the cells along them cost half - the way keeps to them where there are any
+  std::unordered_set<int> roadCell;
+  for(size_t i=0; i<roads.pts.size(); ++i) {
+    const Float3& a = roads.pts[i];
+    if(a.x<x0 || a.z<z0 || a.x>x0+float(nx)*cell || a.z>z0+float(nz)*cell) continue;
+    for(int j:roads.next[i]) {
+      const Float3& b = roads.pts[size_t(j)];
+      const float dx = b.x-a.x, dz = b.z-a.z, l = std::sqrt(dx*dx+dz*dz);
+      if(l>1500.f || std::fabs(b.y-a.y)>400.f) continue;      // (not the links across a zone)
+      for(float u=0; u<=l; u+=100.f) {
+        const float px = a.x+dx*(l>0 ? u/l : 0), pz = a.z+dz*(l>0 ? u/l : 0);
+        const int x = int((px-x0)/cell), z = int((pz-z0)/cell);
+        if(x>=0 && z>=0 && x<nx && z<nz) roadCell.insert(key(x,z));
+        }
+      }
+    }
   // the ground of a cell (NaN: none under the probe; +inf: not known) looked for from just above the cell it is
   // reached from (under a gate, not on its top)
   std::unordered_map<int,float> height;
@@ -4489,7 +4506,7 @@ std::vector<Float3> World::longPath(const Float3& from, const Float3& to) const 
         float y = groundOf(x,z,known ? cy : from.y);
         if(std::isnan(y)) continue;
         const bool yKnown = std::isfinite(y);
-        if(known && yKnown && std::fabs(y-cy)>160.f) continue;
+        if(known && yKnown && std::fabs(y-cy)>120.f) continue;     // (160: down the cliff below the fence of Ardea)
         float step = (dx!=0 && dz!=0) ? cell*1.414f : cell;
         if(known && yKnown) {
           if(!clearLine(centre(cx,cz,cy),centre(x,z,y))) continue;
@@ -4497,6 +4514,7 @@ std::vector<Float3> World::longPath(const Float3& from, const Float3& to) const 
         else step *= 1.3f;
         step *= 1.f+danger(centre(x,z,0));
         const int k = key(x,z);
+        if(roadCell.count(k)) step *= 0.5f;
         auto it = cost.find(k);
         if(it!=cost.end() && it->second<=cc+step) continue;
         cost[k] = cc+step;
@@ -4536,7 +4554,7 @@ std::vector<Float3> World::longPath(const Float3& from, const Float3& to) const 
     }
   if(onLog) {
     std::string s = "land way: " + std::to_string(out.size()) + " points, " + std::to_string(int(cost[found]/100.f)) + " (cost), " +
-                    std::to_string(beasts.size()) + " beasts, " + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-t0).count()) + " ms" +
+                    std::to_string(beasts.size()) + " beasts, " + std::to_string(roadCell.size()) + " road cells, " + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-t0).count()) + " ms" +
                     (found==key(gx,gz) ? "" : ", not to the end (budget)") + ":";
     for(size_t i=0; i<out.size() && i<12; ++i) s += " " + std::to_string(int(out[i].x)) + "," + std::to_string(int(out[i].z));
     onLog(s);

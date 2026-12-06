@@ -3297,6 +3297,43 @@ void Viewer::storyUpdate() {
     return;
   const auto& D = world->dialogs();
   auto items = [this](const std::string& n) { return itemCount(n); };
+  // the infos of "sh" (no person of that name: guessed a story helper the game says nothing for): their commands
+  // are carried out when they open - after the report of Ardea to Javier they send the friends to their places
+  // (SetRoutine Gorn GothaPrison, Diego Braga, Milten, Lester). Only those that wait for something (game events,
+  // infos told), none open from the start
+  if(Application::tickCount()>=shAt) {
+    shAt = Application::tickCount()+1000;
+    const std::string placeWas = talkState.place;
+    talkState.place.clear();
+    for(const g3::Info* in : D.all("sh")) {
+      if(in->knows.empty() && in->parent.empty()) continue;
+      if(talkState.known.count(in->name) || !D.open(*in,talkState,items)) continue;
+      std::string done;
+      for(auto& l:in->lines) {
+        const std::string c = g3::lowerName(l.command);
+        if(c=="say" || c=="saysvm" || c=="description" || c=="end" || c=="showsubtitle" || c=="saykeepitup") continue;
+        if(c=="setroutine") {
+          const int w = world->npcByEntity(l.entity1);
+          if(w<0) { done += " " + l.entity1 + ": not in the world"; continue; }
+          std::string r = !l.id1.empty() ? l.id1 : l.id2, why;
+          if(r.empty()) {
+            // (no routine named: its only one besides Start - Milten: Monastery, Lester: AlShedim; guessed)
+            const std::string all = world->npcRoutines(size_t(w));
+            std::istringstream ss(all);
+            for(std::string t; ss>>t;) { if(!t.empty() && t[0]=='*') t = t.substr(1); if(g3::lowerName(t)!="start") { r = t; break; } }
+            }
+          const bool ok = !r.empty() && world->setRoutine(size_t(w),r,why);
+          done += " " + l.entity1 + "->" + r + (ok ? "" : " (" + why + ")");
+          continue;
+          }
+        scriptCommand(l);
+        done += " " + l.command + " " + l.entity1 + " " + l.id1;
+        }
+      Dialogs::told(*in,talkState);
+      if(world->onLog) world->onLog("story: info of sh " + in->name + " carried out:" + (done.empty() ? std::string(" nothing") : done));
+      }
+    talkState.place = placeWas;
+    }
   // a town freed from the orcs: as Ardea, its piece of music, a cheer, its quest of the revolution when there is one
   if(auto town = world->takeTownFreed(); !town.empty()) {
     talkState.known.insert("G3A_Freed_" + g3::lowerName(town));

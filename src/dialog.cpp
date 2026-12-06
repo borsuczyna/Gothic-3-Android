@@ -288,6 +288,13 @@ std::string Dialogs::whyClosed(const g3::Info& in, const State& st, const ItemCo
          (st.place.empty() ? std::string("-") : st.place) + ")";
   }
 
+std::vector<const g3::Info*> Dialogs::all(const std::string& owner) const {
+  std::vector<const g3::Info*> r;
+  auto it = byOwner.find(lower(owner));
+  if(it!=byOwner.end()) for(size_t k:it->second) r.push_back(&infos[k]);
+  return r;
+  }
+
 std::vector<std::string> Dialogs::census(const std::function<bool(const std::string&)>& commandDone) const {
   std::vector<std::string> out;
   std::map<int,int> conds;
