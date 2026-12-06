@@ -5120,12 +5120,13 @@ bool World::cityCentre(const std::string& city, Float3& out) const {
   return true;
   }
 
-void World::setGuideWay(size_t i, const std::vector<Float3>& way) {
+void World::setGuideWay(size_t i, const std::vector<Float3>& way, bool endsThere) {
   if(i>=npcs.size() || way.empty()) return;
   auto& n = npcs[i];
   auto d2 = [](const Float3& a, const Float3& b) { return (a.x-b.x)*(a.x-b.x)+(a.z-b.z)*(a.z-b.z); };
   n.road = way;
-  n.road.push_back(n.guideTo);
+  if(endsThere) n.guideTo = way.back();
+  else          n.road.push_back(n.guideTo);
   n.roadAt = 0;
   const float mine = d2(n.pos,n.guideTo);
   while(n.roadAt+1<n.road.size() && d2(n.road[n.roadAt],n.guideTo)>=mine) ++n.roadAt;

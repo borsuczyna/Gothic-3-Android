@@ -224,7 +224,8 @@ class World {
     void           setFollow(size_t i, int mode, const Float3& to = Float3{});
     // a guide (mode 3) walks this way to its place, not one planned by us (the points measured in the game where
     // the navigation of the game leads; it begins at the first point nearer the place than the guide itself)
-    void           setGuideWay(size_t i, const std::vector<Float3>& way);
+    // endsThere: the last point is the place itself (instead of the place it was given)
+    void           setGuideWay(size_t i, const std::vector<Float3>& way, bool endsThere = false);
     int            followMode(size_t i) const { return i<npcs.size() ? npcs[i].follow : 0; }
     // a state of the routines (ZS_Smith, ZS_Sleep, ZS_HangAround ...) set by a script: to its own point of that
     // state when it has one, else at its place; false: not a state of the routines
