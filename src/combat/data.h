@@ -154,7 +154,7 @@ struct Tuning {
   // ours for the feel of a blow - every value GUESSED ----
   bool  hitImpulse       = true;
   float fixedStep        = 1.f/60.f;  // the step of the bodies (pushes, keeping apart), s
-  float impulseBaseSpeed = 260.f;     // cm/s a normal blow of an 80 kg body gives an 80 kg body
+  float impulseBaseSpeed = 200.f;     // cm/s a normal blow of an 80 kg body gives an 80 kg body
   float impulseRefMass   = 80.f;
   float impulsePowerMul  = 1.6f, impulseQuickMul = 0.6f;
   float impulseBlockMul  = 0.45f;     // held on the parade
@@ -162,8 +162,8 @@ struct Tuning {
   float impulseKillMul   = 1.4f;      // the killing blow (the dead fall where the push takes them)
   float impulseArmorDamp = 0.5f;      // impact protection 100% halves it
   float impulseSwingMix  = 0.3f;      // how much the swing of the blade bends it sideways
-  float impulseMinSpeed  = 30.f, impulseMaxSpeed = 600.f;
-  float impulseTau       = 0.11f;     // s: it dies out exp(-t/tau) (~ v*tau cm in all: 260 cm/s -> ~29 cm)
+  float impulseMinSpeed  = 30.f, impulseMaxSpeed = 350.f;
+  float impulseTau       = 0.11f;     // s: it dies out exp(-t/tau) (~ v*tau cm in all: 200 cm/s -> ~22 cm)
   float parryRecoilSpeed = 180.f;     // the attacker thrown back by a parry (cm/s for 80 kg)
   float wallImpactSpeed  = 150.f;     // pushed into a wall at least this fast: the event and the log
   };

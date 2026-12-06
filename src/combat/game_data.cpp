@@ -4,6 +4,8 @@
 
 namespace combat {
 
+constexpr float kOrcMass = 160.f;
+
 float massOfCapsule(float radius, float height) {
   const float r = std::max(5.f,radius)/40.f, h = std::max(20.f,height)/180.f;
   return 80.f*r*r*h;
@@ -24,6 +26,10 @@ void CombatDataAssembler::body(const std::string& name, const std::string& templ
   else {
     d.phys.mass = massOfCapsule(d.radius,d.height);
     massFrom = "capsule volume, guessed";
+    if(d.species==5 && d.phys.mass<kOrcMass) {       // an orc is far heavier than its slim capsule says (guessed)
+      d.phys.mass = kOrcMass;
+      massFrom = "orc minimum, guessed";
+      }
     }
   if(why)
     *why = "physics of " + name + ": capsule r " + std::to_string(int(d.radius)) + " h " + std::to_string(int(d.height)) +
