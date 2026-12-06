@@ -688,7 +688,9 @@ void Viewer::render() {
       world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint) ? dt : 0.f,frame);
       world->updateChest(dt,frame,screen==Screen::Loot && lootChest);
       if(screen!=Screen::Loot)
-        world->endHeroKneel(1);     // the window of a body gone some other way (a loaded game): he gets up
+        world->endHeroKneel(1);
+      if(screen!=Screen::Dialog && screen!=Screen::Trade)
+        world->endHeroKneel(3);     // the talk with the statue over: he gets up     // the window of a body gone some other way (a loaded game): he gets up
       if(walk) storyUpdate();
       if(float hurt = world->takeHeroDamage(); hurt>0.f && downMode==0 && !conGod) {
         // his armour (GetProtection, AssessHit); the blows of the enemies are blade blows
@@ -1169,6 +1171,14 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         lootList = world->lootNpc(focus.npc);
         screen   = Screen::Loot;
         world->startHeroKneel(1);      // he kneels at it while its window is open
+        for(auto& tt:touches) tt = Touch{};
+        return;
+        }
+      else if(walk && focus.valid && focus.shrine && !world->heroBusy()) {
+        // a statue of Innos or Beliar: he kneels before it and it talks (teaches) - PS_Interact_Shrine
+        heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
+        world->startHeroKneel(3);
+        talkBeginObject(focus.owner,focus.title,focus.pos-Float3{0,150.f,0});
         for(auto& tt:touches) tt = Touch{};
         return;
         }
@@ -3445,16 +3455,32 @@ void Viewer::storyUpdate() {
     }
   }
 
+Float3 Viewer::talkPos() const {
+  if(talk.npc==SIZE_MAX)
+    return talk.objPos;
+  return world!=nullptr ? world->npcPos(talk.npc) : Float3{};
+  }
+
+// an object that talks (a statue of a god: PS_Interact_Shrine opens a talk with it, the owner of its infos)
+void Viewer::talkBeginObject(const std::string& owner, const std::string& title, const Float3& pos) {
+  talkBegin(SIZE_MAX,title,owner,pos);
+  }
+
 void Viewer::talkBegin(size_t npc, const std::string& title) {
+  talkBegin(npc,title,std::string(),Float3{});
+  }
+
+void Viewer::talkBegin(size_t npc, const std::string& title, const std::string& objOwner, const Float3& objPos) {
   if(world==nullptr)
     return;
   talk       = Talk{};
   talk.npc   = npc;
-  talk.owner = world->npcEntity(npc);
+  talk.owner = npc==SIZE_MAX ? objOwner : world->npcEntity(npc);
+  talk.objPos = objPos;
   talk.title = title;
   auto items = [this](const std::string& n) { return itemCount(n); };
   const auto& D = world->dialogs();
-  talkState.place = world->cityAt(world->npcPos(npc));
+  talkState.place = world->cityAt(talkPos());
   const g3::Info* first = D.important(talk.owner,talkState,items);
   if(first==nullptr && D.choices(talk.owner,talkState,items).empty()) {
     toast = title + ": nie ma nic do powiedzenia";
@@ -3467,7 +3493,7 @@ void Viewer::talkBegin(size_t npc, const std::string& title) {
   world->npcFace(npc,heroPos);
   {
     // the camera starts beside the hero, looking past him at the person, then goes slowly round them
-    const Float3 np = world->npcPos(npc);
+    const Float3 np = talkPos();
     talk.camA = std::atan2(heroPos.x-np.x,heroPos.z-np.z)+1.0f;
   }
   if(world->onLog) {
@@ -3695,7 +3721,7 @@ void Viewer::dialogCamera(float dt) {
   //  - the person speaks: over the right shoulder of the hero, the person whole in the picture
   //  - the hero speaks: over the shoulder of the person, at the hero
   //  - the choices: the person alone, from the front, at the height of the chest
-  const Float3 np = world->npcPos(talk.npc);
+  const Float3 np = talkPos();
   const float  dx = np.x-heroPos.x, dz = np.z-heroPos.z;
   const float  len = std::max(1.f,std::sqrt(dx*dx+dz*dz));
   const Float3 fw{dx/len,0,dz/len};                 // from the hero to the person

@@ -321,3 +321,10 @@ Sprawdzone na plikach `.xmot` orka (położenie i obrót miednicy na początku i
 3. `OnHit` i `AssessHit`: jaki rodzaj zachwiania po trafieniu i po paradzie (Quick, zwykłe, Heavy, Pierce),
    kierunek trafienia.
 4. Stany gracza `PS_Melee_*`: kombinacje ciosów bohatera, parada, odskok.
+
+## Posągi bogów (`PS_Interact_Shrine`, `Script_Game.dll` 0x10072600)
+
+Użycie posągu (`gEUseType_Shrine` = 107) odgrywa ruch akcji (`_AI_AniStateAction`), ustawia posągowi
+`PSDialog::TeachEnabled` = prawda i otwiera z nim rozmowę (0x10030d50); po rozmowie zadanie `PS_Interact_End`.
+Właścicielem kwestii w infos jest nazwa modelu: `G3_Object_Interact_Innos_Statue_01` (35 kwestii),
+`G3_Object_Interact_Beliar_Statue_01` (32). Pulpit: `PS_Interact_Bookstand` (0x10073030).

@@ -704,7 +704,13 @@ void World::loadHeroMotions() {
     a.lootBegin = useMotion("transfer","begin",true);
     a.lootLoop  = useMotion("transfer","loop",false);
     a.lootEnd   = useMotion("transfer","end",true);
-    heroLog += "hero use motions (plant, bookstand, searching a body):" + (names.empty() ? std::string(" none") : names) + "\n";
+    // praying at a statue: kneeling down and up (_Kneel_Begin/End), kneeling still between (a guess: the action the
+    // statue gives _AI_AniStateAction is not read)
+    a.prayBegin = useMotion("kneel","begin",true);
+    a.prayEnd   = useMotion("kneel","end",true);
+    a.prayLoop  = motion("hero_kneel_none_none_p0_ambient_loop_n_fwd_",false);
+    if(a.prayLoop>=0) names += " (kneeling still)";
+    heroLog += "hero use motions (plant, bookstand, searching a body, praying):" + (names.empty() ? std::string(" none") : names) + "\n";
   }
   // the moments a foot is set down in the gaits (for the steps): where a foot is lowest, once per foot and cycle
   {
@@ -858,6 +864,7 @@ bool World::startHeroKneel(int kind) {
   int b = a.chestBegin, l = a.chestLoop, e = a.chestEnd;
   if(kind==1 && a.lootBegin>=0 && a.lootLoop>=0 && a.lootEnd>=0) { b = a.lootBegin; l = a.lootLoop; e = a.lootEnd; }
   if(kind==2) { b = a.bookBegin; l = a.bookLoop; e = a.bookEnd; }
+  if(kind==3 && a.prayBegin>=0 && a.prayLoop>=0 && a.prayEnd>=0) { b = a.prayBegin; l = a.prayLoop; e = a.prayEnd; }
   // (not with the weapon in his hand: a guess, the game puts it away first)
   if(b<0 || l<0 || e<0 || a.stance!=0 || a.inHand || a.react!=0 || a.taking!=0 || a.drawing!=0 || a.attack!=0 ||
      a.kneel!=0)
@@ -875,7 +882,7 @@ void World::endHeroKneel(int onlyKind) {
   }
 
 bool World::focusIsPlant(const Focus& f) const {
-  if(!f.valid || f.talk || f.corpse || f.chest || f.bookstand)
+  if(!f.valid || f.talk || f.corpse || f.chest || f.bookstand || f.shrine)
     return false;
   auto ci = cells.find(f.cell);
   if(ci==cells.end() || f.item>=ci->second.items.size() || ci->second.items[f.item].tmpl==nullptr)
@@ -1815,6 +1822,37 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
         }
       }
     }
+  // statues of the gods: as a chest, a little farther (a big model)
+  for(auto& [k,c]:cells) {
+    if(!c.loaded)
+      continue;
+    for(size_t i=0; i<c.shrines.size(); ++i) {
+      Float3 d = c.shrines[i].pos-feet;
+      if(d.y<-150.f || d.y>300.f)
+        continue;
+      d.y = 0;
+      const float dist = d.length();
+      if(dist>320.f)
+        continue;
+      const float ahead = dist>1.f ? dot(d*(1.f/dist),dir) : 1.f;
+      if(ahead<0.3f)
+        continue;
+      const float score = dist*(1.6f-ahead);
+      if(score<best) {
+        best = score;
+        f = Focus{};
+        f.valid  = true;
+        f.shrine = true;
+        f.cell   = k;
+        f.item   = i;
+        f.owner  = c.shrines[i].owner;
+        f.title  = strings.get("FO_" + f.owner);
+        if(f.title.empty())
+          f.title = g3::lowerName(f.owner).find("beliar")!=std::string::npos ? "Posąg Beliara" : "Posąg Innosa";
+        f.pos    = c.shrines[i].pos+Float3{0,150.f,0};
+        }
+      }
+    }
   // bookstands: as a chest
   for(auto& [k,c]:cells) {
     if(!c.loaded)
@@ -2156,7 +2194,7 @@ void World::takeChestLoot(uint64_t id, std::vector<std::pair<std::string,int>> l
   }
 
 bool World::takeItem(const Focus& f, g3::ItemTemplate& out) {
-  if(!f.valid || f.talk || f.corpse || f.chest || f.bookstand)
+  if(!f.valid || f.talk || f.corpse || f.chest || f.bookstand || f.shrine)
     return false;
   auto ci = cells.find(f.cell);
   if(ci==cells.end() || !ci->second.loaded || f.item>=ci->second.items.size())
@@ -6580,6 +6618,19 @@ void World::addBookstand(Cell& c, const g3::PlacedObject& o) {
     }
   }
 
+void World::addShrine(Cell& c, const g3::PlacedObject& o) {
+  // the owner of its talks in the infos is the name of its model (G3_Object_Interact_Innos_Statue_01: 35 infos,
+  // the one of Beliar 32); PS_Interact_Shrine of Script_Game.dll (0x10072600) plays the use, lets the statue teach
+  // (PSDialog TeachEnabled) and opens the talk with it
+  std::string owner = o.mesh.substr(0,o.mesh.rfind('.'));
+  c.shrines.push_back({Float3{o.m[12],o.m[13],o.m[14]},owner});
+  if(onLog && shrineLogged<20) {
+    ++shrineLogged;
+    onLog("statue " + owner + " at " + std::to_string(int(o.m[12])) + "," + std::to_string(int(o.m[13])) + "," +
+          std::to_string(int(o.m[14])) + (talks.has(owner) ? ": has talks" : ": NO talks of this owner"));
+    }
+  }
+
 void World::loadCell(int64_t key, Cell& c) {
   (void)key;
   c.loaded = true;
@@ -6594,6 +6645,8 @@ void World::loadCell(int64_t key, Cell& c) {
       addObject(c,o.mesh,o.m,o.vegetation ? kVegetationRange : 0.f);
       if(o.useType==64)
         addBookstand(c,o);
+      if(o.useType==107)
+        addShrine(c,o);
       if(o.vegetation || o.mesh.empty()) continue;
       const float* m = o.m;
       const float det = m[0]*(m[5]*m[10]-m[6]*m[9])-m[1]*(m[4]*m[10]-m[6]*m[8])+m[2]*(m[4]*m[9]-m[5]*m[8]);
@@ -6631,6 +6684,8 @@ void World::loadCell(int64_t key, Cell& c) {
   for(auto& o:c.locations) {
     if(o.useType==64)
       addBookstand(c,o);
+    if(o.useType==107)
+      addShrine(c,o);
     if(o.useType==106) {
       // a chest: the same number in every build (saved games keep it): FNV-1a of the model, then the place
       uint64_t id = 1469598103934665603ull;
@@ -6738,6 +6793,7 @@ bool World::update(const Float3& cam) {
       c.items.clear();
       c.chests.clear();
       c.bookstands.clear();
+      c.shrines.clear();
       c.loaded = false;
       --st.cells;
       }

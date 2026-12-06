@@ -119,6 +119,8 @@ class World {
       bool        corpse = false; // a fallen enemy to search (npc)
       bool        chest  = false; // a chest (cell, item = its index in the chests of the cell)
       bool        bookstand = false; // a bookstand (cell, item = its index in the bookstands of the cell)
+      bool        shrine = false;    // a statue of a god (gEUseType_Shrine = 107): talked to, owner = its entity
+      std::string owner;
       };
     Focus focusItem(const Float3& feet, const Float3& dir) const;
     // the life bars over the heads of those fighting near the hero (or hurt): the top of the head, the part of
@@ -546,7 +548,8 @@ class World {
       // the same three steps for the other uses (by the action in the name of the motion, gEUseType of Game.dll):
       // searching a body (_Transfer_, else the kneeling at a chest), reading at a bookstand (_Bookstand_)
       int                                   kB = -1, kL = -1, kE = -1;   // the motions of the use going on
-      int                                   kneelKind = 0;   // 0 chest, 1 body, 2 bookstand
+      int                                   kneelKind = 0;   // 0 chest, 1 body, 2 bookstand, 3 statue (praying)
+      int                                   prayBegin = -1, prayLoop = -1, prayEnd = -1;
       float                                 kneelTime = 0;   // in the middle step (s)
       int                                   lootBegin = -1, lootLoop = -1, lootEnd = -1;
       int                                   bookBegin = -1, bookLoop = -1, bookEnd = -1;
@@ -761,7 +764,9 @@ class World {
     void                      addObject(Cell& cell, const std::string& mesh, const float* m, float maxDist = 0);
     void                      loadCell(int64_t key, Cell& cell);
     void                      addBookstand(Cell& cell, const g3::PlacedObject& o);
+    void                      addShrine(Cell& cell, const g3::PlacedObject& o);
     int                       bookstandLogged = 0;
+    int                       shrineLogged = 0;
     static int64_t            cellKey(int x, int z) { return (int64_t(x)<<32) ^ int64_t(uint32_t(z)); }
     static int                cellCentre(float v);
 
@@ -825,6 +830,8 @@ class World {
       std::vector<Chest>               chests;     // chests (gEUseType_Chest) standing there
       struct Stand { Float3 pos; Float3 fwd; };
       std::vector<Stand>               bookstands; // bookstands (gEUseType_Bookstand = 64), static and of the locations
+      struct Shrine { Float3 pos; std::string owner; };
+      std::vector<Shrine>              shrines;    // statues of Innos and Beliar (gEUseType_Shrine = 107)
       bool                             loaded = false;
       };
     std::unordered_map<int64_t, Cell> cells;

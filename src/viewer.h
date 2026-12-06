@@ -153,8 +153,9 @@ class Viewer final : public Tempest::Window {
     // talking (the dialogues of the game): what the player knows, the quests; the talk going on
     Dialogs::State           talkState;
     struct Talk {
-      size_t                 npc = 0;
+      size_t                 npc = 0;                 // SIZE_MAX: an object talked to (a statue)
       std::string            owner, title;            // Hamlar, its name in the game
+      Float3                 objPos;                  // the object talked to: where it stands
       const g3::Info*        info = nullptr;          // being told
       size_t                 line = 0;                // next line of it
       bool                   speaking = false;        // a line is shown (and heard)
@@ -171,6 +172,9 @@ class Viewer final : public Tempest::Window {
       } talk;
     void                     dialogCamera(float dt);
     void                     talkBegin(size_t npc, const std::string& title);
+    void                     talkBegin(size_t npc, const std::string& title, const std::string& objOwner, const Float3& objPos);
+    void                     talkBeginObject(const std::string& owner, const std::string& title, const Float3& pos);
+    Float3                   talkPos() const;   // where the one talked to stands (a person or an object)
     void                     talkStart(const g3::Info* in);
     bool                     scriptCommand(const g3::InfoLine& l);
     // the console of the test mode (console.cpp)
