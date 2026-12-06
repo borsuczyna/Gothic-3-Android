@@ -473,7 +473,7 @@ void Viewer::bindScript() {
     static const std::set<std::string> ours = {"say","saykeepitup","saysvm","showsubtitle","description","end","give","giveall",
       "givexp","setgameevent","cleargameevent","setsectorstatus","runquest","succeedquest","closequest","failquest",
       "cancelquest","joinplayer","settradeenabled","setroutine","setteachenabled","modreputenc","modreput","addquestlog",
-      "playsound"};
+      "playsound","heal","setchapter","modreputpol"};
     for(auto& l:world->dialogs().census([this](const std::string& c) { return ours.count(c)>0 || script.implemented(c); }))
       world->onLog(l);
     }

@@ -726,6 +726,8 @@ class World {
       Float3                                guideTo;
       bool                                  arrived = false;    // led him there
       float                                 guideLogT = 0;      // the next line of the leading in the log (s)
+      Float3                                via, stuckAt;       // a guide caught at one place: a point aside first
+      float                                 viaT = 0;
       bool                                  stayed = false;     // stays where it was left (SetRoutine)
       float                                 stuck = 0, lastTd = 0;   // running at the foe without getting nearer
       bool                                  goodsMade = false;
@@ -880,7 +882,7 @@ class World {
     size_t                            npcIdleEnd = 0;
     size_t                            npcGestureEnd = 0;  // then the motions of the day: walking, sitting, sleeping
     std::vector<std::string>          npcGestureKind;     // per gesture (from npcIdleEnd): ambient, angry, point...
-    int                               npcWalk = -1, npcSitBench = -1, npcSitGround = -1, npcSleepBed = -1, npcSleepGround = -1;
+    int                               npcWalk = -1, npcRun = -1, npcSitBench = -1, npcSitGround = -1, npcSleepBed = -1, npcSleepGround = -1;
     // the motions of the states at their points (anvil, forge, sitstool, pickore ...): the action word -> npcMotions
     std::unordered_map<std::string,int> npcTaskMotion;
     int                               taskMotion(const char* act) const;

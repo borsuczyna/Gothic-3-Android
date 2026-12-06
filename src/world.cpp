@@ -2748,6 +2748,7 @@ void World::loadNpcs() {
     return -1;
     };
   npcWalk        = day("hero_stand_none_none_p0_move_walk_n_fwd_");
+  npcRun         = day("hero_stand_none_none_p0_move_run_n_fwd_");
   npcSitBench    = day("hero_sitbench_none_none_p0_ambient_loop_n_fwd_");
   npcSitGround   = day("hero_sitground_none_none_p0_ambient_loop_n_fwd_");
   npcSleepBed    = day("hero_sleepbed_none_none_p0_ambient_loop_n_right_");
@@ -2856,7 +2857,7 @@ void World::loadNpcs() {
   personFight.strafe[1] = day("hero_stand_none_1h_p0_move_walk_n_right_");
   if(onLog)
     onLog("talk gestures: " + std::to_string(npcGestureEnd-npcIdleEnd) + gest + "; day motions: walk " +
-          std::to_string(npcWalk) + ", bench " + std::to_string(npcSitBench) + ", ground " + std::to_string(npcSitGround) +
+          std::to_string(npcWalk) + ", run " + std::to_string(npcRun) + ", bench " + std::to_string(npcSitBench) + ", ground " + std::to_string(npcSitGround) +
           ", bed " + std::to_string(npcSleepBed));
   {
     std::set<std::string> towns;
@@ -4115,7 +4116,28 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
     if(n.moveSpd<20.f && n.detourT<=0) n.dayStuck += dt; else n.dayStuck = 0;
     if(n.dayStuck>1.5f) {
       n.dayStuck = 0; ++n.dayStuckN;
-      startDetour(n,n.guideTo);
+      // caught again where it was caught before (in front of a house, going back and forth): a point 10 m aside
+      // that is free to walk to, then on from there
+      const float sx = n.pos.x-n.stuckAt.x, sz = n.pos.z-n.stuckAt.z;
+      const bool again = sx*sx+sz*sz<400.f*400.f;
+      n.stuckAt = n.pos;
+      if(again && n.dayStuckN>=3 && n.viaT<=0 && dg>1.f) {
+        const float ux = gx/dg, uz = gz/dg;
+        for(float a : {1.05f,-1.05f,1.9f,-1.9f}) {
+          const float c = std::cos(a), sn = std::sin(a);
+          const float sgn = ((n.dayStuckN/3)%2==1) ? -1.f : 1.f;
+          const float vx = ux*c-uz*sn*sgn, vz = ux*sn*sgn+uz*c;
+          Float3 p{n.pos.x+vx*1000.f,n.pos.y,n.pos.z+vz*1000.f};
+          float gy = 0;
+          if(!groundHeight(p.x,p.z,n.pos.y+300.f,gy) || std::fabs(gy-n.pos.y)>400.f) continue;
+          p.y = gy;
+          if(findPath(n.pos,p,3000).empty()) continue;
+          n.via = p; n.viaT = 10.f;
+          if(onLog) onLog("guide: " + n.e.name + " caught again, goes by " + std::to_string(int(p.x)) + "," + std::to_string(int(p.z)));
+          break;
+          }
+        }
+      startDetour(n,n.viaT>0 ? n.via : n.guideTo);
       if(onLog) onLog("guide: " + n.e.name + " stuck at " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.z)) +
                       ", " + std::to_string(int(dg/100.f)) + " m left, goes round (" + std::to_string(n.dayStuckN) + ")");
       }
@@ -4124,6 +4146,12 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
     if(n.guideLogT<=0) {
       n.guideLogT = 20.f;
       if(onLog) onLog("guide: " + n.e.name + " leads, " + std::to_string(int(dg/100.f)) + " m left");
+      }
+    if(n.viaT>0) {
+      n.viaT -= dt;
+      const float vx = n.via.x-n.pos.x, vz = n.via.z-n.pos.z, dv = std::sqrt(vx*vx+vz*vz);
+      if(dv<120.f) n.viaT = 0;
+      else { go(vx,vz,std::max(dv,700.f)); return; }
       }
     go(gx,gz,dg);
     return;
@@ -4246,10 +4274,19 @@ bool World::clearLine(const Float3& a, const Float3& b) const {
   return true;
   }
 
-std::vector<Float3> World::findPath(const Float3& from, const Float3& to, int budget) const {
-  if(clearLine(from,to))
-    return {to};
+std::vector<Float3> World::findPath(const Float3& from, const Float3& toFar, int budget) const {
+  if(clearLine(from,toFar))
+    return {toFar};
   constexpr float cell = 75.f;
+  // the grid holds at most 200 x 200 cells (150 m with its margins): a goal farther off (a guide to the next town,
+  // 200 m) is planned to a point on the way within the grid, and again from there. Before, the start fell outside
+  // the grid: the way ended at the wall of the nearest house every time (Gorn stuck in Ardea)
+  Float3 to = toFar;
+  {
+    const float span = 200.f*cell-3000.f-2.f*cell;
+    const float ex = std::fabs(to.x-from.x), ez = std::fabs(to.z-from.z), m = std::max(ex,ez);
+    if(m>span) { const float k = span/m; to.x = from.x+(to.x-from.x)*k; to.z = from.z+(to.z-from.z)*k; }
+    }
   const float x0 = std::min(from.x,to.x)-1500.f, z0 = std::min(from.z,to.z)-1500.f;
   const int nx = std::min(200,int((std::fabs(from.x-to.x)+3000.f)/cell)+1);
   const int nz = std::min(200,int((std::fabs(from.z-to.z)+3000.f)/cell)+1);
@@ -5754,7 +5791,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
                          // sitting and lying stay)
                          (n.walk==2 && n.action>0 && (int(&n-npcs.data())!=talkNpc || seatedMotion(n.action))))) {
       // walking to its place (running after the hero), or sitting or sleeping there: looped
-      int m = n.walk==3 && personFight.run>=0 ? personFight.run : n.walk!=2 ? (npcWalk>=0 ? npcWalk : 0) : n.action;
+      // running: unarmed when it is not fighting (a guide, a friend after the hero), with the weapon otherwise
+      const int run = !n.hostile && !n.fighting() && npcRun>=0 ? npcRun : personFight.run;
+      int m = n.walk==3 && run>=0 ? run : n.walk!=2 ? (npcWalk>=0 ? npcWalk : 0) : n.action;
       // walking but not getting on (a crate, a wall, others in the way): it stands, no walking on the spot
       if(n.walk!=2 && !(c.cur==m ? n.moveSpd>20.f : n.moveSpd>40.f)) m = 0;
       if(c.cur!=m) { c.cur = m; c.t = 0; }

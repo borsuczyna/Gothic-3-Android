@@ -108,8 +108,12 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
     return false;
   const int q = in.quest.empty() ? -1 : st.quest(in.quest);
   // gEInfoCondType (the values of Game.dll's enum, the checks of gCInfo_PS::AreConditionsFulfilled 0x101c3370):
-  // 2 Hello, 3 General, 5 Open, 6 Activator, 7 Running, 8 Delivery, 9 PartDelivery, 10 Success, 11 DoCancel,
-  // 12 Failed, 13 Cancelled, 16 Teach, 17 Trade, 19 Ready, 20 Lost, 21 Reactivator, 22 Won, 50 NothingToSay, 51 End
+  // 0 Crime, 1 Fight, 2 Hello, 3 General, 4 Overtime, 5 Open, 6 Activator, 7 Running, 8 Delivery, 9 PartDelivery,
+  // 10 Success, 11 DoCancel, 12 Failed, 13 Cancelled, 14 Join, 15 Dismiss, 16 Teach, 17 Trade, 18 PickPocket,
+  // 19 Ready, 20 Lost, 21 Reactivator, 22 Won, 23 MasterThief, 24 EnclaveFriend, 25 PoliticalFriend, 26 FirstWarn,
+  // 27 SecondWarn, 28 MobJoin, 29 SlaveJoin, 30 LongTimeNoSee, 31 EnclaveCrime, 32 PoliticalCrime, 33 MobDismiss,
+  // 34 Wait, 35 Heal, 36 Animal, 37 Companion, 38 NotFriend, 39 NotFriendOrThief, 50 NothingToSay, 51 End,
+  // 52 Back, 53 StepBack (the names in the order of the strings of Game.dll)
   switch(in.cond) {
     case 3:                     // General: no condition of a quest
       return itemsOk;
@@ -164,8 +168,28 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
       // quest manager that we do not have)
       return itemsOk && st.known.count("G3A_Goal_"+lower(in.quest))>0;
       }
-    case 13: case 20: case 22:  // Cancelled, Lost, Won: statuses not kept yet
+    case 13: case 20:           // Cancelled, Lost: the quest ended without success (we keep one such state)
+      return itemsOk && q==Closed;
+    case 22:                    // Won (an arena fight): succeeded
+      return itemsOk && q==Success;
+    case 14:                    // Join: not with the hero yet (G3A_Party_<owner>: Viewer keeps it)
+      return itemsOk && st.known.count("G3A_Party_"+lower(in.owner))==0;
+    case 15:                    // Dismiss: goes with the hero
+      return itemsOk && st.known.count("G3A_Party_"+lower(in.owner))>0;
+    case 24: case 25:           // EnclaveFriend, PoliticalFriend: the hero a friend of its group / its side. The
+                                // attitudes of the groups are not kept yet: open (a guess, the check not read)
+      return itemsOk && (q<0 || q!=Success);
+    case 52: {                  // Back: in the choices under another info, while one of them (not Back) is open
+      if(in.parent.empty()) return false;
+      auto it = byOwner.find(lower(in.owner));
+      if(it==byOwner.end()) return false;
+      for(size_t k:it->second) {
+        const auto& o = infos[k];
+        if(&o==&in || o.cond==52 || lower(o.parent)!=lower(in.parent)) continue;
+        if(open(o,st,items)) return true;
+        }
       return false;
+      }
     case 10:                    // Success: after the quest succeeded
       return itemsOk && q==Success;
     default:
@@ -273,7 +297,7 @@ std::vector<std::string> Dialogs::census(const std::function<bool(const std::str
     for(auto& l:in.lines) ++cmds[lower(l.command)];
     }
   // the conditions open() knows (the others never open)
-  static const std::set<int> condKnown = {2,3,5,6,7,8,9,10,11,12,19,21};
+  static const std::set<int> condKnown = {2,3,5,6,7,8,9,10,11,12,13,14,15,19,20,21,22,24,25,52};
   {
     std::string a = "story: infos " + std::to_string(infos.size()) + " by condition:", b;
     for(auto& [c,n]:conds) {
@@ -324,7 +348,7 @@ std::vector<std::string> Dialogs::census(const std::function<bool(const std::str
   // reachable from the start: told infos give their names and events, start and finish quests; repeated until
   // nothing new. Quest goals of the types the game watches (Viewer::storyUpdate) count as reachable; the events
   // of the world (above) as not
-  static const std::set<int> typeKnown = {0,1,2,3,4,6,7,8,10};
+  static const std::set<int> typeKnown = {0,1,2,3,4,5,6,7,8,10,11};
   std::set<std::string> ev;
   std::set<std::string> qs, qok;
   std::vector<char> got(infos.size(),0);

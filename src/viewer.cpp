@@ -3342,7 +3342,9 @@ void Viewer::storyUpdate() {
         return false;
         };
       switch(d->type) {
-        case 2: case 3: case 4: {        // kill, defeat, drive away: all its people down
+        case 2: case 3: case 4: case 5: case 11: {
+                                         // kill, defeat, drive away, an arena fight, sparring: all its people down
+                                         // (Arena and Sparring as Defeat: the fight of the arena not read yet)
           int n = 0, down = 0;
           for(auto& e:d->delivery)
             if(int i = world->npcByEntity(e); i>=0) { ++n; if(world->npcDefeated(size_t(i))) ++down; }
@@ -3526,6 +3528,11 @@ void Viewer::talkBegin(size_t npc, const std::string& title, const std::string& 
   auto items = [this](const std::string& n) { return itemCount(n); };
   const auto& D = world->dialogs();
   talkState.place = world->cityAt(talkPos());
+  // with the hero or not (the conditions Join and Dismiss)
+  if(npc!=SIZE_MAX) {
+    if(world->followMode(npc)==1) talkState.known.insert("G3A_Party_" + g3::lowerName(talk.owner));
+    else                          talkState.known.erase("G3A_Party_" + g3::lowerName(talk.owner));
+    }
   const g3::Info* first = D.important(talk.owner,talkState,items);
   if(first==nullptr && D.choices(talk.owner,talkState,items).empty()) {
     if(world->onLog && D.has(talk.owner) && (!pester.count(npc) || Application::tickCount()-pester[npc].first>60000)) {
@@ -3629,7 +3636,23 @@ bool Viewer::scriptCommand(const g3::InfoLine& l) {
     if(lowerEq(l.id1,"false")) talkState.known.erase("G3A_Teach_" + g3::lowerName(who));
     else                       talkState.known.insert("G3A_Teach_" + g3::lowerName(who));
     }
-  else if(c=="modreputenc" || c=="modreput") {
+  else if(c=="heal") {
+    stats.hp = stats.hpMax;      // the one it is said to: the hero (the only one with stats here)
+    }
+  else if(c=="setchapter") {
+    talkState.known.insert("G3A_Chapter_" + l.id1);
+    if(world->onLog) world->onLog("chapter " + l.id1);
+    }
+  else if(c=="infowait" || c=="sleep" || c=="use" || c=="wear" || c=="opendoor" || c=="setslaveryenabled" ||
+          c=="setpal" || c=="resetcrime" || c=="setrevolutionenabled" || c=="setclass" || c=="boostattribs" ||
+          c=="setraidenabled" || c=="setmobenabled" || c=="playmusic" || c=="saysound" || c=="erase" ||
+          c=="startrevolution" || c=="decreaserevolcount" || c=="sayconfirm" || c=="pickpocket" || c=="humanize" ||
+          c=="fullstop" || c=="excuse" || c=="bribe" || c=="endgame" || c=="sayholdingposition" || c=="sayguardnews" ||
+          c=="saybossnews") {
+    // not carried out yet: written (with their ids, to port them by what the story uses), the talk goes on
+    if(world->onLog) world->onLog("dialog command " + l.command + " " + l.id1 + " " + l.id2 + " [" + l.entity1 + "]: not done yet (ignored)");
+    }
+  else if(c=="modreputenc" || c=="modreput" || c=="modreputpol") {
     // the reputation of the hero with a group (ID1) changes by ID2: kept for the conditions of reputation
     talkState.reput[g3::lowerName(l.id1)] += std::atoi(l.id2.c_str());
     if(world->onLog) world->onLog("reputation " + l.id1 + ": " + std::to_string(talkState.reput[g3::lowerName(l.id1)]));

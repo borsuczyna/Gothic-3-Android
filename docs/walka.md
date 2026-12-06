@@ -580,3 +580,36 @@ Brakuje nie danych, tylko mechanizmów, które wykonują ich polecenia i sprawdz
     nic nowego nie przybywa. Cele zadań typów, które pilnujemy, liczą się jako osiągalne.
   - Wynik: `story: reachable infos N of 4591 …; blocked by: [powód] liczba …`, czyli co blokuje najwięcej rozmów naraz.
     Według tej listy przenosimy kolejne mechanizmy.
+
+### Wyliczenia rozmów i zadań (Fix 320, kolejność napisów w `Game.dll`)
+
+`gEInfoCondType`:
+
+| wartości | warunki |
+|---|---|
+| 0–9 | Crime, Fight, Hello, General, Overtime, Open, Activator, Running, Delivery, PartDelivery |
+| 10–19 | Success, DoCancel, Failed, Cancelled, Join, Dismiss, Teach, Trade, PickPocket, Ready |
+| 20–29 | Lost, Reactivator, Won, MasterThief, EnclaveFriend, PoliticalFriend, FirstWarn, SecondWarn, MobJoin, SlaveJoin |
+| 30–39 | LongTimeNoSee, EnclaveCrime, PoliticalCrime, MobDismiss, Wait, Heal, Animal, Companion, NotFriend, NotFriendOrThief |
+| 50–53 | NothingToSay, End, Back, StepBack |
+
+`gEQuestType`: 0 HasItems, 1 Report, 2 Kill, 3 Defeat, 4 DriveAway, 5 Arena, 6 BringNpc, 7 FollowNpc, 8 EnterArea,
+FreeEnclave (u nas 10), Plunder, Sparring (11), SpellCast.
+
+`gEQuestStatus`: 0 Open, 1 Running, 2 Success, 3 Failed, 4 Obsolete, 5 Cancelled, 6 Lost, 7 Won.
+
+Przegląd z logu: osiągalnych jest 4096 z 4591 rozmów. Najwięcej blokowały:
+- c52 Back (83);
+- zadania nieukończone (83), głównie typu Arena;
+- c50 NothingToSay (22);
+- c24 EnclaveFriend (18);
+- c26 FirstWarn (11);
+- c13 Cancelled (11).
+
+Port:
+- Cancelled i Lost: zadanie zakończone bez powodzenia;
+- Won: powodzenie;
+- Join i Dismiss: według tego, czy postać idzie z bohaterem;
+- EnclaveFriend i PoliticalFriend: otwarte. To zgadywane, bo nie trzymamy jeszcze nastawienia grup;
+- Back: otwarte, gdy pod tą samą rozmową nadrzędną jest jeszcze inna otwarta;
+- zadania Arena i Sparring: cel jak przy Defeat, czyli przeciwnik pokonany. To zgadywane, walki areny nie odczytano.
