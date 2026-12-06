@@ -4075,7 +4075,11 @@ bool World::setRoutine(size_t i, const std::string& name, std::string& why, bool
   // its own town; the navigation and the seats of those towns come with them
   std::vector<std::string> guids;
   for(int k=0; k<3; ++k)
-    if(size_t(idx)<n.e.points[k].size()) guids.push_back(n.e.points[k][size_t(idx)]);
+    if(size_t(idx)<n.e.points[k].size()) {
+      // one place may serve for work, rest and sleep (Braga_Diego): each GUID once, or the search never ends
+      const auto& g = n.e.points[k][size_t(idx)];
+      if(std::find(guids.begin(),guids.end(),g)==guids.end()) guids.push_back(g);
+      }
   std::vector<std::string> towns;
   {
     std::string l = g3::lowerName(name);
@@ -4093,6 +4097,7 @@ bool World::setRoutine(size_t i, const std::string& name, std::string& why, bool
     if(a0!=std::string::npos && b0!=std::string::npos && b0>a0+4) towns.push_back(n.sector.substr(a0+4,b0-a0-4));
   }
   std::unordered_map<std::string,g3::GuidEntity> found;
+  for(auto& g:guids) { auto k = pointsKnown.find(g); if(k!=pointsKnown.end()) found.emplace(g,k->second); }   // (found before)
   for(auto& t:towns) {
     if(t.size()<3) continue;
     bool any = false;
@@ -4108,6 +4113,17 @@ bool World::setRoutine(size_t i, const std::string& name, std::string& why, bool
     if(any && !placesDone.count(t)) resolvePlaces(t);
     if(found.size()>=guids.size()) break;
     }
+  // the dynamic entities of the story (sysdyn_*.lrentdat): the places of the friends after Ardea lie there
+  // (Braga_Diego, Milten_Monastery, Gotha_Gorn_Prison)
+  if(found.size()<guids.size())
+    for(auto& f:vfs.find("sysdyn_")) {
+      if(!f.ends_with(".lrentdat")) continue;
+      std::vector<std::string> rest;
+      for(auto& g:guids) if(!found.count(g)) rest.push_back(g);
+      for(auto& [g,e]:g3::findEntities(vfs.read(f),rest))
+        if(found.emplace(g,e).second && onLog) onLog("routine: point " + e.name + " of " + n.e.name + " in " + f);
+      if(found.size()>=guids.size()) break;
+      }
   // not in the files of those towns (Gorn: Reddock - its points lie with FP_Reddock in start_points): the other
   // world files (before, none was found and it went back to its home in Ardea)
   if(found.size()<guids.size()) {
@@ -4147,6 +4163,7 @@ bool World::setRoutine(size_t i, const std::string& name, std::string& why, bool
             std::to_string(dynFiles) + " dynamic files searched in " + std::to_string(ms) + " ms; not found:" + miss + ")");
       }
     }
+  for(auto& [g,e]:found) pointsKnown.emplace(g,e);
   int got = 0;
   for(int k=0; k<3; ++k) {
     auto& p = n.place[k];
