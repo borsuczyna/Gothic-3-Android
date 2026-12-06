@@ -619,10 +619,14 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
           std::memcpy(&size,d.data()+q+6,4);
           if(size<5 || q+10+size>own0) continue;
           std::memcpy(&cnt,d.data()+q+11,4);
-          if(cnt>32 || 5+cnt*16>size) continue;
+          // bTValArray<bCPropertyID>: an element is 20 bytes (the GUID, then 4 more: sizes 25 / 45 / 65 for 1..3
+          // points in the report of the game); read with 16 before, only the first routine (Start) had its points
+          if(cnt==0 || cnt>32 || 5+cnt*16>size) continue;
+          const uint32_t stride = (size-5)%cnt==0 && (size-5)/cnt>=16 && (size-5)/cnt<=24 ? (size-5)/cnt : 20;
+          if(5+cnt*stride>size) continue;
           for(uint32_t c=0; c<cnt; ++c) {
             std::string g;
-            for(int b=0; b<16; ++b) { const uint8_t v = d[q+15+c*16+size_t(b)]; g += hx[v>>4]; g += hx[v&15]; }
+            for(int b=0; b<16; ++b) { const uint8_t v = d[q+15+c*stride+size_t(b)]; g += hx[v>>4]; g += hx[v&15]; }
             e.points[k].push_back(g);
             }
           break;

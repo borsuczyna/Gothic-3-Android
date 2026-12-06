@@ -406,6 +406,16 @@ void ScriptDll::bindEngine() {
     c.ret(c.self());
     });
 
+  // the people of a town (a bTValArray of eCEntity*: data, count, capacity): the scripts (0x100b0b10, called from
+  // OnEnclaveSectorRefresh before the sectors of a town change) only free the seats those people hold
+  // (PSInteraction::SetUser None, PSAnchor UserCount - 1); our world frees them itself (setRoutine -> leaveSeat), so
+  // the list is given back empty
+  M.bind("?GetMembers@PSEnclave@@QBE?BV?$bTValArray@PAVeCEntity@@@@XZ", [this](Machine& c) {
+    const uint32_t out = c.arg(0);
+    m.mem.w32(out,0); m.mem.w32(out+4,0); m.mem.w32(out+8,0);
+    c.ret(out);
+    });
+
   // --- PSNavigation: routines ---
   M.bind("?SetRoutine@PSNavigation@@QAE_NABVbCString@@@Z", [this](Machine& c) {
     size_t n;

@@ -260,7 +260,7 @@ class World {
     bool           townCentre(const std::string& name, Float3& p, std::string* key = nullptr) const {
       auto norm = [](const std::string& s) { std::string o; for(char c:s) if(c!='_') o += char(std::tolower(static_cast<unsigned char>(c))); return o; };
       const std::string n = norm(name);
-      for(auto& [k,v]:cityCentres) if(norm(k)==n) { p = v.first; if(key) *key = k; return true; }
+      for(auto& [k,v]:cityCentres) if(norm(k)==n && v.second>0) { p = v.first*(1.f/float(v.second)); if(key) *key = k; return true; }   // (a sum of the positions and their count)
       return false;
       }
     bool           isTown(const std::string& c) const { return cityCentres.count(g3::lowerName(c))>0; }
