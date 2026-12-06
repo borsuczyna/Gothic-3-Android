@@ -3509,9 +3509,16 @@ void Viewer::storyUpdate() {
     shAt = Application::tickCount()+1000;
     const std::string placeWas = talkState.place;
     talkState.place.clear();
+    std::string waiting;     // (what the infos of sh that send someone somewhere wait for: written when it changes)
     for(const g3::Info* in : D.all("sh")) {
       if(in->knows.empty() && in->parent.empty()) continue;
-      if(talkState.known.count(in->name) || !D.open(*in,talkState,items)) continue;
+      if(talkState.known.count(in->name)) continue;
+      if(!D.open(*in,talkState,items)) {
+        bool sends = false;
+        for(auto& l:in->lines) if(g3::lowerName(l.command)=="setroutine") sends = true;
+        if(sends) waiting += " " + in->name + "[" + D.whyClosed(*in,talkState,items) + "]";
+        continue;
+        }
       std::string done;
       for(auto& l:in->lines) {
         const std::string c = g3::lowerName(l.command);
@@ -3535,6 +3542,10 @@ void Viewer::storyUpdate() {
         }
       Dialogs::told(*in,talkState);
       if(world->onLog) world->onLog("story: info of sh " + in->name + " carried out:" + (done.empty() ? std::string(" nothing") : done));
+      }
+    if(waiting!=shWaiting) {
+      shWaiting = waiting;
+      if(world->onLog && !waiting.empty()) world->onLog("story: infos of sh sending the friends wait:" + waiting);
       }
     talkState.place = placeWas;
     }
@@ -3660,7 +3671,7 @@ void Viewer::storyUpdate() {
         // have outside the towns - points measured by the player in the game (pos of the console), in order
         if(g3::lowerName(q)=="gorn_showreddock")
           world->setGuideWay(size_t(i),{{85951,4899,-9667},{81925,4808,-11843},{78520,4432,-11520},{79538,3867,-15000},
-                                        {74228,3656,-16594},{74561,3033,-1458}},true);
+                                        {74228,3656,-16594},{74418,3028,-14506}},true);
         if(world->onLog) world->onLog("story: " + d->delivery[0] + " leads to " + d->destination + " (" + q + ") at " +
                                       std::to_string(int(to.x)) + "," + std::to_string(int(to.z)) + " (StartGuidePlayer)");
         }

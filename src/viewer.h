@@ -212,6 +212,7 @@ class Viewer final : public Tempest::Window {
     int                      crimeLevel(const std::string& town, int type) const;
     std::map<size_t,uint64_t> crimeSeen;   // a person attacked: when last counted (one Attack per fight)
     uint64_t                 guardsAt = 0;
+    std::string              shWaiting;          // the last report of what the infos of sh wait for
     uint64_t                 chestPending = 0;  // a chest opened: when (its window waits for the kneeling and the lid)
     std::map<std::string,uint64_t> guardTalkAt;   // guard/info: when it last began the talk itself (20 s apart)
     void                     storyUpdate();      // Ardea after the battle: the friends come to speak; leading
