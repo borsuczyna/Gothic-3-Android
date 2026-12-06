@@ -708,6 +708,7 @@ void Viewer::render() {
       if(screen!=Screen::Dialog && screen!=Screen::Trade)
         world->endHeroKneel(3);     // the talk with the statue over: he gets up     // the window of a body gone some other way (a loaded game): he gets up
       if(walk) storyUpdate();
+      if(walk) { crimesUpdate(); guardsUpdate(); }
       if(float hurt = world->takeHeroDamage(); hurt>0.f && downMode==0 && !conGod) {
         // his armour (GetProtection, AssessHit); the blows of the enemies are blade blows
         hurt = float(g3::rules::afterProtection(int(hurt+0.5f),heroProtection(g3::rules::Blade),settings.altBalance!=0));
@@ -2332,6 +2333,8 @@ bool Viewer::saveGame(int i) {
         out << "known=" << k << "\n";
       for(auto& [g,r]:talkState.reput)
         out << "reput=" << r << " " << g << "\n";
+      for(auto& [k,v]:talkState.nums)
+        out << "num=" << v << " " << k << "\n";
       for(auto& [q,v]:talkState.quests)
         out << "quest=" << v << " " << q << "\n";
       for(auto& q:talkState.order) {
@@ -2511,6 +2514,7 @@ bool Viewer::loadGame(int i) {
     if(k=="attr")   std::sscanf(v.c_str(),"%d %d %d %d %d %d",&at.str,&at.dex,&at.intel,&at.smith,&at.thief,&at.alchemy);
     if(k=="known")  ts.known.insert(v);
     if(k=="reput" && v.find(' ')!=std::string::npos) ts.reput[v.substr(v.find(' ')+1)] = std::atoi(v.c_str());
+    if(k=="num" && v.find(' ')!=std::string::npos) ts.nums[v.substr(v.find(' ')+1)] = std::atoi(v.c_str());
     if(k=="quest") {
       auto sp = v.find(' ');
       if(sp!=std::string::npos) ts.quests[v.substr(sp+1)] = std::atoi(v.c_str());
@@ -3320,6 +3324,169 @@ void Viewer::questChanged(const std::string& quest, int state) {
     }
   }
 
+// ---- guards and crimes ----------------------------------------------------------------------------------------
+
+static const char* crimeName(int t) {
+  static const char* n[] = {"None","Livestock","Attack","Theft","Murder"};
+  return t>=0 && t<=4 ? n[t] : "?";
+  }
+
+// The level of a crime known in a town (Script_Game 0x1000b8b0, on the PSEnclave of the town): 0 when all of them
+// were spoken of already (SuspectComment >= CrimeCount), 3 when the town knows the player for it (KnownPlayerCrime),
+// else by the count: Murder 1 / 2 / 3, the others 20 / 40 / 60 - each level only while fewer were spoken of
+int Viewer::crimeLevel(const std::string& town, int type) const {
+  if(town.empty() || type<=0)
+    return 0;
+  auto num = [&](const std::string& k) { auto i = talkState.nums.find(k); return i==talkState.nums.end() ? 0 : i->second; };
+  const std::string t = "." + town + "." + std::to_string(type);
+  const int count = num("crime"+t), comment = num("comment"+t);
+  if(comment>=count) return 0;
+  if(type<=num("knowncrime."+town)) return 3;
+  const int k = type==4 ? 1 : 20;
+  if(count>=3*k)   return 3;
+  if(comment>=2*k) return 0;
+  if(count>=2*k)   return 2;
+  if(comment>=k)   return 0;
+  if(count>=k)     return 1;
+  return 0;
+  }
+
+int Viewer::guardStatusOf(size_t npc) const {
+  if(world==nullptr) return 3;
+  auto it = talkState.nums.find("guard." + g3::lowerName(world->npcEntity(npc)));
+  return it!=talkState.nums.end() ? it->second : world->npcGuardStatus(npc);
+  }
+
+// What the conditions of the infos of this person need of it (Dialogs::State ctx*): a gate guard (IsGateGuard: a
+// guard point and not Inactive), its status, how far the hero is from its guard point (and was when warned), its
+// LastPlayerCrime, and the news of crimes of its town it has (HasGuardNews: IsGuard and the level of Theft or Murder
+// above 0; HasBossNews: the same for a boss - its own check not read, a guess)
+void Viewer::guardContext(size_t npc, const std::string& owner) {
+  auto& st = talkState;
+  st.ctxOwner = owner;
+  st.guardPost = st.guardNews = st.bossNews = false;
+  st.guardStatus = 3; st.guardHere = st.guardLast = 0;
+  const std::string lo = g3::lowerName(owner);
+  auto lc = st.nums.find("lastcrime."+lo);
+  st.lastCrime = lc==st.nums.end() ? 0 : lc->second;
+  if(world==nullptr || npc==SIZE_MAX || npc>=world->npcCount())
+    return;
+  Float3 gp;
+  if(world->npcGuardPoint(npc,gp)) {
+    st.guardStatus = guardStatusOf(npc);
+    st.guardPost   = st.guardStatus!=3;
+    const float dx = heroPos.x-gp.x, dy = heroPos.y-gp.y, dz = heroPos.z-gp.z;
+    st.guardHere = std::sqrt(dx*dx+dy*dy+dz*dz);
+    auto gl = st.nums.find("guardlast."+lo);
+    st.guardLast = gl==st.nums.end() ? 0.f : float(gl->second);
+    }
+  const std::string town = world->cityAt(world->npcPos(npc));
+  const bool news = crimeLevel(town,3)>0 || crimeLevel(town,4)>0;
+  const int  type = world->npcType(npc);
+  st.guardNews = news && type==1 && !town.empty();
+  st.bossNews  = news && type==2 && !town.empty();
+  }
+
+// The crimes of the hero (World::takeCrimes) counted for the town where they happened, when its people saw them
+// (MemorizePlayerCrime / MemorizeEnclaveCrime: a witness keeps it as its LastPlayerCrime, the town counts it). Not
+// counted: outside the towns, the fight of a dialogue (the person attacked him: provoked), one Attack per fight.
+// (Seen: alive people at peace within 15 m - the perception of the game, its senses and walls, not read)
+void Viewer::crimesUpdate() {
+  if(world==nullptr)
+    return;
+  const uint64_t now = Application::tickCount();
+  for(auto& c:world->takeCrimes()) {
+    if(c.npc>=world->npcCount()) continue;
+    const std::string who = world->npcEntity(c.npc);
+    if(world->npcProvoked(c.npc)) continue;
+    if(c.type==2) {
+      auto it = crimeSeen.find(c.npc);
+      if(it!=crimeSeen.end() && now-it->second<30000) { it->second = now; continue; }
+      crimeSeen[c.npc] = now;
+      }
+    const Float3 at = world->npcPos(c.npc);
+    const std::string town = world->cityAt(at);
+    if(town.empty()) {
+      if(world->onLog) world->onLog(std::string("crime: ") + crimeName(c.type) + " on " + who + " outside a town: not counted");
+      continue;
+      }
+    int seen = 0;
+    for(size_t j=0; j<world->npcCount(); ++j) {
+      if(j==c.npc || !world->npcAlive(j) || !world->npcPerson(j) || world->npcHostile(j)) continue;
+      const Float3 p = world->npcPos(j);
+      const float dx = p.x-at.x, dz = p.z-at.z;
+      if(dx*dx+dz*dz>1500.f*1500.f) continue;
+      ++seen;
+      int& lc = talkState.nums["lastcrime."+g3::lowerName(world->npcEntity(j))];
+      lc = std::max(lc,c.type);
+      }
+    if(seen==0) {
+      if(world->onLog) world->onLog(std::string("crime: ") + crimeName(c.type) + " on " + who + " in " + town + ": nobody saw it");
+      continue;
+      }
+    const int n = ++talkState.nums["crime."+town+"."+std::to_string(c.type)];
+    if(world->onLog) world->onLog(std::string("crime: ") + crimeName(c.type) + " on " + who + " in " + town + ", seen by " +
+                                  std::to_string(seen) + "; count " + std::to_string(n) + ", level " + std::to_string(crimeLevel(town,c.type)));
+    }
+  }
+
+// The gate guards (AssessActivePerception, Script_Game 0x100295f0, for one with a guard point that is not Inactive):
+// - SecondWarnGiven and the hero 80 cm nearer the guard point than when warned the second time: it attacks him;
+// - the hero within 5 m of it: Active and the hero nearer the guard point than itself - Behind (he is past it);
+//   it speaks to him when it has an important info for him (FirstWarn, SecondWarn: AssessTalk);
+// - farther than 5 m: Active again (the warnings begin anew)
+void Viewer::guardsUpdate() {
+  if(world==nullptr || screen!=Screen::Game || downMode!=0)
+    return;
+  const uint64_t now = Application::tickCount();
+  if(now<guardsAt) return;
+  guardsAt = now+250;
+  auto items = [this](const std::string& n) { return itemCount(n); };
+  const auto& D = world->dialogs();
+  for(size_t i=0; i<world->npcCount(); ++i) {
+    if(!world->npcHasGuardPoint(i)) continue;
+    Float3 gp;
+    if(!world->npcGuardPoint(i,gp) || !world->npcAlive(i) || world->npcHostile(i)) continue;
+    int st = guardStatusOf(i);
+    if(st==3) continue;
+    const std::string who = world->npcEntity(i), lo = g3::lowerName(who);
+    const Float3 np = world->npcPos(i);
+    auto dist = [](const Float3& a, const Float3& b) { const float x = a.x-b.x, y = a.y-b.y, z = a.z-b.z; return std::sqrt(x*x+y*y+z*z); };
+    const float dGP = dist(heroPos,gp);
+    if(st==2) {
+      auto gl = talkState.nums.find("guardlast."+lo);
+      if(gl!=talkState.nums.end() && dGP<float(gl->second)-80.f) {
+        world->npcAttackHero(i);
+        if(world->onLog) world->onLog("guard " + who + ": attacks (past the second warning, " + std::to_string(int(dGP)) + " cm from the guard point, warned at " +
+                                      std::to_string(gl->second) + ")");
+        continue;
+        }
+      }
+    if(dist(np,heroPos)<500.f) {
+      if(st==0 && dist(np,gp)>dGP) {
+        st = talkState.nums["guard."+lo] = 4;
+        if(world->onLog) world->onLog("guard " + who + ": the hero is past it (Behind)");
+        }
+      talkState.place = world->cityAt(np);
+      guardContext(i,who);
+      if(const g3::Info* in = D.important(who,talkState,items)) {
+        // (the same info not again within 20 s: an important info that stays open would begin the talk again and
+        // again the moment the last one ended)
+        uint64_t& at = guardTalkAt[lo+"/"+in->name];
+        if(at!=0 && now-at<20000) continue;
+        at = now;
+        if(world->onLog) world->onLog("guard " + who + ": speaks to the hero (" + in->name + ", c" + std::to_string(in->cond) + ", status " + std::to_string(st) + ")");
+        talkBegin(i,world->npcTitle(i));
+        return;
+        }
+      }
+    else if(st!=0) {
+      talkState.nums["guard."+lo] = 0;
+      if(world->onLog) world->onLog("guard " + who + ": the hero went away, Active again");
+      }
+    }
+  }
+
 // The beginning of the story in Ardea: when all the orcs of the raid are dead, the four friends come one after
 // another to the hero and speak (their infos that they begin themselves: Gorn, Diego, Milten, Lester). A quest of
 // leading (type 7: Gorn_ShowReddock) sends its person ahead to the place (FP_Reddock: the middle of Reddock); once
@@ -3642,6 +3809,7 @@ void Viewer::talkBegin(size_t npc, const std::string& title, const std::string& 
     if(world->followMode(npc)==1) talkState.known.insert("G3A_Party_" + g3::lowerName(talk.owner));
     else                          talkState.known.erase("G3A_Party_" + g3::lowerName(talk.owner));
     }
+  guardContext(npc,talk.owner);
   const g3::Info* first = D.important(talk.owner,talkState,items);
   if(first==nullptr && D.choices(talk.owner,talkState,items).empty()) {
     if(world->onLog && D.has(talk.owner) && (!pester.count(npc) || Application::tickCount()-pester[npc].first>60000)) {
@@ -3694,6 +3862,15 @@ void Viewer::talkStart(const g3::Info* in) {
     return;
   // trading: the choice of the hero ("Pokaż mi swoje towary") or the owner's own Trade info (condition 17)
   tradeAfter    = world!=nullptr && in!=nullptr && (in==world->dialogs().tradeChoice() || in->cond==17);
+  if(in!=nullptr && (in->cond==26 || in->cond==27) && world!=nullptr) {
+    // OnEndInfo 26 / 27 (Game 0x101c1c7f / 0x101c1d3d): GuardStatus FirstWarnGiven / SecondWarnGiven, and the
+    // distance of the hero to the guard point now (LastDistToGuardPoint)
+    const std::string lo = g3::lowerName(in->owner);
+    talkState.nums["guard."+lo]     = in->cond==26 ? 1 : 2;
+    talkState.nums["guardlast."+lo] = int(talkState.guardHere);
+    if(world->onLog) world->onLog("guard " + in->owner + ": " + (in->cond==26 ? "first" : "second") + " warning, " +
+                                  std::to_string(int(talkState.guardHere)) + " cm from the guard point");
+    }
   talk.info     = in;
   talk.line     = 0;
   talk.endAfter = false;
@@ -3848,13 +4025,35 @@ bool Viewer::scriptCommand(const g3::InfoLine& l) {
     if(world->onLog) world->onLog("chapter " + l.id1);
     }
   else if(c=="infowait" || c=="sleep" || c=="use" || c=="wear" || c=="opendoor" || c=="setslaveryenabled" ||
-          c=="setpal" || c=="resetcrime" || c=="setrevolutionenabled" || c=="setclass" || c=="boostattribs" ||
+          c=="setpal" || c=="setrevolutionenabled" || c=="setclass" || c=="boostattribs" ||
           c=="setraidenabled" || c=="setmobenabled" || c=="playmusic" || c=="saysound" || c=="erase" ||
           c=="startrevolution" || c=="decreaserevolcount" || c=="sayconfirm" || c=="pickpocket" || c=="humanize" ||
-          c=="fullstop" || c=="excuse" || c=="bribe" || c=="endgame" || c=="sayholdingposition" || c=="sayguardnews" ||
-          c=="saybossnews") {
+          c=="fullstop" || c=="excuse" || c=="bribe" || c=="endgame" || c=="sayholdingposition") {
     // not carried out yet: written (with their ids, to port them by what the story uses), the talk goes on
     if(world->onLog) world->onLog("dialog command " + l.command + " " + l.id1 + " " + l.id2 + " [" + l.entity1 + "]: not done yet (ignored)");
+    }
+  else if(c=="setguardstatus") {
+    // SetGuardStatus (Game 0x100ba4a6): the guard Active (0) or Inactive (3: lets him pass, IsGateGuard false)
+    const std::string who = l.entity1.empty() || lowerEq(l.entity1,"npc") ? talk.owner : l.entity1;
+    const bool off = lowerEq(l.id1,"inactive") || lowerEq(l.id2,"inactive");
+    const bool on  = lowerEq(l.id1,"active")   || lowerEq(l.id2,"active");
+    if(off || on) talkState.nums["guard."+g3::lowerName(who)] = off ? 3 : 0;
+    if(world->onLog) world->onLog("guard " + who + ": status " + (off ? "Inactive" : on ? "Active" : "? (" + l.id1 + " " + l.id2 + ")"));
+    }
+  else if(c=="resetcrime" || c=="sayguardnews" || c=="saybossnews") {
+    // the crimes of the town of the person: ResetCrime forgets them (counts, what is known of the player, the
+    // LastPlayerCrime of the person); SayGuardNews / SayBossNews (_AI_SayGuardNews: the guard tells what it heard)
+    // count them as spoken of (SuspectComment = CrimeCount: the news is told once). Both guessed by their names:
+    // their own code not read
+    const std::string who  = l.entity1.empty() || lowerEq(l.entity1,"npc") ? talk.owner : l.entity1;
+    const std::string town = world->cityAt(talkPos());
+    for(int t=1; t<=4 && !town.empty(); ++t) {
+      const std::string k = "." + town + "." + std::to_string(t);
+      if(c=="resetcrime") { talkState.nums.erase("crime"+k); talkState.nums.erase("comment"+k); }
+      else                talkState.nums["comment"+k] = talkState.nums["crime"+k];
+      }
+    if(c=="resetcrime") { talkState.nums.erase("knowncrime."+town); talkState.nums.erase("lastcrime."+g3::lowerName(who)); }
+    if(world->onLog) world->onLog("crime: " + l.command + " by " + who + " in " + (town.empty() ? std::string("no town") : town));
     }
   else if(c=="modreputenc" || c=="modreput" || c=="modreputpol") {
     // the reputation of the hero with a group (ID1) changes by ID2: kept for the conditions of reputation
@@ -3870,7 +4069,7 @@ bool Viewer::scriptCommand(const g3::InfoLine& l) {
     // a sound of the game by its name (ID1)
     if(!l.id1.empty()) playFrom(g3::lowerName(l.id1),".ogg",talkPos(),1.f,false);
     }
-  else if(c=="showpicture" || c=="startefect" || c=="starteffect" || c=="setguardstatus" || c=="assesstarget" ||
+  else if(c=="showpicture" || c=="startefect" || c=="starteffect" || c=="assesstarget" ||
           c=="setsleepingpoint" || c=="setworkingpoint" || c=="setrelaxingpoint") {
     // carried out as nothing yet (pictures, effects, guards, single points): written, the talk goes on
     if(world->onLog) world->onLog("dialog command " + l.command + " " + l.id1 + " " + l.id2 + ": not done yet (ignored)");

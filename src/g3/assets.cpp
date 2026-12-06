@@ -660,12 +660,28 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
       static const char* hx = "0123456789abcdef";
       auto idOf = [&](const char* nm) { auto it = std::find(S.begin(),S.end(),std::string(nm)); return it==S.end() ? -1 : int(it-S.begin()); };
       const int te = idOf("TeachEnabled"), ta = idOf("TeachAttribs"), ts = idOf("TeachSkills"), tr = idOf("TradeEnabled");
+      const int gp = idOf("GuardPoint"), gs = idOf("GuardStatus"), ty = idOf("Type");
       for(size_t q=s0; q+10<=own0; ++q) {
         uint16_t x = 0; uint32_t size = 0, cnt = 0;
         std::memcpy(&x,d.data()+q,2);
-        if(int(x)!=te && int(x)!=ta && int(x)!=ts && int(x)!=tr) continue;
+        if(int(x)!=te && int(x)!=ta && int(x)!=ts && int(x)!=tr && (int(x)!=gp || gp<0) && (int(x)!=gs || gs<0) && (int(x)!=ty || ty<0)) continue;
         std::memcpy(&size,d.data()+q+6,4);
         if(q+10+size>own0) continue;
+        // GuardStatus: an enum (u16 version, u32 value); GuardPoint: a proxy (01 00, 1 when set, the GUID, ...)
+        if(int(x)==ty) {
+          uint16_t t = 0; std::memcpy(&t,d.data()+q+2,2);
+          if(size==6 && t<S.size() && S[t].find("gENPCType")!=std::string::npos) { uint32_t v = 0; std::memcpy(&v,d.data()+q+12,4); if(v<=3) e.npcType = int(v); }
+          continue;
+          }
+        if(int(x)==gs) { if(size==6) { uint32_t v = 0; std::memcpy(&v,d.data()+q+12,4); if(v<=4) e.guardStatus = int(v); } continue; }
+        if(int(x)==gp) {
+          if(size>=19 && d[q+12]!=0) {
+            std::string g;
+            for(int b=0; b<16; ++b) { const uint8_t v = d[q+13+size_t(b)]; g += hx[v>>4]; g += hx[v&15]; }
+            if(g!=std::string(32,'0')) e.guardPoint = g;
+            }
+          continue;
+          }
         if(int(x)==te && size==1) { e.teach = d[q+10]!=0; continue; }
         if(int(x)==tr && size==1) { e.trade = d[q+10]!=0; continue; }
         if(size<5) continue;

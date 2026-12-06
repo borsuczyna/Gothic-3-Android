@@ -3502,6 +3502,7 @@ void World::resolvePlaces(const std::string& city) {
     n.placesLooked = true;
     who.push_back(&n);
     for(auto& l:n.e.points) for(auto& g:l) guids.push_back(g);
+    if(!n.e.guardPoint.empty()) guids.push_back(n.e.guardPoint);
     }
   std::sort(guids.begin(),guids.end());
   guids.erase(std::unique(guids.begin(),guids.end()),guids.end());
@@ -3530,6 +3531,21 @@ void World::resolvePlaces(const std::string& city) {
       seats.push_back(std::move(st));
       }
     }
+  // the gate guards of the town: the entity each guards (GuardPoint)
+  {
+    int guards = 0, lost = 0;
+    for(auto* n:who) {
+      if(n->e.guardPoint.empty()) continue;
+      auto it = found.find(n->e.guardPoint);
+      if(it==found.end()) { ++lost; continue; }
+      n->guardPos = Float3{it->second.m[12],it->second.m[13],it->second.m[14]};
+      n->hasGuardPt = true;
+      ++guards;
+      if(onLog) onLog("guard " + n->e.name + ": guard point " + it->second.name + " at " + std::to_string(int(n->guardPos.x)) + "," +
+                      std::to_string(int(n->guardPos.y)) + "," + std::to_string(int(n->guardPos.z)) + ", status " + std::to_string(n->e.guardStatus));
+      }
+    if(onLog && (guards || lost)) onLog("guards of " + city + ": " + std::to_string(guards) + " with a guard point, " + std::to_string(lost) + " not found");
+  }
   if(onLog)
     onLog("seats of " + city + ": " + std::to_string(seats.size()-seats0) + " (stool " + std::to_string(seatKinds[0]) +
           ", bench " + std::to_string(seatKinds[1]) + ", ground by a fire " + std::to_string(seatKinds[2]) + ")");
@@ -5676,7 +5692,20 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             n.hitStrength = g3::rules::hitStrength(2,0,g3::rules::fightLevelOfNpc(
                               g3::rules::npcCurrentLevel(std::max(1,n.level),std::max(n.level,n.levelMax),heroLevel)));
           }
+          // a crime: a person hit (Attack) or killed (Murder) outside a battle for a town, a beast of the farms killed
+          // (Livestock). Whether it counts (in a town, seen by its people, not the fight of a dialogue): Viewer::
+          // crimesUpdate. (Who may be hit at all - hostile ones - is decided above: the crimes of a hero striking
+          // peaceful people first come when he can)
+          const bool atPeace = !n.ally && n.battle<0;
           n.hp -= float(g3::rules::afterProtection(int(heroBlow+0.5f),g3::rules::npcProtection(n.levelMax),altBalance));
+          if(atPeace) {
+            const size_t idx = size_t(&n-npcs.data());
+            static const char* stock[] = {"sheep","pig","chicken","cow","goat"};   // (the kinds: guessed)
+            bool farm = false;
+            for(auto* k:stock) if(n.e.kind.find(k)!=std::string::npos) farm = true;
+            if(n.e.kind.empty()) addCrime(idx,n.hp<=0 ? 4 : 2);
+            else if(farm && n.hp<=0) addCrime(idx,1);
+            }
           sfx.push_back({"sfx_col_fight_wh_me_fl_",n.pos});
           if(n.hp<=0) {
             n.fight = 5; n.fightT = 0;

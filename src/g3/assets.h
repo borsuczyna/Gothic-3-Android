@@ -94,6 +94,13 @@ struct NpcEntry {
   bool teach = false;
   bool trade = false;        // gCDialog_PS TradeEnabled: trades from the start
   std::vector<std::string> teachAttribs, teachSkills;
+  // a guard (gCNPC_PS GuardPoint: the GUID of the entity it guards, empty for most; GuardStatus: gEGuardStatus 0 Active,
+  // 1 FirstWarnGiven, 2 SecondWarnGiven, 3 Inactive, 4 Behind). A gate guard: a guard point and not Inactive
+  std::string guardPoint;
+  int         guardStatus = 0;
+  // gCNPC_PS Type (gENPCType: 0 Personal, 1 Enclave, 2 Political, 3 Friend). The scripts IsGuard / IsBoss
+  // (Script_Game 0x10010ce0 / 0x10010bd0): an enclave and the type 1 / 2
+  int         npcType = 0;
   // what it carries itself (gCInventory_PS of the entity: Ardea_Orkboss has It_Map_World): template GUID, amount
   std::vector<std::pair<std::string,int>> inventory;
   };

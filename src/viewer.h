@@ -203,6 +203,16 @@ class Viewer final : public Tempest::Window {
     void                     talkNext();                 // the next line of the info, its commands; then the choices
     void                     talkChoices();
     void                     talkEnd();
+    // guards and crimes (gCNPC_PS GuardPoint / GuardStatus, PSEnclave crime counts): the conditions of the person
+    // asked about, the gate guards (AssessActivePerception), the crimes seen in a town, its level (0..3)
+    void                     guardContext(size_t npc, const std::string& owner);
+    int                      guardStatusOf(size_t npc) const;
+    void                     guardsUpdate();
+    void                     crimesUpdate();
+    int                      crimeLevel(const std::string& town, int type) const;
+    std::map<size_t,uint64_t> crimeSeen;   // a person attacked: when last counted (one Attack per fight)
+    uint64_t                 guardsAt = 0;
+    std::map<std::string,uint64_t> guardTalkAt;   // guard/info: when it last began the talk itself (20 s apart)
     void                     storyUpdate();      // Ardea after the battle: the friends come to speak; leading
     uint64_t                 storyAt = 0;
     bool                     gathered = false;

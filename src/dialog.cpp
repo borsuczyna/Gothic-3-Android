@@ -114,9 +114,22 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
   // 27 SecondWarn, 28 MobJoin, 29 SlaveJoin, 30 LongTimeNoSee, 31 EnclaveCrime, 32 PoliticalCrime, 33 MobDismiss,
   // 34 Wait, 35 Heal, 36 Animal, 37 Companion, 38 NotFriend, 39 NotFriendOrThief, 50 NothingToSay, 51 End,
   // 52 Back, 53 StepBack (the names in the order of the strings of Game.dll)
+  const bool ctx = lower(in.owner)==lower(st.ctxOwner);   // the person asked about (Viewer: guardContext)
   switch(in.cond) {
     case 3:                     // General: no condition of a quest
       return itemsOk;
+    case 0:                     // Crime: the LastPlayerCrime of the person (gCNPC_PS +0x70) is None (as the check at
+                                // 0x101c34f5 reads: true when 0)
+      return itemsOk && ctx && st.lastCrime==0;
+    case 26:                    // FirstWarn: a gate guard (its GuardPoint found) with GuardStatus Active (0x101c4c1a)
+      return itemsOk && ctx && st.guardPost && st.guardStatus==0;
+    case 27:                    // SecondWarn: FirstWarnGiven, and the hero came 80 cm nearer to the guard point than
+                                // when warned (LastDistToGuardPoint - 80, 0x101c4c5f)
+      return itemsOk && ctx && st.guardPost && st.guardStatus==1 && st.guardHere<st.guardLast-80.f;
+    case 31:                    // EnclaveCrime: the script HasGuardNews (Script_Game 0x100bcf00) of the person
+      return itemsOk && ctx && st.guardNews;
+    case 32:                    // PoliticalCrime: HasBossNews (0x100bd050)
+      return itemsOk && ctx && st.bossNews;
     case 2:                     // Hello: only while the person has not talked to the player yet (TalkedToPlayer of
                                 // its gCDialog_PS, set when a talk with it ends: talkEnded)
       return itemsOk && st.known.count("G3A_Talked_"+lower(in.owner))==0;
@@ -320,7 +333,7 @@ std::vector<std::string> Dialogs::census(const std::function<bool(const std::str
     for(auto& l:in.lines) ++cmds[lower(l.command)];
     }
   // the conditions open() knows (the others never open)
-  static const std::set<int> condKnown = {2,3,5,6,7,8,9,10,11,12,13,14,15,16,17,19,20,21,22,24,25,52};
+  static const std::set<int> condKnown = {0,2,3,5,6,7,8,9,10,11,12,13,14,15,16,17,19,20,21,22,24,25,26,27,31,32,52};
   {
     std::string a = "story: infos " + std::to_string(infos.size()) + " by condition:", b;
     for(auto& [c,n]:conds) {

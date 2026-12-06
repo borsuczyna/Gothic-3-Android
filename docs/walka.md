@@ -663,3 +663,51 @@ niż 60 m).
   - atrybut: wartość + `TeachAttribValue` × (4 dla HP/MP/SP, inaczej 1), punkty nauki −= `TeachAttribValue`, przy
     fladze silnika +0x1ea (balans alternatywny) STR/DEX/INT ≥ 250 drugi raz.
 - U nas: wymagania szablonu (`ReqSkill1`, `ReqAttrib*`), brak punktów i złota sprawdzane przy wyborze (zgadywane).
+
+## Strażnicy i przestępstwa (Fix 343–345)
+
+Wyliczenia (`Game.dll`): `gEGuardStatus` 0 Active, 1 FirstWarnGiven, 2 SecondWarnGiven, 3 Inactive, 4 Behind;
+`gEPlayerCrime` 0 None, 1 Livestock, 2 Attack, 3 Theft, 4 Murder; `gENPCType` 0 Personal, 1 Enclave, 2 Political,
+3 Friend.
+
+`gCNPC_PS`: `LastPlayerCrime` +0x6c (wartość +0x70), `GuardPoint` +0x11c (proxy encji), `GuardStatus` +0x138
+(wartość +0x13c), `LastDistToGuardPoint` +0x140.
+
+Warunki (`AreConditionsFulfilled`):
+
+| warunek | adres | prawda gdy |
+|---|---|---|
+| 0 Crime | 0x101c34f5 | `LastPlayerCrime` osoby == None |
+| 26 FirstWarn | 0x101c4c1a | punkt straży istnieje i status == Active |
+| 27 SecondWarn | 0x101c4c5f | status == FirstWarnGiven i odległość gracza od punktu < `LastDistToGuardPoint` − 80 |
+| 31 EnclaveCrime | 0x101c351b | skrypt `HasGuardNews` (Script_Game 0x100bcf00) |
+| 32 PoliticalCrime | 0x101c358d | skrypt `HasBossNews` (0x100bd050) |
+
+`OnEndInfo` 26 / 27 (0x101c1c7f / 0x101c1d3d): status FirstWarnGiven / SecondWarnGiven oraz
+`LastDistToGuardPoint` = obecna odległość gracza od punktu straży.
+
+`SetGuardStatus` (polecenie rozmowy, Game 0x100ba4a6): „Active” → 0, „Inactive” → 3.
+
+Strażnik bramy (`IsGateGuard`, Script_Game 0x10010e20): ma punkt straży i status różny od Inactive. Postrzeganie
+(`AssessActivePerception` 0x100295f0):
+
+- przy SecondWarnGiven, gdy gracz jest bliżej punktu niż `LastDistToGuardPoint` − 80, strażnik atakuje (powód 10);
+- gdy gracz jest bliżej niż 500 cm, przy Active i graczu bliższym punktowi niż strażnik ustawia Behind; mając dla
+  gracza ważną kwestię, zaczyna rozmowę (`AssessTalk`);
+- dalej niż 500 cm: status znowu Active (o ile nie Inactive).
+
+`HasGuardNews`: `IsGuard` (enklawa i typ 1), blok SVM „GuardAndBoss” oraz poziom kradzieży albo morderstwa > 0.
+Poziom przestępstwa enklawy (0x1000b8b0, `PSEnclave`):
+
+- 0, gdy wszystkie już omówiono (`SuspectComment` ≥ `CrimeCount`);
+- 3, gdy typ ≤ `KnownPlayerCrime`;
+- inaczej według liczby: morderstwo 1/2/3, pozostałe 20/40/60. Każdy próg liczy się tylko wtedy, gdy omówiono mniej
+  niż ten próg.
+
+U nas (zgadywane, opisane w kodzie):
+
+- `HasBossNews` jak `HasGuardNews` dla typu 2;
+- bloku SVM nie sprawdzamy;
+- świadkami są żywe, spokojne osoby do 15 m;
+- `ResetCrime` czyści liczniki miasta;
+- `SayGuardNews` / `SayBossNews` oznaczają wieści jako powiedziane.

@@ -30,6 +30,15 @@ class Dialogs {
       // the teacher of this talk (Viewer fills it in at its beginning): its TeachAttribs and TeachSkills (GUIDs)
       std::string                                                         teachOwner;
       std::set<std::string>                                               teachAttribs, teachSkills;
+      // saved numbers of the guards and crimes (Viewer): crime.<town>.<type>, comment.<town>.<type>,
+      // knowncrime.<town>, lastcrime.<person>, guard.<person> (GuardStatus), guardlast.<person> (cm)
+      std::map<std::string,int>                                           nums;
+      // the person whose conditions are asked now (Viewer::guardContext fills it in): a gate guard or not, its
+      // GuardStatus, the distance of the hero to its guard point now and when warned, its news of crimes
+      std::string ctxOwner;
+      bool        guardPost = false, guardNews = false, bossNews = false;
+      int         guardStatus = 3, lastCrime = 0;
+      float       guardHere = 0, guardLast = 0;
       int quest(const std::string& q) const { auto i = quests.find(q); return i==quests.end() ? NotStarted : i->second; }
       };
     using ItemCount = std::function<int(const std::string&)>;   // how many of an item the player has (It_Gold: gold)

@@ -206,6 +206,19 @@ class World {
     // the person fights the hero (Attack of the scripts of the dialogues, _AI_Attack)
     void           npcAttackHero(size_t i) { if(i<npcs.size() && !npcs[i].down()) { npcs[i].hostile = true; npcs[i].provoked = true; npcs[i].foe = -1; npcs[i].ally = false; npcs[i].follow = 0; } }
     bool           cityCentre(const std::string& city, Float3& out) const;
+    // a guard (gCNPC_PS GuardPoint, GuardStatus of the entity): where the entity it guards stands (known once the
+    // places of its town were looked up); its status from the world file
+    bool           npcGuardPoint(size_t i, Float3& out) const { if(i>=npcs.size() || !npcs[i].hasGuardPt) return false; out = npcs[i].guardPos; return true; }
+    bool           npcHasGuardPoint(size_t i) const { return i<npcs.size() && !npcs[i].e.guardPoint.empty(); }
+    int            npcGuardStatus(size_t i) const { return i<npcs.size() ? npcs[i].e.guardStatus : 3; }
+    bool           npcPerson(size_t i) const { return i<npcs.size() && npcs[i].e.kind.empty(); }
+    bool           npcHostile(size_t i) const { return i<npcs.size() && npcs[i].hostile; }
+    bool           npcProvoked(size_t i) const { return i<npcs.size() && npcs[i].provoked; }
+    int            npcType(size_t i) const { return i<npcs.size() ? npcs[i].e.npcType : 0; }
+    // the crimes of the hero (gEPlayerCrime: 1 Livestock, 2 Attack, 3 Theft, 4 Murder) on whom, since the last call
+    struct Crime { size_t npc; int type; };
+    std::vector<Crime> takeCrimes() { auto c = std::move(crimes); crimes.clear(); return c; }
+    void           addCrime(size_t npc, int type) { crimes.push_back({npc,type}); }
     void           setFollow(size_t i, int mode, const Float3& to = Float3{});
     int            followMode(size_t i) const { return i<npcs.size() ? npcs[i].follow : 0; }
     // a state of the routines (ZS_Smith, ZS_Sleep, ZS_HangAround ...) set by a script: to its own point of that
@@ -714,6 +727,8 @@ class World {
       struct Place { Float3 pos; float yaw = 0; int use = -1; std::string name; bool ok = false; };
       Place                                 place[3];
       bool                                  placesLooked = false;
+      Float3                                guardPos;            // its GuardPoint (hasGuardPt: found)
+      bool                                  hasGuardPt = false;
       Float3                                home;
       float                                 homeYaw = 0;
       int                                   phase = -1;
@@ -973,6 +988,7 @@ class World {
     std::unordered_map<std::string,g3::ItemTemplate> itemsByGuid;
     void                              armNpc(Npc& n);
     int                               killXp = 0;
+    std::vector<Crime>                crimes;
     bool                              heroStrikeDone = false;
     // the blow of the hero going on: how near its blade came to the one before him (for the log when it misses)
     int                               swingWho = -1;
