@@ -687,6 +687,8 @@ void Viewer::render() {
       world->altBalance = settings.altBalance!=0;
       world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint) ? dt : 0.f,frame);
       world->updateChest(dt,frame,screen==Screen::Loot && lootChest);
+      if(screen!=Screen::Loot)
+        world->endHeroKneel(1);     // the window of a body gone some other way (a loaded game): he gets up
       if(walk) storyUpdate();
       if(float hurt = world->takeHeroDamage(); hurt>0.f && downMode==0 && !conGod) {
         // his armour (GetProtection, AssessHit); the blows of the enemies are blade blows
@@ -755,7 +757,7 @@ void Viewer::render() {
       if(!world->heroArmed()) world->focusNpc = -1;   // the weapon put away: no enemy in focus
       }
     if(world!=nullptr && walk && (screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint ||
-                                  (screen==Screen::Loot && lootChest)))      // (kneeling at the open chest)
+                                  screen==Screen::Loot))      // (kneeling at the open chest or the body searched)
       {
       World::HeroState st;
       st.speed  = screen!=Screen::Game ? 0.f : heroSpeed;
@@ -1166,14 +1168,23 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         lootChest = false;
         lootList = world->lootNpc(focus.npc);
         screen   = Screen::Loot;
+        world->startHeroKneel(1);      // he kneels at it while its window is open
+        for(auto& tt:touches) tt = Touch{};
+        return;
+        }
+      else if(walk && focus.valid && focus.bookstand && !world->heroBusy()) {
+        // a bookstand: he turns to it and reads (Hero_..._Bookstand_Begin/Loop/End)
+        heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
+        const bool ok = world->startHeroKneel(2);
+        if(world->onLog) world->onLog(std::string("bookstand: ") + (ok ? "reading" : "no motion or the weapon in hand"));
         for(auto& tt:touches) tt = Touch{};
         return;
         }
       else if(walk && focus.valid && !world->heroBusy()) {
-        // turns to it and bends down; it leaves the world when his hand reaches it
+        // turns to it and bends down (a plant: picks it from the ground); it leaves the world when his hand reaches it
         heroYaw  = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
         takeWhat = focus;
-        if(world->startHeroTake(focus.pos.y-heroPos.y))
+        if(world->startHeroTake(focus.pos.y-heroPos.y,world->focusIsPlant(focus)))
           takeGrab = world->heroGrabs();
         else
           takeFocused();
@@ -1440,6 +1451,8 @@ void Viewer::menuAction(int a) {
       }
     if(lootList.empty() && world!=nullptr && !lootChest)
       world->takeLoot(lootNpcI);               // nothing on it: not searched again
+    if(world!=nullptr && !lootChest)
+      world->endHeroKneel();                   // he gets up from the body (the chest: by updateChest)
     lootList.clear();
     lootChest = false;
     screen = Screen::Game;

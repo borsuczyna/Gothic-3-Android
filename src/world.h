@@ -118,6 +118,7 @@ class World {
       size_t      npc  = 0;
       bool        corpse = false; // a fallen enemy to search (npc)
       bool        chest  = false; // a chest (cell, item = its index in the chests of the cell)
+      bool        bookstand = false; // a bookstand (cell, item = its index in the bookstands of the cell)
       };
     Focus focusItem(const Float3& feet, const Float3& dir) const;
     // the life bars over the heads of those fighting near the hero (or hurt): the top of the head, the part of
@@ -395,7 +396,12 @@ class World {
     void animateHero(float dt, const HeroState& st, uint8_t frame);
     // the hero bends down and takes something: false when the motions are missing (take at once then)
     // height: of the item above his feet (cm): low ones he bends down for, higher ones he reaches with his hand
-    bool startHeroTake(float height);
+    bool startHeroTake(float height, bool plant = false);
+    // kneeling (or standing) at a use: 0 chest, 1 a body searched, 2 a bookstand; ended by endHeroKneel (a bookstand
+    // ends by itself)
+    bool startHeroKneel(int kind);
+    void endHeroKneel(int onlyKind = -1);
+    bool focusIsPlant(const Focus& f) const;
     bool heroStriking() const { return heroAnim && heroAnim->attack!=0; }
     bool heroParrying() const { return heroAnim && heroAnim->parrying && heroAnim->attack==0; }
     bool heroBusy() const { return heroAnim && (heroAnim->taking!=0 || heroAnim->drawing!=0 || heroAnim->attack!=0 ||
@@ -537,6 +543,14 @@ class World {
       // opening a chest: Hero_Kneel_None_None_P0_OpenChest_Begin/Loop/End _N_ (the motions of the one using it)
       int                                   chestBegin = -1, chestLoop = -1, chestEnd = -1;
       int                                   kneel = 0;       // 1 kneeling down, 2 at the open chest, 3 rising
+      // the same three steps for the other uses (by the action in the name of the motion, gEUseType of Game.dll):
+      // searching a body (_Transfer_, else the kneeling at a chest), reading at a bookstand (_Bookstand_)
+      int                                   kB = -1, kL = -1, kE = -1;   // the motions of the use going on
+      int                                   kneelKind = 0;   // 0 chest, 1 body, 2 bookstand
+      float                                 kneelTime = 0;   // in the middle step (s)
+      int                                   lootBegin = -1, lootLoop = -1, lootEnd = -1;
+      int                                   bookBegin = -1, bookLoop = -1, bookEnd = -1;
+      int                                   pickBegin = -1, pickEnd = -1;   // a plant from the ground (_PickGround_)
       uint32_t                              grabs = 0;
       uint32_t                              uses = 0;
       std::vector<int>                      idles;
@@ -746,6 +760,8 @@ class World {
     struct Cell;
     void                      addObject(Cell& cell, const std::string& mesh, const float* m, float maxDist = 0);
     void                      loadCell(int64_t key, Cell& cell);
+    void                      addBookstand(Cell& cell, const g3::PlacedObject& o);
+    int                       bookstandLogged = 0;
     static int64_t            cellKey(int x, int z) { return (int64_t(x)<<32) ^ int64_t(uint32_t(z)); }
     static int                cellCentre(float v);
 
@@ -807,6 +823,8 @@ class World {
       // loc: its object in locations; inst: its model in instances (none: SIZE_MAX)
       struct Chest { Float3 pos; uint64_t id; size_t loc; size_t inst = SIZE_MAX; };
       std::vector<Chest>               chests;     // chests (gEUseType_Chest) standing there
+      struct Stand { Float3 pos; Float3 fwd; };
+      std::vector<Stand>               bookstands; // bookstands (gEUseType_Bookstand = 64), static and of the locations
       bool                             loaded = false;
       };
     std::unordered_map<int64_t, Cell> cells;

@@ -33,6 +33,9 @@ using namespace Tempest;
 
 namespace {
 
+// reading at a bookstand: how long he stands at it before he steps back (s; a guess, the game's state Bookstand
+// waits for the player)
+constexpr float kBookstandRead = 4.f;
 constexpr float kVegetationRange = 6000.f;  // grass and other small plants (the game: ViewRange 5000)
 
 struct Push {
@@ -674,6 +677,35 @@ void World::loadHeroMotions() {
   a.chestEnd   = motion("hero_kneel_none_none_p0_openchest_end_n_fwd_",true);
   heroLog += "hero chest motions (OpenChest _N_): " + std::to_string(a.chestBegin) + "/" + std::to_string(a.chestLoop) +
              "/" + std::to_string(a.chestEnd) + "\n";
+  // the motions of a use by its action (Hero_<state>_None_None_P0_<Action>_<Phase>_N_Fwd): kneeling first, then
+  // standing, then any state; the files found go to the log
+  {
+    std::string names;
+    auto useMotion = [&](const std::string& action, const std::string& phase, bool once) -> int {
+      const std::string key = "_p0_" + action + "_" + phase + "_n_fwd_";
+      std::string best;
+      int rank = 9;
+      for(auto& f:vfs.find(key)) {
+        if(!f.starts_with("hero_") || !f.ends_with(".xmot") || f.find(key)==std::string::npos)
+          continue;
+        const int r = f.starts_with("hero_kneel_none_none_") ? 0 : f.starts_with("hero_stand_none_none_") ? 1 : 2;
+        if(r<rank) { rank = r; best = f; }
+        }
+      if(best.empty())
+        return -1;
+      names += " " + best;
+      return motion(best.substr(0,best.find(key)+key.size()),once);
+      };
+    a.pickBegin = useMotion("pickground","begin",true);
+    a.pickEnd   = useMotion("pickground","end",true);
+    a.bookBegin = useMotion("bookstand","begin",true);
+    a.bookLoop  = useMotion("bookstand","loop",false);
+    a.bookEnd   = useMotion("bookstand","end",true);
+    a.lootBegin = useMotion("transfer","begin",true);
+    a.lootLoop  = useMotion("transfer","loop",false);
+    a.lootEnd   = useMotion("transfer","end",true);
+    heroLog += "hero use motions (plant, bookstand, searching a body):" + (names.empty() ? std::string(" none") : names) + "\n";
+  }
   // the moments a foot is set down in the gaits (for the steps): where a foot is lowest, once per foot and cycle
   {
     const int feet[2] = {a.skeleton.find("Hero_Left_Foot_Foot_1"),a.skeleton.find("Hero_Right_Foot_Foot_1")};
@@ -819,12 +851,54 @@ void World::useSet(HeroAnim& a, int k) {
   a.idles = s.idles;
   }
 
-bool World::startHeroTake(float height) {
+bool World::startHeroKneel(int kind) {
   if(!heroAnim)
     return false;
   auto& a = *heroAnim;
-  if(a.taking!=0)
+  int b = a.chestBegin, l = a.chestLoop, e = a.chestEnd;
+  if(kind==1 && a.lootBegin>=0 && a.lootLoop>=0 && a.lootEnd>=0) { b = a.lootBegin; l = a.lootLoop; e = a.lootEnd; }
+  if(kind==2) { b = a.bookBegin; l = a.bookLoop; e = a.bookEnd; }
+  // (not with the weapon in his hand: a guess, the game puts it away first)
+  if(b<0 || l<0 || e<0 || a.stance!=0 || a.inHand || a.react!=0 || a.taking!=0 || a.drawing!=0 || a.attack!=0 ||
+     a.kneel!=0)
+    return false;
+  a.kB = b; a.kL = l; a.kE = e;
+  a.kneelKind = kind;
+  a.kneelTime = 0;
+  a.kneel     = 1;
+  return true;
+  }
+
+void World::endHeroKneel(int onlyKind) {
+  if(heroAnim && (onlyKind<0 || heroAnim->kneelKind==onlyKind) && (heroAnim->kneel==1 || heroAnim->kneel==2))
+    heroAnim->kneel = 3;
+  }
+
+bool World::focusIsPlant(const Focus& f) const {
+  if(!f.valid || f.talk || f.corpse || f.chest || f.bookstand)
+    return false;
+  auto ci = cells.find(f.cell);
+  if(ci==cells.end() || f.item>=ci->second.items.size() || ci->second.items[f.item].tmpl==nullptr)
+    return false;
+  // herbs and mushrooms (It_Plant_*, It_Mushroom_*: gEUseType_Plant of their templates, by the name - a guess)
+  const std::string n = g3::lowerName(ci->second.items[f.item].tmpl->name);
+  return n.starts_with("it_plant") || n.find("mushroom")!=std::string::npos;
+  }
+
+bool World::startHeroTake(float height, bool plant) {
+  if(!heroAnim)
+    return false;
+  auto& a = *heroAnim;
+  if(a.taking!=0 || a.kneel!=0)
     return true;
+  // a plant: picked from the ground (Hero_..._PickGround_Begin/End), whatever its height
+  if(plant && a.pickBegin>=0 && a.pickEnd>=0 && a.stance==0 && !a.inHand) {
+    a.takeBegin  = a.pickBegin;
+    a.takeEnd    = a.pickEnd;
+    a.takeMirror = false;
+    a.taking     = 1;
+    return true;
+    }
   // the hand of the bending motion goes down to ~30 cm, the reach is at the height of the chest (~1.4 m):
   // below 60 cm he bends down
   const bool low   = height<60.f;
@@ -1005,10 +1079,14 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     }
   else if(a.kneel!=0 && !st.air) {
     // at a chest: kneeling down, kneeling while its window is open, getting up when it is closed
-    if(a.kneel==1 && a.cur==a.chestBegin && done()) { a.kneel = 2; want = a.chestLoop; restart = true; }
-    else if(a.kneel==1 && a.cur!=a.chestBegin)       { want = a.chestBegin; restart = true; }
-    else if(a.kneel==3 && a.cur!=a.chestEnd)         { want = a.chestEnd; restart = true; }
+    // (the same for a body searched and a bookstand, with their motions; reading ends by itself after a while)
+    if(a.kneel==2) a.kneelTime += dt;
+    if(a.kneel==2 && a.kneelKind==2 && a.kneelTime>kBookstandRead) a.kneel = 3;
+    if(a.kneel==1 && a.cur==a.kB && done())          { a.kneel = 2; a.kneelTime = 0; want = a.kL; restart = true; }
+    else if(a.kneel==1 && a.cur!=a.kB)               { want = a.kB; restart = true; }
+    else if(a.kneel==3 && a.cur!=a.kE)               { want = a.kE; restart = true; }
     else if(a.kneel==3 && done())                    { a.kneel = 0; want = a.stand; }
+    else if(a.kneel==2 && a.cur!=a.kL)               { want = a.kL; restart = true; }
     else want = a.cur;
     }
   else if(a.taking!=0 && !st.air) {
@@ -1737,6 +1815,35 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
         }
       }
     }
+  // bookstands: as a chest
+  for(auto& [k,c]:cells) {
+    if(!c.loaded)
+      continue;
+    for(size_t i=0; i<c.bookstands.size(); ++i) {
+      Float3 d = c.bookstands[i].pos-feet;
+      if(d.y<-80.f || d.y>200.f)
+        continue;
+      d.y = 0;
+      const float dist = d.length();
+      if(dist>240.f)
+        continue;
+      const float ahead = dist>1.f ? dot(d*(1.f/dist),dir) : 1.f;
+      if(ahead<0.3f)
+        continue;
+      const float score = dist*(1.6f-ahead);
+      if(score<best) {
+        best = score;
+        f = Focus{};
+        f.valid     = true;
+        f.bookstand = true;
+        f.cell      = k;
+        f.item      = i;
+        f.title     = strings.get("FO_Bookstand");   // (a guess of the key)
+        if(f.title.empty()) f.title = "Pulpit";
+        f.pos       = c.bookstands[i].pos+Float3{0,100.f,0};
+        }
+      }
+    }
   // the people (gCFocus_PS of the game: characters up to 5 m ahead); their name floats over the head
   // (FocusNameBone Head_Head_End). An item right before him still comes first.
   for(size_t i=0; i<npcs.size(); ++i) {
@@ -1911,9 +2018,8 @@ void World::startChestAnim(Cell& c, const Cell::Chest& chest, const g3::PlacedOb
   // the hero kneels at it (not with the weapon in his hand: a guess, the game puts it away first)
   if(heroAnim) {
     auto& a = *heroAnim;
-    if(a.chestBegin>=0 && a.chestLoop>=0 && a.chestEnd>=0 && a.stance==0 && !a.inHand && a.react==0 &&
-       a.taking==0 && a.drawing==0 && a.attack==0)
-      a.kneel = 1;
+    (void)a;
+    startHeroKneel(0);
     }
   if(chestAnim.phase>=0 || chestAnim.ch)
     stopChestAnim();          // (the frames of the one before: dropped only now, after the frames in flight)
@@ -2017,7 +2123,7 @@ void World::startChestAnim(Cell& c, const Cell::Chest& chest, const g3::PlacedOb
 
 void World::updateChest(float dt, uint8_t frame, bool open) {
   // the window closed: the hero gets up
-  if(!open && heroAnim && (heroAnim->kneel==1 || heroAnim->kneel==2))
+  if(!open && heroAnim && heroAnim->kneelKind==0 && (heroAnim->kneel==1 || heroAnim->kneel==2))
     heroAnim->kneel = 3;
   if(chestAnim.phase<0 || !chestAnim.ch)
     return;
@@ -2050,7 +2156,7 @@ void World::takeChestLoot(uint64_t id, std::vector<std::pair<std::string,int>> l
   }
 
 bool World::takeItem(const Focus& f, g3::ItemTemplate& out) {
-  if(!f.valid || f.talk || f.corpse || f.chest)
+  if(!f.valid || f.talk || f.corpse || f.chest || f.bookstand)
     return false;
   auto ci = cells.find(f.cell);
   if(ci==cells.end() || !ci->second.loaded || f.item>=ci->second.items.size())
@@ -6461,6 +6567,19 @@ bool World::locationCenter(const std::string& name, Float3& out) const {
   return true;
   }
 
+void World::addBookstand(Cell& c, const g3::PlacedObject& o) {
+  // where the reader stands: in front of it (its forward axis; which side is the front is a guess)
+  Float3 fwd{o.m[8],0,o.m[10]};
+  const float l = fwd.length();
+  fwd = l>1e-3f ? fwd*(1.f/l) : Float3{0,0,1};
+  c.bookstands.push_back({Float3{o.m[12],o.m[13],o.m[14]},fwd});
+  if(onLog && bookstandLogged<20) {
+    ++bookstandLogged;
+    onLog("bookstand " + o.mesh + " at " + std::to_string(int(o.m[12])) + "," + std::to_string(int(o.m[13])) + "," +
+          std::to_string(int(o.m[14])));
+    }
+  }
+
 void World::loadCell(int64_t key, Cell& c) {
   (void)key;
   c.loaded = true;
@@ -6473,6 +6592,8 @@ void World::loadCell(int64_t key, Cell& c) {
     int oddN = 0;
     for(auto& o:g3::loadSectorObjects(data,&scan)) {
       addObject(c,o.mesh,o.m,o.vegetation ? kVegetationRange : 0.f);
+      if(o.useType==64)
+        addBookstand(c,o);
       if(o.vegetation || o.mesh.empty()) continue;
       const float* m = o.m;
       const float det = m[0]*(m[5]*m[10]-m[6]*m[9])-m[1]*(m[4]*m[10]-m[6]*m[8])+m[2]*(m[4]*m[9]-m[5]*m[8]);
@@ -6508,6 +6629,8 @@ void World::loadCell(int64_t key, Cell& c) {
     }
   size_t chestsNew = 0, chestsLocked = 0;
   for(auto& o:c.locations) {
+    if(o.useType==64)
+      addBookstand(c,o);
     if(o.useType==106) {
       // a chest: the same number in every build (saved games keep it): FNV-1a of the model, then the place
       uint64_t id = 1469598103934665603ull;
@@ -6614,6 +6737,7 @@ bool World::update(const Float3& cam) {
       c.fires.clear();
       c.items.clear();
       c.chests.clear();
+      c.bookstands.clear();
       c.loaded = false;
       --st.cells;
       }

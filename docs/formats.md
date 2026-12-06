@@ -352,7 +352,7 @@ Silnik czyta przy starcie pliki z folderu `Ini` gry gracza (nic z nich nie trafi
 
 Skrzynia w plikach lokacji (`.lrentdat`) to encja z trzema zestawami właściwości:
 
-- `gCInteraction_PS`: `UseType` (`gEUseType`; skrzynia = 106 = 0x6a, rejestracja wyliczenia w `Game.dll` 0x1021dfc0),
+- `gCInteraction_PS`: `UseType` (`gEUseType`; skrzynia = 106 = 0x6a, pulpit `Bookstand` = 64, regał `Bookshelf` = 63, stół alchemiczny 62, zbieranie z ziemi `PickGround` = 68, roślina-przedmiot `Plant` = 17; kolejność nazw `gEUseType_*` w napisach `Game.dll` daje wartości od 0; rejestracja wyliczenia w `Game.dll` 0x1021dfc0),
   `UseFunc`, `AnchorPoint`, `Owner`;
 - `gCInventory_PS`: `TreasureSet1`..`TreasureSet5` (`bCString`, nazwy zestawów łupów `TS_...`) oraz własne stosy
   (`eCTemplateEntityProxy` szablonu przedmiotu z `Amount`, w rekordach przy początku układu współrzędnych);
