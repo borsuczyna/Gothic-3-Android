@@ -264,21 +264,63 @@ std::string Dialogs::whyClosed(const g3::Info& in, const State& st, const ItemCo
          (st.place.empty() ? std::string("-") : st.place) + ")";
   }
 
+std::string Dialogs::questReport(const std::string& q, const State& st, const ItemCount& items) const {
+  static const char* names[] = {"not started","running","success","closed"};
+  const QuestDef* d = quest(q);
+  const int s = st.quest(q);
+  std::string o = "quest " + q + " (" + (d ? "type " + std::to_string(d->type) + ", " : std::string("unknown, ")) +
+                  (s>=0 && s<4 ? names[s] : "?");
+  if(d && !d->destination.empty()) o += ", to " + d->destination;
+  if(d && !d->delivery.empty())    o += ", with " + d->delivery[0];
+  o += "):";
+  size_t n = 0;
+  for(auto& in:infos) {
+    if(lower(in.quest)!=lower(q)) continue;
+    if(++n>24) { o += " ..."; break; }
+    const std::string w = whyClosed(in,st,items);
+    o += " " + in.owner + "/" + in.name + "[c" + std::to_string(in.cond) + " t" + std::to_string(in.type) + ": " +
+         (w.empty() ? std::string("open") : w) + "]";
+    }
+  return o;
+  }
+
+std::vector<std::string> Dialogs::questsOf(const std::string& owner, const State& st) const {
+  std::vector<std::string> out;
+  auto it = byOwner.find(lower(owner));
+  if(it==byOwner.end())
+    return out;
+  const std::string place = lower(st.place);
+  for(size_t i:it->second) {
+    const auto& in = infos[i];
+    if(in.quest.empty() || st.quest(in.quest)==Success) continue;
+    if(!place.empty() && !in.folder.empty() && lower(in.folder).find(place)==std::string::npos) continue;
+    if(std::find(out.begin(),out.end(),in.quest)==out.end()) out.push_back(in.quest);
+    }
+  return out;
+  }
+
 std::string Dialogs::closedReport(const std::string& owner, const State& st, const ItemCount& items, size_t max) const {
   auto it = byOwner.find(lower(owner));
   if(it==byOwner.end())
     return {};
-  std::string o;
-  size_t n = 0;
-  for(size_t i:it->second) {
-    const auto& in = infos[i];
-    if(!in.permanent && st.known.count(in.name)) continue;     // told: not of interest
-    const std::string w = whyClosed(in,st,items);
-    if(w.empty()) continue;
-    if(++n>max) { o += " ..."; break; }
-    o += " " + in.name + "[c" + std::to_string(in.cond) + " t" + std::to_string(in.type) + ": " + w + "]";
-    }
-  return o;
+  // those of this place (or of no place) first, then the others; the infos of quests over are left out
+  std::string here, there;
+  size_t n = 0, skipped = 0;
+  const std::string place = lower(st.place);
+  for(int pass=0; pass<2; ++pass)
+    for(size_t i:it->second) {
+      const auto& in = infos[i];
+      if(!in.permanent && st.known.count(in.name)) continue;     // told: not of interest
+      if(!in.quest.empty() && st.quest(in.quest)==Success && in.cond!=10) continue;
+      const bool local = place.empty() || in.folder.empty() || lower(in.folder).find(place)!=std::string::npos;
+      if(local!=(pass==0)) continue;
+      const std::string w = whyClosed(in,st,items);
+      if(w.empty()) continue;
+      if(++n>max) { ++skipped; continue; }
+      (pass==0 ? here : there) += " " + in.name + "[c" + std::to_string(in.cond) + " t" + std::to_string(in.type) +
+                                  (in.quest.empty() || w.find(in.quest)!=std::string::npos ? "" : " " + in.quest) + ": " + w + "]";
+      }
+  return here + (there.empty() ? "" : " | elsewhere:" + there) + (skipped ? " ... " + std::to_string(skipped) + " more" : "");
   }
 
 void Dialogs::talkEnded(const std::string& owner, State& st) {

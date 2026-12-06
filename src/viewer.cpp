@@ -3264,8 +3264,11 @@ void Viewer::questChanged(const std::string& quest, int state) {
   else if(state==Dialogs::Closed)
     toast = text("GO_QuestFailure","Zadanie nieudane") + ": " + questTitle(quest);
   toastUntil = Application::tickCount()+3500;
-  if(world->onLog)
+  if(world->onLog) {
     world->onLog("quest " + quest + ": " + std::to_string(state));
+    auto items = [this](const std::string& n) { return itemCount(n); };
+    world->onLog("  " + world->dialogs().questReport(quest,talkState,items));
+    }
   }
 
 // The beginning of the story in Ardea: when all the orcs of the raid are dead, the four friends come one after
@@ -3510,8 +3513,13 @@ void Viewer::talkBegin(size_t npc, const std::string& title, const std::string& 
   talkState.place = world->cityAt(talkPos());
   const g3::Info* first = D.important(talk.owner,talkState,items);
   if(first==nullptr && D.choices(talk.owner,talkState,items).empty()) {
-    if(world->onLog && D.has(talk.owner))
+    if(world->onLog && D.has(talk.owner) && (!pester.count(npc) || Application::tickCount()-pester[npc].first>60000)) {
+      // (once until it is bothered no more: the brush offs one after another wrote it again and again)
       world->onLog("talk with " + talk.owner + ": nothing open; closed:" + D.closedReport(talk.owner,talkState,items));
+      size_t k = 0;
+      for(auto& q:D.questsOf(talk.owner,talkState))
+        if(k++<6) world->onLog("  " + D.questReport(q,talkState,items));
+      }
     if(npc!=SIZE_MAX && brushOff(npc,title))
       return;
     toast = title + ": nie ma nic do powiedzenia";
@@ -3538,6 +3546,10 @@ void Viewer::talkBegin(size_t npc, const std::string& title, const std::string& 
     world->onLog("  open:" + (o.empty() ? std::string(" none") : o));
     if(const std::string c = D.closedReport(talk.owner,talkState,items); !c.empty())
       world->onLog("  closed:" + c);
+    // the quests of its talks here, with the infos of everyone about them (who must say what first)
+    size_t k = 0;
+    for(auto& q:D.questsOf(talk.owner,talkState))
+      if(k++<6) world->onLog("  " + D.questReport(q,talkState,items));
     }
   if(first!=nullptr)
     talkStart(first);
@@ -3553,6 +3565,18 @@ void Viewer::talkStart(const g3::Info* in) {
   talk.choices.clear();
   if(in!=nullptr && in->gold>0)
     giveItem("It_Gold",-in->gold);
+  if(in!=nullptr && world!=nullptr && world->onLog) {
+    // what it is and what it does (names only: the commands and their ids, no lines of the talk)
+    std::string c;
+    for(auto& l:in->lines) {
+      const std::string k = g3::lowerName(l.command);
+      if(k=="say" || k=="saykeepitup" || k=="description") continue;
+      c += " " + l.command + (l.id1.empty() ? "" : " " + l.id1) + (l.id2.empty() ? "" : " " + l.id2) +
+           (l.entity1.empty() || g3::lowerName(l.entity1)=="npc" ? "" : " [" + l.entity1 + "]");
+      }
+    world->onLog("info " + in->owner + "/" + in->name + ": c" + std::to_string(in->cond) + " t" + std::to_string(in->type) +
+                 (in->quest.empty() ? "" : " quest " + in->quest) + ", commands:" + (c.empty() ? std::string(" none") : c));
+    }
   talkNext();
   }
 

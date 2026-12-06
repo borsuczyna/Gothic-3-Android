@@ -66,7 +66,11 @@ class Dialogs {
     // why an info is not open (told, after another, a game event, its quest ...), empty when it is open; and for
     // a person all its closed ones with their reasons (the log: why the story does not go on)
     std::string                  whyClosed(const g3::Info& in, const State& st, const ItemCount& items) const;
-    std::string                  closedReport(const std::string& owner, const State& st, const ItemCount& items, size_t max = 16) const;
+    // a quest and all the infos of everyone about it, open or with the reason they are closed
+    std::string                  questReport(const std::string& quest, const State& st, const ItemCount& items) const;
+    // the quests of the infos of a person said here (not over yet)
+    std::vector<std::string>     questsOf(const std::string& owner, const State& st) const;
+    std::string                  closedReport(const std::string& owner, const State& st, const ItemCount& items, size_t max = 40) const;
     // after the info was told: known; its quest begins (cond 6) or succeeds (cond 8, 9): the new state of it, else -1
     static int                   told(const g3::Info& in, State& st);
     // the talk with the person is over: from now on it has talked to the player (no more Hello infos)
