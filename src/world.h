@@ -733,6 +733,7 @@ class World {
       float                                 impX = 0, impZ = 0;  // thrown by a blow: speed (cm/s), dying away
       float                                 twist = 0;           // turned by a blow: the yaw still to come (rad)
       float                                 carryK = 1;          // of the carry of this reeling (the hero's blows: less)
+      int                                   reelSide = -1;       // the next reeling: 0 StumbleL, 1 StumbleR, -1 by lot
       float                                 hitDirX = 0, hitDirZ = 0;   // the way the last blow carries the body
       int                                   hitStrength = 2;    // of the last blow (OnHit): under 2 a quick stumble
       int                                   sitPhase = 0;       // knocked to sitting: 1 going down, 2 getting up

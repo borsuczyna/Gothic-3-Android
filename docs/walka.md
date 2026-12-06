@@ -875,3 +875,15 @@ Port tego jeszcze nie ma.
 - cel z zablokowanego celu, jeśli jest w ±45° w poziomie i w pionie;
 - inaczej postać w skupieniu (`GetFocusEntity`);
 - inaczej bieżący napastnik do 500 cm.
+
+### Fizyka trafienia na PC (Ghidra: `_AI_Stumble`, `Game.dll`)
+
+- Gra nie odrzuca trafionego siłą i nie obraca go. `AssessHit` daje mu tylko zadanie (`ZS_Stumble`,
+  `ZS_QuickStumble` …), a `_AI_Stumble` (0x1004ab00) gra ruch zachwiania przez `sAICombatMoveInstr`. Ciało niesie
+  ruch animacji (`gCCharacterMovement_PS::CalcAniVelocity`), czyli odległość z nazwy pliku.
+- Strona: `StumbleL` (akcja 28), gdy nazwa bieżącej animacji ciosu, który trafił, zawiera `_L.`, inaczej
+  `StumbleR` (27).
+- Kierunek ciosu (`PSRoutine::HitDirection`) ustawiają ruchy ataku (`_AI_Attack`, `_AI_QuickAttack`,
+  `_AI_PowerAttack`, `_AI_PierceAttack`, `_AI_SimpleWhirl`, `_AI_GetUpAttack`).
+- Nasze dawne dodatki usunięte w Fix 395, bo nie ma ich w grze: spowolnienie ostrza w ciele do 30% (worek
+  treningowy), impuls 450 cm/s i obrót do 70°.

@@ -493,6 +493,7 @@ void World::loadHeroMotions() {
       return -1;
     auto m = std::make_unique<g3::Motion>(g3::loadMotion(data));
     m->move = g3::motionMoveOf(file);
+    m->side = g3::motionSideOf(file);
     if(m->tracks.empty()) {
       heroLog += "hero motion " + file + ": unreadable\n";
       return -1;
@@ -2883,6 +2884,7 @@ void World::loadNpcs() {
     if(data.empty()) return;
     auto m = std::make_unique<g3::Motion>(g3::loadMotion(data));
     m->move = g3::motionMoveOf(f);
+    m->side = g3::motionSideOf(f);
     if(m->tracks.empty()) return;
     if(m->duration<=0) m->duration = 0.05f;
     npcMotions.push_back(std::move(m));
@@ -3164,6 +3166,7 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
     if(data.empty()) return;
     auto m = std::make_unique<g3::Motion>(g3::loadMotion(data));
     m->move = g3::motionMoveOf(f);
+    m->side = g3::motionSideOf(f);
     if(m->tracks.empty()) return;
     if(m->duration<=0) m->duration = 0.05f;
     set.list.push_back(std::move(m));
@@ -5884,7 +5887,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         n.staggerCool = n.e.kind=="orc" ? 1.6f : 0.9f;
         if(!n.voice.empty() && (byHero || rnd()<0.6f)) shouts.push_back({n.voice,"aargh",n.pos});
         const bool two = n.weapon!=nullptr && fs->hit2>=0;
-        const int side = rnd()<0.5f ? 0 : 1;
+        // StumbleL / StumbleR (_AI_Stumble, 0x1004ab00): by the motion of the blow that struck it - "_L." in its name
+        // the left one, else the right one (reelSide, set where the blow lands); not known: by lot
+        const int side = n.reelSide>=0 ? n.reelSide : (rnd()<0.5f ? 0 : 1);
+        n.reelSide = -1;
         // from behind: the blow goes the way it faces (it reels forward: _Hit_N_Back)
         const bool back = n.hitDirX*std::sin(n.yaw)+n.hitDirZ*std::cos(n.yaw)>0.3f;
         int m = -1;
@@ -6083,40 +6089,25 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // The blade into the body as into a hanging training bag (the player on the PC: the hero feels the orc,
           // but it is not strong enough to stop the swing): slowed to 30% where it meets the body, back to full
           // speed over 0.2 s, and on through. (Before: a halt of 0.05 s.) Ours, from the description.
-          heroAnim->bagT = 0.2f;
-          // The blade throws the body (the PC: the orc is knocked away by the swing, the physics of it shows):
-          // the way the blade goes at the moment it meets the body (its tip from the frame before to this one),
-          // half along the swing and half away from the hero - a blow from the right throws it to the left, not
-          // only back. A speed of 450 cm/s dying away in about a tenth of a second: some 45 cm, nearly all of it in
-          // the first 0.2 s. The reeling of the motion (Fix 284) goes the same way. Ours, not read from the game
-          // (OnHit there hands the blow to PhysX).
+          // The blade goes through as the motion plays: on the PC the swing of the hero does not slow in the body
+          // and the body is neither thrown nor turned by a force (our bag of Fix 296 slowed the blade to 30% and
+          // threw the orc 450 cm/s and turned it up to 70 degrees: hitting it felt like a hanging training bag).
+          // In the game the one struck takes the blow by its reeling motion alone (AssessHit -> ZS_Stumble /
+          // ZS_QuickStumble -> _AI_Stumble), carried as far as that motion says (gCCharacterMovement_PS::
+          // CalcAniVelocity), along the blow; the side by the motion of the blow (its name ending "_L." left).
+          n.impX = n.impZ = 0; n.twist = 0;
+          n.hitDirX = fwdHero.x; n.hitDirZ = fwdHero.z;
           {
-            float sx = 0, sz = 0;
-            if(bladePrevOk && bladeOk) { sx = bladeB.x-bladePrevB.x; sz = bladeB.z-bladePrevB.z; }
-            const float sl = std::hypot(sx,sz);
-            if(sl>0.5f) { sx /= sl; sz /= sl; } else { sx = 0; sz = 0; }
-            // Turned by the blow (the player on the PC: strongly, 45..90 degrees, the way of the swing): the blade
-            // meets the front of the body (towards the hero) moving across - the turn of a push on its shoulder.
-            // 70 degrees for a swing straight across, at least half of it; the way back to its foe it turns itself.
-            {
-              const float across = fwdHero.x*sz-fwdHero.z*sx;     // + turns it with growing yaw
-              if(std::fabs(across)>0.05f)
-                n.twist = (across>0 ? 1.f : -1.f)*1.22f*std::clamp(std::fabs(across)*1.5f,0.5f,1.f);
-              }
-            // (towards the hero it does not throw: only the part of the swing across him or away)
-            const float back = sx*fwdHero.x+sz*fwdHero.z;
-            if(back<0) { sx -= back*fwdHero.x; sz -= back*fwdHero.z; }
-            float dx = fwdHero.x+sx, dz = fwdHero.z+sz;
-            const float dl = std::max(0.01f,std::hypot(dx,dz));
-            dx /= dl; dz /= dl;
-            n.hitDirX = dx; n.hitDirZ = dz;
-            // (the throw ~40 cm at once, and the carry of the reeling motion, up to 80 cm, after it: the player
-            // found the throw alone too little)
-            n.impX = dx*400.f; n.impZ = dz*400.f;
-            n.carryK = 1;
-            if(onLog && debugFight)
-              onLog("blow throws " + n.e.name + ": swing " + std::to_string(int(sl)) + " cm in the frame, across " +
-                    std::to_string(int(100.f*std::fabs(sx*fwdHero.z-sz*fwdHero.x))) + "%");
+            const float ox = n.pos.x-hero.x, oz = n.pos.z-hero.z, ol = std::hypot(ox,oz);
+            if(ol>1.f) { n.hitDirX = ox/ol; n.hitDirZ = oz/ol; }
+          }
+          n.carryK = 1;
+          if(heroAnim->cur>=0 && size_t(heroAnim->cur)<heroAnim->motions.size())
+            n.reelSide = heroAnim->motions[size_t(heroAnim->cur)]->side=='L' ? 0 : 1;
+          if(onLog) {
+            const char sd = heroAnim->cur>=0 && size_t(heroAnim->cur)<heroAnim->motions.size() ? heroAnim->motions[size_t(heroAnim->cur)]->side : 0;
+            onLog("blow lands on " + n.e.name + ": reels " + (n.reelSide==0 ? "left" : "right") + " (the motion of the blow ends " +
+                  (sd ? std::string("_") + sd : std::string("without a side")) + ", _AI_Stumble)");
             }
           // the blade met resistance: his step on with the blow halved
           heroAnim->lunge *= 0.5f;

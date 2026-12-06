@@ -35,6 +35,7 @@ struct Motion {
   std::vector<Track> tracks;
   float              duration = 0;
   float              move = 0;     // how far the motion carries the body (cm), from the end of its file name
+  char               side = 0;     // 'L', 'R' or 'U' at the very end of its file name (..._L.xmot), else 0
   };
 // The motions of the game do not move their root: how far the body goes during one is the number at the end of its
 // file name (..._P<n>_<cm>[_L|_R|_U].xmot): a blow 118, an orc reeling from a blow in front 200 (0.8 s), the hero 100
@@ -45,6 +46,16 @@ inline float motionMoveOf(const std::string& file) {
   size_t p = file.rfind("_p",e);
   if(p==std::string::npos || p+3>=e || !std::isdigit(static_cast<unsigned char>(file[p+2])) || file[p+3]!='_') return 0;
   return float(std::atof(file.c_str()+p+4));
+  }
+// The side at the end of the file name (..._L.xmot / _R / _U): _AI_Stumble of Script_Game.dll (0x1004ab00) makes
+// the one struck reel to the left (StumbleL) when the motion of the blow striking it has "_L." in its name, else to
+// the right (StumbleR)
+inline char motionSideOf(const std::string& file) {
+  size_t e = file.rfind(".xmot");
+  if(e==std::string::npos) e = file.size();
+  if(e<2 || file[e-2]!='_') return 0;
+  const char c = char(std::toupper(static_cast<unsigned char>(file[e-1])));
+  return c=='L' || c=='R' || c=='U' ? c : 0;
   }
 Motion loadMotion(const std::vector<uint8_t>& data);
 // The movement of the mouth of a line (<Language>_LipSyncData/INFO_..._<Language>.xlip): GENOMFLE, u16 1, u32 count,
