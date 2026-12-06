@@ -925,14 +925,12 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
       }
     else if(a.attack==2) {
       if(a.cur!=hit) { want = hit; restart = true; }
-      else if(done() || (a.stuck && a.stickT<=0)) {
-        a.stuck = false; a.stickT = 0;
+      else if(done()) {
         // the next blow when asked for; else back into the stance. (The game's Recover_L begins on the left
         // side, where none of these blows ends: played after them it jumped, so the stance is faded to)
         if(a.queued) { a.queued = false; ++a.combo; a.attack = 1; want = a.cur; }
         else { a.attack = 0; a.combo = 0; want = a.stand; }
         }
-      else if(a.stuck) { want = a.cur; a.lunge = 0; }   // the blade in the body: no step on
       else {
         want = a.cur;
         const float d = dur(hit);
@@ -1126,14 +1124,8 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     }
   // the blade met a body (or a weapon): the blow halts there a moment, it is felt (it passed through as if air)
   if(a.hitStop>0) { a.hitStop -= dt; if(combat(a.cur)) rate *= 0.08f; }
-  // TEST (the player's idea): the blade stuck in the body for 0.5 s - held still 0.2 s, then pulled back
-  // (the blow played backwards at half speed, 0.3 s), then on to the next blow or into the stance
-  if(a.stuck && a.cur>=0 && a.attack==2) {
-    a.stickT -= dt;
-    rate = a.stickT>0.3f ? 0.f : -0.5f;
-    }
   const float tOld = a.t;
-  a.t = std::max(0.f,a.t+dt*rate);
+  a.t += dt*rate;
   for(float c:a.contacts[size_t(a.cur)]) {
     // crossed the moment (also over the end of the loop)
     const float d = dur(a.cur);
@@ -1145,7 +1137,7 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   if(!a.once[size_t(a.cur)] && dur(a.cur)>0)
     a.t = std::fmod(a.t,dur(a.cur));
   if(a.prev>=0) {
-    a.tPrev += dt*std::max(rate,0.f);
+    a.tPrev += dt*rate;
     if(!a.once[size_t(a.prev)] && dur(a.prev)>0)
       a.tPrev = std::fmod(a.tPrev,dur(a.prev));
     a.tPrev = std::min(a.tPrev,dur(a.prev));
@@ -2257,7 +2249,7 @@ bool World::heroAttack() {
     return false;
   auto& a = *heroAnim;
   a.parrying = false;
-  if(a.attack==0) { a.attack = 1; a.combo = 0; a.queued = false; a.stuck = false; a.stickT = 0; }
+  if(a.attack==0) { a.attack = 1; a.combo = 0; a.queued = false; }
   else            a.queued = true;     // the next blow follows this one
   return true;
   }
@@ -4345,7 +4337,6 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       // hit by someone else (an ally, an enemy): staggering or falling, asked for in their turn
       // (not while it shrugs blows off after reeling, nor in the middle of its own blow: it strikes through)
       if(n.hitReq==1 && !n.down()) {
-        n.thrown = false;
         n.hitReq = 0;
         // (its recovery after the blow is no longer the blow: there it can be made to reel)
         bool recovering = false;
@@ -4463,10 +4454,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           n.parries = 0;
           // the blade bites: on the PC recording it stays at the body two frames running (~0.05 s) while the
           // swing otherwise goes a long way each frame - the barest halt (the 0.14 s of before looked stuck)
-          // TEST (the player's idea, replaces the halt of 0.05 s): the blade stays in the body 0.5 s and is pulled
-          // back, the body meanwhile thrown 30 cm (below)
-          heroAnim->stuck  = true;
-          heroAnim->stickT = 0.5f;
+          heroAnim->hitStop = 0.05f;
           // The blade throws the body (the PC: the orc is knocked away by the swing, the physics of it shows):
           // the way the blade goes at the moment it meets the body (its tip from the frame before to this one),
           // half along the swing and half away from the hero - a blow from the right throws it to the left, not
@@ -4485,14 +4473,13 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             const float dl = std::max(0.01f,std::hypot(dx,dz));
             dx /= dl; dz /= dl;
             n.hitDirX = dx; n.hitDirZ = dz;
-            // (test: 30 cm in all - 300 cm/s dying in 0.1 s - and no carry of the reeling motion besides)
-            n.impX = dx*300.f; n.impZ = dz*300.f;
-            n.thrown = true;
+            n.impX = dx*450.f; n.impZ = dz*450.f;
             if(onLog && debugFight)
               onLog("blow throws " + n.e.name + ": swing " + std::to_string(int(sl)) + " cm in the frame, across " +
                     std::to_string(int(100.f*std::fabs(sx*fwdHero.z-sz*fwdHero.x))) + "%");
             }
-          heroAnim->lunge = 0;
+          // the blade met resistance: his step on with the blow halved
+          heroAnim->lunge *= 0.5f;
           // the blow is felt by the body giving way along it (reeling back, below); the blade does not halt in it:
           // it halted 0.14 s at 8% speed and looked stuck on something - in the game on the PC the blow goes
           // through and the orc jumps back a little
@@ -4538,8 +4525,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       n.parryT += dt; n.sinceStrike += dt;
       n.avoidT = std::max(0.f,n.avoidT-dt);
       // reeling or falling: carried back along the blow as far as the motion says, evenly over it (walls stop it)
-      if((n.fight==4 || n.fight==5) && !(n.fight==4 && n.thrown) && c.cur>=0 && size_t(c.cur)<motions.size() &&
-         (n.hitDirX!=0 || n.hitDirZ!=0)) {
+      if((n.fight==4 || n.fight==5) && c.cur>=0 && size_t(c.cur)<motions.size() && (n.hitDirX!=0 || n.hitDirZ!=0)) {
         const auto& mo = *motions[size_t(c.cur)];
         if(mo.move>0 && mo.duration>0.05f && c.t<mo.duration) {
           const float carry = n.fight==4 ? npcReelCarry(mo.move) : fallCarry(mo.move);
