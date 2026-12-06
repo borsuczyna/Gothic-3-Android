@@ -252,10 +252,11 @@ struct Demangle {
 
 }
 
-int Machine::argBytesOf(const std::string& name, bool& calleeCleans, bool& isData, bool* classRet) {
+int Machine::argBytesOf(const std::string& name, bool& calleeCleans, bool& isData, bool* classRet, int* classRetSize, bool* refRet) {
   calleeCleans = false;
   isData       = false;
   if(classRet) *classRet = false;
+  if(refRet) *refRet = false;
   if(name.empty() || name[0]!='?') {
     // C names: _name@N is stdcall with N bytes; GE_MESSAGE* (printf-like) is cdecl; the other names without
     // decoration that the scripts import (None, world, music, gui2, g_fPosInfinity ...) are variables. The names of
@@ -301,8 +302,9 @@ int Machine::argBytesOf(const std::string& name, bool& calleeCleans, bool& isDat
     size_t at = d.i;
     if(d.peek()=='?') { d.i++; d.cv(); }
     char k = d.peek();
+    if(refRet && (k=='A' || k=='B')) *refRet = true;
     int rs = d.type();
-    if(k=='V' || k=='U' || k=='T') hiddenRet = true;       // the engine's classes all have constructors
+    if(k=='V' || k=='U' || k=='T') { hiddenRet = true; if(classRetSize) *classRetSize = rs; }   // the engine's classes all have constructors
     (void)at; (void)rs;
     }
   if(classRet) *classRet = hiddenRet;
@@ -340,6 +342,25 @@ uint32_t Machine::alloc(uint32_t size, uint32_t align) {
     heapEnd = (heapTop+Memory::kPageSize-1) & ~(Memory::kPageSize-1);
     }
   return a;
+  }
+
+uint32_t Machine::heapAlloc(uint32_t size) {
+  uint32_t cls = 4;                                          // 16 bytes and up (with its header of 8)
+  while((1u<<cls) < size+8 && cls<23) ++cls;
+  uint32_t a;
+  if(!freeLists[cls].empty()) { a = freeLists[cls].back(); freeLists[cls].pop_back(); }
+  else a = alloc(1u<<cls,8);
+  mem.w32(a,0x48454150u);                                    // "HEAP": a block of ours
+  mem.w32(a+4,cls);
+  return a+8;
+  }
+
+void Machine::heapFree(uint32_t addr) {
+  if(addr<8 || !mem.mapped(addr-8) || mem.r32(addr-8)!=0x48454150u) return;
+  uint32_t cls = mem.r32(addr-4);
+  if(cls>=24) return;
+  mem.w32(addr-8,0);
+  freeLists[cls].push_back(addr-8);
   }
 
 bool Machine::load(const std::vector<uint8_t>& f, std::string& err) {
@@ -389,7 +410,7 @@ bool Machine::load(const std::vector<uint8_t>& f, std::string& err) {
       Import im;
       im.dll  = dll;
       im.name = (e&0x80000000u) ? ("#"+std::to_string(e&0xffff)) : mem.cstr(imageBase+(e&0x7fffffff)+2);
-      im.argBytes = argBytesOf(im.name,im.calleeCleans,im.data,&im.classRet);
+      im.argBytes = argBytesOf(im.name,im.calleeCleans,im.data,&im.classRet,&im.classRetSize,&im.refRet);
       if(!im.name.empty() && im.name[0]!='?' && im.name[0]!='#' && im.name.find('@')==std::string::npos &&
          im.name.rfind("GE_",0)!=0 && dll!="KERNEL32.dll") {
         im.data = true;                                      // None, world, music, gui2, g_fPosInfinity ...
@@ -492,7 +513,17 @@ void Machine::callImport(size_t idx) {
     if(missing[im.name]++==0 && log)
       log("x86: import without a host function: "+im.dll+"!"+im.name);
     // a class returned by value: the caller's storage (first argument) comes back, left as the caller made it
+    // (zeroed: an empty string, Entity::None, a zero vector; 4 bytes when its size is not known)
+    if(im.classRet) {
+      const uint32_t n = im.classRetSize>0 ? uint32_t(im.classRetSize) : 4u;
+      for(uint32_t k=0; k<n; k+=4) mem.w32(arg(0)+k,0);
+      }
     r[EAX] = im.classRet ? arg(0) : 0;
+    if(im.refRet) {
+      if(zeroBlock==0) zeroBlock = alloc(0x10000,16);
+      else for(uint32_t k=0; k<0x1000; k+=4) mem.w32(zeroBlock+k,0);
+      r[EAX] = zeroBlock;
+      }
     }
   int bytes = argBytesNow>=0 ? argBytesNow : im.argBytes;
   r[ESP] += 4;
@@ -686,6 +717,7 @@ bool Machine::cond(int cc) const {
 
 void Machine::step() {
   uint32_t start = eip;
+  insnAt = eip;
   bool opsize = false, fs = false;
   int rep = 0;                                               // 1: rep/repe (F3), 2: repne (F2)
   uint8_t op;

@@ -3481,6 +3481,7 @@ void World::armNpc(Npc& n) {
   if(n.levelMax<0) n.levelMax = g3::templateLong(tdata,"LevelMax");
   n.voice = g3::templateText(tdata,"Voice");
   n.alignment = g3::npcTemplateEnum(tdata,"PoliticalAlignment");
+  n.species   = g3::npcTemplateEnum(tdata,"Species");
   // the revolution of a town (gEAttackReason_Revolution of the game): its slaves and rebels rise against the orcs;
   // the others of the town (orc friends, merchants, nomads...) stay out of it
   if(n.militia && !n.defender && n.alignment>=0 && n.alignment!=3 && n.alignment!=8) { n.militia = false; n.ally = false; }

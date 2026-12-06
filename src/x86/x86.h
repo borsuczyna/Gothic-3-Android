@@ -62,6 +62,8 @@ struct Import {
   bool        data  = false;  // a variable (Entity::None ...): storage of our own, zeroed
   bool        calleeCleans = false;
   bool        classRet = false;   // returns a class by value: the caller's storage is the first argument
+  int         classRetSize = 0;
+  bool        refRet = false;     // returns a reference (never null: a missing function gives zeroed storage)   // its size, when known (a missing function gives it back zeroed)
   int         argBytes = -1;  // bytes of arguments on the stack (from the decorated name; -1: not known)
   HostFn      fn;
   uint64_t    calls = 0;
@@ -97,16 +99,20 @@ class Machine {
 
     // guest memory for the host: a heap that only grows (strings, objects the engine would make)
     uint32_t alloc(uint32_t size, uint32_t align = 8);
+    // a heap with freeing (strings and the like the scripts make and destroy all the time): size classes of 2^n
+    uint32_t heapAlloc(uint32_t size);
+    void     heapFree(uint32_t addr);
 
     Memory   mem;
     uint32_t r[8] = {};
     uint32_t eip = 0;
     bool     cf = false, zf = false, sf = false, of = false, pf = false, df = false;
     uint64_t steps = 0;
+    uint32_t insnAt = 0;                                // the instruction running (where a fault happened)
     std::function<void(const std::string&)> log;
     std::unordered_map<std::string,uint64_t> missing;   // imports called without a host function: how often
 
-    static int argBytesOf(const std::string& decorated, bool& calleeCleans, bool& isData, bool* classRet = nullptr);
+    static int argBytesOf(const std::string& decorated, bool& calleeCleans, bool& isData, bool* classRet = nullptr, int* classRetSize = nullptr, bool* refRet = nullptr);
 
   private:
     struct ModRM { bool isReg = false; int reg = 0; uint32_t addr = 0; int field = 0; };
@@ -148,6 +154,8 @@ class Machine {
     std::vector<Section> sections;
     uint32_t imageBase = 0, imageEnd = 0;
     uint32_t heapTop = 0, heapEnd = 0;
+    uint32_t zeroBlock = 0;
+    std::vector<uint32_t> freeLists[24];
     static constexpr uint32_t kThunks = 0xFFE00000, kStop = 0xFFDFFFF0;
   };
 

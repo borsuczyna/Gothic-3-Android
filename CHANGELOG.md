@@ -18,6 +18,25 @@
 - Fix 176: Pasek życia wroga u góry ekranu jak paski bohatera: najpierw ramka gry, potem czerwone życie w jej środku (12..188 × 4..16 z 201 × 19) – ramka rysowana na wierzchu zasłaniała życie i pasek wyglądał na pusty.
 - Fix 275: przezroczyste i świecące części świata według trybu mieszania materiału. Raport `skan.py` pokazał wartości `BlendMode`: 0 zwykły (562), 1 wycinany (71), 2 przezroczysty (15: pajęczyny, flagi, gradienty), 7 dodający światło (3: wodospady, kryształ, bariera magiczna). Dotąd tryb 2 był wycinany jak liście, więc pajęczyny wychodziły jako białe pasy, a tryb 7 był rysowany jak zwykła ściana. Teraz takie części rysują się po całym świecie: tryb 2 z przezroczystością obrazka, tryb 7 jako dodane światło. Nie zapisują głębi, nie rzucają cienia i nie są kolizją. Tryb mieszania jest czytany także z 499 materiałów zapisanych bez tablicy napisów, które wcześniej nie miały go wcale. Zastępuje zgadywanie pajęczyn po nazwie z Fix 273. Log: `parts of the world by the BlendMode of their material: …`.
 - Fix 277: efekty i obiekty nie stają się mumiami. Log pokazał 42 encje efektów (`VFX_Env_Fire_Vangard_01`, `VFX_Env_Smoke_Torch_01`, `VFX_Env_Water_Splash…`) i obiekt `G3_Object_Interact_Animated_BBQ_01` wczytane jako postacie. Ciało mumii i głowę człowieka brały z napisów sąsiednich encji. Po Fix 272 stały jako wrogie mumie w ogniskach Vengardu. Encje o nazwach `VFX_…`, `SFX_…` i `G3_…` (jak wcześniej `It_…`) są teraz pomijane przy wczytywaniu postaci. Log: `entities with the strings of a person left out …` z liczbą według przedrostka.
+- Fix 368: raport pokrycia skryptów. Po wczytaniu DLL wszystkie 874 funkcje skryptów są raz uruchamiane na sucho (nic w świecie się nie zmienia) na 8 postaciach najbliżej bohatera, każda z argumentami swojego rodzaju (Function, State, AiCommand, Callback, Routine – rozpoznane po rejestratorze). Log `scriptdll: coverage: …`:
+  - ile skryptów doszło do końca, a ile się zatrzymało i gdzie;
+  - których funkcji silnika brakuje, uszeregowanych według liczby skryptów, które ich potrzebują.
+
+  Brakująca funkcja zwracająca obiekt albo referencję oddaje teraz wyzerowaną pamięć zamiast zera, więc skrypty nie zatrzymują się już na pustym wskaźniku. Na komputerze: 864 z 874 do końca, brakuje 327 funkcji silnika.
+- Fix 367: kolejne funkcje silnika dla skryptów:
+  - `bCString` (napisy), `bCVector`, `bCMatrix`;
+  - `Entity` (`GetEntity` po nazwie, `GetPlayer`, `GetWorldEntity`, `GetDistanceTo`, `GetPosition`, `GetPose`, `MoveTo`, `GetName`, `GetRandomNumber`, konstruktor z `eCEntity*`);
+  - `PSEnclave` (miasta: `Status`, `PoliticalAlignment`, `Switched`), `PSNavigation` (`SetRoutine`, `GetWorkingPoint`), `PSParty`, `PSQuestManager` (`IsRunning`, `IsSucceeded`, `CloseQuest`), `World::SetSectorStatus`;
+  - zdarzenia gry (`IsSetGameEvent`, `SetGameEvent`, `ClearGameEvent`), `PSNpc` (`Type`, `PoliticalAlignment`, `Species` – gatunek czytany teraz z szablonu postaci);
+  - pamięć silnika (`_new@8`, `bCMemoryAdmin`, `HeapAlloc`/`HeapFree`).
+
+  Interpreter ma stertę ze zwalnianiem (klasy rozmiarów 2^n). Razem 102 z 938 importów podpięte do świata.
+- Fix 366: przyjaciele rozchodzą się po Ardei tak jak w oryginale: robi to skrypt gry `OnEnclaveSectorRefresh` wykonywany z `Script_Game.dll` co 5 sekund. Gdy Ardea jest wolna, a bohater jest dalej niż 420 m od niej:
+  - Diego dostaje plan dnia Braga, Milten Monastery (z kielichem maga ognia), Lester AlShedim;
+  - Gorn dostaje GothaPrison: niewola w Gocie, a trwające jeszcze `Gorn_ShowReddock` jest zamykane;
+  - każdy jest przenoszony na swoje miejsce, ale tylko poza wzrokiem bohatera.
+
+  Dla innych uwolnionych miast ten sam skrypt podmienia mieszkańców (sektory `_NPC_01` / `_NPC_02`), gdy bohater jest dalej niż 200 m. Log: `scriptdll: OnEnclaveSectorRefresh (Script_Game.dll): [SetRoutine Diego Braga] [MoveTo …] …`. Opis skryptu w `docs/formats.md`.
 - Fix 365: kwestie z folderu `Test_Quests/Storyhelper` są pomijane. To skróty twórców do testów, nie część historii. Log z Fix 363 pokazał, że SKALVERAM3914–3917 (odsyłanie Gorna, Diego, Miltena i Lestera) czekają na SKALVERAM3912, a ta na BPANKRATZ31641 – wszystkie w tym folderze, otwarte od startu. Gdyby je wykonać, przyjaciele odeszliby od razu.
 - Fix 364: ognisko przyjaciół po bitwie o Ardeę liczone od miejsca Hamlara w pliku świata, a nie od miejsca, w którym akurat stoi. W nowej grze Hamlar walczył przy bramie, więc wybrane zostało inne ognisko (93198,-10619), 50 m od tego po wczytaniu (88129,-11174). Przyjaciele szli raz do jednego, raz do drugiego.
 - Fix 363: log przy infos „sh” idzie teraz całym łańcuchem kwestii poprzedzających, niezależnie od tego, czyje są: postać, warunek, zadanie, potrzebne zdarzenia, folder i powód, dla którego kwestia jest zamknięta. Do sześciu poziomów, aż do pierwszej opowiedzianej. Ostatni log pokazał, że SKALVERAM3912 czeka na BPANKRATZ31641, która nie należy do „sh”, więc dotąd nie było widać, czego ta kwestia potrzebuje.

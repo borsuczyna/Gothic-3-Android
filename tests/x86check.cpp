@@ -1,6 +1,7 @@
 // x86check <Script_Game.dll>: loads the scripts of the game in the x86 interpreter (src/x86, src/gamedll.cpp), lists
 // how many script functions it finds and runs IsGateGuard / GetPlayerCrime for made-up guards (every guard status,
-// with and without a guard point). Nothing of the DLL is written anywhere.
+// with and without a guard point), then all script functions dry (the report of what they need). Nothing of the DLL
+// is written anywhere.
 #include "gamedll.h"
 
 #include <cstdio>
@@ -30,5 +31,7 @@ int main(int argc, char** argv) {
                 gate,crime,ok ? "" : "  (expected otherwise)");
     }
   std::printf("%llu x86 instructions, %d unexpected\n",(unsigned long long)d.m.steps,bad);
+  // all the script functions once, dry: what of the engine they still need
+  d.coverageReport({0,1,2,3});
   return bad ? 2 : 0;
   }

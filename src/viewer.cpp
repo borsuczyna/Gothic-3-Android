@@ -712,7 +712,7 @@ void Viewer::render() {
       if(screen!=Screen::Dialog && screen!=Screen::Trade)
         world->endHeroKneel(3);     // the talk with the statue over: he gets up     // the window of a body gone some other way (a loaded game): he gets up
       if(walk) storyUpdate();
-      if(walk) { crimesUpdate(); guardsUpdate(); scriptSelfTest(); }
+      if(walk) { crimesUpdate(); guardsUpdate(); scriptSelfTest(); scriptTick(); }
       if(float hurt = world->takeHeroDamage(); hurt>0.f && downMode==0 && !conGod) {
         // his armour (GetProtection, AssessHit); the blows of the enemies are blade blows
         hurt = float(g3::rules::afterProtection(int(hurt+0.5f),heroProtection(g3::rules::Blade),settings.altBalance!=0));
@@ -3444,6 +3444,24 @@ void Viewer::crimesUpdate() {
 // (the parent of Data) once the world runs, then a test: IsGateGuard and GetPlayerCrime of the guards (and a few
 // others) run in the interpreter next to what our own code says of them. The log shows both, the instructions run
 // and the engine functions they called that we do not have yet
+// OnEnclaveSectorRefresh of the game (called by its OnTick of the hero): the towns after their liberation. Ardea:
+// with the hero 420 m away the friends go to their places (Diego Braga, Gorn GothaPrison - Gorn_ShowReddock closed
+// if still running -, Milten Monastery with his cup, Lester AlShedim), out of sight; the other towns freed: their
+// alignment and people (sectors _NPC_01 off, _NPC_02 on) with the hero 200 m away. Every 5 s; what it did: the log
+void Viewer::scriptTick() {
+  if(!scriptDll || world==nullptr || screen!=Screen::Game) return;
+  const uint64_t now = Application::tickCount();
+  if(now<scriptTickAt) return;
+  scriptTickAt = now+5000;
+  int r = 0;
+  if(!scriptDll->callFunction("OnEnclaveSectorRefresh",ScriptDll::kHero,ScriptDll::kNone,0,r)) return;
+  if(!scriptDll->did.empty() && world->onLog) {
+    std::string d;
+    for(auto& x:scriptDll->did) d += " [" + x + "]";
+    world->onLog("scriptdll: OnEnclaveSectorRefresh (Script_Game.dll):" + d);
+    }
+  }
+
 void Viewer::scriptSelfTest() {
   if(scriptTested || world==nullptr || screen!=Screen::Game || world->npcCount()==0)
     return;
@@ -3461,6 +3479,54 @@ void Viewer::scriptSelfTest() {
     return it==talkState.nums.end() ? 0 : it->second;
     };
   host.name          = [this](size_t n) { return world->npcEntity(n); };
+  auto v3 = [](const Float3& p) { return ScriptDll::V3{p.x,p.y,p.z}; };
+  host.heroPos       = [this,v3]() { return v3(heroPos); };
+  host.npcByName     = [this](const std::string& n) -> long { return world->npcByEntity(n); };
+  host.npcPos        = [this,v3](size_t n) { return v3(world->npcPos(n)); };
+  host.npcYaw        = [this](size_t n) { return world->npcYaw(n); };
+  host.npcHome       = [this,v3](size_t n) { return v3(world->npcHome(n)); };
+  host.followsHero   = [this](size_t n) { return world->followMode(n)!=0; };
+  host.npcType       = [this](size_t n) { return world->npcType(n); };
+  host.npcAlignment  = [this](size_t n) { return world->npcAlignment(n); };
+  host.npcSpecies    = [this](size_t n) { return world->npcSpecies(n); };
+  host.gameEvent     = [this](const std::string& e) { return talkState.known.count(e)>0; };
+  host.questState    = [this](const std::string& q) { return talkState.quest(q); };
+  host.playingTime   = [this]() { return float(gameDay-1)*24.f*60.f+hour*60.f; };   // (one hour of the game: a minute)
+  // the towns: where (the middle of their people), Flee (2) once freed by the revolution (our G3A_Freed_<town>);
+  // PoliticalAlignment Orc (1) until a script sets it; Switched: set by the script (not saved: after loading it
+  // runs again once the hero is far, as the people of a loaded game stand where the world file has them)
+  host.enclavePos    = [this](const std::string& e, ScriptDll::V3& p) { Float3 f; if(!world->townCentre(e,f)) return false; p = {f.x,f.y,f.z}; return true; };
+  host.enclaveStatus = [this](const std::string& e) {
+    Float3 f; std::string key;
+    return world->townCentre(e,f,&key) && talkState.known.count("G3A_Freed_"+key) ? 2 : 0;
+    };
+  host.enclaveAlignment = [this](const std::string& e) { auto it = enclaveAlign.find(e); return it==enclaveAlign.end() ? 1 : it->second; };
+  host.enclaveSwitched  = [this](const std::string& e) { return enclaveSwitched.count(e)>0; };
+  host.setEnclaveAlignment = [this](const std::string& e, int v) { enclaveAlign[e] = v; };
+  host.setEnclaveSwitched  = [this](const std::string& e, bool v) { if(v) enclaveSwitched.insert(e); else enclaveSwitched.erase(e); };
+  host.setRoutine    = [this,log](size_t n, const std::string& r) {
+    std::string why;
+    const bool okR = world->setRoutine(n,r,why);
+    if(!okR) log("scriptdll: SetRoutine " + world->npcEntity(n) + " " + r + ": " + why);
+    return okR;
+    };
+  // MoveTo: the script does it only with the hero far away (420 m from Ardea); here too only out of his sight
+  // (100 m from where it is and from where it goes), else it walks there by its routine
+  host.moveTo        = [this,log](size_t n, ScriptDll::V3 p, float yaw) {
+    auto far = [this](const Float3& a) { const float dx = a.x-heroPos.x, dz = a.z-heroPos.z; return dx*dx+dz*dz>1e8f; };
+    const Float3 to{p.x,p.y,p.z};
+    if(!far(to) || !far(world->npcPos(n))) { log("scriptdll: MoveTo " + world->npcEntity(n) + " left to its routine (the hero is near)"); return; }
+    world->setNpcBodyAt(n,to,yaw);
+    };
+  host.closeQuest    = [this](const std::string& q) {
+    if(talkState.quest(q)==Dialogs::Running) { talkState.quests[q] = Dialogs::Closed; questChanged(q,Dialogs::Closed); }
+    };
+  host.leaveParty    = [this](size_t n) { if(world->followMode(n)!=0) world->setFollow(n,0); };
+  host.setSector     = [this](const std::string& sct, bool on) { world->setSector(sct,on); };
+  host.giveItem      = [log](size_t, const std::string& item, int amount) {
+    log("scriptdll: AssureItems " + item + " x" + std::to_string(amount) + " (the inventories of people are not kept yet)");
+    };
+  host.setGameEvent  = [this](const std::string& e, bool on) { if(on) talkState.known.insert(e); else talkState.known.erase(e); };
   // Script_Game.dll: in the folder of the game (next to Gothic3.exe), its name in any case; else in a folder below
   // it (not Data); what .dll files were seen goes to the log when it is not found
   namespace fs = std::filesystem;
@@ -3514,6 +3580,22 @@ void Viewer::scriptSelfTest() {
     log("scriptdll: "+world->npcEntity(i)+": IsGateGuard "+std::to_string(gate)+" (ours "+std::to_string(oursGate)+
         "), GetPlayerCrime "+std::to_string(crime)+" (ours "+std::to_string(oursCrime)+")"+(eq ? "" : " DIFFERENT"));
     }
+  // all the script functions once, dry, on the people nearest to the hero: what they still need of the engine
+  {
+    std::vector<std::pair<float,size_t>> near;
+    for(size_t i=0; i<world->npcCount(); ++i) {
+      if(!world->npcAlive(i)) continue;
+      const Float3 p = world->npcPos(i);
+      const float dx = p.x-heroPos.x, dz = p.z-heroPos.z;
+      near.push_back({dx*dx+dz*dz,i});
+      }
+    std::sort(near.begin(),near.end());
+    std::vector<size_t> people;
+    for(size_t k=0; k<near.size() && k<8; ++k) people.push_back(near[k].second);
+    const uint64_t c0 = Application::tickCount();
+    scriptDll->coverageReport(people);
+    log("scriptdll: coverage took " + std::to_string(Application::tickCount()-c0) + " ms");
+  }
   std::string miss;
   for(auto& [name,count]:scriptDll->m.missing) miss += " "+name;
   log("scriptdll: test: "+std::to_string(same)+" same, "+std::to_string(diff)+" different, "+std::to_string(failed)+

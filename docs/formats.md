@@ -418,3 +418,38 @@ i nasze wersje funkcji silnika (`src/gamedll.cpp`).
   0xD0000000|(npc+1) = punkt straży postaci.
 - **Pamięć gościa**: strony po 64 KiB, stos 1 MiB pod 0x7F000000, TIB (`fs:`) pod 0x7F000000 (łańcuch SEH pusty),
   sterta od 0x20000000.
+
+### Rodzaje skryptów i ich wywołanie (Fix 366–368)
+
+Rodzaj skryptu wynika z rejestratora, z którym skrypt się zgłasza (wzorce: `IsGateGuard`, `ZS_Arena`, `_AI_Action`,
+`OnArena`, `Rtn_Dead`). W tej wersji: 387 Function, 384 State, 55 AiCommand, 45 Callback, 3 Routine.
+
+| rodzaj | argumenty (`__stdcall`) | `ret` |
+|---|---|---|
+| Function | `(gCScriptProcessingUnit*, Entity* self, Entity* other, int)` | 0x10 |
+| State (`ZS_*`, `BS_*`), AiCommand (`_AI_*`) | `(stos stanów*, gCScriptProcessingUnit*)`; stos = `{wpisy*, liczba}`, wpis 0x18 bajtów, ostatni to bieżący stan | 8 |
+| Callback (`On*`), Routine (`Rtn_*`) | `(gCScriptProcessingUnit*)` | 4 |
+
+### OnEnclaveSectorRefresh (`OnTick.cpp`, wołany z `OnTick` bohatera)
+
+Kolejno dla miast (`PSEnclave::GetEnclave(nazwa)`):
+- **Nrd_BigMine**: `Status == 2` (Flee), niezmienione (`Switched`), bohater dalej niż 200 m. Wtedy Jorn, Lisk, Mort,
+  Thorald, gdy ich przywódcą drużyny jest bohater: plan dnia `BigMine_Success`, przywódca None, `MobEnabled`.
+- **Ardea**: `PoliticalAlignment == 3` (Reb) albo (`== 1` Orc i `Status == 2`), niezmienione, bohater dalej niż
+  420 m (`0x101076c0` = 42000). Wtedy:
+  - Diego: plan dnia `Braga`;
+  - Gorn: `GothaPrison`; jeśli `Gorn_ShowReddock` trwa, zadanie jest zamykane (`CloseQuest`); Gorn opuszcza drużynę
+    (`SetPartyLeader(None)`, `FullStop`);
+  - Milten: `Monastery`, dostaje `It_FiremageCup`;
+  - Lester: `AlShedim`, a przy wykonanym `PC_Hero_AlShedim_TempleKey_02` dostaje `It_AlShedim_TempleKey_02`;
+  - każdy jest przenoszony (`Entity::MoveTo`) na swój punkt pracy, 15 cm do przodu i 15 cm w górę;
+  - na końcu `Switched = true`.
+- **Faring, Geldern, KapDun, Montera, Silden, Trelis, AlShedim** (i dalej Bakaresh …): `Status == 2`, bohater dalej
+  niż 200 m. Wtedy `PoliticalAlignment` zostaje zmienione, sektor `G3_…_<Miasto>_NPC_01` wyłączony, a `…_NPC_02`
+  włączony. W Monterze Otis, Mason i Daryl dostają plan dnia `Montera_Free`. Nemora, Okara, Reddock, Vangard: jeden
+  sektor `_NPC_01`.
+
+U nas: `Status` = 2, gdy miasto jest uwolnione (`G3A_Freed_<miasto>`); `PoliticalAlignment` = 1, dopóki skrypt go nie
+zmieni; `Switched` nie jest zapisywane, więc po wczytaniu skrypt działa ponownie, gdy bohater się oddali. `MoveTo`
+wykonujemy tylko poza wzrokiem bohatera (ponad 100 m od miejsca, z którego postać znika, i od tego, w którym się
+pojawia). Inaczej postać idzie tam swoim planem dnia.

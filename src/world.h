@@ -218,6 +218,8 @@ class World {
     bool           npcHostile(size_t i) const { return i<npcs.size() && npcs[i].hostile; }
     bool           npcProvoked(size_t i) const { return i<npcs.size() && npcs[i].provoked; }
     int            npcType(size_t i) const { return i<npcs.size() ? npcs[i].e.npcType : 0; }
+    int            npcAlignment(size_t i) const { return i<npcs.size() ? npcs[i].alignment : -1; }
+    int            npcSpecies(size_t i) const { return i<npcs.size() ? npcs[i].species : -1; }
     // the crimes of the hero (gEPlayerCrime: 1 Livestock, 2 Attack, 3 Theft, 4 Murder) on whom, since the last call
     struct Crime { size_t npc; int type; };
     std::vector<Crime> takeCrimes() { auto c = std::move(crimes); crimes.clear(); return c; }
@@ -254,6 +256,13 @@ class World {
     bool           npcAlive(size_t i) const { return i<npcs.size() && !npcs[i].off && !npcs[i].down(); }
     // beaten or killed (an enemy: dead; a friend: down for a while)
     bool           npcDefeated(size_t i) const { return i<npcs.size() && (npcs[i].down() || (npcs[i].hpMax>0 && npcs[i].hp<=0)); }
+    // the middle of a town by its name in any spelling (KapDun, Kap_Dun); key: how we name it (kap_dun)
+    bool           townCentre(const std::string& name, Float3& p, std::string* key = nullptr) const {
+      auto norm = [](const std::string& s) { std::string o; for(char c:s) if(c!='_') o += char(std::tolower(static_cast<unsigned char>(c))); return o; };
+      const std::string n = norm(name);
+      for(auto& [k,v]:cityCentres) if(norm(k)==n) { p = v.first; if(key) *key = k; return true; }
+      return false;
+      }
     bool           isTown(const std::string& c) const { return cityCentres.count(g3::lowerName(c))>0; }
     // fighting: the enemies run at the hero and strike; his blows hurt them (World::updateNpcs)
     bool           combatEnabled = false;
@@ -806,6 +815,7 @@ class World {
       std::string                           town;               // the town of a person (from its sector)
       int                                   alignment = -1;     // gEPoliticalAlignment of its template: 1 orc,
                                                                 // 3 rebel, 8 slave (see docs/formats.md)
+      int                                   species = -1;       // gESpecies of its template (0 human, 5 orc ...)
       Float3                                start;              // where it stood in the file
       };
     std::vector<Npc>                        npcs;

@@ -22,6 +22,8 @@
 #include "video.h"
 
 #include <array>
+#include <set>
+#include <map>
 #include <memory>
 #include <string>
 
@@ -217,6 +219,10 @@ class Viewer final : public Tempest::Window {
     // the scripts of the game (Script_Game.dll of the game folder) in the x86 interpreter: for now a test of a few
     // query scripts next to ours, once the world runs (the log: scriptdll)
     void                     scriptSelfTest();
+    void                     scriptTick();
+    std::map<std::string,int> enclaveAlign;      // PSEnclave PoliticalAlignment set by the scripts
+    std::set<std::string>    enclaveSwitched;    // PSEnclave Switched (the refresh of the town done)
+    uint64_t                 scriptTickAt = 0;
     std::unique_ptr<ScriptDll> scriptDll;
     bool                     scriptTested = false;
     uint64_t                 chestPending = 0;  // a chest opened: when (its window waits for the kneeling and the lid)
