@@ -900,18 +900,23 @@ Na nagraniu z PC zabity ork leci do tyłu wzdłuż ciosu i w ciągu około sekun
 - Inne gałęzie: gatunki 3 i 1 osobno; magia obszarowa: siła 80000 ze spadkiem 1 − d/500, co najmniej 0,2.
 - `SetTimeScale(0.35)`, gdy tryb ruchu to 7. Potem `ZS_RagDollDead_Loop`.
 
-W porcie (`World::ragdoll`, Fix 396) nie ma PhysX, więc ciało to cząstki w węzłach szkieletu, w przestrzeni modelu
-(model zostaje tam, gdzie postać padła):
+W porcie szmaciana lalka (Fix 396) została usunięta w Fix 397 na prośbę użytkownika. Śmierć to znów animacja
+upadku, a widoczną fizykę ciosu daje pchnięcie ostrzem (niżej).
 
-- kości trzymają długość (Verlet, 8 przebiegów więzów na krok ≤ 1/60 s);
-- węzły-bracia są połączone sztywno (barki, biodra); miękkie połączenie z dziadkiem (0,25) usztywnia stawy;
-- grawitacja, ziemia pod każdą cząstką (`groundHeight` co 0,1 s) z tarciem;
-- poza odbudowywana z cząstek: węzeł obrócony tak, żeby jego dzieci leżały przy swoich cząstkach (dwoje dzieci: cała
-  rama, jedno: najkrótszy obrót); liście i korzeń niesione przez rodzica lub dziecko;
-- spoczynek po 0,5 s ruchu poniżej 2 cm/s albo po 6 s; poza zostaje.
+### Pchnięcie ostrzem i obrót barku (Fix 397, nasze, zgadywane)
 
-Zgadywane (siły PhysX są w jego jednostkach masy, nie da się ich przeliczyć wprost): pchnięcie 160 cm/s całego ciała
-wzdłuż ciosu, do 380 cm/s więcej i 90 cm/s w górę tam, gdzie ostrze trafiło (spadek na 90 cm). Kierunek: połowa
-zamachu ostrza i kierunek od bohatera. Ogłuszeni (`IsDeadlyDamage` fałsz) nie stają się lalką: wstają po walce. Brak
-ograniczeń kątów w stawach (kolano może się zgiąć do tyłu). Log: `ragdoll: … pushed up to N cm/s …` i
-`ragdoll: … at rest after T s (moved up to D cm)`.
+Wzór od użytkownika z gry na PC: bohater uderzając mieczem przesuwa przeciwnika ostrzem, a trafiony obraca się w
+barkach o około 45°. Nie jest to odczytane z DLL (tam trafiony dostaje tylko ruch zachwiania z `_AI_Stumble`).
+
+- **Pchnięcie przy trafieniu:** w kierunku ruchu ostrza zmieszanym pół na pół z kierunkiem od bohatera, czyli od
+  miejsca trafienia. Prędkość to 25% prędkości ostrza, ograniczona do 180–380 cm/s. Wygasa ze stałą 0,1 s, co daje
+  18–38 cm (mechanizm `impX/impZ`, ściany zatrzymują).
+- **Ciągnięcie:** przez 0,25 s, dopóki ostrze jest w ciele (`bladeMeets`), ciało przesuwa się o 60% drogi ostrza w
+  tym kierunku.
+- **Obrót barku (`World::turnShoulders`):** węzły kręgosłupa (nazwy z `spine`) obracają się wokół osi pionowej,
+  razem 45°, podzielone między węzły od korzenia w górę. Każdy obraca wszystko, co pod nim wisi: tors, ręce, głowę,
+  broń. Obrót narasta przez 0,07 s, trzyma do 0,15 s i znika do 0,6 s. Kierunek wynika z tego, jak ostrze minęło
+  środek ciała (moment siły), a bez miejsca trafienia z końcówki animacji ciosu (`_L`).
+- **Ruch zachwiania** (`StumbleL/R`) gra dalej pod spodem.
+- **Log:** `blade pushes … N cm/s (blade M cm/s) …, shoulders turned 45 deg left/right` i raz na postać
+  `shoulders of …: K spine nodes`.
