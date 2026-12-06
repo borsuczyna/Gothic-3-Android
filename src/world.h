@@ -688,6 +688,14 @@ class World {
       // its state (ZS_*): SelectRoutineTask for the point of its routine, CurrentTask of the world file for those
       // that stay where they are, or set by a script; taskSub: the part of the state (Anvil, Bench, Bed ...)
       std::string                           task, taskSub;
+      // life of those standing about (ours, not of the scripts): a free seat near home for a while, a chat with
+      // another one standing near (ZS_Smalltalk); seat: index into seats, idleT: seconds to the next choice
+      int                                   seat = -1;
+      float                                 idleT = -1, seatT = 0;
+      Float3                                idleBack;
+      float                                 idleBackYaw = 0;
+      int                                   chatWith = -1;
+      float                                 chatT = 0, chatTurnT = 0;
       int                                   walk = 0;
       Float3                                target;
       float                                 targetYaw = 0;
@@ -862,6 +870,15 @@ class World {
     // the kind of the person (empty: human, "orc", else a creature); sub: its part, act: our motion there
     static std::string routineTask(const std::string& kind, int use, std::string& sub, const char*& act);
     std::unordered_map<std::string,bool> placesDone;      // cities whose places were looked up
+    // the places to sit of the towns (stools, benches, the ground by fires: gCInteraction_PS UseType 83, 84, 88-90)
+    struct Seat { Float3 pos; float yaw = 0; int use = -1; std::string name; int user = -1; };
+    std::vector<Seat>                 seats;
+    uint32_t                          lifeRng = 12345;
+    float                             lifeRnd() { lifeRng = lifeRng*1664525u+1013904223u; return float(lifeRng>>8)/float(1u<<24); }
+    bool                              idleOne(const Npc& n) const;
+    int                               freeSeat(const Npc& n, float maxDist) const;
+    void                              idleLife(Npc& n, float dt, bool near);
+    void                              leaveSeat(Npc& n);
     void                              resolvePlaces(const std::string& city);
     void                              planDay(Npc& n, float dt, bool near);
     // the navigation of the cities: rooms (zones: the inside of a house, a floor) and the paths between them

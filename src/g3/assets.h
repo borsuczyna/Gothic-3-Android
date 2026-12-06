@@ -98,6 +98,9 @@ std::vector<NavShape> loadNavigation(const std::vector<uint8_t>& data);
 struct GuidEntity { float m[16]; std::string name; int use = -1; };
 std::vector<std::pair<std::string,GuidEntity>> findEntities(const std::vector<uint8_t>& data,
                                                             const std::vector<std::string>& guids);
+// all entities of a file whose interaction (gCInteraction_PS UseType) is one of uses: benches, stools, places to
+// sit by a fire ... (where they stand, their name, the use)
+std::vector<GuidEntity> findUsables(const std::vector<uint8_t>& data, const std::vector<int>& uses);
 // parts: the range of a person reaches over the parts kept at 0,0,0 behind it (files of the locations, not sysdyn)
 std::vector<NpcEntry> loadNpcEntities(const std::vector<uint8_t>& data, bool parts = true);
 

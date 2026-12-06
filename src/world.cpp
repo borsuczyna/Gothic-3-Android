@@ -3402,11 +3402,33 @@ void World::resolvePlaces(const std::string& city) {
   std::sort(guids.begin(),guids.end());
   guids.erase(std::unique(guids.begin(),guids.end()),guids.end());
   std::unordered_map<std::string,g3::GuidEntity> found;
+  size_t seats0 = seats.size();
+  int seatKinds[3] = {};
   for(auto& f:vfs.find("_"+city+"_")) {
     if(!f.ends_with("_shyb.node") || f.find("navzone")!=std::string::npos) continue;
-    for(auto& [g,e]:g3::findEntities(vfs.read(f),guids))
+    const auto data = vfs.read(f);
+    for(auto& [g,e]:g3::findEntities(data,guids))
       found.emplace(g,e);
+    // the places to sit of the town (for those standing about: World::idleLife)
+    for(auto& e:g3::findUsables(data,{83,84,88,89,90})) {
+      Seat st;
+      st.pos  = Float3{e.m[12],e.m[13],e.m[14]};
+      st.yaw  = std::atan2(e.m[8],e.m[10]);
+      st.use  = e.use;
+      st.name = e.name;
+      bool twice = false;
+      for(size_t k=seats0; k<seats.size() && !twice; ++k) {
+        const float dx = seats[k].pos.x-st.pos.x, dz = seats[k].pos.z-st.pos.z;
+        twice = dx*dx+dz*dz<20.f*20.f && std::fabs(seats[k].pos.y-st.pos.y)<50.f;
+        }
+      if(twice) continue;
+      ++seatKinds[e.use==83 ? 0 : e.use==84 ? 1 : 2];
+      seats.push_back(std::move(st));
+      }
     }
+  if(onLog)
+    onLog("seats of " + city + ": " + std::to_string(seats.size()-seats0) + " (stool " + std::to_string(seatKinds[0]) +
+          ", bench " + std::to_string(seatKinds[1]) + ", ground by a fire " + std::to_string(seatKinds[2]) + ")");
   // the navigation of the city: rooms (small zones) and the paths between them
   {
     const size_t r0 = navRooms.size();
@@ -3581,6 +3603,8 @@ void World::planDay(Npc& n, float dt, bool near) {
   const bool settled = n.walk!=2 || n.arrivedHour<0.f || std::fmod(h-n.arrivedHour+48.f,24.f)>=0.6f;
   if(ph!=n.phase && (n.phase<0 || settled)) {
     n.phase = ph;
+    leaveSeat(n);
+    n.chatWith = -1;
     const Npc::Place* p = nullptr;
     if(points>=2) {
       if(n.place[ph].ok)      p = &n.place[ph];
@@ -3649,6 +3673,8 @@ void World::planDay(Npc& n, float dt, bool near) {
         // as good as there (or near it and stopped five times: a slave by the forge of Ardea, 4 m off for minutes) (a bench or a crate on its very place): it stays where it stands
         n.walk = 2; n.yawTarget = n.targetYaw; n.turning = true; n.dayStuckN = 0;
         n.arrivedHour = h;
+        // not on its seat or bed: standing (not sitting in the air beside it)
+        if(td>40.f) { n.action = 0; leaveSeat(n); }
         placeNpc(n);
         return;
         }
@@ -3662,6 +3688,146 @@ void World::planDay(Npc& n, float dt, bool near) {
     if(groundHeight(n.pos.x,n.pos.z,yMax,gy) && gy-n.pos.y<160.f && n.pos.y-gy<2000.f) n.pos.y = gy;
     n.turning   = true;      // to the way it goes (moveTo turned it)
     placeNpc(n);
+    return;
+    }
+  if(n.walk==2) idleLife(n,dt,near);
+  }
+
+// Those standing about with nothing to do (no task at a point, or ZS_HangAround standing): who may sit down or chat
+bool World::idleOne(const Npc& n) const {
+  if(!n.e.kind.empty() || n.follow!=0 || n.stayed || n.hostile || n.fight!=0 || n.sector.empty()) return false;
+  if(int(&n-npcs.data())==talkNpc) return false;
+  if(!n.task.empty() && n.task!="ZS_HangAround") return false;      // guards, traders, smiths ... at their work
+  if(n.seat<0 && n.action>0) return false;                            // sitting or lying at its own point
+  return n.taskSub.empty() || n.taskSub=="Stand" || n.seat>=0;
+  }
+
+int World::freeSeat(const Npc& n, float maxDist) const {
+  int best = -1;
+  float bd = maxDist*maxDist;
+  for(size_t k=0; k<seats.size(); ++k) {
+    const auto& st = seats[k];
+    if(st.user>=0 || std::fabs(st.pos.y-n.home.y)>300.f) continue;
+    const float dx = st.pos.x-n.home.x, dz = st.pos.z-n.home.z, d = dx*dx+dz*dz;
+    if(d>=bd) continue;
+    // taken by one of the routines (its own bench, stool, fire) or the hero beside it
+    bool taken = false;
+    for(auto& m:npcs) {
+      if(&m==&n || m.sector!=n.sector) continue;
+      const Float3& at = m.walk==1 ? m.target : m.pos;
+      const float ex = at.x-st.pos.x, ez = at.z-st.pos.z;
+      if(ex*ex+ez*ez<70.f*70.f && std::fabs(at.y-st.pos.y)<150.f) { taken = true; break; }
+      }
+    if(!taken && heroVisible) {
+      const float ex = heroAt.x-st.pos.x, ez = heroAt.z-st.pos.z;
+      taken = ex*ex+ez*ez<100.f*100.f;
+      }
+    if(taken) continue;
+    bd = d; best = int(k);
+    }
+  return best;
+  }
+
+void World::leaveSeat(Npc& n) {
+  if(n.seat>=0 && size_t(n.seat)<seats.size() && seats[size_t(n.seat)].user==int(&n-npcs.data()))
+    seats[size_t(n.seat)].user = -1;
+  n.seat = -1;
+  }
+
+// Ours (the scripts do not send anyone to a seat that is not its point: ZS_HangAround sits only on the point of its
+// routine, and at a point taken by another it goes into ZS_Smalltalk or ZS_HangAround_DoNothing): a person
+// standing about now and then sits down on a free stool, bench or by a fire within 20 m of its place for a minute
+// or three, then goes back; two standing within 3 m of each other chat (they face each other, the gestures of
+// talks in turn). Not at night (0-6: the hours of sleep) and never with the hero looking at a jump.
+void World::idleLife(Npc& n, float dt, bool near) {
+  const size_t self = size_t(&n-npcs.data());
+  if(!idleOne(n)) {
+    if(n.seat>=0 && n.follow!=0) leaveSeat(n);
+    n.chatWith = -1;
+    return;
+    }
+  // chatting: facing the other, now one now the other moves the hands
+  if(n.chatWith>=0) {
+    Npc* o = size_t(n.chatWith)<npcs.size() ? &npcs[size_t(n.chatWith)] : nullptr;
+    const float ox = o ? o->pos.x-n.pos.x : 0, oz = o ? o->pos.z-n.pos.z : 0;
+    n.chatT -= dt;
+    if(o==nullptr || n.chatT<=0 || o->chatWith!=int(self) || o->walk!=2 || !idleOne(*o) || ox*ox+oz*oz>400.f*400.f) {
+      if(o && o->chatWith==int(self)) { o->chatWith = -1; o->idleT = 10.f+lifeRnd()*20.f; }
+      n.chatWith = -1;
+      n.idleT = 10.f+lifeRnd()*20.f;
+      return;
+      }
+    const float y = std::atan2(ox,oz);
+    if(std::fabs(std::remainder(y-n.yaw,6.2831853f))>0.2f && !n.turning) { n.yawTarget = y; n.turning = true; }
+    n.chatTurnT -= dt;
+    if(n.chatTurnT<=0 && n.ch && (o->ch==nullptr || o->ch->talkLeft<=0.f)) {
+      n.ch->talkLeft = 2.f+lifeRnd()*2.5f;
+      n.chatTurnT = n.ch->talkLeft+2.f+lifeRnd()*3.f;
+      }
+    return;
+    }
+  if(n.idleT<0) n.idleT = 5.f+lifeRnd()*40.f;          // the first choice at different times for each
+  n.idleT -= dt;
+  if(n.idleT>0) return;
+  n.idleT = 20.f+lifeRnd()*40.f;
+  const float h = hourNow;
+  if(n.seat>=0) {
+    // sat long enough: back to where it stood
+    n.seatT -= 20.f;
+    if(n.seatT>0 && h>=6.f) return;
+    leaveSeat(n);
+    n.action = 0;
+    n.task = "ZS_HangAround"; n.taskSub = "Stand";
+    n.target = n.idleBack; n.targetYaw = n.idleBackYaw;
+    const float dx = n.target.x-n.pos.x, dz = n.target.z-n.pos.z;
+    if(!near || dx*dx+dz*dz<60.f*60.f) {
+      if(!near) { n.pos = n.target; n.yaw = n.yawTarget = n.targetYaw; }
+      n.arrivedHour = h;
+      placeNpc(n);
+      }
+    else { n.walk = 1; n.route = navRoute(n.pos,n.target); n.routeAt = 0; }
+    if(near && onLog) onLog("life: " + n.e.name + " gets up");
+    return;
+    }
+  if(h<6.f) return;
+  const float pick = lifeRnd();
+  if(pick<0.45f) {
+    const int k = freeSeat(n,2000.f);
+    if(k<0) return;                                   // none free: it stays standing
+    auto& st = seats[size_t(k)];
+    st.user = int(self);
+    n.seat = k;
+    n.seatT = 60.f+lifeRnd()*120.f;
+    n.idleBack = n.pos; n.idleBackYaw = n.yaw;
+    n.task = "ZS_HangAround";
+    n.taskSub = st.use==83 ? "Stool" : st.use==84 ? "Bench" : "SitGround";
+    n.action = taskMotion(st.use==83 ? "sitstool" : st.use==84 ? "sitbench" : "sitground");
+    if(n.action<=0) n.action = taskMotion("sitbench");
+    n.target = st.pos; n.targetYaw = st.yaw;
+    const float dx = n.target.x-n.pos.x, dz = n.target.z-n.pos.z;
+    if(!near || dx*dx+dz*dz<60.f*60.f) {
+      n.pos = n.target; n.yaw = n.yawTarget = n.targetYaw; n.turning = false;
+      n.arrivedHour = h;
+      placeNpc(n);
+      }
+    else { n.walk = 1; n.route = navRoute(n.pos,n.target); n.routeAt = 0; }
+    if(near && onLog)
+      onLog("life: " + n.e.name + " to the " + n.taskSub + " " + st.name + ", " + std::to_string(int(std::sqrt(dx*dx+dz*dz))) + " cm");
+    return;
+    }
+  if(pick<0.8f && near) {
+    // one standing about near it: a chat (ZS_Smalltalk)
+    for(size_t k=0; k<npcs.size(); ++k) {
+      auto& o = npcs[k];
+      if(k==self || o.chatWith>=0 || o.walk!=2 || o.seat>=0 || o.action>0 || !o.ch || !idleOne(o)) continue;
+      const float dx = o.pos.x-n.pos.x, dz = o.pos.z-n.pos.z;
+      if(dx*dx+dz*dz>300.f*300.f || std::fabs(o.pos.y-n.pos.y)>100.f) continue;
+      n.chatWith = int(k); o.chatWith = int(self);
+      n.chatT = o.chatT = 20.f+lifeRnd()*30.f;
+      n.chatTurnT = 0.5f; o.chatTurnT = 3.f;
+      if(onLog) onLog("life: " + n.e.name + " and " + o.e.name + " chat (ZS_Smalltalk)");
+      return;
+      }
     }
   }
 

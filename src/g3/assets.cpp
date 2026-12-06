@@ -893,6 +893,55 @@ std::vector<std::pair<std::string,g3::GuidEntity>> g3::findEntities(const std::v
   return out;
   }
 
+std::vector<g3::GuidEntity> g3::findUsables(const std::vector<uint8_t>& d, const std::vector<int>& uses) {
+  std::vector<GuidEntity> out;
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return out;
+  const auto ut = std::find(S.begin(),S.end(),std::string("UseType"));
+  if(ut==S.end())
+    return out;
+  std::vector<size_t> ents;
+  float a[16], b[16];
+  for(size_t p=14; p+128<=end; ) {
+    std::memcpy(a,d.data()+p,64);
+    if(isMatrix(a)) {
+      std::memcpy(b,d.data()+p+64,64);
+      if(isMatrix(b)) { ents.push_back(p); p += 128; continue; }
+      }
+    ++p;
+    }
+  // each UseType property (as findEntities reads it) belongs to the entity whose matrices come before it
+  const uint16_t id = uint16_t(ut-S.begin());
+  size_t lastAt = SIZE_MAX;
+  for(size_t q=0; q+16<=end; ++q) {
+    uint16_t n = 0, t = 0;
+    uint32_t sz = 0;
+    std::memcpy(&n,d.data()+q,2);
+    if(n!=id) continue;
+    std::memcpy(&t,d.data()+q+2,2);
+    std::memcpy(&sz,d.data()+q+6,4);
+    if(sz!=6 || t>=S.size() || S[t].find("gEUseType")==std::string::npos) continue;
+    uint32_t v = 0;
+    std::memcpy(&v,d.data()+q+12,4);
+    if(std::find(uses.begin(),uses.end(),int(v))==uses.end()) continue;
+    auto e = std::upper_bound(ents.begin(),ents.end(),q);
+    if(e==ents.begin()) continue;
+    const size_t at = *(e-1);
+    if(at==lastAt) continue;
+    lastAt = at;
+    GuidEntity ge;
+    std::memcpy(ge.m,d.data()+at+64,64);
+    uint16_t x = 0;
+    if(at>=2) std::memcpy(&x,d.data()+at-2,2);
+    if(x<S.size()) ge.name = S[x];
+    ge.use = int(v);
+    out.push_back(std::move(ge));
+    }
+  return out;
+  }
+
 std::vector<g3::NavShape> g3::loadNavigation(const std::vector<uint8_t>& d) {
   std::vector<NavShape> out;
   std::vector<std::string> S;

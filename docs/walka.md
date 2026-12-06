@@ -483,3 +483,29 @@ Skrypty i konsola (`src/gamescript.cpp`):
 Pozostałe stany (`ZS_Flee`, `ZS_GuidePlayer`, `ZS_HealSelf`, reakcje `ZS_ReactTo*`, magia) dalej trafiają do listy
 brakujących funkcji w logu.
 
+### `ZS_HangAround` i życie stojących (Fix 308–309)
+
+`ZS_HangAround` (Script_Game 0x10093de0) działa tylko na punkcie docelowym rutyny:
+- sprawdza użytkownika punktu (`PSInteraction::GetUser`);
+- gdy punkt zajmuje ktoś inny, przechodzi do `ZS_Smalltalk` albo `ZS_HangAround_DoNothing`;
+- gdy punkt jest wolny, idzie do niego (`_AI_Goto_Ext`, wywołanie zwrotne `OnGoto`), a potem według typu punktu
+  wchodzi w `ZS_HangAround_Stool`, `_Bench`, `_SitGround`, `_FryMeat` lub `_Waterpipe`, a dla pozostałych w `_Stand`
+  (z losowaniem `GetRandomNumber`).
+
+Skrypt nie szuka wolnych ławek w okolicy. To jest nasz dodatek (`World::idleLife`), bo bez niego ludzie bez rutyny
+tylko stali:
+- miejsca do siedzenia miasta (UseType 83 Stool, 84 Bench, 88–90 przy ognisku/na ziemi) są czytane z plików miasta
+  (`g3::findUsables`). W logu: `seats of X: N (stool, bench, ground by a fire)`;
+- kto stoi bez zadania (pusty stan albo `ZS_HangAround` na stojąco; nie strażnik, handlarz ani pracujący), co
+  20–60 s wybiera:
+  - 45 %: wolne miejsce do 20 m od swojego miejsca. Siedzi 1–3 min i wraca. Gdy wolnego miejsca nie ma, stoi dalej;
+  - 35 %: rozmowa z kimś stojącym do 3 m (`ZS_Smalltalk`). Obaj patrzą na siebie i na zmianę gestykulują 20–50 s;
+- miejsce jest zajęte, jeśli siedzi na nim lub idzie do niego ktoś z rutyną, ktoś z nas albo stoi przy nim bohater;
+- w nocy (0–6) nikt nie siada;
+- zmiana pory dnia zwalnia miejsce;
+- poza zasięgiem wzroku bohatera NPC przenosi się od razu, w zasięgu idzie normalnym krokiem;
+- kto utknie i nie dojdzie do miejsca, stoi zamiast siedzieć w powietrzu.
+
+Log: `life: X to the Bench …, N cm`, `life: X gets up`, `life: X and Y chat (ZS_Smalltalk)`. Czasy i proporcje są
+nasze, nie z gry.
+
