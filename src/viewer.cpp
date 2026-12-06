@@ -4533,8 +4533,9 @@ void Viewer::paintMenu(Painter& p) {
     p.drawText(int(W*0.5f-textW(f,s)*0.5f),int(y),s);
     };
   const Color gold(0.92f,0.80f,0.52f,1.f), light(0.95f,0.92f,0.85f,1.f), dim(0.6f,0.55f,0.5f,1.f);
+  float rowH = H*0.07f;   // the height of an item (to be touched): smaller when a page of options is long
   auto item = [&](const std::string& s, float y, int action, bool enabled=true) {
-    const float tw = textW(fontItem,s), th = H*0.07f;
+    const float tw = textW(fontItem,s), th = rowH;
     const bool  pressed = (menuPressed==action);
     centred(fontItem,s,y,enabled ? (pressed ? gold : light) : dim);
     if(enabled)
@@ -4578,6 +4579,16 @@ void Viewer::paintMenu(Painter& p) {
       dy = H*0.07f;
       y  = menuArt[0]!=nullptr ? H*0.48f : H*0.35f;
       static const char* groups[] = {"Grafika","Dźwięk","Wydajność","Sterowanie","Inne"};
+      {
+        // a long page (Grafika: 8 settings) went off the bottom of the screen: the rows get lower (and the letters
+        // smaller) until the page and "Wróć" fit above the lower edge
+        static const int rows[] = {5,8,2,1,4,4};
+        const int   n     = rows[std::clamp(optionsPage,0,5)];
+        const float avail = H*0.97f - y;
+        dy = std::min(H*0.07f, avail/(float(n)+1.3f));
+        rowH = dy;
+        fontItem.setPixelSize(std::min(H*0.062f, dy*0.88f));
+      }
       if(optionsPage==0) {
         for(int g=0; g<5; ++g) { item(groups[g],y,ActOptGroup+g); y += dy; }
         }
@@ -4656,6 +4667,23 @@ void Viewer::paintMenu(Painter& p) {
     case Screen::Dialog:
     case Screen::Loading:
       break;
+    }
+  if(screen==Screen::Options || screen==Screen::About || screen==Screen::Save || screen==Screen::Load) {
+    // a round "back" button in the lower right corner (as in OpenGothic's menu): the same as the back key / Wróć
+    const float r = H*0.075f, cx = W - r*1.35f, cy = H - r*1.35f;
+    const bool  pressed = (menuPressed==ActBack);
+    p.setBrush(Brush(Color(0.06f,0.06f,0.07f,0.82f)));
+    for(int k=0; k<24; ++k) {
+      const float a0 = float(k)*6.2831853f/24.f, a1 = float(k+1)*6.2831853f/24.f;
+      p.drawTriangle(cx,cy,0,0, cx+r*std::cos(a0),cy+r*std::sin(a0),0,0, cx+r*std::cos(a1),cy+r*std::sin(a1),0,0);
+      }
+    // the arrow: a head pointing left and a bent shaft (to the right, then down)
+    p.setBrush(Brush(pressed ? gold : light));
+    const float u = r*0.11f;
+    p.drawTriangle(cx-r*0.55f,cy-r*0.15f,0,0, cx-r*0.12f,cy-r*0.52f,0,0, cx-r*0.12f,cy+r*0.22f,0,0);
+    p.drawRect(int(cx-r*0.14f),int(cy-r*0.15f-u),int(r*0.52f),int(u*2.f));
+    p.drawRect(int(cx+r*0.38f-u),int(cy-r*0.15f-u),int(u*2.f),int(r*0.55f));
+    menuItems.push_back({cx-r,cy-r,r*2.f,r*2.f,ActBack});
     }
   }
 
