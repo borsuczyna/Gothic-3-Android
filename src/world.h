@@ -546,12 +546,11 @@ class World {
       int                                   chestBegin = -1, chestLoop = -1, chestEnd = -1;
       int                                   kneel = 0;       // 1 kneeling down, 2 at the open chest, 3 rising
       // the same three steps for the other uses (by the action in the name of the motion, gEUseType of Game.dll):
-      // searching a body (_Transfer_, else the kneeling at a chest), reading at a bookstand (_Bookstand_)
+      // searching a body (kneeling as at a chest), reading at a bookstand (_BookStand_), praying (_Kneel_Begin)
       int                                   kB = -1, kL = -1, kE = -1;   // the motions of the use going on
       int                                   kneelKind = 0;   // 0 chest, 1 body, 2 bookstand, 3 statue (praying)
-      int                                   prayBegin = -1, prayLoop = -1, prayEnd = -1;
+      int                                   prayBegin = -1;   // Hero_Stand_None_None_P0_Kneel_Begin
       float                                 kneelTime = 0;   // in the middle step (s)
-      int                                   lootBegin = -1, lootLoop = -1, lootEnd = -1;
       int                                   bookBegin = -1, bookLoop = -1, bookEnd = -1;
       int                                   pickBegin = -1, pickEnd = -1;   // a plant from the ground (_PickGround_)
       uint32_t                              grabs = 0;

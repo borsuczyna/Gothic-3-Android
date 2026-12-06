@@ -696,21 +696,17 @@ void World::loadHeroMotions() {
       names += " " + best;
       return motion(best.substr(0,best.find(key)+key.size()),once);
       };
-    a.pickBegin = useMotion("pickground","begin",true);
-    a.pickEnd   = useMotion("pickground","end",true);
+    // (PickGround of the hero is only Hero_Stand_2H_None_..._PickGround_Begin/Loop: digging with a tool held in both
+    // hands, ZS_Digger_PickGround - not for plants, which he takes bending down as any item)
     a.bookBegin = useMotion("bookstand","begin",true);
     a.bookLoop  = useMotion("bookstand","loop",false);
     a.bookEnd   = useMotion("bookstand","end",true);
-    a.lootBegin = useMotion("transfer","begin",true);
-    a.lootLoop  = useMotion("transfer","loop",false);
-    a.lootEnd   = useMotion("transfer","end",true);
-    // praying at a statue: kneeling down and up (_Kneel_Begin/End), kneeling still between (a guess: the action the
-    // statue gives _AI_AniStateAction is not read)
+    // (Transfer of the hero is only with a two-handed weapon or a staff, Begin/End: not the searching of a body,
+    // where he kneels as at a chest)
+    // praying at a statue: Hero_Stand_None_None_P0_Kneel_Begin (down on the knees; the game has no Kneel_End), then
+    // kneeling and getting up as at a chest (a guess: the action the statue gives _AI_AniStateAction is not read)
     a.prayBegin = useMotion("kneel","begin",true);
-    a.prayEnd   = useMotion("kneel","end",true);
-    a.prayLoop  = motion("hero_kneel_none_none_p0_ambient_loop_n_fwd_",false);
-    if(a.prayLoop>=0) names += " (kneeling still)";
-    heroLog += "hero use motions (plant, bookstand, searching a body, praying):" + (names.empty() ? std::string(" none") : names) + "\n";
+    heroLog += "hero use motions (bookstand, praying):" + (names.empty() ? std::string(" none") : names) + "\n";
   }
   // the moments a foot is set down in the gaits (for the steps): where a foot is lowest, once per foot and cycle
   {
@@ -862,11 +858,11 @@ bool World::startHeroKneel(int kind) {
     return false;
   auto& a = *heroAnim;
   int b = a.chestBegin, l = a.chestLoop, e = a.chestEnd;
-  if(kind==1 && a.lootBegin>=0 && a.lootLoop>=0 && a.lootEnd>=0) { b = a.lootBegin; l = a.lootLoop; e = a.lootEnd; }
+  // a bookstand: Begin and Loop only (no BookStand_End in the game: from the loop straight to standing)
   if(kind==2) { b = a.bookBegin; l = a.bookLoop; e = a.bookEnd; }
-  if(kind==3 && a.prayBegin>=0 && a.prayLoop>=0 && a.prayEnd>=0) { b = a.prayBegin; l = a.prayLoop; e = a.prayEnd; }
+  if(kind==3 && a.prayBegin>=0) b = a.prayBegin;
   // (not with the weapon in his hand: a guess, the game puts it away first)
-  if(b<0 || l<0 || e<0 || a.stance!=0 || a.inHand || a.react!=0 || a.taking!=0 || a.drawing!=0 || a.attack!=0 ||
+  if(b<0 || l<0 || (e<0 && kind!=2) || a.stance!=0 || a.inHand || a.react!=0 || a.taking!=0 || a.drawing!=0 || a.attack!=0 ||
      a.kneel!=0)
     return false;
   a.kB = b; a.kL = l; a.kE = e;
@@ -898,7 +894,7 @@ bool World::startHeroTake(float height, bool plant) {
   auto& a = *heroAnim;
   if(a.taking!=0 || a.kneel!=0)
     return true;
-  // a plant: picked from the ground (Hero_..._PickGround_Begin/End), whatever its height
+  // a plant: picked from the ground (no such motion of the hero for now: pickBegin stays -1, he bends down)
   if(plant && a.pickBegin>=0 && a.pickEnd>=0 && a.stance==0 && !a.inHand) {
     a.takeBegin  = a.pickBegin;
     a.takeEnd    = a.pickEnd;
@@ -1091,6 +1087,7 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     if(a.kneel==2 && a.kneelKind==2 && a.kneelTime>kBookstandRead) a.kneel = 3;
     if(a.kneel==1 && a.cur==a.kB && done())          { a.kneel = 2; a.kneelTime = 0; want = a.kL; restart = true; }
     else if(a.kneel==1 && a.cur!=a.kB)               { want = a.kB; restart = true; }
+    else if(a.kneel==3 && a.kE<0)                    { a.kneel = 0; want = a.stand; }
     else if(a.kneel==3 && a.cur!=a.kE)               { want = a.kE; restart = true; }
     else if(a.kneel==3 && done())                    { a.kneel = 0; want = a.stand; }
     else if(a.kneel==2 && a.cur!=a.kL)               { want = a.kL; restart = true; }
