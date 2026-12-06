@@ -728,6 +728,8 @@ class World {
       float                                 guideLogT = 0;      // the next line of the leading in the log (s)
       Float3                                via, stuckAt;       // a guide caught at one place: a point aside first
       float                                 viaT = 0;
+      std::vector<Float3>                   road;               // the points of the roads it goes along (a guide)
+      size_t                                roadAt = 0;
       bool                                  stayed = false;     // stays where it was left (SetRoutine)
       float                                 stuck = 0, lastTd = 0;   // running at the foe without getting nearer
       bool                                  goodsMade = false;
@@ -1002,6 +1004,16 @@ class World {
     // a way between two points over the ground around the hero (A* on a grid of 75 cm, walls from the collision,
     // steps up to 70 cm), straightened; empty: none found (or no collision there)
     std::vector<Float3>               findPath(const Float3& from, const Float3& to, int budget = 5000) const;
+    // the roads of the game: the navigation paths of the whole world (gCNavPath_PS of the navzone files), their
+    // points a graph (one path after the other, the ends that meet, the ends inside one zone); a way along them
+    struct Roads {
+      std::vector<Float3>              pts;
+      std::vector<std::vector<int>>    next;
+      bool                             loaded = false;
+      };
+    Roads                             roads;
+    void                              loadRoads();
+    std::vector<Float3>               roadRoute(const Float3& from, const Float3& to);
     bool                              clearLine(const Float3& a, const Float3& b) const;
     bool                              shove(Npc& n, float dx, float dz);
     void                              boneShapes(NpcChar& c);

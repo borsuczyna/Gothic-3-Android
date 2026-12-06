@@ -613,3 +613,19 @@ Port:
 - EnclaveFriend i PoliticalFriend: otwarte. To zgadywane, bo nie trzymamy jeszcze nastawienia grup;
 - Back: otwarte, gdy pod tą samą rozmową nadrzędną jest jeszcze inna otwarta;
 - zadania Arena i Sparring: cel jak przy Defeat, czyli przeciwnik pokonany. To zgadywane, walki areny nie odczytano.
+
+## Drogi i prowadzenie (Fix 322–324)
+
+- **Sieć dróg** (`World::loadRoads`, przy pierwszym prowadzeniu). Wczytywane są wszystkie pliki nawigacji świata
+  (`*navzone*`, `*navpath*`, `*_nav_*`, `_shyb.node`): ścieżki (`gCNavPath_PS`) dają punkty połączone po kolei.
+  - Końce ścieżek bliżej niż 8 m (i nie dalej niż 3 m w pionie) są łączone.
+  - Końce w jednej strefie (`gCNavZone_PS`, wielokąt; także na jej brzegu, do 3 m) są łączone ze sobą, bo strefę
+    przechodzi się na wprost.
+- **Trasa** (`roadRoute`): punkty najbliższe startu i celu (do 40 m), algorytm Dijkstry po odległości. Trasa ponad
+  2,5 raza dłuższa od prostej (+30 m) jest odrzucana.
+- **Przewodnik:**
+  - idzie kolejnymi punktami drogi (zalicza punkt w promieniu 3 m), ostatni odcinek prosto do celu;
+  - utknięty omija przeszkodę w stronę bieżącego punktu;
+  - czeka, gdy bohater jest dalej niż 10 m, i rusza, gdy podejdzie na 6 m.
+- **Doświadczenie za przeciwnika pokonanego przez towarzysza** (idzie z bohaterem, prowadzi go albo walczy po jego
+  stronie): wzór `killXp` jak za własne zabicie. To zgadywane.

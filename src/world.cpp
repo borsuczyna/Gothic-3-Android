@@ -4110,7 +4110,11 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
       n.arrived = true; stand(); return;
       }
     if(!near)           return;     // far from the hero: it waits for him
-    if(dh>1500.f)       { stand(); return; }
+    // the hero more than 10 m behind: it waits, facing him, and goes on when he is within 6 m again
+    if(dh>1000.f || (n.walk==2 && dh>600.f)) {
+      if(n.walk!=2 && onLog) onLog("guide: " + n.e.name + " waits for the hero (" + std::to_string(int(dh/100.f)) + " m)");
+      stand(); return;
+      }
     // not getting on (a rock, a fence, a tree): round it, as the friends to the fire (StartGuidePlayer walks the
     // navigation of the game; we have none outside the towns)
     if(n.moveSpd<20.f && n.detourT<=0) n.dayStuck += dt; else n.dayStuck = 0;
@@ -4137,7 +4141,7 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
           break;
           }
         }
-      startDetour(n,n.viaT>0 ? n.via : n.guideTo);
+      startDetour(n,n.viaT>0 ? n.via : n.roadAt<n.road.size() ? n.road[n.roadAt] : n.guideTo);
       if(onLog) onLog("guide: " + n.e.name + " stuck at " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.z)) +
                       ", " + std::to_string(int(dg/100.f)) + " m left, goes round (" + std::to_string(n.dayStuckN) + ")");
       }
@@ -4146,6 +4150,27 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
     if(n.guideLogT<=0) {
       n.guideLogT = 20.f;
       if(onLog) onLog("guide: " + n.e.name + " leads, " + std::to_string(int(dg/100.f)) + " m left");
+      }
+    // along the roads of the game (as StartGuidePlayer walks the navigation): their points one after another,
+    // the last stretch straight to the place
+    if(n.road.empty() && n.roadAt==0) {
+      n.road = roadRoute(n.pos,n.guideTo);
+      n.roadAt = n.road.empty() ? 1 : 0;      // (looked for: not again)
+      if(onLog) onLog("guide: " + n.e.name + (n.road.empty() ? std::string(" no road, straight") :
+                      " along the roads, " + std::to_string(n.road.size()) + " points"));
+      }
+    while(n.roadAt<n.road.size()) {
+      const Float3& r = n.road[n.roadAt];
+      const float rx = r.x-n.pos.x, rz = r.z-n.pos.z;
+      // passed it (near, or the next one nearer than it)
+      if(rx*rx+rz*rz<300.f*300.f) { ++n.roadAt; continue; }
+      break;
+      }
+    if(n.viaT<=0 && n.roadAt<n.road.size()) {
+      const Float3& r = n.road[n.roadAt];
+      const float rx = r.x-n.pos.x, rz = r.z-n.pos.z;
+      go(rx,rz,std::max(std::sqrt(rx*rx+rz*rz),700.f));
+      return;
       }
     if(n.viaT>0) {
       n.viaT -= dt;
@@ -4372,6 +4397,115 @@ std::vector<Float3> World::findPath(const Float3& from, const Float3& toFar, int
     at = pts[j];
     i = j+1;
     }
+  return out;
+  }
+
+void World::loadRoads() {
+  if(roads.loaded) return;
+  roads.loaded = true;
+  std::vector<std::vector<Float3>> zones;
+  struct End { int pt; };
+  std::vector<int> ends;
+  size_t files = 0, paths = 0;
+  std::set<std::string> navFiles;
+  for(const char* w:{"navzone","navpath","_nav_"})
+    for(auto& f:vfs.find(w)) if(f.ends_with("_shyb.node")) navFiles.insert(f);
+  for(auto& f:navFiles) {
+    ++files;
+    for(auto& sh:g3::loadNavigation(vfs.read(f))) {
+      if(sh.pts.size()<2 && sh.path) continue;
+      if(!sh.path) {
+        std::vector<Float3> z;
+        for(auto& p:sh.pts) z.push_back(Float3{p[0],p[1],p[2]});
+        if(z.size()>=3) zones.push_back(std::move(z));
+        continue;
+        }
+      ++paths;
+      int prev = -1;
+      for(size_t i=0; i<sh.pts.size(); ++i) {
+        const int k = int(roads.pts.size());
+        roads.pts.push_back(Float3{sh.pts[i][0],sh.pts[i][1],sh.pts[i][2]});
+        roads.next.emplace_back();
+        if(prev>=0) { roads.next[size_t(prev)].push_back(k); roads.next[size_t(k)].push_back(prev); }
+        prev = k;
+        if(i==0 || i+1==sh.pts.size()) ends.push_back(k);
+        }
+      }
+    }
+  auto link = [&](int a, int b) {
+    if(a==b) return;
+    for(int x:roads.next[size_t(a)]) if(x==b) return;
+    roads.next[size_t(a)].push_back(b); roads.next[size_t(b)].push_back(a);
+    };
+  // the ends that meet (within 8 m, not far up or down)
+  size_t links = 0;
+  for(size_t i=0; i<ends.size(); ++i)
+    for(size_t j=i+1; j<ends.size(); ++j) {
+      const Float3& a = roads.pts[size_t(ends[i])]; const Float3& b = roads.pts[size_t(ends[j])];
+      const float dx = a.x-b.x, dz = a.z-b.z;
+      if(dx*dx+dz*dz<800.f*800.f && std::fabs(a.y-b.y)<300.f) { link(ends[i],ends[j]); ++links; }
+      }
+  // the ends inside one zone: the zone is walked across
+  for(auto& z:zones) {
+    float minX = z[0].x, maxX = minX, minZ = z[0].z, maxZ = minZ, y = 0;
+    for(auto& p:z) { minX = std::min(minX,p.x); maxX = std::max(maxX,p.x); minZ = std::min(minZ,p.z); maxZ = std::max(maxZ,p.z); y += p.y; }
+    y /= float(z.size());
+    std::vector<int> in;
+    for(int e:ends) {
+      const Float3& p = roads.pts[size_t(e)];
+      if(p.x<minX-200 || p.x>maxX+200 || p.z<minZ-200 || p.z>maxZ+200 || std::fabs(p.y-y)>600.f) continue;
+      bool inside = false;
+      for(size_t a=0, b=z.size()-1; a<z.size(); b=a++)
+        if((z[a].z>p.z)!=(z[b].z>p.z) && p.x<(z[b].x-z[a].x)*(p.z-z[a].z)/(z[b].z-z[a].z)+z[a].x) inside = !inside;
+      if(!inside) {
+        // (an end on the border of its zone)
+        for(auto& q:z) { const float dx = q.x-p.x, dz = q.z-p.z; if(dx*dx+dz*dz<300.f*300.f) { inside = true; break; } }
+        }
+      if(inside) in.push_back(e);
+      }
+    for(size_t a=0; a<in.size(); ++a) for(size_t b=a+1; b<in.size(); ++b) { link(in[a],in[b]); ++links; }
+    }
+  if(onLog)
+    onLog("roads: " + std::to_string(files) + " navigation files, " + std::to_string(paths) + " paths, " +
+          std::to_string(roads.pts.size()) + " points, " + std::to_string(zones.size()) + " zones, " + std::to_string(links) + " links");
+  }
+
+std::vector<Float3> World::roadRoute(const Float3& from, const Float3& to) {
+  loadRoads();
+  std::vector<Float3> out;
+  if(roads.pts.empty()) return out;
+  auto nearest = [&](const Float3& p, float maxD) {
+    int best = -1; float bd = maxD*maxD;
+    for(size_t i=0; i<roads.pts.size(); ++i) {
+      const float dx = roads.pts[i].x-p.x, dz = roads.pts[i].z-p.z, d = dx*dx+dz*dz;
+      if(d<bd && std::fabs(roads.pts[i].y-p.y)<800.f) { bd = d; best = int(i); }
+      }
+    return best;
+    };
+  const int a = nearest(from,4000.f), b = nearest(to,4000.f);
+  if(a<0 || b<0 || a==b) return out;
+  // Dijkstra over the points (the roads are few thousand points)
+  std::vector<float> dist(roads.pts.size(),1e30f);
+  std::vector<int> prev(roads.pts.size(),-1);
+  using QN = std::pair<float,int>;
+  std::priority_queue<QN,std::vector<QN>,std::greater<QN>> q;
+  dist[size_t(a)] = 0; q.push({0,a});
+  while(!q.empty()) {
+    auto [d,k] = q.top(); q.pop();
+    if(d>dist[size_t(k)]) continue;
+    if(k==b) break;
+    for(int x:roads.next[size_t(k)]) {
+      const Float3 e = roads.pts[size_t(x)]-roads.pts[size_t(k)];
+      const float nd = d+std::sqrt(e.x*e.x+e.z*e.z);
+      if(nd<dist[size_t(x)]) { dist[size_t(x)] = nd; prev[size_t(x)] = k; q.push({nd,x}); }
+      }
+    }
+  if(prev[size_t(b)]<0) return out;
+  for(int k=b; k>=0; k=prev[size_t(k)]) out.push_back(roads.pts[size_t(k)]);
+  std::reverse(out.begin(),out.end());
+  // a road much longer than the straight way (a detour round half the land): not worth it
+  const float straight = std::sqrt((to.x-from.x)*(to.x-from.x)+(to.z-from.z)*(to.z-from.z));
+  if(dist[size_t(b)]>straight*2.5f+3000.f) { out.clear(); return out; }
   return out;
   }
 
@@ -4636,6 +4770,7 @@ void World::setFollow(size_t i, int mode, const Float3& to) {
   auto& n = npcs[i];
   n.follow  = mode;
   n.guideTo = to;
+  n.road.clear(); n.roadAt = 0; n.viaT = 0;      // a new way along the roads
   if(mode!=3) n.arrived = false;
   if(mode==1) n.ally = true;        // with the hero: fights at his side
   if(mode==0) { n.phase = -1; n.walk = 0; }
@@ -5666,6 +5801,13 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
                 // the one who beat it: a friend of the hero glad (Victory, FriendWon), an orc over a beaten man
                 if(!n.voice.empty() && rnd()<0.35f)
                   shouts.push_back({n.voice,n.hostile ? "victory" : (m.e.kind.empty() || m.e.kind=="orc" ? "victory" : "monsterkilled"),n.pos});
+                // beaten by a friend of the hero (with him, leading him, an ally of his fight): the hero gets the
+                // experience as for his own kill (the party shares it: a guess, the rule of the scripts not read)
+                if((n.follow!=0 || n.ally) && !n.hostile && (m.hostile || !m.e.kind.empty()) && !m.ally) {
+                  const int xp = g3::rules::killXp(m.level,!m.e.kind.empty() && m.e.kind!="orc" && m.e.kind!="goblin",altBalance);
+                  killXp += xp;
+                  if(onLog) onLog("experience for " + m.e.name + " beaten by " + n.e.name + ": " + std::to_string(xp));
+                  }
                 if(onLog) onLog(n.e.name + " beat " + m.e.name);
                 }
               else {
