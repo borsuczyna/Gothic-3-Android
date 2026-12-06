@@ -1,26 +1,45 @@
 # Gothic-3-Android
 
 Otwarta, pisana od zera reimplementacja silnika Genome pozwalająca uruchomić
-**Gothic 3** na Androidzie (Vulkan, sterowanie dotykowe). Projekt jest na wczesnym etapie:
-obecnie rozpracowywane są formaty plików gry.
+**Gothic 3** na Androidzie (Vulkan, sterowanie dotykowe). Gra jest już grywalna w dużej części: cały świat,
+postacie, rozmowy, zadania i walka mieczem; logika oryginału jest odtwarzana z odczytanych wzorów.
 
 > Wymagana własna kopia Gothic 3. Repozytorium nie zawiera żadnych danych gry – zobacz [NOTICE.md](NOTICE.md).
 
 ## Stan prac
 
+*Stan na 6 grudnia 2026, po Fix 293 (szczegóły w [CHANGELOG.md](CHANGELOG.md)).*
+
+### Formaty danych gry
+
 | Element | Format | Stan |
 |---|---|---|
 | Archiwa | `.pak` (G3V0) | ✅ odczyt i rozpakowywanie |
 | Teksty / dialogi | `stringtable.ini` (UTF-16) | ✅ |
-| Szablony obiektów | `.tple` (GENOMFLE) | ✅ większość, brak wariantu bez nagłówka GENOMFLE |
-| Siatki statyczne | `.xcmsh` | ✅ geometria, UV, normalne |
-| Materiały | `.xshmat` | ✅ właściwości, ⏳ połączenia węzłów |
+| Szablony obiektów | `.tple` (GENOMFLE) | ✅ większość; ⏳ wariant `GENOMETP` (115 plików) nieczytany |
+| Siatki statyczne | `.xcmsh` | ✅ geometria, UV, normalne; ⏳ kilka modeli z nietypowym nagłówkiem (szubienica, bariera magiczna, trybuna areny) |
+| Materiały | `.xshmat` | ✅ właściwości, tryb mieszania (`BlendMode`), próg wycinania (`MaskReference`); ⏳ połączenia węzłów |
 | Tekstury | `.ximg` (DXT1/DXT5) | ✅ |
-| Świat / sektory | `.node`, `.sec`, `.lrent` | ✅ pozycje obiektów, ⏳ NPC i podgląd |
-| Postacie, animacje | `.xact`, `.xmot` | ❌ |
-| Logika gry | (DLL oryginału) | ❌ do napisania od nowa |
+| Świat / sektory | `.node`, `.sec`, `.lrent` | ✅ obiekty, postacie, skrzynie, światła; ⏳ `.lrentdat` w wariancie `GENOMEDL` (9 plików) |
+| Postacie | `.xact` | ✅ szkielety, skórowanie, głowy, pancerze, sloty broni i tarczy |
+| Animacje | `.xmot` | ✅ ruchy postaci i przedmiotów (wieka skrzyń), ruch ust w rozmowach |
+| Logika gry | `Script_Game.dll` | ⏳ odtwarzana ze wzorów odczytanych z DLL ([docs/walka.md](docs/walka.md)) |
 
-Szczegóły formatów: [docs/formats.md](docs/formats.md).
+### Rozgrywka
+
+| System | Stan |
+|---|---|
+| Świat | ✅ cały świat z doczytywaniem komórek, pora dnia, niebo, woda, ogień i światła nocą, przezroczyste i świecące materiały (pajęczyny, wodospady) |
+| Bohater | ✅ chód, bieg, sprint, skok, upadek, podnoszenie przedmiotów, jedzenie i picie, klękanie przy skrzyni |
+| Walka wręcz | ✅ miecz jednoręczny: dobywanie i chowanie, kombinacja trzech ciosów, parada, trafienia tylko przy zetknięciu ostrza z ciałem; ⏳ odczucie trafienia stroimy z nagrań z PC (Fix 280–293); ❌ broń dwuręczna bohatera, łuk, kusza, magia |
+| Tarcza | ⏳ zakładanie, na plecach i na ręce, wspólne dobycie z mieczem (Fix 281, 283); brak ochrony przy bloku |
+| SI postaci | ✅ plan dnia, rozmowy, walka (wybór ruchu jak w `Script_Game.dll`), bitwy o miasta, nieumarli; ⏳ stany `ZS_*` poza walką |
+| Rozmowy i zadania | ✅ dialogi gry z dubbingiem, warunki, dziennik, nauczyciele, początek historii |
+| Ekwipunek i handel | ✅ ekwipunek jak w oryginale, pancerze, biżuteria, pasek szybkiego wyboru, handel |
+| Skrzynie i zamki | ✅ zawartość, klucze, animacja wieka; ❌ minigra wytrycha |
+| Rozwój postaci | ✅ doświadczenie, poziomy, atrybuty, perki z nauki; ⏳ działanie części perków |
+| Zapis gry | ✅ 5 miejsc z miniaturami |
+| Jeszcze nie ma | drzwi, książki i listy, rzemiosło (przepisy), stada zwierząt, cząsteczki (krew, smuga za mieczem) |
 
 ## Aplikacja na Androida (przeglądarka świata, wersja 0.2)
 
@@ -58,10 +77,11 @@ python tools/g3world.py --meshes meshout --materials mat --images img --out geld
 
 ## Plan
 
-1. Loader świata (sektory i obiekty) i podgląd mapy na PC.
-2. Aplikacja na Androida: renderer Vulkan, kamera swobodna, sterowanie dotykowe.
-3. Postacie i animacje.
-4. Rozgrywka: fizyka, AI, dialogi, questy.
+1. ✅ Loader świata i podgląd mapy.
+2. ✅ Aplikacja na Androida: renderer Vulkan, sterowanie dotykowe.
+3. ✅ Postacie i animacje.
+4. ⏳ Rozgrywka: walka (strojenie trafień, tarcza, inne bronie), SI, interakcje (drzwi, książki, rzemiosło, wytrych).
+5. Dekompilacja `Script_Game.dll` / `Game.dll` (angr) dla brakujących systemów.
 
 ## Licencja
 
