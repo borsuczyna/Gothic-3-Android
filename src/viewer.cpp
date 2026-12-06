@@ -3468,11 +3468,16 @@ void Viewer::storyUpdate() {
       const int i = world->npcByEntity(who);
       const Float3 np = i>=0 ? world->npcPos(size_t(i)) : Float3{};
       const float far = std::sqrt((np.x-gather.x)*(np.x-gather.x)+(np.z-gather.z)*(np.z-gather.z));
-      if(again && i>=0 && (far>6000.f || talkState.known.count("G3A_Party_"+g3::lowerName(who)))) {
+      // (sent on by an info: SetRoutine to its next place - the prison by Gotha, the monastery - after the report
+      // of Ardea to Javier: its routine is no longer the first)
+      const std::string rt = i>=0 ? world->npcRoutines(size_t(i)) : std::string();
+      const bool sentOn = rt.find('*')!=std::string::npos && rt[0]!='*';
+      if(again && i>=0 && (far>6000.f || sentOn || talkState.known.count("G3A_Party_"+g3::lowerName(who)))) {
         if(world->onLog) world->onLog(std::string("story: ") + who + " not to the fire (" +
-                                      (far>6000.f ? "away from Ardea" : "with the hero") + ")");
+                                      (sentOn ? "sent on: " + rt : far>6000.f ? "away from Ardea" : "with the hero") + ")");
         continue;
         }
+      if(i>=0 && world->onLog) world->onLog(std::string("story: routines of ") + who + ": " + world->npcRoutines(size_t(i)));
       if(i<0 || !world->npcAlive(size_t(i)) || world->followMode(size_t(i))!=0) {
         if(world->onLog) world->onLog(std::string("story: ") + who + " not to the fire (" +
                                       (i<0 ? "not in the world" : !world->npcAlive(size_t(i)) ? "dead" : "busy: follow " + std::to_string(world->followMode(size_t(i)))) + ")");

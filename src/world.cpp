@@ -1704,6 +1704,14 @@ std::string World::itemTitle(const g3::ItemTemplate& t) const {
   return s.empty() ? t.name : s;
   }
 
+std::string World::npcRoutines(size_t i) const {
+  if(i>=npcs.size()) return {};
+  std::string r;
+  for(size_t k=0; k<npcs[i].e.routines.size(); ++k)
+    r += (r.empty() ? "" : " ") + std::string(int(k)==npcs[i].routine ? "*" : "") + npcs[i].e.routines[k];
+  return r.empty() ? "none" : r;
+  }
+
 std::string World::npcEntity(size_t i) const {
   return i<npcs.size() ? npcs[i].e.name : std::string();
   }

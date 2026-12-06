@@ -157,6 +157,7 @@ class World {
     // the dialogues of the game (compiledinfos_g3_world_01.bin) and the entity name of a person (Hamlar)
     const Dialogs& dialogs() const { return talks; }
     std::string    npcEntity(size_t i) const;
+    std::string    npcRoutines(size_t i) const;      // its RoutineNames, the current one marked
     std::string    npcTitle(size_t i) const;
     Float3         npcPos(size_t i) const;
     void           npcFace(size_t i, const Float3& at);   // the person turns to it (smoothly)

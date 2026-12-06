@@ -412,6 +412,27 @@ std::vector<std::string> Dialogs::census(const std::function<bool(const std::str
     for(size_t i=0; i<v.size() && i<40; ++i) a += " [" + v[i].second + "] " + std::to_string(v[i].first);
     out.push_back(a);
   }
+  // who sends the friends away and who fills Ardea after its battle (after the report to Javier the friends are in
+  // the world: Milten in the monastery, Gorn in the prison by Gotha ...): every SetRoutine of a friend and every
+  // SetSectorStatus of Ardea, with the info, its owner, condition and quest
+  {
+    std::string a = "story: routines of the friends and sectors of Ardea:";
+    int k = 0;
+    for(auto& in:infos)
+      for(auto& l:in.lines) {
+        const std::string c = lower(l.command);
+        std::string who = (lower(l.entity1)=="npc" || l.entity1.empty()) ? in.owner : l.entity1;
+        const std::string lw = lower(who);
+        const bool friendRoutine = c=="setroutine" && (lw=="gorn" || lw=="diego" || lw=="milten" || lw=="lester");
+        const bool ardeaSector = c=="setsectorstatus" && lower(l.id1).find("ardea")!=std::string::npos;
+        if(!friendRoutine && !ardeaSector) continue;
+        if(++k>40) continue;
+        a += " [" + (friendRoutine ? who + "->" + l.id1 : "sector " + l.id1 + " " + l.id2) + " by " + in.owner + "/" + in.name +
+             " c" + std::to_string(in.cond) + (in.quest.empty() ? std::string() : " " + in.quest) + "]";
+        }
+    if(k>40) a += " ... " + std::to_string(k-40) + " more";
+    out.push_back(k==0 ? a + " none" : a);
+  }
   return out;
   }
 
