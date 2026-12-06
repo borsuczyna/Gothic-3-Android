@@ -1124,6 +1124,11 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     }
   // the blade met a body (or a weapon): the blow halts there a moment, it is felt (it passed through as if air)
   if(a.hitStop>0) { a.hitStop -= dt; if(combat(a.cur)) rate *= 0.08f; }
+  if(a.bagT>0) {
+    const float u = 1.f-a.bagT/0.2f;              // 0 at the meeting, 1 when through
+    if(combat(a.cur)) rate *= 0.3f+0.7f*u*u;
+    a.bagT -= dt;
+    }
   const float tOld = a.t;
   a.t += dt*rate;
   for(float c:a.contacts[size_t(a.cur)]) {
@@ -4268,6 +4273,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       // reeling from a blow (OnHit of the scripts): every blow not parried, whatever it did (FullStop) - a quick
       // stumble for a weak one, else a stumble to the left or right; with the two-handed weapon its own motions.
       // The body is carried back along the blow as far as the motion says (below, fight 4)
+      bool byHero = false;      // the blow is the hero's (it always cries out: the PC)
       auto stagger = [&]() {
         if(n.sitPhase!=0) return;      // knocked to sitting: it gets up first
         const bool wasFighting = n.fight!=0;     // its weapon drawn (combat mode of OnHit)
@@ -4277,7 +4283,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         // long again for an orc, 0.5 s for the others; else three friends of the hero beating one orc kept it
         // reeling the whole fight and it never struck once)
         n.staggerCool = n.e.kind=="orc" ? 1.6f : 0.9f;
-        if(!n.voice.empty() && rnd()<0.6f) shouts.push_back({n.voice,"aargh",n.pos});
+        if(!n.voice.empty() && (byHero || rnd()<0.6f)) shouts.push_back({n.voice,"aargh",n.pos});
         const bool two = n.weapon!=nullptr && fs->hit2>=0;
         const int side = rnd()<0.5f ? 0 : 1;
         // from behind: the blow goes the way it faces (it reels forward: _Hit_N_Back)
@@ -4454,7 +4460,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           n.parries = 0;
           // the blade bites: on the PC recording it stays at the body two frames running (~0.05 s) while the
           // swing otherwise goes a long way each frame - the barest halt (the 0.14 s of before looked stuck)
-          heroAnim->hitStop = 0.05f;
+          // The blade into the body as into a hanging training bag (the player on the PC: the hero feels the orc,
+          // but it is not strong enough to stop the swing): slowed to 30% where it meets the body, back to full
+          // speed over 0.2 s, and on through. (Before: a halt of 0.05 s.) Ours, from the description.
+          heroAnim->bagT = 0.2f;
           // The blade throws the body (the PC: the orc is knocked away by the swing, the physics of it shows):
           // the way the blade goes at the moment it meets the body (its tip from the frame before to this one),
           // half along the swing and half away from the hero - a blow from the right throws it to the left, not
@@ -4466,6 +4475,14 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             if(bladePrevOk && bladeOk) { sx = bladeB.x-bladePrevB.x; sz = bladeB.z-bladePrevB.z; }
             const float sl = std::hypot(sx,sz);
             if(sl>0.5f) { sx /= sl; sz /= sl; } else { sx = 0; sz = 0; }
+            // Turned by the blow (the player on the PC: strongly, 45..90 degrees, the way of the swing): the blade
+            // meets the front of the body (towards the hero) moving across - the turn of a push on its shoulder.
+            // 70 degrees for a swing straight across, at least half of it; the way back to its foe it turns itself.
+            {
+              const float across = fwdHero.x*sz-fwdHero.z*sx;     // + turns it with growing yaw
+              if(std::fabs(across)>0.05f)
+                n.twist = (across>0 ? 1.f : -1.f)*1.22f*std::clamp(std::fabs(across)*1.5f,0.5f,1.f);
+              }
             // (towards the hero it does not throw: only the part of the swing across him or away)
             const float back = sx*fwdHero.x+sz*fwdHero.z;
             if(back<0) { sx -= back*fwdHero.x; sz -= back*fwdHero.z; }
@@ -4508,6 +4525,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             if(onLog) onLog("killed " + n.e.name);
             }
           else {
+            byHero = true;
             stagger();
             // a person feels it (ThatHurt, Ooh) now and then besides the groan of reeling
             if(!n.voice.empty() && n.e.kind.empty() && rnd()<0.18f) shouts.push_back({n.voice,rnd()<0.5f ? "thathurt" : "ooh",n.pos});
@@ -4547,6 +4565,14 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           }
         }
       // pushed by a blow: along it while the push lasts, slowing; walls and steps stop it (shove)
+      // turned by a blow: most of it in the first 0.1 s
+      if(n.twist!=0) {
+        const float d = n.twist*(1.f-std::exp(-dt/0.05f));
+        n.yaw += d; n.twist -= d;
+        if(std::fabs(n.twist)<0.01f) n.twist = 0;
+        n.turning = false;
+        placeNpc(n);
+        }
       // thrown by a blow (impX/Z): carried on, the speed dying away (time constant 0.1 s); walls stop it
       if(n.impX!=0 || n.impZ!=0) {
         const float k = std::exp(-dt/0.1f);
