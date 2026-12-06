@@ -1,0 +1,3 @@
+LIBRARY Script_Game.dll
+EXPORTS
+  _ScriptInit@0 = ScriptInit@0
