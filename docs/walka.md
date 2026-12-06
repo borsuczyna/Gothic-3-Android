@@ -641,7 +641,10 @@ Fix 325–326 (nasze, zgadywane, nie z DLL):
 Fix 327: drogi gry nie łączą miast, więc przewodnik idzie trasą po terenie (`World::longPath`): siatka 3 m, A*,
 krok w górę/dół ≤ 160 cm, `clearLine` między środkami, koszt ×11 do 18 m od groźnego zwierzęcia i ×3 do 30 m,
 nieznana ziemia ×1,3; trasa liczona od nowa co 30 s i po ponownym utknięciu. Punkty co 15 m i na zakrętach
-(≥ 6 m). Fix 330: komórki na ścieżkach gry ×0,5, krok ≤ 120 cm. Fix 331: kwestie właściciela `sh` (brak takiej postaci;
+(≥ 6 m). Fix 332: `StartGuidePlayer` (Script_Game 0x100a9110) → 0x100a7ca0: `PSNavigation::SetCurrentDestinationPoint(cel)`,
+`PSParty::SetPartyLeader(gracz)`; `ZS_GuidePlayer_Loop` (0x10013e90): `_AI_Goto_Ext` do `GetCurrentDestinationPoint`,
+po `IsOnDestination` `SetAlignmentTarget(gracz)` i stan `ZS_GuidePlayer_Wait`. Cel = encja `FP_*` z plików świata.
+Fix 330: komórki na ścieżkach gry ×0,5, krok ≤ 120 cm. Fix 331: kwestie właściciela `sh` (brak takiej postaci;
 SetRoutine towarzyszy po raporcie Ardei, SetSectorStatus Ardei robi kwestia Javiera FILLER938) wykonywane bez
 rozmowy, gdy się otworzą (tylko te z warunkiem). Fix 328: zbiórka przy ognisku powtarzana po wczytaniu (bez towarzyszy w drużynie, prowadzących i dalszych
 niż 60 m).

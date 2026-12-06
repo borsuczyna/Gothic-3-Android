@@ -1704,6 +1704,44 @@ std::string World::itemTitle(const g3::ItemTemplate& t) const {
   return s.empty() ? t.name : s;
   }
 
+bool World::entityPos(const std::string& name, const std::string& town, Float3& out) const {
+  const std::string ck = g3::lowerName(name);
+  if(auto it = entityPosCache.find(ck); it!=entityPosCache.end()) { out = it->second.second; return it->second.first; }
+  const bool ok = entityPosFind(name,town,out);
+  entityPosCache[ck] = {ok,out};
+  return ok;
+  }
+
+bool World::entityPosFind(const std::string& name, const std::string& town, Float3& out) const {
+  std::vector<std::string> files;
+  for(auto& f:vfs.find(town)) if(f.ends_with(".node") && f.find("navzone")==std::string::npos) files.push_back(f);
+  for(auto& f:files) {
+    auto found = g3::findNamed(vfs.read(f),name);
+    if(found.empty()) continue;
+    out = Float3{found[0].m[12],found[0].m[13],found[0].m[14]};
+    if(onLog) onLog("entity " + name + " at " + std::to_string(int(out.x)) + "," + std::to_string(int(out.y)) + "," +
+                    std::to_string(int(out.z)) + " (" + f + (found.size()>1 ? ", " + std::to_string(found.size()) + " of that name" : "") + ")");
+    return true;
+    }
+  // (not in the files of the town: the other world files once - a freepoint of the story may lie in the land round)
+  const auto t0 = std::chrono::steady_clock::now();
+  size_t more = 0;
+  for(auto& f:vfs.find("_shyb.node")) {
+    if(f.find("navzone")!=std::string::npos || f.find("_nav")!=std::string::npos || std::find(files.begin(),files.end(),f)!=files.end()) continue;
+    ++more;
+    auto found = g3::findNamed(vfs.read(f),name);
+    if(found.empty()) continue;
+    out = Float3{found[0].m[12],found[0].m[13],found[0].m[14]};
+    if(onLog) onLog("entity " + name + " at " + std::to_string(int(out.x)) + "," + std::to_string(int(out.y)) + "," +
+                    std::to_string(int(out.z)) + " (" + f + ", looked through " + std::to_string(more) + " more files, " +
+                    std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-t0).count()) + " ms)");
+    return true;
+    }
+  if(onLog) onLog("entity " + name + ": not in the " + std::to_string(files.size()) + " files of " + town + " nor in " +
+                  std::to_string(more) + " others");
+  return false;
+  }
+
 std::string World::npcRoutines(size_t i) const {
   if(i>=npcs.size()) return {};
   std::string r;

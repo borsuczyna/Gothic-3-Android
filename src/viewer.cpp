@@ -3445,7 +3445,9 @@ void Viewer::storyUpdate() {
       std::string city = g3::lowerName(d->destination);
       if(city.rfind("fp_",0)==0) city = city.substr(3);
       Float3 to;
-      if(world->cityCentre(city,to)) {
+      // StartGuidePlayer (Script_Game 0x100a9110 -> 0x100a7ca0): PSNavigation::SetCurrentDestinationPoint(the
+      // destination entity): the guide goes to FP_Reddock itself (by the gate), not into the middle of the town
+      if(world->entityPos(d->destination,city,to) || world->cityCentre(city,to)) {
         world->setFollow(size_t(i),3,to);
         if(world->onLog) world->onLog("story: " + d->delivery[0] + " leads to " + d->destination + " (" + q + ") at " +
                                       std::to_string(int(to.x)) + "," + std::to_string(int(to.z)) + " (StartGuidePlayer)");

@@ -104,6 +104,8 @@ std::vector<std::pair<std::string,GuidEntity>> findEntities(const std::vector<ui
 // all entities of a file whose interaction (gCInteraction_PS UseType) is one of uses: benches, stools, places to
 // sit by a fire ... (where they stand, their name, the use)
 std::vector<GuidEntity> findUsables(const std::vector<uint8_t>& data, const std::vector<int>& uses);
+// all entities of a file with this name (case ignored): FP_Reddock, the destination of a guide
+std::vector<GuidEntity> findNamed(const std::vector<uint8_t>& data, const std::string& name);
 // parts: the range of a person reaches over the parts kept at 0,0,0 behind it (files of the locations, not sysdyn)
 std::vector<NpcEntry> loadNpcEntities(const std::vector<uint8_t>& data, bool parts = true);
 

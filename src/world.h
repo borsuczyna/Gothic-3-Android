@@ -157,7 +157,11 @@ class World {
     // the dialogues of the game (compiledinfos_g3_world_01.bin) and the entity name of a person (Hamlar)
     const Dialogs& dialogs() const { return talks; }
     std::string    npcEntity(size_t i) const;
-    std::string    npcRoutines(size_t i) const;      // its RoutineNames, the current one marked
+    std::string    npcRoutines(size_t i) const;
+    // where an entity of that name stands (FP_Reddock: the destination of a guide), looked for in the files of a town
+    bool           entityPos(const std::string& name, const std::string& town, Float3& out) const;
+    mutable std::unordered_map<std::string,std::pair<bool,Float3>> entityPosCache;
+    bool           entityPosFind(const std::string& name, const std::string& town, Float3& out) const;      // its RoutineNames, the current one marked
     std::string    npcTitle(size_t i) const;
     Float3         npcPos(size_t i) const;
     void           npcFace(size_t i, const Float3& at);   // the person turns to it (smoothly)
