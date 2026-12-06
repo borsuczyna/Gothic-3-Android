@@ -73,7 +73,7 @@ struct Duel {
   Floor  floor;
   Events ev;
   CombatSystem cs;
-  static Tuning tune(bool impulse) { Tuning t; t.hitImpulse = impulse; return t; }
+  static Tuning tune(bool impulse) { Tuning t; t.hitImpulse = impulse; t.livingHitImpulse = impulse; return t; }
   Body   hb, ob;
   Anim   ha, oa;
   FighterId hero = kNone, orc = kNone;
@@ -97,6 +97,33 @@ struct Duel {
 }
 
 int main() {
+  std::printf("-- animation-driven reactions\n");
+  {
+    Duel d;
+    Tuning t = d.cs.tuning(); t.livingHitImpulse = Tuning{}.livingHitImpulse;
+    d.cs.setTuning(t);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.5f);
+    expect(d.saw(Outcome::Hit) && length(d.ev.last.impulse)==0.f,
+           "a living victim receives no extra physical impulse by default");
+    expect(d.ev.staggers>0 && d.ob.p.z>120.f,"the reaction motion still moves the victim");
+  }
+  {
+    Duel d;
+    MoveSet heroMoves, orcMoves;
+    heroMoves.blows[2][0].raise.valid = true; heroMoves.blows[2][0].raise.duration = 0.3f;
+    orcMoves.blows[0][0].raise.valid = true; orcMoves.blows[0][0].raise.duration = 0.05f;
+    orcMoves.blows[0][0].hit.valid = true; orcMoves.blows[0][0].hit.duration = 1.f;
+    d.cs.setMoves(d.hero,heroMoves); d.cs.setMoves(d.orc,orcMoves);
+    WeaponData sword; sword.fist = false; sword.bladeKnown = true;
+    d.cs.setWeapon(d.orc,sword);
+    d.oa.blade = true; d.oa.bladeA = {1000,100,0}; d.oa.bladeB = {1000,100,100};
+    d.cs.input(d.hero,Action::QuickAttack); d.cs.input(d.orc,Action::Attack);
+    d.run(0.5f);
+    expect(d.saw(Outcome::Hit) && d.ev.last.reel==Reel::Quick &&
+           d.cs.view(d.orc).state==State::Stagger,
+           "a quick stumble interrupts a strike already in progress");
+  }
   std::printf("-- animated blade contact\n");
   {
     Duel d(200,80.f,true);
@@ -294,6 +321,8 @@ int main() {
   std::printf("-- a kill\n");
   {
     Duel d(10);
+    Tuning t = d.cs.tuning(); t.livingHitImpulse = Tuning{}.livingHitImpulse;
+    d.cs.setTuning(t);
     d.cs.input(d.hero,Action::Attack);
     d.run(1.2f);
     expect(d.saw(Outcome::Killed),"killed");
@@ -301,6 +330,7 @@ int main() {
     expect(d.ev.xp>0,"XP for the hero");
     expect(d.cs.view(d.orc).state==State::Dead,"the orc lies dead");
     expect(d.ev.kills==1,"OnKill");
+    expect(length(d.ev.last.impulse)>0.f,"the killing blow still supplies the ragdoll impulse");
   }
   std::printf("-- a combination\n");
   {
@@ -353,7 +383,7 @@ int main() {
     d.run(0.3f);
     expect(std::fabs(d.hb.a)<0.1f,"turned to the orc while raising");
   }
-  std::printf("-- poise: a light hit does not stop a blow in its harmful part\n");
+  std::printf("-- simultaneous blows\n");
   {
     Duel d(1000);
     d.cs.input(d.orc,Action::QuickAttack);

@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 427: żywi trafieni cofają się przez animację zachwiania, bez dodatkowego zgadywanego impulsu; słabe trafienie przerywa także cios w toku. Przybliżony impuls zabijającego ciosu pozostaje dla ragdolla.
 - Fix 426: trafienie mieczem jest wyznaczane z ruchu widocznego ostrza i kapsuły przeciwnika, a po kontakcie cios przechodzi w powrót; zatrzymanie pozy i istniejące odepchnięcie podkreślają uderzenie. Gdy brak danych ostrza, zostaje dotychczasowy zasięg. Ostrze z granic modelu i skrócenie ciosu są przybliżeniami.
 - Fix 425: polecenie konsoli `god` chroni bohatera przed obrażeniami w walce; trafienia nadal wywołują reakcje, a ponowne wpisanie wyłącza ochronę.
 - Fix 424: walka nie uruchamia się w menu ani podczas pauzy; zaległe okrzyki są odrzucane, a przy powrocie do menu dźwięki walki zostają zatrzymane.

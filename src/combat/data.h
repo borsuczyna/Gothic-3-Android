@@ -139,8 +139,8 @@ struct Tuning {
   float regenIdleFactor = 1.6f;       // standing in the stance (no blow, no parade): stamina back faster
   // the parade: a parry throws the attacker out of rhythm harder than a quick stumble
   Reel  parryReel     = Reel::Stumble;
-  // a blow in its harmful part is not interrupted by a light hit (a quick stumble; a power attack always interrupts)
-  bool  poiseInStrike = true;
+  // optional port approximation: a light hit does not interrupt an ongoing strike
+  bool  poiseInStrike = false;
   // the tokens of attacking: how many go for one target at a time (the rest keep distance and circle)
   int   attackTokens  = 2;
   float circleGap     = 140.f;        // those waiting stand this much farther than the reach (cm)
@@ -151,9 +151,10 @@ struct Tuning {
   float hitstopKill   = 0.12f;
   float separationMargin = 6.f;       // bodies kept this much apart beyond their radii (cm)
 
-  // ---- the push of a blow (Fix 415, impulse.h): NOT in the game (it gives the living only the reeling motion),
-  // ours for the feel of a blow - every value GUESSED ----
-  bool  hitImpulse       = true;
+  // ---- the push of a blow (Fix 415, impulse.h): the living use their reeling motion in the game;
+  // the optional extra push and the impulse approximation for the ragdoll are GUESSED ----
+  bool  hitImpulse       = true;       // also supplies the approximate impulse for a killing blow
+  bool  livingHitImpulse = false;      // optional extra push of living fighters, not observed in the game
   float fixedStep        = 1.f/60.f;  // the step of the bodies (pushes, keeping apart), s
   float impulseBaseSpeed = 200.f;     // cm/s a normal blow of an 80 kg body gives an 80 kg body
   float impulseRefMass   = 80.f;

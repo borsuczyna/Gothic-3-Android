@@ -548,6 +548,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   ii.victim = &vic.data.phys;
   ii.victimImpactProtection = vic.data.protection[1];
   auto pushVictim = [&](Outcome o) {
+    if(!tuning_.livingHitImpulse) return;
     ii.outcome = o;
     e.impulse = hitImpulse(ii,tuning_);
     push(vic,e.impulse,outcomeName(o));
@@ -586,7 +587,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
       vic.counterT = tuning_.counterWindow;
       hitstop(att,vic,tuning_.hitstopParry);
       // the blade bounces off: the attacker thrown back a little (its mass against a man's)
-      if(tuning_.hitImpulse)
+      if(tuning_.hitImpulse && tuning_.livingHitImpulse)
         push(att,e.dir*(-tuning_.parryRecoilSpeed*tuning_.impulseRefMass/std::max(10.f,att.data.phys.mass)),"parry recoil");
       // thrown out of rhythm: reeling back (a stumble), the one parrying may counter at once (counterT)
       stagger(att,tuning_.parryReel,e.dir*-1.f,0);
@@ -685,8 +686,12 @@ void CombatSystem::stagger(Fighter& f, Reel r, const Vec3& dir, char side) {
   // its start
   f.carryDir   = dir;
   const float carryScale = tuning_.reelCarryScale*(f.data.species==5 ? tuning_.orcReelCarryScale : 1.f);
-  f.carryTotal = (f.move && f.move->moveLength>0 ? f.move->moveLength : 40.f)*carryScale;
+  const bool motionDistance = f.move && f.move->moveLength>0;
+  f.carryTotal = (motionDistance ? f.move->moveLength : 40.f)*carryScale;
   f.carryEase  = true;
+  log("fight: " + f.data.name + " reaction carries " + std::to_string(int(f.carryTotal)) +
+      " cm over " + std::to_string(int(f.dur*1000.f)) + " ms (" + (motionDistance ? "animation" : "fallback") + "; scale " +
+      std::to_string(carryScale) + ")");
   if(s==State::KnockDown)
     log("fight: " + f.data.name + " sit-down clip " + std::to_string(f.move->clip) +
         ", get-up clip " + std::to_string(f.moves.sitUp.clip));

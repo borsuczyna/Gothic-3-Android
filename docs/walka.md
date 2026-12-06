@@ -1082,7 +1082,8 @@ w `Script_Game.dll` / `Game.dll`.
   - Zwykły blok: obrażenia ×0 (jak w skryptach), koszt 10 SP. Przy braku SP blok pęka.
 - **Przerywanie (poise)**:
   - Trafienie w czasie zamachu zawsze przerywa cios (co najmniej szybkie potknięcie).
-  - W fazie trafienia lekkie trafienie (Quick) nie przerywa ciosu (`poiseInStrike`); atak silny przerywa zawsze.
+  - Od Fix 427 także lekkie trafienie w fazie uderzenia przerywa cios. Wcześniejszy wyjątek portu można przywrócić
+    przez `poiseInStrike`, lecz nie wynika on z odczytanej logiki gry.
 - **Żetony ataku (`attack_tokens.h/.cpp`)**:
   - Na jeden cel uderza naraz najwyżej 2 NPC (`attackTokens`).
   - Pierwszeństwo: kto jest w trakcie ciosu, potem dotychczasowi posiadacze, potem najbliżsi.
@@ -1099,26 +1100,31 @@ w `Script_Game.dll` / `Game.dll`.
 
 ## Pchnięcie ciosem i dane fizyki (Fix 415–418)
 
-**Czego gra nie robi.** Według `Script_Game.dll` żywy trafiony dostaje tylko ruch zachwiania (`_AI_Stumble`, droga z
-nazwy animacji, `CalcAniVelocity`). Siła działa dopiero na zabitego (`ZS_RagDollDead`). Dlatego pchnięcie poniżej
-jest **nasze, zgadywane**, dodane na prośbę użytkownika dla odczucia „ciężkiego worka”. Wyłącza się je przez
-`Tuning::hitImpulse = false`. Zachwianie z animacji działa dalej pod spodem, tak jak w grze.
+**Czego gra nie robi.** Według `Script_Game.dll` żywy trafiony dostaje ruch zachwiania (`_AI_Stumble`, droga z
+nazwy animacji, `CalcAniVelocity`). Siła działa na zabitego (`ZS_RagDollDead`). Dodatkowe pchnięcie żywych opisane
+poniżej jest **nasze, zgadywane** i od Fix 427 domyślnie wyłączone (`Tuning::livingHitImpulse`); animacja
+zachwiania nadal przesuwa postać. `Tuning::hitImpulse` steruje także przybliżonym impulsem zabijającego ciosu.
+Skala odrzutu orka 0,35, tempo cofania, hitstop i przejście ostrza w powrót nadal są przybliżeniami portu.
+Przesłana wersja `Script_Game.dll`: `AssessHit` (0x1002b580) przerywa ruch i wybiera zachwianie, z wyjątkiem
+trafionego w `SprintAttack`; `ZS_RagDollDead` (0x1001c4a0) wywołuje `AddForceAtPos`. Port nie obsługuje jeszcze
+wszystkich tych wyjątków ani fizyki PhysX.
 
 - **Impuls (`src/combat/impulse.h/.cpp`, `hitImpulse`)**:
   - Kierunek: od atakującego, w 30% zgięty bokiem według strony ciosu (`_L` rzuca w prawo atakującego, `_R` w lewo).
-  - Pęd: 260 cm/s × 80 kg, mnożony przez rodzaj ciosu (silny ×1,6, szybki ×0,6), wynik (blok ×0,45, przebity blok ×1,3, zabicie ×1,4) i siłę: `0,8 + 0,004·STR` w granicach 0,8–1,4. Do tego √(masa atakującego / 80).
-  - Prędkość = pęd / masa celu, × (1 − stabilność) × (1 − 0,5·ochrona obuchowa%). Wynik obcinany do 30–600 cm/s.
+  - Pęd: 200 cm/s × 80 kg, mnożony przez rodzaj ciosu (silny ×1,6, szybki ×0,6), wynik (blok ×0,45, przebity blok ×1,3, zabicie ×1,4) i siłę: `0,8 + 0,004·STR` w granicach 0,8–1,4. Do tego √(masa atakującego / 80).
+  - Prędkość = pęd / masa celu, × (1 − stabilność) × (1 − 0,5·ochrona obuchowa%). Poniżej 30 cm/s impuls zanika, maksimum to 350 cm/s.
 - **Ruch (`stepKnockback`)**:
   - Stały krok fizyki walki 1/60 s (`Tuning::fixedStep`, najwyżej 5 kroków na klatkę).
   - Przesunięcie idzie przez `IPhysicsBody::moveAndSlide`, ten sam resolver co zwykły krok (`stepNpc` NPC, ruch bohatera): ściany, zbocza, ziemia.
   - Gdy świat zabierze ponad 40% kroku, ciało zostaje przy ścianie, zostaje tylko część ślizgowa i zdarzenie `onWallImpact` (od 150 cm/s).
-  - Wygasanie: `exp(−dt/0,11 s)`, czyli 260 cm/s daje razem około 29 cm.
+  - Wygasanie: `exp(−dt/0,11 s)`, czyli 200 cm/s daje razem około 22 cm.
   - W czasie hitstopu pchnięcie czeka, a startuje po nim.
 - **Ciała między sobą (`separate`, `shareMomentum`)**:
   - Kapsuły rozpychane w stosunku mas (lżejszy ustępuje bardziej).
   - Jeśli jedno stoi przy ścianie, resztę bierze drugie.
   - Pchnięty, który wpada na innego, oddaje mu część pędu (zderzenie niesprężyste wzdłuż normalnej).
-- **Parowanie**: odrzut atakującego 180 cm/s × 80 / masa. **Blok**: obrońca cofa się słabiej.
+- **Parowanie i blok**: dodatkowy odrzut atakującego i impuls obrońcy działają tylko z `livingHitImpulse`;
+  ruchy zachwiania pozostają aktywne bez nich.
 - **Zdarzenia**:
   - `HitEvent` niesie `point` (punkt ostrza przy kontakcie albo zapasowo powierzchnia kapsuły od strony ciosu), `normal` i `impulse`.
   - Doszły `onImpulse` i `onWallImpact`.
@@ -1134,6 +1140,7 @@ jest **nasze, zgadywane**, dodane na prośbę użytkownika dla odczucia „cię�
 
 - **Log**:
   - `fight: physics of X: capsule r R h H (port), mass M kg (template TotalMass | capsule volume, guessed)`;
+  - `fight: X reaction carries N cm over T ms (animation|fallback; scale S)` — droga z nazwy ruchu albo zapasowe 40 cm;
   - `fight: X pushed N cm/s (hit|blocked|guard broken|parry recoil, mass M kg)`;
   - `fight: push of X over after D cm`;
   - `fight: X thrown against the world at N cm/s`;
@@ -1150,7 +1157,8 @@ jest **nasze, zgadywane**, dodane na prośbę użytkownika dla odczucia „cię�
 - Bez modelu, slotu lub danych ostrza zostaje wcześniejsze trafianie według zasięgu i łuku. Wybrany cel ma
   pierwszeństwo tylko gdy faktycznie dotyka go ostrze; inaczej cios może trafić inną napotkaną postać.
 - Po kontakcie cios przechodzi do animacji powrotu, jeśli istnieje; to **nasze przybliżenie** zatrzymania broni,
-  nie symulacja jej zderzenia z siatką. Poza tym działa dotychczasowe zgadywane odepchnięcie i zachwianie.
+  nie symulacja jej zderzenia z siatką. Działa zachwianie; zgadywane dodatkowe odepchnięcie żywych jest domyślnie
+  wyłączone od Fix 427.
   Hitstop zatrzymuje również mieszanie animacji. Nie gwarantuje to braku przenikania siatek przy każdej pozie.
 - Log `fight: blade of …` podaje źródło ostrza lub zasięg zastępczy, a `fight: contact … animated blade` /
   `reach fallback` rozróżnia sposób wykrycia trafienia, bloku i parowania.
