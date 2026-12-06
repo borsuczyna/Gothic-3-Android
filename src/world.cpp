@@ -1747,6 +1747,7 @@ void World::npcFace(size_t i, const Float3& at) {
   if(i>=npcs.size())
     return;
   auto& n = npcs[i];
+  if(n.walk==2 && seatedMotion(n.action)) return;     // sitting or lying: it does not turn with the bench
   n.yawTarget = std::atan2(at.x-n.pos.x,at.z-n.pos.z);
   n.turning   = true;
   }

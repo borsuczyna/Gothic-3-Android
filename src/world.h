@@ -160,6 +160,8 @@ class World {
     std::string    npcTitle(size_t i) const;
     Float3         npcPos(size_t i) const;
     void           npcFace(size_t i, const Float3& at);   // the person turns to it (smoothly)
+    // the hands of the person move as in a talk for a while (a line of its voice without a talk)
+    void           npcGesture(size_t i, float seconds) { if(i<npcs.size() && npcs[i].ch) npcs[i].ch->talkLeft = seconds; }
     // the person moves its mouth: (time, pose of the mouth) from the .xlip of the line; empty keys: silent
     void           npcSpeak(size_t i, std::vector<std::pair<float,int>> keys);
     void           heroSpeak(std::vector<std::pair<float,int>> keys);

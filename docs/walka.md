@@ -509,3 +509,20 @@ tylko stali:
 Log: `life: X to the Bench …, N cm`, `life: X gets up`, `life: X and Y chat (ZS_Smalltalk)`. Czasy i proporcje są
 nasze, nie z gry.
 
+### Zaczepienie postaci bez rozmów (Fix 310)
+
+Gdy postać nie ma dla bohatera żadnej rozmowy (brak otwartych infos), odpowiada jedną kwestią swojego głosu
+(`Viewer::brushOff`). Zamiast komunikatu „nie ma nic do powiedzenia”:
+- pliki to `SVM_<głos>_<klucz>[_NN]_<Język>.ogg` (głos z `Voice` szablonu). Klucze głosu są wypisywane do logu raz na
+  głos (same nazwy): `svm of <głos>: N keys: …`;
+- kwestię wybiera się po nazwie klucza: najpierw spokojne (`LeaveMeAlone`, `DontBother`, `GoAway`, `NoTime`, `Busy`,
+  `WhatDoYouWant` …);
+- od trzeciego zaczepienia w ciągu minuty: ostrzejsze (`Trouble`, `Warn`, `Enough`, `GetLost` …);
+- podpis pochodzi z tablicy tekstów gry: próbowane są klucze nazwa pliku, `SVM_<głos>_<klucz>`, `SVM_<klucz>` i sam
+  klucz. Gdy żadnego nie ma, pod imieniem jest „…”;
+- postać odwraca się do bohatera (siedzący zostaje, jak siedzi) i gestykuluje.
+
+Teksty i głosy pochodzą z plików gracza, nie z repozytorium. Zgadywane: nie odczytano, które SVM gra odtwarza w
+`ZS_Talk` dla postaci bez infos, ani czy za natręctwo atakuje (u nas nie atakuje). Log: `brush off: X <klucz>
+(N. time, <plik>, subtitle <klucz>|no subtitle)`.
+

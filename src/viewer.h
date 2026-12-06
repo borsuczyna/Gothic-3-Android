@@ -292,6 +292,12 @@ class Viewer final : public Tempest::Window {
     std::unordered_map<std::string,uint64_t> sfxLast;   // when each sound was last played
     uint64_t                 sfxFar = 0;
     void                     playFrom(const std::string& pre, const std::string& tail, const Float3& at, float loud, bool fight);
+    void                     playFile(const std::string& f, const Float3& at, float loud, bool fight);
+    // a person with nothing to say answers with a line of its voice (SVM: leave me alone ...), sharper the more
+    // often the hero bothers it; false: its voice has no such line
+    bool                     brushOff(size_t npc, const std::string& title);
+    std::map<std::string,std::vector<std::pair<std::string,std::string>>> svmKeys;   // voice -> (key, file)
+    std::map<size_t,std::pair<uint64_t,int>> pester;      // person -> (last time bothered, how often in a row)
     uint32_t                 shoutPick = 12345;
     void                     playDeathMusic();
     Tempest::SoundEffect     jingle;             // a piece once over the music (the won revolution)

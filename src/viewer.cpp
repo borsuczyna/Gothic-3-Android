@@ -3507,6 +3507,8 @@ void Viewer::talkBegin(size_t npc, const std::string& title, const std::string& 
   talkState.place = world->cityAt(talkPos());
   const g3::Info* first = D.important(talk.owner,talkState,items);
   if(first==nullptr && D.choices(talk.owner,talkState,items).empty()) {
+    if(npc!=SIZE_MAX && brushOff(npc,title))
+      return;
     toast = title + ": nie ma nic do powiedzenia";
     toastUntil = Application::tickCount()+1800;
     return;
@@ -4496,7 +4498,12 @@ void Viewer::playFrom(const std::string& pre, const std::string& tail, const Flo
   if(list.size()==1 && list[0].empty())
     return;
   shoutPick = shoutPick*1664525u+1013904223u;
-  const auto& f = list[size_t(shoutPick>>8)%list.size()];
+  playFile(list[size_t(shoutPick>>8)%list.size()],at,loud,fight);
+  }
+
+void Viewer::playFile(const std::string& f, const Float3& at, float loud, bool fight) {
+  if(!sound || world==nullptr || f.empty())
+    return;
   const float dx = at.x-heroPos.x, dz = at.z-heroPos.z, d = std::sqrt(dx*dx+dz*dz);
   auto drop = [](std::vector<SoundEffect>& v) {
     v.erase(std::remove_if(v.begin(),v.end(),[](const SoundEffect& e){ return e.isFinished(); }),v.end()); };
@@ -4533,6 +4540,79 @@ void Viewer::playFrom(const std::string& pre, const std::string& tail, const Flo
   catch(const std::exception& e) {
     if(world->onLog) world->onLog("sound " + f + ": " + e.what());
     }
+  }
+
+// A person with nothing to say for the hero (no infos open): one of the lines of its voice that send him off
+// (SVM_<voice>_<key>[_NN]_<Language>.ogg), the subtitle from the string table of the game when it has one. Which
+// keys the voices have is written into the log once per voice (names only); the keys are picked by their names.
+// Bothered again within a minute: the sharper ones (trouble, warning). Ours: which SVM the game plays for a
+// person without infos is not read (the scripts' ZS_Talk), nor whether it ever attacks for it - here it does not.
+bool Viewer::brushOff(size_t npc, const std::string& title) {
+  if(world==nullptr)
+    return false;
+  const std::string voice = g3::lowerName(world->npcVoice(npc));
+  if(voice.empty())
+    return false;
+  const std::string lang = "_" + g3::lowerName(world->gameLanguage()) + ".ogg";
+  auto& keys = svmKeys[voice];
+  if(keys.empty()) {
+    const std::string pre = "svm_" + voice + "_";
+    std::set<std::string> names;
+    for(auto& f:world->findFiles(pre)) {
+      if(!f.starts_with(pre) || !f.ends_with(lang)) continue;
+      std::string k = f.substr(pre.size(),f.size()-pre.size()-lang.size());
+      // the number of the variant at the end (_01, _02)
+      const size_t u = k.rfind('_');
+      if(u!=std::string::npos && u+1<k.size() && k.find_first_not_of("0123456789",u+1)==std::string::npos) k = k.substr(0,u);
+      keys.emplace_back(k,f);
+      names.insert(k);
+      }
+    if(world->onLog) {
+      std::string l = "svm of " + voice + ": " + std::to_string(names.size()) + " keys:";
+      for(auto& k:names) l += " " + k;
+      world->onLog(l);
+      }
+    if(keys.empty()) keys.emplace_back("","");        // none: not looked for again
+    }
+  // bothered how often lately
+  const uint64_t now = Application::tickCount();
+  auto& [last,times] = pester[npc];
+  times = (last!=0 && now-last<60000) ? times+1 : 1;
+  last  = now;
+  static const char* calm[]  = {"leavemealone","dontbother","bother","goaway","notime","busy","whatdoyouwant","whatisit",
+                                "whatsup","annoy","nottalk","dontwant","nothing"};
+  static const char* sharp[] = {"trouble","warn","enough","getlost","beatit","scram","last","stop","lastwarning","goaway"};
+  auto pickFrom = [&](const char* const* w, size_t n) {
+    std::vector<const std::pair<std::string,std::string>*> out;
+    for(auto& kv:keys) {
+      if(kv.first.empty()) continue;
+      for(size_t i=0; i<n; ++i) if(kv.first.find(w[i])!=std::string::npos) { out.push_back(&kv); break; }
+      }
+    return out;
+    };
+  auto pool = times>=3 ? pickFrom(sharp,std::size(sharp)) : pickFrom(calm,std::size(calm));
+  if(pool.empty()) pool = pickFrom(calm,std::size(calm));
+  if(pool.empty()) pool = pickFrom(sharp,std::size(sharp));
+  if(pool.empty()) {
+    if(world->onLog) world->onLog("brush off: " + world->npcEntity(npc) + " (" + voice + ") has no line for it");
+    return false;
+    }
+  shoutPick = shoutPick*1664525u+1013904223u;
+  const auto& [key,file] = *pool[size_t(shoutPick>>8)%pool.size()];
+  // its subtitle: the string table under the name of the file, the key of the voice or the key alone
+  const std::string base = file.substr(0,file.size()-lang.size());
+  std::string text, from;
+  for(const std::string& k : {base,"svm_"+voice+"_"+key,"svm_"+key,key})
+    if(text = world->gameText(k); !text.empty()) { from = k; break; }
+  world->npcFace(npc,heroPos);
+  world->npcGesture(npc,2.5f);
+  playFile(file,world->npcPos(npc),1.f,false);
+  toast = text.empty() ? title + ": …" : title + ": " + text;
+  toastUntil = now+3000;
+  if(world->onLog)
+    world->onLog("brush off: " + world->npcEntity(npc) + " " + key + " (" + std::to_string(times) + ". time, " + file +
+                 (from.empty() ? ", no subtitle" : ", subtitle " + from) + ")");
+  return true;
   }
 
 // The music of death: a piece of the game named for it (death, tod), the first found
