@@ -3461,9 +3461,34 @@ void Viewer::scriptSelfTest() {
     return it==talkState.nums.end() ? 0 : it->second;
     };
   host.name          = [this](size_t n) { return world->npcEntity(n); };
+  // Script_Game.dll: in the folder of the game (next to Gothic3.exe), its name in any case; else in a folder below
+  // it (not Data); what .dll files were seen goes to the log when it is not found
+  namespace fs = std::filesystem;
+  std::string path, seen;
+  {
+    std::error_code ec;
+    int dlls = 0;
+    for(fs::recursive_directory_iterator it(game,fs::directory_options::skip_permission_denied,ec), end; !ec && it!=end; it.increment(ec)) {
+      const fs::path p = it->path();
+      const std::string lo = g3::lowerName(p.filename().string());
+      if(it->is_directory(ec)) {
+        if(it.depth()>=2 || lo=="data" || lo=="gothic3android" || lo=="saves")
+          it.disable_recursion_pending();
+        continue;
+        }
+      if(lo.size()<4 || lo.compare(lo.size()-4,4,".dll")!=0) continue;
+      if(lo=="script_game.dll" && (path.empty() || it.depth()==0)) path = p.string();
+      if(++dlls<=12) seen += " " + fs::relative(p,game,ec).string();
+      }
+    if(ec) seen += " (listing stopped: " + ec.message() + ")";
+    if(path.empty()) {
+      log("scriptdll: no Script_Game.dll in " + game + " or the folders below it; .dll files there:" + (seen.empty() ? std::string(" none") : seen));
+      return;
+      }
+  }
   scriptDll = std::make_unique<ScriptDll>();
   const uint64_t t0 = Application::tickCount();
-  if(!scriptDll->load(game+"/Script_Game.dll",host)) {
+  if(!scriptDll->load(path,host)) {
     scriptDll.reset();
     return;
     }
@@ -3573,17 +3598,20 @@ void Viewer::storyUpdate() {
         for(auto& l:in->lines) if(g3::lowerName(l.command)=="setroutine") sends = true;
         if(sends) {
           waiting += " " + in->name + "[" + D.whyClosed(*in,talkState,items) + "]";
-          // the info it comes after, when that one is of sh too: what that one waits for (once)
-          if(!in->parent.empty() && waiting.find(" " + in->parent + "{")==std::string::npos)
-            for(const g3::Info* pa : D.all("sh"))
-              if(pa->name==in->parent) {
-                std::string k;
-                for(auto& x:pa->knows) k += " " + x;
-                waiting += " " + pa->name + "{c" + std::to_string(pa->cond) + " t" + std::to_string(pa->type) +
-                           (pa->quest.empty() ? "" : " quest " + pa->quest) + (k.empty() ? "" : " knows" + k) +
-                           (pa->parent.empty() ? "" : " after " + pa->parent) + ": " +
-                           (talkState.known.count(pa->name) ? std::string("told") : D.open(*pa,talkState,items) ? std::string("open") : D.whyClosed(*pa,talkState,items)) + "}";
-                }
+          // the chain of infos it comes after (of anyone): who has each, what it needs, why it is not told
+          std::string pn = in->parent;
+          for(int depth=0; depth<6 && !pn.empty() && waiting.find("/" + pn + "{")==std::string::npos; ++depth) {
+            const g3::Info* pa = D.byName(pn);
+            if(pa==nullptr) { waiting += " " + pn + "{no such info}"; break; }
+            std::string k;
+            for(auto& x:pa->knows) k += " " + x;
+            waiting += " " + pa->owner + "/" + pa->name + "{c" + std::to_string(pa->cond) + " t" + std::to_string(pa->type) +
+                       (pa->quest.empty() ? "" : " quest " + pa->quest) + (k.empty() ? "" : " knows" + k) +
+                       (pa->folder.empty() ? "" : " " + pa->folder) + (pa->parent.empty() ? "" : " after " + pa->parent) + ": " +
+                       (talkState.known.count(pa->name) ? std::string("told") : D.open(*pa,talkState,items) ? std::string("open") : D.whyClosed(*pa,talkState,items)) + "}";
+            if(talkState.known.count(pa->name)) break;
+            pn = pa->parent;
+            }
           }
         continue;
         }

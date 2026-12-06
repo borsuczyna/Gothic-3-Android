@@ -70,6 +70,7 @@ class Dialogs {
     bool   has(const std::string& owner) const;
     // all the infos of an owner, open or not
     std::vector<const g3::Info*> all(const std::string& owner) const;
+    const g3::Info*              byName(const std::string& name) const { for(auto& i:infos) if(i.name==name) return &i; return nullptr; }
 
     // an info the person begins by itself (type 1 or 2), or nullptr
     const g3::Info*              important(const std::string& owner, const State& st, const ItemCount& items) const;
