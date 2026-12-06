@@ -4376,6 +4376,92 @@ bool World::setTask(size_t i, const std::string& zs, const std::string& from) {
 
 // The story: going with the hero (1), coming to him to speak (2), leading him somewhere (3, waiting when he stays
 // behind). Walking near, running farther; straight over the ground (no navigation outside the towns).
+// ZS_RansackBody of Script_Game.dll (0x1001f7c0; the wish to: WantToRansack 0x100117c0, after ZS_Attack_End
+// 0x1001a610). The log of the PC game (tools/g3logger, the raid on Ardea): Milten, 0.16 s after the orc he fought
+// fell, SetTask ZS_RansackBody with the body as target, _AI_Goto_Ext to it; there (OnRansackBody 0x1001fd70) the
+// motion of gEAction 66 phase 4 (down on the knees), the gold of the body taken (It_Gold), RansackGold_00..02 said,
+// or ShitNoGold with none; phase 6 (up); then ZS_ObserveSuspect -> ContinueRoutine -> ZS_HangAround.
+// WantToRansack: the body down and not ransacked yet (PSNpc::PropertyRansacked), set ransacked at once.
+// Guessed here: who ransacks (the friends of the hero, the men of Ardea, his companions: those that fought at his
+// side), the bodies (people and orcs that were against them), 15 m round it, 3 s on the knees, the kneeling motion
+// of praying for gEAction 66 (its motion name is not read).
+bool World::ransackStep(Npc& n, float dt, bool near) {
+  const size_t self = size_t(&n-npcs.data());
+  if(n.ransack<0) {
+    if(!near || n.hostile || !(n.ally || n.militia || n.follow==1) || n.seat>=0) return false;
+    n.ransackLookT -= dt;
+    if(n.ransackLookT>0) return false;
+    n.ransackLookT = 1.f;
+    int best = -1;
+    float bestD = 1500.f*1500.f;
+    for(size_t k=0; k<npcs.size(); ++k) {
+      const auto& b = npcs[k];
+      if(k==self || !b.down() || b.ransacked || b.looted || !(b.e.kind.empty() || b.e.kind=="orc")) continue;
+      if(!(b.hostile || b.e.kind=="orc")) continue;                     // not one of their own
+      const float dx = b.pos.x-n.pos.x, dz = b.pos.z-n.pos.z;
+      if(std::fabs(b.pos.y-n.pos.y)>200.f || dx*dx+dz*dz>=bestD) continue;
+      bool fighting = false;                                            // a foe still standing near: not yet
+      for(const auto& o:npcs)
+        if(&o!=&n && o.hostile && !o.down() && !o.off) {
+          const float ox = o.pos.x-n.pos.x, oz = o.pos.z-n.pos.z;
+          if(ox*ox+oz*oz<1500.f*1500.f) { fighting = true; break; }
+          }
+      if(fighting) return false;
+      best = int(k); bestD = dx*dx+dz*dz;
+      }
+    if(best<0) return false;
+    npcs[size_t(best)].ransacked = true;          // (WantToRansack sets it at once: one ransacker for a body)
+    n.ransack = best; n.ransackT = 0;
+    leaveSeat(n); n.chatWith = -1; n.action = 0;
+    n.walk = 1; n.route.clear(); n.routeAt = 0;
+    n.task = "ZS_RansackBody"; n.taskSub.clear();
+    if(onLog) onLog("ransack: " + n.e.name + " goes to the body of " + npcs[size_t(best)].e.name + ", " +
+                    std::to_string(int(std::sqrt(bestD))) + " cm (ZS_RansackBody)");
+    }
+  auto& b = npcs[size_t(n.ransack)];
+  auto done = [&]() {
+    n.ransack = -1; n.ransackT = 0; n.action = 0; n.walk = 2;
+    n.task = "ZS_HangAround"; n.taskSub = "Stand";
+    n.phase = -1;                                 // ContinueRoutine: its day again (back to its point)
+    n.ransackLookT = 2.f;
+    };
+  if(n.hostile || n.fight!=0 || !b.down()) { done(); return false; }
+  const float dx = b.pos.x-n.pos.x, dz = b.pos.z-n.pos.z, d = std::sqrt(dx*dx+dz*dz);
+  if(n.walk!=2) {
+    // _AI_Goto_Ext to the body (walking: no jump to it, a body out of reach is left after 12 s)
+    n.ransackT += dt;
+    if(!near || n.ransackT>12.f) { if(onLog) onLog("ransack: " + n.e.name + " does not reach the body of " + b.e.name); done(); return true; }
+    if(d>80.f) {
+      const Float3 goal{b.pos.x-dx/d*70.f,b.pos.y,b.pos.z-dz/d*70.f};
+      moveTo(n,goal,std::min(150.f*dt,d-70.f));
+      float gy = 0;
+      if(groundHeight(n.pos.x,n.pos.z,std::max(n.pos.y,goal.y)+120.f,gy) && gy-n.pos.y<160.f) n.pos.y = gy;
+      n.turning = true;
+      placeNpc(n);
+      return true;
+      }
+    n.walk = 2; n.ransackT = 0;
+    n.yawTarget = std::atan2(dx,dz); n.turning = true;
+    n.action = std::max(0,taskMotion("kneel"));
+    return true;
+    }
+  n.ransackT += dt;
+  if(n.ransackT<3.f) return true;
+  // OnRansackBody: the gold of the body to it (taken from what the hero would find on it), and its words
+  (void)lootNpc(size_t(n.ransack));           // (made now if the hero has not looked yet)
+  int gold = 0;
+  auto& bl = b.loot;
+  for(auto it = bl.begin(); it!=bl.end();) {
+    if(g3::lowerName(it->first)=="it_gold") { gold += it->second; it = bl.erase(it); } else ++it;
+    }
+  if(!n.voice.empty())
+    shouts.push_back({n.voice,gold>0 ? "ransackgold_0" + std::to_string(int(lifeRnd()*3.f)%3) : std::string("shitnogold"),n.pos});
+  if(onLog) onLog("ransack: " + n.e.name + " took " + std::to_string(gold) + " gold from the body of " + b.e.name +
+                  (gold>0 ? " (RansackGold)" : " (ShitNoGold)"));
+  done();
+  return true;
+  }
+
 void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
   const float hx = hero.x-n.pos.x, hz = hero.z-n.pos.z, dh = std::sqrt(hx*hx+hz*hz);
   auto ground = [&]() {
@@ -5698,7 +5784,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     // (warning him of his weapon it stands where it is: ZS_ReactToWeapon, its day goes on after)
     if(n.warn>0 && (n.walk==1 || n.walk==3)) { n.walk = 2; n.action = 0; n.path.clear(); }
     if(n.e.kind.empty() && n.fight==0 && int(&n-npcs.data())!=talkNpc && n.warn==0 && dt>0) {
-      if(n.follow!=0) followHero(n,hero,dt,n.ch && d<=roi);
+      if(ransackStep(n,dt,n.ch && d<=roi)) {}
+      else if(n.follow!=0) followHero(n,hero,dt,n.ch && d<=roi);
       else            planDay(n,dt,n.ch && d<=roi);
       }
     if(!n.ch || d>near)

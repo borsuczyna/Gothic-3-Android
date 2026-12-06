@@ -804,3 +804,28 @@ podmieniany adres powrotu, żeby zapisać wynik. Wywołania silnika (`PSRoutine:
 `gCScriptAdmin::CallScriptFromScript`…) są podpinane w IAT oryginału. Nazwy encji czyta `eCEntity::GetName`
 (Engine.dll), a encję z opakowania PS czyta `eCEntityPropertySet::GetEntity`. Instrukcja jest w
 `tools/g3logger/README.md`.
+
+### Co pokazał pierwszy log z PC (napad na Ardeę)
+
+- Start: wszystkie postacie dostają `FullStop` + `StartGoto PC_Hero` (tryb 3), potem `SetTask`: orkowie
+  `ZS_RevolutionAttack` (postawa 4), niewolnicy, Gorn, Milten, Diego `ZS_HangAround` (postawa 1), Hamlar `ZS_Boss`.
+  Pary na punktach Smalltalk od razu `ZS_Smalltalk` (zgodnie z Fix 391).
+- Walka: powód ataku 12 dla ludzi, 19 dla orków napadu, 13 dla orka, który wstał i atakuje bohatera.
+  Każdy cios: `FullStop`, `SetTask ZS_Stumble`/`ZS_QuickStumble`/`ZS_SitKnockDown`, `StartSaySVM AARGH_0N`,
+  `AddHitPoints(-N)`. Śmierć: `SetTask ZS_RagDollDead`, `StartSaySVM DEAD`. Powalenie: `DOWN`.
+- Koniec walki: `ZS_Attack_End` → `_AI_StandUp` → `ZS_RansackBody` (ciało przeciwnika jako cel) →
+  `ZS_ObserveSuspect` → `ContinueRoutine` → `AttackReason = 0`, `SetTask ZS_HangAround`, a potem znowu
+  `ZS_Smalltalk` (Gorn z Miltenem).
+- Ucieczka reszty orków (`ContinueRoutine` 0x100a5ea0): przy `PSNpc::GetEnclave` różnym od None czytany jest status
+  enklawy (`PSEnclave::PropertyStatus`) i postawa wobec niej (0x1000f620):
+  - status 1, postawa 1 lub 4 → `ZS_RevolutionAttack`;
+  - status 2, postawa 1 → `ZS_Flee` (`AttitudeToPlayer2 = 6`).
+
+  Wcześniej: `AIMode` 9 → `ZS_Dead`, `AIMode` 8 → `ZS_StandUp`. Status enklawy zmienia `ChangeEnclaveStatus`
+  (0x100602d0). W logu zmienił się po śmierci ostatniego wojownika napadu, a zwiadowcy uciekli
+  (`OnFlee_GotoFleePoint`). Ich przeciwnicy przeszli w `ZS_Attack_WaitForFlee` (Hamlar: `StandStill`), a potem
+  w `ContinueRoutine`. Uwolnieni niewolnicy: `StartGoto Sit_Campfire` (tryb 1, krok) i `ZS_HangAround`.
+  `WantToFlee` (0x100bd420) zawsze zwraca 0.
+- `OnRansackBody` (0x1001fd70): ruch `gEAction` 66, faza 4 (przyklęknięcie). Zabiera `It_Gold` z ciała, mówi
+  `RansackGold_00..02` albo `ShitNoGold`, potem faza 6 (wstaje) i ewentualnie `ZS_FetchWeapon`.
+  `WantToRansack` (0x100117c0): ciało powalone i bez `PropertyRansacked`, które od razu ustawia.
