@@ -4486,10 +4486,10 @@ void Viewer::paintDialog(Painter& p) {
   }
   vx0 = 22; vy0 = 534; sx0 = (W-wp*S)*0.5f; sy0 = H-213.f*S-H*0.015f;
   {
-    const float e = std::min(120.f,wp*0.5f);
-    sprite(p,HudSprite{"g3_hud_backgrounds_17.dds",1,1,int(e),213},X(22),Y(534),e*S,213*S);
-    if(wp>2*e) sprite(p,HudSprite{"g3_hud_backgrounds_17.dds",1+int(e),1,980-2*int(e),213},X(22+e),Y(534),(wp-2*e)*S,213*S);
-    sprite(p,HudSprite{"g3_hud_backgrounds_17.dds",1+980-int(e),1,int(e),213},X(22+wp-e),Y(534),e*S,213*S);
+    const float e = std::floor(std::min(120.f,wp*0.5f));
+    sprite(p,HudSprite{"g3_hud_backgrounds_17.dds",1.f,1.f,e,213.f},X(22),Y(534),e*S,213*S);
+    if(wp>2*e) sprite(p,HudSprite{"g3_hud_backgrounds_17.dds",1.f+e,1.f,980.f-2.f*e,213.f},X(22+e),Y(534),(wp-2*e)*S,213*S);
+    sprite(p,HudSprite{"g3_hud_backgrounds_17.dds",1.f+980.f-e,1.f,e,213.f},X(22+wp-e),Y(534),e*S,213*S);
   }
   const float  lx = 22+60, ly = 534+22, lw = wp-60-62-(arrows ? 40.f : 0.f), rowH = 169.f/float(rows);
   const size_t maxScroll = talk.choices.size()>rows ? talk.choices.size()-rows : 0;
