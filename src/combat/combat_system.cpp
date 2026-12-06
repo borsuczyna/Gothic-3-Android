@@ -1,0 +1,541 @@
+#include "combat/combat_system.h"
+#include "combat/damage.h"
+#include "combat/hit_detection.h"
+#include "g3/rules.h"
+
+#include <algorithm>
+
+using namespace combat;
+
+const char* combat::stateName(State s) {
+  switch(s) {
+    case State::Idle:      return "idle";
+    case State::Windup:    return "windup";
+    case State::Strike:    return "strike";
+    case State::Recover:   return "recover";
+    case State::Block:     return "block";
+    case State::Dodge:     return "dodge";
+    case State::Stagger:   return "stagger";
+    case State::KnockDown: return "knockdown";
+    case State::Dead:      return "dead";
+    }
+  return "?";
+  }
+
+const char* combat::outcomeName(Outcome o) {
+  switch(o) {
+    case Outcome::Dodged:      return "dodged";
+    case Outcome::Parried:     return "parried";
+    case Outcome::Blocked:     return "blocked";
+    case Outcome::GuardBroken: return "guard broken";
+    case Outcome::Hit:         return "hit";
+    case Outcome::Killed:      return "killed";
+    }
+  return "?";
+  }
+
+namespace {
+// how long a state lasts when its motion is missing (s) - ours, so that a kind without one still fights
+float defaultTime(State s) {
+  switch(s) {
+    case State::Windup:    return 0.30f;
+    case State::Strike:    return 0.45f;
+    case State::Recover:   return 0.30f;
+    case State::Dodge:     return 0.50f;
+    case State::Stagger:   return 0.50f;
+    case State::KnockDown: return 1.00f;
+    case State::Dead:      return 0.80f;
+    default:               return 0.f;
+    }
+  }
+}
+
+CombatSystem::CombatSystem(ICombatWorldQuery& world, ICombatEvents& events, Tuning tuning)
+  : world_(world), events_(events), tuning_(tuning) {
+  }
+
+CombatSystem::Fighter* CombatSystem::find(FighterId id) {
+  for(auto& f:fighters_) if(f->id==id) return f.get();
+  return nullptr;
+  }
+
+const CombatSystem::Fighter* CombatSystem::find(FighterId id) const {
+  for(auto& f:fighters_) if(f->id==id) return f.get();
+  return nullptr;
+  }
+
+FighterId CombatSystem::add(const FighterData& data, const WeaponData& weapon, const MoveSet& moves,
+                            IPhysicsBody* body, IAnimationDriver* anim, ICombatBrain* brain) {
+  auto f = std::make_unique<Fighter>();
+  f->id = nextId_++;
+  f->data = data; f->weapon = weapon; f->moves = moves;
+  f->body = body; f->anim = anim; f->brain = brain;
+  f->res.reset(float(data.hpMax),float(data.spMax));
+  Fighter& r = *f;
+  fighters_.push_back(std::move(f));
+  enter(r,State::Idle,nullptr);
+  log("fight: " + data.name + " joins (hp " + std::to_string(data.hpMax) + ", sp " + std::to_string(data.spMax) +
+      ", level " + std::to_string(data.level) + ", fighting level " + std::to_string(data.fightLevel) + ", weapon " +
+      (weapon.fist ? std::string("fists") : std::to_string(weapon.damage) + (weapon.damageType==1 ? " impact" : " blade")) +
+      (weapon.bladeKnown ? ", blade known" : "") + ")");
+  return r.id;
+  }
+
+void CombatSystem::remove(FighterId id) {
+  fighters_.erase(std::remove_if(fighters_.begin(),fighters_.end(),[&](auto& f) { return f->id==id; }),fighters_.end());
+  for(auto& f:fighters_) {
+    if(f->target==id) f->target = kNone;
+    f->struck.erase(id);
+    }
+  if(player_==id) player_ = kNone;
+  }
+
+void CombatSystem::setWeapon(FighterId id, const WeaponData& w) { if(auto* f = find(id)) f->weapon = w; }
+void CombatSystem::setMoves(FighterId id, const MoveSet& m)     { if(auto* f = find(id)) f->moves = m; }
+void CombatSystem::setTarget(FighterId id, FighterId target)    { if(auto* f = find(id)) f->target = target; }
+
+void CombatSystem::input(FighterId id, Action a) {
+  auto* f = find(id);
+  if(f && f->state!=State::Dead) f->in.push(a,clock_);
+  }
+
+void CombatSystem::kill(FighterId id) {
+  auto* f = find(id);
+  if(!f || f->state==State::Dead) return;
+  f->res.setHp(0);
+  die(*f,kNone);
+  }
+
+void CombatSystem::revive(FighterId id) {
+  auto* f = find(id);
+  if(!f) return;
+  f->res.reset(float(f->data.hpMax),float(f->data.spMax));
+  f->in.clear();
+  enter(*f,State::Idle,nullptr);
+  }
+
+float CombatSystem::costOf(Action a) const {
+  switch(a) {
+    case Action::Attack:      return tuning_.costAttack;
+    case Action::PowerAttack: return tuning_.costPower;
+    case Action::QuickAttack: return tuning_.costQuick;
+    case Action::Dodge:       return tuning_.costDodge;
+    default:                  return 0.f;
+    }
+  }
+
+float CombatSystem::reach(const Fighter& f) const {
+  // with the blade known: from the middle of the body the arm (60 cm, ours) and the blade; else the reach of the
+  // body of the kind of the scripts (GetAttackRange: people and orcs 200 with a weapon, 50 with the fists)
+  if(f.weapon.bladeKnown && !f.weapon.fist)
+    return 60.f+length(f.weapon.bladeTo);
+  return float(g3::rules::combatBodyRange(f.data.kind,f.weapon.fist));
+  }
+
+void CombatSystem::enter(Fighter& f, State s, const MoveData* m, bool loop) {
+  f.state = s;
+  f.t     = 0;
+  f.move  = m && m->valid ? m : nullptr;
+  f.dur   = f.move ? f.move->time() : defaultTime(s);
+  f.carryTotal = f.carryDone = 0;
+  f.carryEase  = false;
+  if(f.anim) f.anim->play(f.move ? f.move->clip : -1,f.move ? f.move->rate : 1.f,loop);
+  }
+
+bool CombatSystem::startAction(Fighter& f, Action a) {
+  if(isAttack(a)) {
+    const bool counter = f.counterT>0;
+    const float cost = counter ? 0.f : costOf(a);
+    if(f.res.sp()<tuning_.minStaminaToAct || !f.res.trySpend(cost)) {
+      log("fight: " + f.data.name + " too tired for a blow (sp " + std::to_string(int(f.res.sp())) + ")");
+      return false;
+      }
+    f.action = a;
+    f.struck.clear();
+    f.bladePrev = false;
+    // the focus of the game: turned to the one it fights when near and before it (±75 deg, 4 m)
+    if(auto* t = find(f.target); t && t->state!=State::Dead && f.body && t->body) {
+      const Vec3 d = flat(t->body->position()-f.body->position());
+      const float dist = length(d);
+      if(dist>1.f && dist<400.f && dot(d*(1.f/dist),forwardOf(f.body->yaw()))>std::cos(tuning_.hitArc))
+        f.body->setYaw(std::atan2(d.x,d.z));
+      }
+    const auto& b = f.moves.blow(a,f.combo);
+    if(counter) enter(f,State::Strike,&b.hit);
+    else                          enter(f,State::Windup,&b.raise);
+    if(f.state==State::Strike && f.body) {
+      // the step of the blow forward: as far as its motion carries (the name of the motion; GetCombatMoveLength)
+      const float len = b.hit.moveLength>0 ? b.hit.moveLength : float(std::max(0,g3::rules::combatMoveLength(gameAction(a))));
+      f.carryDir = forwardOf(f.body->yaw()); f.carryTotal = len;
+      }
+    f.counterT = 0;
+    f.sinceFought = 0;
+    events_.onActionStarted(f.id,a,f.combo);
+    return true;
+    }
+  if(a==Action::Dodge) {
+    if(f.res.sp()<tuning_.minStaminaToAct || !f.res.trySpend(costOf(a))) return false;
+    enter(f,State::Dodge,&f.moves.dodge);
+    if(f.body) {
+      f.carryDir   = forwardOf(f.body->yaw())*-1.f;
+      f.carryTotal = f.moves.dodge.valid && f.moves.dodge.moveLength>0 ? f.moves.dodge.moveLength : tuning_.dodgeDistance;
+      f.carryEase  = true;
+      // not into a wall behind: the jump ends at it (a body's radius off it); moveAndSlide would slide along it
+      float hit = 0.f;
+      const Vec3 from = f.body->position()+Vec3{0,f.data.height*0.5f,0};
+      if(world_.raycast(from,f.carryDir,f.carryTotal+f.data.radius,hit))
+        f.carryTotal = std::max(0.f,hit-f.data.radius);
+      }
+    f.action = Action::None;
+    events_.onActionStarted(f.id,a,0);
+    return true;
+    }
+  return false;
+  }
+
+void CombatSystem::think(Fighter& f, float dt) {
+  if(!f.brain || f.state==State::Dead || f.state==State::Stagger || f.state==State::KnockDown) return;
+  const FighterView self = view(f.id);
+  FighterView foe;
+  const bool hasFoe = find(f.target)!=nullptr;
+  if(hasFoe) foe = view(f.target);
+  const Action a = f.brain->think(self,hasFoe ? &foe : nullptr,dt);
+  if(a!=Action::None) f.in.push(a,clock_);
+  }
+
+void CombatSystem::advance(Fighter& f, float dt) {
+  f.t += dt;
+  const float keep = tuning_.inputBuffer;
+  auto anyAction = [](Action a) { return isAttack(a) || a==Action::Dodge; };
+  switch(f.state) {
+    case State::Idle: {
+      if(f.in.blockHeld()) {
+        enter(f,State::Block,&f.moves.paradeBegin);
+        f.action = Action::None;
+        events_.onActionStarted(f.id,Action::BlockPress,0);
+        break;
+        }
+      const Action a = f.in.take(now(),keep,anyAction);
+      if(a!=Action::None) { f.combo = 0; startAction(f,a); }
+      break;
+      }
+    case State::Windup: {
+      if(f.t>=f.dur) {
+        const auto& b = f.moves.blow(f.action,f.combo);
+        enter(f,State::Strike,&b.hit);
+        if(f.body) {
+          const float len = b.hit.moveLength>0 ? b.hit.moveLength : float(std::max(0,g3::rules::combatMoveLength(gameAction(f.action))));
+          f.carryDir = forwardOf(f.body->yaw()); f.carryTotal = len;
+          }
+        }
+      break;
+      }
+    case State::Strike: {
+      if(f.t>=f.dur) {
+        // the next blow of the combination when tapped (three at most), else the recovery
+        const Action a = f.combo<2 ? f.in.take(now(),keep,[](Action x) { return isAttack(x); }) : Action::None;
+        if(a!=Action::None) { ++f.combo; if(startAction(f,a)) break; }
+        const auto& b = f.moves.blow(f.action,f.combo);
+        if(b.recover.valid) enter(f,State::Recover,&b.recover);
+        else { f.combo = 0; f.action = Action::None; enter(f,State::Idle,nullptr); }
+        }
+      break;
+      }
+    case State::Recover: {
+      if(f.t>=f.dur*tuning_.recoverCancel) {
+        const Action a = f.in.take(now(),keep,[](Action x) { return isAttack(x); });
+        if(a!=Action::None) { f.combo = f.combo<2 ? f.combo+1 : 0; if(startAction(f,a)) break; }
+        if(f.in.blockHeld()) { f.combo = 0; enter(f,State::Block,&f.moves.paradeBegin); break; }
+        }
+      if(f.t>=f.dur) { f.combo = 0; f.action = Action::None; enter(f,State::Idle,nullptr); }
+      break;
+      }
+    case State::Block: {
+      if(!f.in.blockHeld()) { enter(f,State::Idle,nullptr); break; }
+      // raised: held (the pose of holding the parade, looped)
+      if(f.move==&f.moves.paradeBegin && f.t>=f.dur && f.anim && f.moves.paradeHold.valid) {
+        f.move = &f.moves.paradeHold;
+        f.anim->play(f.moves.paradeHold.clip,f.moves.paradeHold.rate,true);
+        }
+      // a blow out of the parade (the game: Parade -> Attack)
+      const Action a = f.in.take(now(),keep,[](Action x) { return isAttack(x); });
+      if(a!=Action::None) { f.combo = 0; startAction(f,a); }
+      break;
+      }
+    case State::Dodge:
+    case State::Stagger:
+      if(f.t>=f.dur) { f.action = Action::None; enter(f,State::Idle,nullptr); }
+      break;
+    case State::KnockDown:
+      if(f.t>=f.dur) {
+        if(!f.sitUp && f.moves.sitUp.valid) { f.sitUp = true; enter(f,State::KnockDown,&f.moves.sitUp); }
+        else { f.sitUp = false; enter(f,State::Idle,nullptr); }
+        }
+      break;
+    case State::Dead:
+      // the fall, then lying (looped)
+      if(f.move==&f.moves.fall && f.t>=f.dur && f.anim && f.moves.dead.valid) {
+        f.move = &f.moves.dead;
+        f.anim->play(f.moves.dead.clip,f.moves.dead.rate,true);
+        }
+      break;
+    }
+  }
+
+void CombatSystem::carry(Fighter& f, float dt) {
+  if(!f.body || f.carryTotal<=0.f || f.dur<=0.f) return;
+  auto shape = [&](float u) { u = std::clamp(u,0.f,1.f); return f.carryEase ? 1.f-(1.f-u)*(1.f-u)*(1.f-u) : u; };
+  const float u0 = (f.t-dt)/f.dur, u1 = f.t/f.dur;
+  float step = f.carryTotal*(shape(u1)-shape(u0));
+  if(step<=0.f) return;
+  // the step of a blow ends at the body it goes for (it does not walk into it)
+  if(f.state==State::Strike)
+    if(auto* t = find(f.target); t && t->body && t->state!=State::Dead) {
+      const Vec3 d = flat(t->body->position()-f.body->position());
+      if(dot(d,f.carryDir)>0.f) {
+        const float room = length(d)-t->data.radius-f.data.radius-tuning_.lungeStopGap;
+        step = std::min(step,std::max(0.f,room));
+        }
+      }
+  f.body->moveAndSlide(f.carryDir*step);
+  f.carryDone += step;
+  }
+
+void CombatSystem::separate() {
+  // bodies do not go into each other: an overlap pushed out half each way (the dead lie where they fell and are
+  // walked over); through moveAndSlide, so not into walls
+  for(size_t i=0; i<fighters_.size(); ++i)
+    for(size_t j=i+1; j<fighters_.size(); ++j) {
+      Fighter& a = *fighters_[i];
+      Fighter& b = *fighters_[j];
+      if(!a.body || !b.body || a.state==State::Dead || b.state==State::Dead) continue;
+      const Vec3 pa = a.body->position(), pb = b.body->position();
+      if(std::fabs(pa.y-pb.y)>std::max(a.data.height,b.data.height)) continue;
+      Vec3 d = flat(pb-pa);
+      float dist = length(d);
+      const float over = a.data.radius+b.data.radius-dist;
+      if(over<=0.f) continue;
+      d = dist>1e-3f ? d*(1.f/dist) : forwardOf(a.body->yaw());
+      a.body->moveAndSlide(d*(-over*0.5f));
+      b.body->moveAndSlide(d*(over*0.5f));
+      }
+  }
+
+void CombatSystem::strikes(Fighter& f) {
+  Vec3 a, b;
+  const bool blade = f.anim && f.weapon.bladeKnown && !f.weapon.fist && f.anim->weaponSegment(a,b);
+  const MoveData* m = f.move;
+  const float frac = f.dur>0 ? f.t/f.dur : 1.f;
+  const bool harmful = frac>=(m ? m->hitFrom : 0.f) && frac<=(m ? m->hitTo : 1.f);
+  if(harmful && f.body) {
+    const Vec3 pos = f.body->position();
+    const float yaw = f.body->yaw(), r = reach(f);
+    for(auto& vp:fighters_) {
+      Fighter& v = *vp;
+      if(&v==&f || !v.body || v.state==State::Dead || f.struck.count(v.id)) continue;
+      // enemies only: another team, or the one it fights (the hero may strike anyone he aims at)
+      if(v.data.team==f.data.team && v.id!=f.target) continue;
+      const Capsule cap{v.body->position(),v.data.radius,v.data.height};
+      if(!inReachAndArc(pos,yaw,r+f.data.radius,tuning_.hitArc,cap)) continue;
+      Vec3 point = cap.feet+Vec3{0,cap.height*0.6f,0};
+      bool met = true;
+      if(blade)
+        met = bladeMeets(f.bladePrev ? f.bladeA : a,f.bladePrev ? f.bladeB : b,a,b,f.weapon.bladeRadius,cap,point);
+      if(!met) continue;
+      f.struck.insert(v.id);
+      resolve(f,v,point);
+      if(f.state!=State::Strike) break;     // parried: its blow is over
+      }
+    }
+  f.bladePrev = blade;
+  if(blade) { f.bladeA = a; f.bladeB = b; }
+  }
+
+void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
+  HitEvent e;
+  e.attacker = att.id; e.victim = vic.id; e.action = att.action; e.point = point;
+  const Vec3 pa = att.body->position(), pv = vic.body->position();
+  e.dir = normalize(flat(pv-pa));
+  if(length(e.dir)<0.5f) e.dir = forwardOf(att.body->yaw());
+  att.sinceFought = vic.sinceFought = 0;
+  vic.lastAttacker = att.id;
+  if(vic.target==kNone) vic.target = att.id;
+  if(att.target==kNone) att.target = vic.id;
+
+  // the jump back: nothing hits in its window
+  if(vic.state==State::Dodge) {
+    const float u = vic.dur>0 ? vic.t/vic.dur : 1.f;
+    if(u>=tuning_.dodgeFrom && u<=tuning_.dodgeTo) {
+      e.outcome = Outcome::Dodged;
+      events_.onDodged(e);
+      log("fight: " + vic.data.name + " jumps away from the blow of " + att.data.name);
+      return;
+      }
+    }
+
+  DamageInput di;
+  di.attacker = &att.data; di.weapon = &att.weapon; di.victim = &vic.data; di.action = att.action;
+  di.phase = att.dur>0 && att.t/att.dur>0.5f ? 2 : 1;
+  int dmg = blowDamage(di,tuning_.altBalance);
+  bool broken = false;
+
+  // the parade (CanParade: the one striking in its field of view): in its first moment a parry, else the blow is
+  // held on the weapon for stamina; too little of it and the parade breaks
+  if(vic.state==State::Block && canParade(vic.data,vic.body->yaw(),pv,pa,tuning_.paradeArc)) {
+    if(vic.t<=tuning_.parryWindow) {
+      vic.res.spendUpTo(tuning_.costParry);
+      e.outcome = Outcome::Parried;
+      events_.onParried(e);
+      log("fight: " + vic.data.name + " parries " + att.data.name + " (" + std::to_string(int(vic.t*1000.f)) + " ms into its parade)");
+      vic.counterT = tuning_.counterWindow;
+      stagger(att,Reel::Quick,e.dir*-1.f,0);
+      return;
+      }
+    const float missing = vic.res.spendUpTo(tuning_.costBlockHit);
+    if(missing<=0.f) {
+      e.outcome = Outcome::Blocked;
+      e.damage  = int(vic.res.damage(float(dmg)*tuning_.blockDamageFactor)+0.5f);
+      events_.onBlocked(e);
+      // pushed back holding the parade (ParadeStumble: as far as its motion carries)
+      const auto& ps = vic.moves.paradeStumble;
+      vic.carryDir = e.dir; vic.carryEase = true;
+      vic.carryTotal = (ps.valid && ps.moveLength>0 ? ps.moveLength : 30.f)*tuning_.reelCarryScale;
+      vic.carryDone = 0; vic.t = std::max(vic.t,tuning_.parryWindow+1e-3f);
+      if(vic.dur<=0.f) vic.dur = ps.valid ? ps.time() : 0.4f;
+      log("fight: " + vic.data.name + " holds the blow of " + att.data.name + " on its parade (sp " + std::to_string(int(vic.res.sp())) + ")");
+      if(!vic.res.alive()) die(vic,att.id);
+      return;
+      }
+    broken = true;
+    vic.in.releaseBlock();
+    dmg = int(float(dmg)*tuning_.guardBrokenDamageFactor+0.5f);
+    events_.onGuardBroken(e);
+    log("fight: the parade of " + vic.data.name + " broken (no stamina left)");
+    }
+
+  e.damage = int(vic.res.damage(float(dmg))+0.5f);
+  if(!vic.res.alive()) {
+    e.outcome = Outcome::Killed;
+    events_.onHit(e);
+    log("fight: " + att.data.name + " kills " + vic.data.name + " (" + std::to_string(e.damage) + ")");
+    die(vic,att.id);
+    if(att.data.hero) {
+      const int xp = killReward(vic.data,tuning_.altBalance);
+      events_.onEnemyKilled(vic.id,xp);
+      log("fight: XP +" + std::to_string(xp) + " for " + vic.data.name + " (GiveXP: level " + std::to_string(vic.data.level) + ")");
+      }
+    return;
+    }
+  Reel r = reelOfBlow(di);
+  if(broken && (r==Reel::None || r==Reel::Quick)) r = Reel::Stumble;
+  e.reel    = r;
+  e.outcome = broken ? Outcome::GuardBroken : Outcome::Hit;
+  events_.onHit(e);
+  log("fight: " + att.data.name + " hits " + vic.data.name + " for " + std::to_string(e.damage) + " (hp " +
+      std::to_string(int(vic.res.hp())) + "/" + std::to_string(int(vic.res.hpMax())) + ", " +
+      (r==Reel::Quick ? "quick stumble" : r==Reel::SitDown ? "knocked to sitting" : r==Reel::None ? "no reel" : "stumble") + ")");
+  stagger(vic,r,e.dir,att.move ? att.move->side : 0);
+  }
+
+void CombatSystem::stagger(Fighter& f, Reel r, const Vec3& dir, char side) {
+  if(r==Reel::None || f.state==State::Dead) return;
+  const MoveData* m = nullptr;
+  State s = State::Stagger;
+  switch(r) {
+    case Reel::Quick:   m = &f.moves.quickStumble; break;
+    // _AI_Stumble: StumbleL when the motion of the blow ends _L, else StumbleR
+    case Reel::Stumble: m = side=='L' ? &f.moves.stumbleL : &f.moves.stumbleR; break;
+    case Reel::SitDown: m = &f.moves.sitDown; s = State::KnockDown; f.sitUp = false; break;
+    default: break;
+    }
+  if(m && !m->valid && r==Reel::Stumble) m = side=='L' ? &f.moves.stumbleR : &f.moves.stumbleL;
+  if(m && !m->valid) m = f.moves.stumbleR.valid ? &f.moves.stumbleR : &f.moves.quickStumble;
+  f.action = Action::None;
+  f.combo  = 0;
+  enter(f,s,m);
+  // carried back along the blow as far as the motion says (gCCharacterMovement_PS::CalcAniVelocity), hardest at
+  // its start
+  f.carryDir   = dir;
+  f.carryTotal = (f.move && f.move->moveLength>0 ? f.move->moveLength : 40.f)*tuning_.reelCarryScale;
+  f.carryEase  = true;
+  events_.onStagger(f.id,r,dir);
+  }
+
+void CombatSystem::die(Fighter& f, FighterId killer) {
+  f.action = Action::None;
+  f.in.clear();
+  f.in.releaseBlock();
+  enter(f,State::Dead,&f.moves.fall);
+  events_.onDeath(f.id,killer);
+  }
+
+void CombatSystem::update(float dt) {
+  dt = std::clamp(dt,0.f,0.1f);
+  clock_ += dt;
+  for(auto& f:fighters_) {
+    if(f->state==State::Dead) { advance(*f,dt); continue; }
+    think(*f,dt);
+    advance(*f,dt);
+    carry(*f,dt);
+    }
+  separate();
+  for(auto& f:fighters_)
+    if(f->state==State::Strike) strikes(*f);
+  for(auto& f:fighters_) {
+    if(f->state!=State::Dead) f->res.update(dt,tuning_,f->state==State::Block);
+    f->sinceFought += dt;
+    f->counterT = std::max(0.f,f->counterT-dt);
+    if(f->res.takeDirty())
+      events_.onResourcesChanged(f->id,f->res.hp(),f->res.hpMax(),f->res.sp(),f->res.spMax());
+    }
+  }
+
+FighterView CombatSystem::view(FighterId id) const {
+  FighterView v;
+  const Fighter* f = find(id);
+  if(!f) return v;
+  v.id = f->id; v.state = f->state; v.stateTime = f->t; v.action = f->action; v.team = f->data.team;
+  if(f->body) { v.pos = f->body->position(); v.yaw = f->body->yaw(); }
+  v.hp = f->res.hp(); v.hpMax = f->res.hpMax(); v.sp = f->res.sp(); v.spMax = f->res.spMax();
+  v.blocking = f->state==State::Block;
+  return v;
+  }
+
+const Resources* CombatSystem::resources(FighterId id) const {
+  const Fighter* f = find(id);
+  return f ? &f->res : nullptr;
+  }
+
+bool CombatSystem::fightingPlayer() const {
+  for(auto& f:fighters_)
+    if(f->id!=player_ && f->state!=State::Dead && f->target==player_ && f->sinceFought<5.f) return true;
+  return false;
+  }
+
+HudCombatState CombatSystem::hud() const {
+  HudCombatState h;
+  auto bar = [](const Fighter& f) {
+    HudCombatState::Bar b;
+    b.valid = true; b.id = f.id; b.title = f.data.title.empty() ? f.data.name : f.data.title;
+    b.hp = f.res.hp(); b.hpMax = f.res.hpMax(); b.sp = f.res.sp(); b.spMax = f.res.spMax();
+    if(f.body) b.head = f.body->position()+Vec3{0,f.data.height*1.05f,0};
+    return b;
+    };
+  const Fighter* p = find(player_);
+  if(!p) return h;
+  h.player = bar(*p);
+  // the one he fights: the one he aims at or struck last, else the nearest one fighting him (within 9 m)
+  const Fighter* t = find(p->target);
+  if(t && (t->state==State::Dead || t->sinceFought>8.f)) t = nullptr;
+  if(!t && p->body) {
+    float best = 900.f;
+    for(auto& f:fighters_) {
+      if(f->id==player_ || f->state==State::Dead || f->target!=player_ || f->sinceFought>8.f || !f->body) continue;
+      const float d = length(flat(f->body->position()-p->body->position()));
+      if(d<best) { best = d; t = f.get(); }
+      }
+    }
+  if(t) h.target = bar(*t);
+  h.inCombat = fightingPlayer();
+  return h;
+  }

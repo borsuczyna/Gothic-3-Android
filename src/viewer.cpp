@@ -248,10 +248,6 @@ void Viewer::tick(float dt) {
     mz -= sy;
     }
 
-  if(walk && world!=nullptr && world->heroLying()) {
-    mx = mz = 0;                // down on the ground: no walking
-    sprintOn = false;
-    }
   if(walk) {
     (void)overshoot;   // the stick past its edge does not sprint: the sprint button does
     // stamina: sprinting uses it (out of it: the sprint ends), standing and walking bring it back
@@ -260,13 +256,9 @@ void Viewer::tick(float dt) {
       if(stats.sta<=0.f)
         sprintOn = false;
       }
-    else if(!(world!=nullptr && world->heroLunge()>0.f))
+    else
       stats.sta = std::min(stats.staMax,stats.sta+18.f*dt);
     stats.mana = std::min(stats.manaMax,stats.mana+0.5f*dt);
-    bool parry = false;
-    for(auto& t:touches)
-      parry |= (t.active && t.button==BtnParry);
-    world->heroParry(parry);
     tickWalk(dt,mx,mz,sprintOn || keys[6]);
     return;
     }
@@ -315,13 +307,11 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     }
 
   const bool busy = world->heroBusy();
-  const bool parade = world->heroParrying();
-  if(busy && !parade) {
+  if(busy) {
     // taking an item (bending down, reaching out): he stands still, the stick waits
     mx = mz = 0;
     run = false;
     }
-  if(parade) run = false;              // with the weapon held up he steps (as on the PC), no running
   const Float3 f     = forward();
   const Float3 flat  = normalize(Float3{f.x,0,f.z});
   const Float3 right{flat.z,0,-flat.x};
@@ -342,7 +332,6 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     float        top  = heroDir==0 ? (heroSprint ? kRunSpeed : kWalkSpeed) : (heroDir==1 ? kWalkSpeed : 300.f);
     if(runToggle && !heroSprint)
       top = 160.f;     // walking slowly: the speed of the walk motions
-    if(parade) top = heroDir<=1 ? 350.f : 200.f;   // the speeds of the parade motions (Walk fwd/back 350, aside 200)
     const float  step = top*len*dt;
     // walls: rays at the height of the knees and of the chest; only steep surfaces stop the hero (slopes and
     // stairs are walked on), and he slides along them. Surfaces he already stands in (t ~ 0) do not hold him.
@@ -459,41 +448,6 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     turning = false;
   if(len<=0.05f && heroSpeed<30.f)
     sprintOn = false;          // stopped: the sprint ends, as in the game
-  // a blow steps forward (the step of the motion), stopped by walls
-  if(placed && world->heroLunge()>0.f) {
-    const Float3 fwd{std::sin(heroYaw),0,std::cos(heroYaw)};
-    const float  step = world->heroLunge()*dt;
-    float t = 0;
-    Float3 nn;
-    bool wall = false;
-    for(float hgt:{kStepHeight+10.f, 100.f, 150.f})
-      if(world->raycast(heroPos+Float3{0,hgt,0},fwd,step+kRadius,t,&nn) && t>2.f && std::fabs(nn.y)<0.6f)
-        wall = true;
-    float g = 0;
-    const Float3 next = heroPos+fwd*step;
-    // nor into the one he strikes: the step of a blow ends at its body (the orc was pushed a metre off him at once)
-    Float3 away;
-    std::string who;
-    const bool body = world->bodyInWay(heroPos,next+fwd*5.f,40.f,away,who);
-    if(!wall && !body && world->groundHeight(next.x,next.z,next.y+kStepHeight,g))
-      heroPos = next;
-    }
-  // thrown back by a blow (walls stop him, the ground follows)
-  if(Float3 kst; placed && world->heroKnockStep(dt,kst)) {
-    const float sl = std::sqrt(kst.x*kst.x+kst.z*kst.z);
-    if(sl>0.01f) {
-      const Float3 dir{kst.x/sl,0,kst.z/sl};
-      float t = 0;
-      Float3 nn;
-      bool wall = false;
-      for(float hgt:{kStepHeight+10.f, 100.f, 150.f})
-        if(world->raycast(heroPos+Float3{0,hgt,0},dir,sl+kRadius,t,&nn) && t>2.f && std::fabs(nn.y)<0.6f)
-          wall = true;
-      float g = 0;
-      const Float3 next = heroPos+kst;
-      if(!wall && world->groundHeight(next.x,next.z,next.y+kStepHeight,g)) heroPos = next;
-      }
-    }
   // how fast he really went (walls stop him): the motions follow it
   {
     const float dx = heroPos.x-before.x, dz = heroPos.z-before.z;
@@ -651,7 +605,6 @@ void Viewer::render() {
           // 0x1017413a); TUT_Fight comes when he first draws his weapon (Script_Game.dll, OpenTutorial with the
           // tutorial flag 0x100000), TUT_AfterFight after Ardea_Revolution
           hintPending = false;
-          hintFight   = true;
           showHint("TUT_Start");
           }
         if(world->onLog)
@@ -688,17 +641,8 @@ void Viewer::render() {
     fence.wait();
     // the people near the hero (or the camera): built, standing, breathing
     if(world!=nullptr && screen!=Screen::Loading) {
-      // fighting: only while he walks the game (not in talks, menus, the free camera) and stands
-      world->combatEnabled = walk && screen==Screen::Game && stats.hp>0.f && downMode==0;
-      int wd = 0;
-      if(!weapon.empty())
-        if(auto* t = world->itemByName(weapon)) wd = t->damage;
-      // the blow of the hero as the scripts of the game (AssessHit): weapon + half the strength; the enemies have no
-      // protection of their own read yet
-      world->heroBlow = float(g3::rules::heroBlow(wd,1.f,attr.str));
       world->hourNow = hour;
       world->talkNpc = (screen==Screen::Dialog || screen==Screen::Trade) ? int(talk.npc) : -1;
-      world->debugFight = settings.test;
       world->heroLevel  = attr.level;
       world->altBalance = settings.altBalance!=0;
       world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint) ? dt : 0.f,frame);
@@ -713,72 +657,8 @@ void Viewer::render() {
         world->endHeroKneel(3);     // the talk with the statue over: he gets up     // the window of a body gone some other way (a loaded game): he gets up
       if(walk) storyUpdate();
       if(walk) { crimesUpdate(); guardsUpdate(); scriptSelfTest(); scriptTick(); }
-      if(walk && screen==Screen::Game && downMode==0) world->reactToWeapon(dt,heroPos);
-      if(float hurt = world->takeHeroDamage(); hurt>0.f && downMode==0 && !conGod) {
-        // his armour (GetProtection, AssessHit); the blows of the enemies are blade blows
-        hurt = float(g3::rules::afterProtection(int(hurt+0.5f),heroProtection(g3::rules::Blade),settings.altBalance!=0));
-        stats.hp = std::max(0.f,stats.hp-hurt);
-        if(stats.hp>0.f) {
-          world->heroStagger();
-          if((Application::tickCount()/7)%2==0)
-            playShout("Player","aargh",heroPos);
-          }
-        else if(world->lastHitByBeast) {
-          // killed (beasts kill): he falls dead, the music of death, then the saved games
-          world->heroDie();
-          world->heroDown();
-          downMode = 2; downT = 0;
-          if(ambience) ambience->silence(30.f);   // the music of the world stops at once
-          playDeathMusic();
-          toast = "Nie żyjesz";
-          toastUntil = Application::tickCount()+5000;
-          }
-        else {
-          // beaten (orcs and men knock down): he lies a while, the enemies leave him, he gets up with a little life
-          world->heroKnockDown();
-          world->heroDown();
-          downMode = 1; downT = 0;
-          toast = "Zostałeś pokonany";
-          toastUntil = Application::tickCount()+3000;
-          }
-        }
-      if(downMode!=0 && screen==Screen::Game) {
-        downT += dt;
-        if(downMode==1 && downT>6.f) {
-          world->heroGetUp();
-          stats.hp = std::max(stats.hp,stats.hpMax*0.3f);
-          downMode = 0;
-          }
-        else if(downMode==2 && downT>4.f && toastUntil<Application::tickCount()) {
-          // dead: he stays so; the game is loaded from the menu (pause) when the player wants
-          toast = "Nie żyjesz – wczytaj grę z menu";
-          toastUntil = Application::tickCount()+600000;
-          }
-        }
       for(auto& sh:world->takeShouts())
         playShout(sh.voice,sh.key,sh.pos);
-      for(auto& fx:world->takeSfx())
-        playSfx(fx.prefix,fx.pos);
-      if(const int xp = world->takeKillXp(); xp>0)
-        giveXp(xp);
-      }
-    if(hintFight && world!=nullptr && walk && screen==Screen::Game && world->heroArmed()) {
-      hintFight = false;
-      showHint("TUT_Fight");
-      }
-    if(world!=nullptr && walk && screen==Screen::Game && world->heroStriking()) {
-      // during a blow he keeps turned to the one it is meant for (it moves): the focus of the game
-      Float3 at;
-      if(world->blowTargetAt(at)) {
-        const float want = std::atan2(at.x-heroPos.x,at.z-heroPos.z);
-        float dyaw = std::remainder(want-heroYaw,6.2831853f);
-        const float maxTurn = 8.f*dt;
-        heroYaw += std::clamp(dyaw,-maxTurn,maxTurn);
-        }
-      }
-    else if(world!=nullptr && !world->heroStriking()) {
-      world->blowTarget = -1;
-      if(!world->heroArmed()) world->focusNpc = -1;   // the weapon put away: no enemy in focus
       }
     if(world!=nullptr && walk && (screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint ||
                                   screen==Screen::Loot))      // (kneeling at the open chest or the body searched)
@@ -960,7 +840,10 @@ Point Viewer::quickOrigin() const {
 bool Viewer::buttonShown(int b) const {
   if(b==BtnJump || b==BtnAction || b==BtnSprint || b==BtnBag || b==BtnRun)
     return walk || editLayout;
-  if(b==BtnWeapon || b==BtnAttack || b==BtnParry)
+  // (the blow and the parade: no fight yet - the new one of src/combat is not wired in)
+  if(b==BtnAttack || b==BtnParry)
+    return false;
+  if(b==BtnWeapon)
     return (walk && world!=nullptr && world->heroHasWeapon()) || editLayout;
   return true;
   }
@@ -1130,21 +1013,6 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       runToggle = !runToggle;
       } else if(t.button==BtnMode) {
       setWalk(!walk);
-      } else if(t.button==BtnAttack) {
-      // a blow (it costs stamina; too tired: none); the weapon still on his back: drawn first
-      if(walk && world!=nullptr && !world->heroLying()) {
-        if(world->heroArmed()) {
-          // turned to the enemy he means (the focus of the game): a blow need not be aimed to the degree
-          if(Float3 at; world->blowFocus(heroPos,heroYaw,at))
-            heroYaw = std::atan2(at.x-heroPos.x,at.z-heroPos.z);
-          if(stats.sta>=8.f && world->heroAttack())
-            stats.sta -= 8.f;
-          }
-        else if(world->heroToggleWeapon())
-          playSfx("sfx_ani_fight_draw_sword_",heroPos);
-        }
-      } else if(t.button==BtnParry) {
-      // held: see tick
       } else if(t.button==BtnWeapon) {
       if(walk && world!=nullptr) {
         const bool armed = world->heroArmed();
@@ -2423,8 +2291,7 @@ void Viewer::resetGame() {
   attr = Attributes{};
   talkState = Dialogs::State{};
   gathered = false;
-  if(world!=nullptr) { world->resetSectors(); world->resetBattles(); world->reviveAll(); world->heroRevive(); world->setChestStates({}); }
-  downMode = 0;
+  if(world!=nullptr) { world->resetSectors(); world->resetBattles(); world->reviveAll(); world->setChestStates({}); }
   inventory.clear();
   quick = {};
   invSel = -1;
@@ -2483,7 +2350,7 @@ bool Viewer::loadGame(int i) {
   std::ifstream in(slotFile(i));
   if(!in || world==nullptr)
     return false;
-  hintPending = hintFight = false;     // a saved game: past the hints of its beginning
+  hintPending = false;     // a saved game: past the hints of its beginning
   std::string line;
   bool   complete = false;
   Float3 pos = startPos;
@@ -2634,8 +2501,6 @@ bool Viewer::loadGame(int i) {
       }
   storyAt = 0;
   gathered = false;
-  world->heroRevive();
-  downMode = 0;
   toastUntil = 0;
   deathMusic = SoundEffect();
   jingle = SoundEffect();
@@ -2662,7 +2527,7 @@ void Viewer::equipWeapon(const std::string& name) {
   for(auto& e:inventory)
     if(!name.empty() && e.tmpl.name==name) { weapon = name; mesh = e.tmpl.mesh; t = &e.tmpl; }
   if(world!=nullptr)
-    world->setHeroWeapon(mesh,t!=nullptr && t->blade ? t->bladeFrom : nullptr,t!=nullptr && t->blade ? t->bladeTo : nullptr);
+    world->setHeroWeapon(mesh);
   if(world!=nullptr) {
     world->setHeroWeaponDamageType(t!=nullptr ? t->damageType : -1);
     if(world->onLog && t!=nullptr) world->onLog("weapon of the hero: " + t->name + ", damage type " + std::to_string(t->damageType) +
@@ -2756,7 +2621,7 @@ void Viewer::wearJewel(const std::string& name) {
 // stamina (SP) and mana (MP) of the hero - an apple HP +5 % of the most, fried meat +20 %, booze SP +50 %, the potion
 // of life HPMax +4 for good. The operations as EAttribModOperation of Game.dll.
 bool Viewer::useItem(size_t at) {
-  if(at>=inventory.size() || downMode!=0)
+  if(at>=inventory.size())
     return false;
   auto& e = inventory[at];
   if(g3::lowerName(e.tmpl.name).find("teleport")!=std::string::npos)
@@ -3105,50 +2970,7 @@ void Viewer::paintHud(Painter& p) {
   const Color goldC(0.92f,0.80f,0.52f,1.f), light(0.95f,0.92f,0.85f,1.f);
   fontItem.setPixelSize(H*0.042f*uiScale());
   fontSmall.setPixelSize(H*0.030f*uiScale());
-  // the life of the enemy fighting him: a red bar at the top of the screen, its name red over its head
-  bool enemyShown = false;
-  Float3 enemyHead;
-  if(walk && world!=nullptr) {
-    std::string en;
-    float life = 0;
-    Float3 head;
-    if(world->enemyBar(heroPos,en,life,head)) {
-      enemyShown = true; enemyHead = head;
-      const float bw = 201*H/768.f*1.5f, bh = 19*H/768.f*1.5f;
-      const float bx = (W-bw)*0.5f, by = H*0.035f;
-      // as the bars of the hero: the frame of the game first, the life inside it (12..188 x 4..16 of 201 x 19);
-      // the frame drawn over the life hid it
-      const float k = bw/201.f;
-      if(world->uiTexture(hud::statusbar.file)!=nullptr)
-        sprite(p,hud::statusbar,bx,by,bw,bh);
-      else {
-        p.setBrush(Brush(Color(0.05f,0.02f,0.02f,0.85f)));
-        p.drawRect(int(bx+10.f*k),int(by+2.f*k),int(180.f*k),int(16.f*k));
-        }
-      p.setBrush(Brush(Color(0.72f,0.07f,0.05f,1.f)));
-      p.drawRect(int(bx+12.f*k),int(by+4.f*k),int(176.f*k*life),int(12.f*k));
-      p.setBrush(Brush(Color(1.f,1.f,1.f,0.18f)));
-      p.drawRect(int(bx+12.f*k),int(by+4.f*k),int(176.f*k*life),int(4.f*k));
-      // its name over its head, small and red, as in the game (not under the bar)
-      const float* m = lastVp.m;
-      const float cx = head.x*m[0]+head.y*m[4]+head.z*m[8]+m[12];
-      const float cy = head.x*m[1]+head.y*m[5]+head.z*m[9]+m[13];
-      const float cw = head.x*m[3]+head.y*m[7]+head.z*m[11]+m[15];
-      if(!en.empty() && cw>1.f) {
-        const float sx = (cx/cw*0.5f+0.5f)*W, sy = (cy/cw*0.5f+0.5f)*H;
-        p.setFont(fontSmall);
-        const float tw = textW(fontSmall,en);
-        if(sx>-tw && sx<W+tw && sy>0 && sy<H) {
-          p.setBrush(Brush(Color(0,0,0,0.75f)));
-          p.drawText(int(sx-tw*0.5f)+1,int(sy)+1,en);
-          p.setBrush(Brush(Color(0.85f,0.10f,0.08f,1.f)));
-          p.drawText(int(sx-tw*0.5f),int(sy),en);
-          }
-        }
-      }
-  }
-  const bool sameAsEnemy = enemyShown && focus.valid &&
-                           std::fabs(focus.pos.x-enemyHead.x)<80.f && std::fabs(focus.pos.z-enemyHead.z)<80.f;
+  const bool sameAsEnemy = false;
   if(walk && focus.valid && focus.talk && !sameAsEnemy) {
     // the name of the person over its head (FocusNameBone of the game), with a dark shadow
     const Float3 q = focus.pos;
@@ -3462,8 +3284,6 @@ void Viewer::crimesUpdate() {
   for(auto& c:world->takeCrimes()) {
     if(c.npc>=world->npcCount()) continue;
     const std::string who = world->npcEntity(c.npc);
-    // (provoked by a talk, or by his weapon not put away: no crime; struck at peace - ReactToDamage - is one)
-    if(world->npcProvoked(c.npc) && world->npcAttackReason(c.npc)!=9) continue;
     if(c.type==2) {
       auto it = crimeSeen.find(c.npc);
       if(it!=crimeSeen.end() && now-it->second<30000) { it->second = now; continue; }
@@ -3663,7 +3483,7 @@ void Viewer::scriptSelfTest() {
   }
 
 void Viewer::guardsUpdate() {
-  if(world==nullptr || screen!=Screen::Game || downMode!=0)
+  if(world==nullptr || screen!=Screen::Game)
     return;
   const uint64_t now = Application::tickCount();
   if(now<guardsAt) return;
@@ -3719,7 +3539,7 @@ void Viewer::guardsUpdate() {
 // leading (type 7: Gorn_ShowReddock) sends its person ahead to the place (FP_Reddock: the middle of Reddock); once
 // there it comes to him again to finish it.
 void Viewer::storyUpdate() {
-  if(world==nullptr || screen!=Screen::Game || downMode!=0 || stats.hp<=0.f)
+  if(world==nullptr || screen!=Screen::Game || stats.hp<=0.f)
     return;
   const auto& D = world->dialogs();
   auto items = [this](const std::string& n) { return itemCount(n); };
@@ -5231,7 +5051,7 @@ void Viewer::updateSounds(float dt) {
   if(world!=nullptr)
     ambience->fightPiece((world->raidGoesOn() && world->cityAt(heroPos)=="ardea") || !world->battleAt(heroPos).empty()
                          ? "myrtana_revolution_day_01.ogg" : "");
-  ambience->fighting(world!=nullptr && world->fightingNow());
+  ambience->fighting(false);     // (no fight: the new one of src/combat is not wired in)
   const bool worldOn = screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Inventory ||
                        screen==Screen::Loot || screen==Screen::Trade || screen==Screen::Hint || (started && screen==Screen::Pause);
   // the music of the place: looked at now and then (a town, else the land)
@@ -5615,7 +5435,6 @@ void Viewer::startNewGame() {
   started = true;
   stats = Stats{};
   hintPending = true;     // TUT_Start once the loading screen is over (as on the PC: first the window)
-  hintFight   = false;
   startLoading(Vec3(startPos.x,startPos.y,startPos.z),Screen::Game);
   }
 

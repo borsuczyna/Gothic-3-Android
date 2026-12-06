@@ -1,0 +1,125 @@
+#pragma once
+// The sword fight: the fighters, their states (the motions of a blow, the parade, the jump back, the reeling, the
+// sitting down, death), the taps of the player kept for the end of a motion, the stamina and life, the blade meeting
+// bodies, the bodies kept apart and carried by their motions through the world, and the events for the sound, the
+// HUD and the log. One CombatSystem for the world; World::updateNpcs / the viewer call update() each frame.
+//
+// A frame: the brains and the taps -> the state of each fighter (its motion and its time) -> the step of the motion
+// (a blow carries forward, a reel back; IPhysicsBody stops it at walls) -> the bodies kept apart -> the blades in
+// their harmful window against the bodies (each blow once on each body) -> the parade / parry / jump back / hit ->
+// damage, reeling, death, XP -> stamina back -> the HUD.
+
+#include "combat/data.h"
+#include "combat/input_buffer.h"
+#include "combat/interfaces.h"
+#include "combat/resources.h"
+
+#include <memory>
+#include <unordered_set>
+#include <vector>
+
+namespace combat {
+
+// what a brain (and a test) may see of a fighter
+struct FighterView {
+  FighterId id = kNone;
+  State     state = State::Idle;
+  float     stateTime = 0;
+  Action    action = Action::None;   // the blow going on
+  Vec3      pos;
+  float     yaw = 0;
+  float     hp = 0, hpMax = 1, sp = 0, spMax = 1;
+  int       team = 0;
+  bool      blocking = false;
+  };
+
+class CombatSystem {
+  public:
+    CombatSystem(ICombatWorldQuery& world, ICombatEvents& events, Tuning tuning = {});
+
+    // a fighter: its data, weapon and motions, its body and motions in the engine (kept by the caller, they outlive
+    // the fighter), a brain for an NPC (nullptr: the player or nobody)
+    FighterId add(const FighterData& data, const WeaponData& weapon, const MoveSet& moves,
+                  IPhysicsBody* body, IAnimationDriver* anim, ICombatBrain* brain = nullptr);
+    void      remove(FighterId id);
+    void      setWeapon(FighterId id, const WeaponData& w);
+    void      setMoves(FighterId id, const MoveSet& m);
+    void      setPlayer(FighterId id) { player_ = id; }
+    void      setTarget(FighterId id, FighterId target);   // the one it fights (the HUD bar of the hero, a lunge)
+    void      setTuning(const Tuning& t) { tuning_ = t; }
+    const Tuning& tuning() const { return tuning_; }
+
+    // a tap or a press of the touch buttons (or an action of a brain); kept for the end of the motion going on
+    void      input(FighterId id, Action a);
+    // killed by a script (Kill): it falls where it stands, no XP
+    void      kill(FighterId id);
+    void      revive(FighterId id);
+
+    void      update(float dt);
+
+    bool        has(FighterId id) const { return find(id)!=nullptr; }
+    FighterView view(FighterId id) const;
+    const Resources* resources(FighterId id) const;
+    HudCombatState   hud() const;
+    void             publish(IHudCombatState& hud) const { hud.update(this->hud()); }
+    bool             fightingPlayer() const;     // someone near is in a fight with the hero
+
+  private:
+    struct Fighter {
+      FighterId        id = kNone;
+      FighterData      data;
+      WeaponData       weapon;
+      MoveSet          moves;
+      IPhysicsBody*    body  = nullptr;
+      IAnimationDriver* anim = nullptr;
+      ICombatBrain*    brain = nullptr;
+      Resources        res;
+      InputBuffer      in;
+      State            state = State::Idle;
+      float            t = 0;              // in the state (s)
+      float            dur = 0;            // of the motion of the state (s; 0: open, the parade)
+      Action           action = Action::None;
+      int              combo = 0;
+      const MoveData*  move = nullptr;     // the motion playing
+      FighterId        target = kNone;
+      std::unordered_set<FighterId> struck; // the bodies this blow met already
+      Vec3             bladeA, bladeB;     // the blade the frame before
+      bool             bladePrev = false;
+      // the step of the motion: total distance along carryDir over dur, eased (a reel: hardest at its start)
+      Vec3             carryDir;
+      float            carryTotal = 0, carryDone = 0;
+      bool             carryEase = false;
+      float            counterT = 0;       // after a parry: the next blow at once
+      bool             sitUp = false;      // KnockDown: the getting up part
+      FighterId        lastAttacker = kNone;
+      float            sinceFought = 99.f; // since it last struck or was struck (the HUD, the music)
+      };
+
+    Fighter*       find(FighterId id);
+    const Fighter* find(FighterId id) const;
+    float          now() const { return clock_; }
+
+    void  enter(Fighter& f, State s, const MoveData* m, bool loop = false);
+    void  think(Fighter& f, float dt);
+    void  advance(Fighter& f, float dt);
+    bool  startAction(Fighter& f, Action a);
+    void  carry(Fighter& f, float dt);
+    void  separate();
+    void  strikes(Fighter& f);
+    void  resolve(Fighter& att, Fighter& vic, const Vec3& point);
+    void  stagger(Fighter& f, Reel r, const Vec3& dir, char side);
+    void  die(Fighter& f, FighterId killer);
+    float reach(const Fighter& f) const;
+    float costOf(Action a) const;
+    void  log(const std::string& s) { events_.onLog(s); }
+
+    ICombatWorldQuery& world_;
+    ICombatEvents&     events_;
+    Tuning             tuning_;
+    std::vector<std::unique_ptr<Fighter>> fighters_;
+    FighterId          nextId_ = 1;
+    FighterId          player_ = kNone;
+    float              clock_ = 0;
+  };
+
+}

@@ -304,7 +304,6 @@ class Viewer final : public Tempest::Window {
     bool                     hintPending = false;
     bool                     scriptTraceSet = false; // GameScript::setTraceDir done (once the log is up)
     int                      fpsLogs     = 0;       // the lines of fps written (every 12th: the report of loading)
-    bool                     hintFight   = false;   // TUT_Fight when he first draws his weapon
     void                     showHint(const char* key);
     bool                     hintNoMore  = false;
     std::string              hintText;
@@ -322,8 +321,6 @@ class Viewer final : public Tempest::Window {
     bool                     tradeAfter = false;   // the line "show me your goods" told: the goods then
     std::vector<std::string> tradeSellable() const;
     // beaten (1: knocked down, gets up) or killed (2: then the saved games); how long so far
-    int                      downMode = 0;
-    float                    downT = 0;
     std::map<std::string,std::vector<std::string>> shoutFiles;   // SVM files per voice and key
     std::vector<Tempest::SoundEffect> shoutsPlaying;
     std::vector<Tempest::SoundEffect> fightPlaying;   // the blows and swishes sounding now

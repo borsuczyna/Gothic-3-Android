@@ -38,6 +38,14 @@ add_library(g3formats STATIC
   lib/miniz/miniz.c)
 target_include_directories(g3formats PUBLIC src lib/miniz)
 
+# the melee fight (engine-free: state machine, stamina, hit detection, damage; hooked through interfaces)
+add_library(g3combat STATIC
+  src/combat/resources.cpp
+  src/combat/hit_detection.cpp
+  src/combat/damage.cpp
+  src/combat/combat_system.cpp)
+target_include_directories(g3combat PUBLIC src)
+
 set(APP_SOURCES src/main.cpp src/viewer.cpp src/console.cpp src/gamescript.cpp src/world.cpp src/ambience.cpp src/dialog.cpp src/video.cpp
                 src/gamedll.cpp
                 lib/bink/video.cpp lib/bink/frame.cpp)
@@ -47,7 +55,7 @@ else()
   add_executable(gothic3 ${APP_SOURCES})
 endif()
 target_include_directories(gothic3 PRIVATE src lib "${G3_TEMPEST_DIR}/Engine/include")
-target_link_libraries(gothic3 PRIVATE g3formats G3Shaders AppIcons Tempest)
+target_link_libraries(gothic3 PRIVATE g3formats g3combat G3Shaders AppIcons Tempest)
 # the decoder of the game's music (minivorbis of Tempest): a piece is decoded to cut the silence at its beginning
 if(TARGET minivorbis)
   target_link_libraries(gothic3 PRIVATE minivorbis)
@@ -62,6 +70,9 @@ if(NOT ANDROID)
   # the scripts of the game in the x86 interpreter: x86check <Script_Game.dll>
   add_executable(x86check tests/x86check.cpp src/gamedll.cpp)
   target_link_libraries(x86check PRIVATE g3formats)
+  # the fight module against stand-in bodies: combat_check
+  add_executable(combat_check tests/combat_check.cpp)
+  target_link_libraries(combat_check PRIVATE g3combat)
 endif()
 
 if(ANDROID)

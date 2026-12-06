@@ -1,0 +1,117 @@
+#pragma once
+// The data of the fight. Everything a fighter is made of comes in here from the readers of the game files; the
+// module guesses no layout of a file. Where each value comes from is written at it. Tuning holds the values not
+// read from the game yet (marked as guesses): one place to change them once read.
+
+#include "combat/types.h"
+
+#include <algorithm>
+#include <array>
+#include <string>
+
+namespace combat {
+
+// The weapon in the hand. From its item template (.tple of Items): gCDamage_PS Damage and DamageType
+// (gEDamageType 1 Impact, 2 Blade), gCItem_PS UseType (gEUseType: one-handed, two-handed, staff, fist...). The blade
+// line in the model of the weapon: eCStrip_PS of the template (g3::ItemTemplate::bladeFrom/To in the port).
+struct WeaponData {
+  int   damage     = 0;
+  int   damageType = 2;
+  int   useType    = 0;
+  bool  fist       = true;     // no weapon: the fists
+  Vec3  bladeFrom{0,0,10}, bladeTo{0,0,110};   // in the space of the weapon (cm)
+  bool  bladeKnown = false;
+  float bladeRadius = 4.f;     // how thick the blade is taken (cm) - ours
+  };
+
+// A character. From its template (.tple of NPC: gCNPC_PS, gCCharacterProperties_PS - Level, LevelMax, Species,
+// the kind of the entity) or, for the hero, from his attributes in the port (strength, level, the talent of his
+// weapon). Life and stamina as the scripts compute them (rules::npcHitPointsMax; the hero from his attributes).
+struct FighterData {
+  std::string name;              // the entity (logs, HUD)
+  std::string title;             // the name in the language of the game (stringtable: FO_<entity>) for the HUD
+  std::string kind;              // empty: a person; "orc", "wolf"... (rules::combatBodyRange)
+  int   species    = 0;          // gESpecies: 0 Human, 5 Orc (reelOf: only these sit down / quick-stumble)
+  bool  hero       = false;
+  int   level      = 1, levelMax = 1;   // the template (NPC); the hero: his level
+  int   fightLevel = 0;          // rules::fightLevelOfNpc(level) for NPCs; the hero: his talent (Perk_1H_2 1, _3 2)
+  int   strength   = 10;         // the hero: STR; NPC: rules::npcStrength(current level) - also its blow
+  int   protection[3] = {0,0,0}; // percent against Blade, Impact, Missile (hero: rules::heroProtection; NPC:
+                                 // rules::npcProtection(levelMax))
+  int   hpMax      = 100;
+  int   spMax      = 100;
+  bool  canParade  = true;       // CanParade of the scripts: people, orcs, skeletons, zombies, minecrawlers
+  bool  shield     = false;      // a shield (rules::hitStrength: -1)
+  bool  summoned   = false;      // gEPartyMemberType Summoned (rules::creatureBlowOnPerson: half, not a tenth)
+  float radius     = 40.f;       // the capsule of its body (cm): the port's personRadius / the template's shape
+  float height     = 180.f;
+  int   team       = 0;          // who fights whom (the hero and his friends 0; the A.I. sets the rest)
+  };
+
+// One motion as the fight uses it. From the .xmot read by g3::loadMotion: its duration; how far it carries the
+// body (the number in its name, g3::motionMoveOf - GetCombatMoveLength gives the same for the attacks); its side
+// (_L/_R, the reeling of _AI_Stumble). The window in which a blade does harm is not in the files we read (the game
+// takes the touch of the weapon, gCTouchDamage_PS, the whole time of the _Hit_ motion): hitFrom/hitTo are fractions
+// of the motion and may be narrowed once measured.
+struct MoveData {
+  bool  valid      = false;
+  int   clip       = -1;         // the motion for IAnimationDriver (an index of the caller's)
+  float duration   = 0.5f;       // s at rate 1
+  float rate       = 1.f;        // the speed it is played at (the blows of the hero: measured on the PC)
+  float moveLength = 0;          // cm the motion carries the body (forward for a blow, back for a reel)
+  char  side       = 0;          // 'L', 'R' or 0
+  float hitFrom    = 0.f, hitTo = 1.f;   // the harmful part of a _Hit_ motion (fractions)
+  float time() const { return duration/std::max(0.05f,rate); }
+  };
+
+// The motions of one fighter for the fight. From the actor of its kind (Hero_*/<Kind>_* .xmot, as the port finds
+// them now: Stand_None_1H_P0_Attack_Raise/Hit/Recover_N_Fwd, PowerAttack_*, QuickAttackR/L_*, Parade_*, StumbleL/R_
+// Hit_N_Fwd, QuickStumble_*, SitKnockDown_*, LieKnockDown_*_Die_Begin, ...).
+struct MoveSet {
+  // per attack (Attack, PowerAttack, QuickAttack) and per blow of a combination (three: fwd, left, right)
+  struct Blow { MoveData raise, hit, recover; };
+  std::array<std::array<Blow,3>,3> blows;     // [attack kind][combo step]
+  MoveData paradeBegin, paradeHold, paradeStumble;
+  MoveData dodge;                              // the jump back
+  MoveData quickStumble, stumbleL, stumbleR, sitDown, sitUp;
+  MoveData fall, dead;
+  const Blow& blow(Action a, int combo) const {
+    const int k = a==Action::PowerAttack ? 1 : a==Action::QuickAttack ? 2 : 0;
+    const auto& b = blows[size_t(k)][size_t(combo%3)];
+    return b.hit.valid ? b : blows[size_t(k)][0];
+    }
+  };
+
+// Values not read from the game yet. Each of them a guess until read (Script_Game.dll, Game.dll, the templates):
+// the stamina costs of the blows, the parade and the jump back, the regeneration, the windows of parrying and of
+// the jump back. Kept apart so that, once read, they change in one place.
+struct Tuning {
+  // stamina (SP): the cost of each action - GUESSED (the game spends stamina on sprinting; on blows not read)
+  float costAttack = 8.f, costPower = 16.f, costQuick = 5.f;
+  float costBlockHit = 10.f;          // a blow taken on the parade - GUESSED
+  float costParry = 4.f;              // a blow parried in its window - GUESSED
+  float costDodge = 12.f;             // GUESSED
+  float minStaminaToAct = 1.f;        // under it no blow, no jump back
+  float regenPerSec = 18.f;           // as the port's hero now (viewer: 18/s standing and walking) - ours
+  float regenDelay  = 0.8f;           // after spending, before it comes back - GUESSED
+  float regenBlockFactor = 0.25f;     // holding the parade: a quarter of it - GUESSED
+  // the parade
+  float parryWindow = 0.20f;          // the first part of raising the parade parries (the attacker staggers) - GUESSED
+  float paradeArc   = 1.5708f;        // CanParade: the one striking within its field of view (±90 deg) - the scripts
+  float blockDamageFactor = 0.f;      // a blow on the parade does nothing (the game: the parade stops it) - scripts
+  float guardBrokenDamageFactor = 1.f;   // too little stamina to hold the blow: it goes through whole - GUESSED
+  float counterWindow = 0.6f;         // after a parry: the next blow of the one parrying at once (no raise) - GUESSED
+  // the jump back
+  float dodgeFrom = 0.05f, dodgeTo = 0.45f;   // fractions of its motion in which nothing hits - GUESSED
+  float dodgeDistance = 150.f;        // cm when its motion carries none - GUESSED
+  // the blows
+  float inputBuffer  = 0.35f;         // a tap kept this long for the end of the motion (touch) - ours
+  float comboFrom    = 0.55f;         // from this part of a _Hit_ the next blow may follow - ours (the port's combo)
+  float recoverCancel = 0.40f;        // a recovery cut short past this part by the next blow - ours (the port)
+  float hitArc       = 1.3090f;       // a target within ±75 deg before him (the focus of the port, Fix 169) - ours
+  float lungeStopGap = 10.f;          // the step of a blow ends this far from the body it goes for (cm) - ours
+  float reelCarryScale = 1.f;         // the reeling carries as far as its motion says (CalcAniVelocity) - Game.dll
+  bool  altBalance   = false;         // the alternative balancing of the options of the game (rules.h)
+  };
+
+}

@@ -1,0 +1,34 @@
+#pragma once
+// What a blow does, by the scripts of the game (Script_Game.dll AssessHit / OnHit, read into g3/rules.h; the
+// addresses in docs/walka.md): the blow of the one striking, the protection of the one struck taken off, the blow
+// by the move (a quick attack half, a power attack double), a creature on a person a tenth; the strength of the
+// blow (force of the move + fighting levels) decides the reeling. The parade (CanParade) and its stamina are
+// decided here too.
+
+#include "combat/data.h"
+
+namespace combat {
+
+struct DamageInput {
+  const FighterData* attacker = nullptr;
+  const WeaponData*  weapon   = nullptr;
+  const FighterData* victim   = nullptr;
+  Action action      = Action::Attack;
+  int    phase       = 0;          // the phase of a power attack (rules::hitForce)
+  bool   victimArmed = true;       // the weapon of the one struck drawn (combat mode: reelOf)
+  };
+
+// the life a blow takes before the parade: AssessHit (hero: weapon + half the strength; NPC: its strength, the
+// weapon in its hand not counting; a creature on a man or an orc a tenth) - protection - by the move; at least 0
+int blowDamage(const DamageInput& in, bool alt);
+
+// how the one struck reels (OnHit): rules::hitStrength of rules::hitForce and the fighting levels -> rules::reelOf
+Reel reelOfBlow(const DamageInput& in);
+
+// GiveXP for a kill (rules::killXp: ten a level of the one killed, at least 50, a creature 25)
+int killReward(const FighterData& victim, bool alt);
+
+// CanParade of the scripts: the one striking within the field of view of the one parrying (±arc of where it faces)
+bool canParade(const FighterData& victim, float victimYaw, const Vec3& victimPos, const Vec3& attackerPos, float arc);
+
+}

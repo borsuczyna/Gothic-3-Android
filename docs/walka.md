@@ -1,6 +1,6 @@
 # Walka według skryptów gry (`Script_Game.dll`)
 
-> **Fix 399:** walka jest wyłączona (`World::combatOn = false`) na czas budowy nowego silnika walki mieczem. Opis niżej dotyczy starej walki, która zostaje w kodzie do wglądu.
+> **Fix 400–401:** stara walka jest usunięta z kodu. Wzory i liczby opisane niżej zostają, bo korzysta z nich nowy moduł `src/combat` (sekcja „Nowy silnik walki” na końcu).
 
 Odczytane narzędziem `tools/dis.py` z `scripts/Script_Game.dll` (wersja z Community Patchem). Plików DLL ani ich
 deasemblacji nie trzymamy w repozytorium. Tu są tylko zasady i liczby, z których piszemy własny kod.
@@ -936,3 +936,48 @@ barkach o około 45°. Nie jest to odczytane z DLL (tam trafiony dostaje tylko r
 - **Ruch zachwiania** (`StumbleL/R`) gra dalej pod spodem.
 - **Log:** `blade pushes … N cm/s (blade M cm/s) …, shoulders turned 45 deg left/right` i raz na postać
   `shoulders of …: K spine nodes`.
+
+
+## Nowy silnik walki (`src/combat`, Fix 401)
+
+Biblioteka `g3combat` w czystym C++, bez Tempesta i Vulkana. Świat, fizyka, animacje i HUD wchodzą przez interfejsy.
+
+| Plik | Co robi |
+|---|---|
+| `types.h` | `Action`, `State`, `Outcome`, `Reel`, wektor |
+| `data.h` | `FighterData`, `WeaponData`, `MoveData`/`MoveSet`, `Tuning` |
+| `interfaces.h` | `ICombatWorldQuery`, `IPhysicsBody`, `IAnimationDriver`, `ICombatEvents`, `IHudCombatState`, `ICombatBrain` |
+| `resources.*` | HP i wytrzymałość: koszty, odnawianie, flaga zmian dla HUD |
+| `input_buffer.h` | kolejka dotknięć (do 4, świeże przez `inputBuffer` s), trzymanie parady |
+| `hit_detection.*` | kapsuła, zasięg i łuk, przeciągnięcie ostrza (odległość odcinek–odcinek, 4 podkroki) |
+| `damage.*` | obrażenia (`heroBlow`, `afterProtection`, `blowByMove`, `creatureBlowOnPerson`), zatoczenie (`hitStrength` → `reelOf`), PD (`killXp`), `CanParade` |
+| `combat_system.*` | maszyna stanów, ruch ciosu i odrzutu, rozpychanie ciał, rozstrzyganie trafień, dane HUD |
+
+Kolejność rozstrzygania trafienia:
+
+1. Odskok w oknie `dodgeFrom`–`dodgeTo`: brak trafienia.
+2. Parada i napastnik w polu widzenia (`CanParade`, ±90°):
+   - pierwsze `parryWindow` s: parowanie, napastnik się zatacza (Quick), obrońca ma okno kontry `counterWindow` (cios bez zamachu i bez kosztu);
+   - później: blok, koszt `costBlockHit`, obrażenia × `blockDamageFactor` (0, bo w grze parada zatrzymuje cios), odepchnięcie `ParadeStumble`;
+   - za mało wytrzymałości: parada przebita, pełne obrażenia i co najmniej zatoczenie.
+3. Trafienie: obrażenia według wzorów gry, zatoczenie Quick/Stumble/SitDown według `OnHit`, odrzut wzdłuż ciosu na długość ruchu (`moveLength` × `reelCarryScale`).
+4. HP ≤ 0: `Dead` (`Fall`, potem `Dead` w pętli), `onDeath`, a gdy zabił bohater, to `onEnemyKilled(ofiara, killXp)`.
+
+Gdzie podpiąć dane:
+
+| Źródło | Dokąd |
+|---|---|
+| `.tple` (szablony) | `FighterData`: poziom, siła, ochrony, HP, gatunek, `CanParade`, tarcza; `WeaponData`: obrażenia, typ obrażeń, typ użycia |
+| `.xact` (aktor) | kapsuła ciała (`radius`, `height`), kość/slot broni → `IAnimationDriver::weaponSegment`; z modelu broni `bladeFrom`/`bladeTo` |
+| `.xmot` (ruchy) | `MoveData`: czas, `moveLength` (przesunięcie korzenia), strona `_L`/`_R`, okno trafienia `hitFrom`–`hitTo`; zestaw `MoveSet` z nazw ruchów (`_Raise_`, `_Hit_`, `_Parade_`, `Stumble`, `SitDown`, `Fall`, `Dead`) |
+| `stringtable.ini` | `FighterData::title` (nazwa nad paskiem HP) |
+| HUD | `CombatSystem::hud()` / `publish(IHudCombatState&)`, zmiany przez `onResourcesChanged` |
+| fizyka (obecne kolizje `World` albo Jolt) | `IPhysicsBody::moveAndSlide` (ślizg po ścianach i stopniach), `ICombatWorldQuery::raycast`/`groundHeight` |
+
+Wartości zgadywane (`Tuning`): koszty wytrzymałości (cios 8, silny 16, szybki 5, blok 10, parowanie 4, odskok 12),
+odnawianie (18/s po 0,8 s, przy paradzie 25%), okno parowania 0,2 s, okno kontry 0,6 s, okno odskoku 5–45% ruchu,
+odległość odskoku 150 cm (bez ruchu), bufor wejścia 0,35 s, kolejny cios kombinacji po 55% ciosu, przerwanie
+powrotu po 40%, łuk trafienia ±75°, domyślne czasy stanów bez animacji (zamach 0,3 s, cios 0,45 s, powrót 0,3 s).
+Do zastąpienia odczytem z `Script_Game.dll` / `Game.dll` (`gCCombatSystem_PS`, `gCCharacterMovement_PS`).
+
+Test na komputerze: `combat_check` (cel CMake poza Androidem).

@@ -230,7 +230,7 @@ void Viewer::conExec(const std::string& line) {
     conPrint(std::string("nieśmiertelność ") + (conGod ? "włączona" : "wyłączona"),2);
     }
   else if(cmd=="kill") {
-    int i = arg(1).empty() ? world->focusNpc : findNpc(arg(1));
+    int i = arg(1).empty() ? -1 : findNpc(arg(1));
     if(i<0 && arg(1).empty()) {
       // the nearest one alive that fights him or is an enemy, up to 15 m
       float best = 1500.f;
