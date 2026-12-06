@@ -3616,6 +3616,7 @@ void Viewer::fightTick(float dt) {
   hf.fightLevel = itemCount("Perk_1H_3")>0 ? 2 : itemCount("Perk_1H_2")>0 ? 1 : 0;
   for(int k=0; k<3; ++k) hf.protection[k] = heroProtection(k);
   hf.hp = stats.hp; hf.hpMax = stats.hpMax; hf.sp = stats.sta; hf.spMax = stats.staMax;
+  hf.invulnerable = conGod;
   hf.armed  = world->heroArmed();
   hf.shield = !shield.empty();
   for(auto& e:inventory)

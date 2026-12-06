@@ -209,7 +209,7 @@ class World {
       int   protection[3] = {0,0,0};     // blade, impact, missile (percent)
       float hp = 100, hpMax = 100, sp = 100, spMax = 100;
       int   weaponDamage = 0, damageType = 2;
-      bool  armed = false, shield = false;
+      bool  armed = false, shield = false, invulnerable = false;
       };
     // one frame of the fight: the hero's feet and yaw in and out (a blow carries him, the focus turns him)
     void           fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf);

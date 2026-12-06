@@ -90,6 +90,34 @@ struct Duel {
 }
 
 int main() {
+  std::printf("-- console invulnerability\n");
+  {
+    Duel d(200,80.f,false);
+    FighterData h; h.name = "PC_Hero"; h.hero = true; h.invulnerable = true; h.hpMax = 200; h.spMax = 100;
+    d.cs.setData(d.hero,h);
+    d.cs.setResources(d.hero,10.f,200.f,100.f,100.f);
+    d.cs.input(d.orc,Action::Attack);
+    d.run(1.5f);
+    expect(d.saw(Outcome::Hit) && d.ev.last.damage==0,"invulnerable hero still reacts to a hit");
+    expect(d.cs.resources(d.hero)->hp()==10.f && d.ev.deaths==0,"lethal hit does not harm the hero");
+    h.invulnerable = false;
+    d.cs.setData(d.hero,h);
+    d.cs.input(d.orc,Action::Attack);
+    d.run(1.5f);
+    expect(d.cs.resources(d.hero)->hp()==0.f && d.ev.deaths==1,"disabling invulnerability restores damage");
+  }
+  {
+    Duel d(200,80.f,false);
+    FighterData h; h.name = "PC_Hero"; h.hero = true; h.invulnerable = true; h.hpMax = 200; h.spMax = 100;
+    d.cs.setData(d.hero,h);
+    Tuning t = d.cs.tuning(); t.blockDamageFactor = 0.5f;
+    d.cs.setTuning(t);
+    d.cs.input(d.hero,Action::BlockPress);
+    d.run(0.5f);
+    d.cs.input(d.orc,Action::Attack);
+    d.run(1.f);
+    expect(d.saw(Outcome::Blocked) && d.cs.resources(d.hero)->hp()==200.f,"invulnerability prevents blocked-hit damage");
+  }
   std::printf("-- an unguarded blow\n");
   {
     Duel d;

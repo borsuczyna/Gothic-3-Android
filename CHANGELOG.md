@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 425: polecenie konsoli `god` chroni bohatera przed obrażeniami w walce; trafienia nadal wywołują reakcje, a ponowne wpisanie wyłącza ochronę.
 - Fix 424: walka nie uruchamia się w menu ani podczas pauzy; zaległe okrzyki są odrzucane, a przy powrocie do menu dźwięki walki zostają zatrzymane.
 - Fix 423: zatrzymanie animacji przy kontakcie z ciosem nie znika już podczas zmiany ruchu na zachwianie; zegary animacji i walki pozostają zsynchronizowane.
 - Fix 422: przywrócono okrzyki postaci walczących z głosu odczytanego z szablonu: trafienie, powalenie i śmierć, a przy rozpoczęciu walki także zawołanie orka. Log podaje klucz okrzyku lub brak głosu.

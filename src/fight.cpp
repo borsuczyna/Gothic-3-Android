@@ -609,6 +609,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   // the hero: his values (the viewer's stats, his weapon, his armour)
   combat::FighterData hd;
   hd.name = "PC_Hero"; hd.hero = true; hd.level = hf.level; hd.levelMax = hf.level; hd.fightLevel = hf.fightLevel;
+  hd.invulnerable = hf.invulnerable;
   hd.strength = hf.strength;
   for(int k=0; k<3; ++k) hd.protection[k] = hf.protection[k];
   hd.hpMax = int(hf.hpMax); hd.spMax = int(hf.spMax);

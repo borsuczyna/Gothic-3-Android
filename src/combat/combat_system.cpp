@@ -586,7 +586,7 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
     const float missing = vic.res.spendUpTo(tuning_.costBlockHit);
     if(missing<=0.f) {
       e.outcome = Outcome::Blocked;
-      e.damage  = int(vic.res.damage(float(dmg)*tuning_.blockDamageFactor)+0.5f);
+      e.damage  = int(vic.res.damage(vic.data.invulnerable ? 0.f : float(dmg)*tuning_.blockDamageFactor)+0.5f);
       pushVictim(Outcome::Blocked);
       events_.onBlocked(e);
       hitstop(att,vic,tuning_.hitstopBlock);
@@ -608,7 +608,7 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
     log("fight: the parade of " + vic.data.name + " broken (no stamina left)");
     }
 
-  e.damage = int(vic.res.damage(float(dmg))+0.5f);
+  e.damage = int(vic.res.damage(vic.data.invulnerable ? 0.f : float(dmg))+0.5f);
   if(!vic.res.alive()) {
     e.outcome = Outcome::Killed;
     ii.outcome = Outcome::Killed;
