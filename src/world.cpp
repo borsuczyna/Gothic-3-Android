@@ -1793,6 +1793,24 @@ bool World::entityPosFind(const std::string& name, const std::string& town, Floa
                     std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-t0).count()) + " ms)");
     return true;
     }
+  // nor there: the dynamic entities (sysdyn first: the places of the story lie there, Fix 373-374)
+  {
+    std::vector<std::string> dyn;
+    for(auto& f:vfs.find("sysdyn_")) if(f.ends_with(".lrentdat")) dyn.push_back(f);
+    for(auto& f:vfs.find(".lrentdat")) {
+      if(f.starts_with("sysdyn_") || f.find("_lights_")!=std::string::npos || f.find("_vfx")!=std::string::npos) continue;
+      dyn.push_back(f);
+      }
+    for(auto& f:dyn) {
+      ++more;
+      auto found = g3::findNamed(vfs.read(f),name);
+      if(found.empty()) continue;
+      out = Float3{found[0].m[12],found[0].m[13],found[0].m[14]};
+      if(onLog) onLog("entity " + name + " at " + std::to_string(int(out.x)) + "," + std::to_string(int(out.y)) + "," +
+                      std::to_string(int(out.z)) + " (" + f + ", a dynamic entity)");
+      return true;
+      }
+  }
   if(onLog) onLog("entity " + name + ": not in the " + std::to_string(files.size()) + " files of " + town + " nor in " +
                   std::to_string(more) + " others");
   return false;
@@ -3525,11 +3543,19 @@ void World::resolvePlaces(const std::string& city) {
   std::unordered_map<std::string,g3::GuidEntity> found;
   size_t seats0 = seats.size();
   int seatKinds[3] = {};
+  // its static files (_shyb.node) and its dynamic entities (.lrentdat: G3_Myrtana_01_<Town>_Dynamic_Objects ...).
+  // Before, only the static files: of the places of the routines of a town a part was found (Faring 71 of 161,
+  // Geldern 126 of 210) and the rest stood about at their place in the world file (ZS_HangAround) - the places of
+  // the friends after Ardea lay in sysdyn (Fix 373), those of the towns likely in their dynamic files (a guess:
+  // the log says how many are found now)
+  size_t dynFound = 0;
   for(auto& f:vfs.find("_"+city+"_")) {
-    if(!f.ends_with("_shyb.node") || f.find("navzone")!=std::string::npos) continue;
+    const bool node = f.ends_with("_shyb.node"), dyn = f.ends_with(".lrentdat");
+    if((!node && !dyn) || f.find("navzone")!=std::string::npos) continue;
+    if(dyn && (f.find("_lights_")!=std::string::npos || f.find("_vfx")!=std::string::npos || f.find("levelmesh")!=std::string::npos)) continue;
     const auto data = vfs.read(f);
     for(auto& [g,e]:g3::findEntities(data,guids))
-      found.emplace(g,e);
+      if(found.emplace(g,e).second && dyn) ++dynFound;
     // the places to sit of the town (for those standing about: World::idleLife)
     for(auto& e:g3::findUsables(data,{83,84,88,89,90})) {
       Seat st;
@@ -3547,6 +3573,19 @@ void World::resolvePlaces(const std::string& city) {
       seats.push_back(std::move(st));
       }
     }
+  // still missing: the dynamic entities of the story (sysdyn)
+  if(found.size()<guids.size()) {
+    std::vector<std::string> rest;
+    for(auto& g:guids) if(!found.count(g)) rest.push_back(g);
+    for(auto& f:vfs.find("sysdyn_")) {
+      if(!f.ends_with(".lrentdat")) continue;
+      for(auto& [g,e]:g3::findEntities(vfs.read(f),rest))
+        if(found.emplace(g,e).second) ++dynFound;
+      }
+    }
+  for(auto& [g,e]:found) pointsKnown.emplace(g,e);
+  if(onLog) onLog("places of " + city + ": " + std::to_string(found.size()) + " of " + std::to_string(guids.size()) +
+                  " points found, " + std::to_string(dynFound) + " of them among the dynamic entities (.lrentdat)");
   // the gate guards of the town: the entity each guards (GuardPoint)
   {
     int guards = 0, lost = 0;
@@ -4439,13 +4478,107 @@ void World::heroKnockDown(bool killed) {
       }
     }
   // the orcs of a town he provoked have beaten him: they leave it at that (no battle for the town)
+  // The nearest of them says why (StartSayAttackEnd of Script_Game.dll 0x10050cf0, by gEAttackReason): 9
+  // ReactToDamage NeverHitMeAgain, 6 ReactToWeapon YouBetterShouldHaveListened, 2 Livestock YouLearnedALesson
+  {
+    const Npc* said = nullptr;
+    float best = 1e30f;
+    for(auto& n:npcs) {
+      if(!n.provoked || n.down() || n.voice.empty() || !n.e.kind.empty()) continue;
+      if(n.attackReason!=9 && n.attackReason!=6 && n.attackReason!=2) continue;
+      const float dx = n.pos.x-heroModel.m[12], dz = n.pos.z-heroModel.m[14];
+      if(dx*dx+dz*dz<best) { best = dx*dx+dz*dz; said = &n; }
+      }
+    if(said) shouts.push_back({said->voice,said->attackReason==9 ? "neverhitmeagain" :
+                                           said->attackReason==6 ? "youbettershouldhavelistened" : "youlearnedalesson",said->pos});
+  }
   for(auto& n:npcs)
     if(n.provoked) {
+      n.foughtHero = true;
+      n.attackReason = 0;
+      n.warn = 0;
       n.provoked = false;
       n.hostile  = false;
       n.foe = -2;
       if(!n.down()) { n.fight = 0; if(n.ch) n.ch->cur = 0; }
       }
+  }
+
+// ZS_ReactToWeapon of Script_Game.dll (0x10021200 .. 0x10021dd0), sent by AssessWarn (0x100318c0): a humanoid
+// within 1000 cm (the constant at 0x10107588) of the hero with a dangerous weapon in his hand
+//  - ZS_ReactToWeapon: stands up, turns to him, says WeaponDown (LookingForTroubleAgain when it fought him before:
+//    LastFightAgainstPlayer), state ZS_ReactToWeapon_WaitForSecondWarn;
+//  - after 4 s of the state (GetStateTime, 0x10107698): his weapon put away - WiseMove, the end; else
+//    ISaidWeaponDown, the others near warned (SendPerceptionWarn), state ZS_ReactToWeapon_WaitForAttack;
+//  - after 4 s more: put away - WiseMove; else AssessTarget with gEAttackReason 6 ReactToWeapon: it attacks him.
+// Ours: one voice at a time (each of the people near would say it at once: a choir of WeaponDown), at least 1.5 s
+// apart; a person sitting or lying looks on without getting up; a bystander of a fight with the hero says
+// ThereIsAFight (ZS_WatchFight) at most every 8 s. The perception of the game (its senses, walls) is not read:
+// within 10 m it sees him.
+void World::reactToWeapon(float dt, const Float3& hero) {
+  warnShoutT += dt;
+  fightWatchT += dt;
+  const bool armed = heroArmed() && heroWeapon!=nullptr;
+  static uint32_t rng = 12345u;
+  auto rnd = [&]() { rng = rng*1664525u+1013904223u; return float(rng>>8)/float(1u<<24); };
+  auto say = [&](Npc& n, const char* key) {
+    if(n.voice.empty() || warnShoutT<1.5f) return;
+    shouts.push_back({n.voice,key,n.pos});
+    warnShoutT = 0;
+    };
+  auto eligible = [&](const Npc& n) {
+    return n.e.kind.empty() && n.ch && !n.off && !n.down() && !n.hostile && !n.ally && !n.militia && n.follow==0 &&
+           n.battle<0 && n.fight==0 && int(&n-npcs.data())!=talkNpc;
+    };
+  auto dist = [&](const Npc& n) { const float x = n.pos.x-hero.x, y = n.pos.y-hero.y, z = n.pos.z-hero.z; return std::sqrt(x*x+y*y+z*z); };
+  bool fightNear = false;
+  for(auto& n:npcs) {
+    if(n.provoked && n.hostile && !n.down() && n.e.kind.empty() && dist(n)<1500.f) fightNear = true;
+    if(n.warn==0) {
+      if(!armed || !eligible(n) || dist(n)>=1000.f) continue;
+      n.warn = 1; n.warnT = 0;
+      say(n,n.foughtHero ? "lookingfortroubleagain" : "weapondown");
+      if(onLog) onLog("weapon: " + n.e.name + " warns the hero (ZS_ReactToWeapon, " + std::to_string(int(dist(n))) + " cm)");
+      continue;
+      }
+    // gone out of it: struck, talked to, fighting, he far away (OnReactToWeapon: the end)
+    if(!eligible(n) || dist(n)>=1500.f) { n.warn = 0; continue; }
+    n.warnT += dt;
+    if(n.warnT<4.f) continue;
+    if(!armed) {
+      say(n,"wisemove");
+      if(onLog) onLog("weapon: " + n.e.name + ": the weapon put away (WiseMove)");
+      n.warn = 0;
+      continue;
+      }
+    if(n.warn==1) {
+      n.warn = 2; n.warnT = 0;
+      say(n,"isaidweapondown");
+      if(onLog) onLog("weapon: " + n.e.name + " warns the hero again (ISaidWeaponDown)");
+      // SendPerceptionWarn: those near it not yet warned take it up
+      for(auto& m:npcs)
+        if(&m!=&n && m.warn==0 && eligible(m)) {
+          const float x = m.pos.x-n.pos.x, z = m.pos.z-n.pos.z;
+          if(x*x+z*z<1000.f*1000.f && dist(m)<1500.f) { m.warn = 1; m.warnT = 0; }
+          }
+      continue;
+      }
+    // the second warning not heeded: it attacks him (AssessTarget, gEAttackReason 6 ReactToWeapon)
+    n.warn = 0;
+    n.hostile = true; n.provoked = true; n.foe = -1; n.attackReason = 6;
+    n.fight = 1; n.cool = 0;
+    if(onLog) onLog("weapon: " + n.e.name + " attacks the hero (ReactToWeapon: the warnings not heeded)");
+    }
+  // ZS_WatchFight: one standing by a fight of the hero with a person says ThereIsAFight now and then
+  if(fightNear && fightWatchT>8.f) {
+    std::vector<Npc*> by;
+    for(auto& n:npcs) if(eligible(n) && n.warn==0 && !n.voice.empty() && dist(n)<1500.f) by.push_back(&n);
+    if(!by.empty()) {
+      Npc& w = *by[size_t(rnd()*float(by.size()))%by.size()];
+      shouts.push_back({w.voice,"thereisafight",w.pos});
+      fightWatchT = 0;
+      }
+    }
   }
 
 bool World::stepNpc(Npc& n, float dx, float dz, float step) {
@@ -5452,7 +5585,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       }
     // the one the hero talks to looks at him the whole talk (its day turned it away again: the hero spoke to its back);
     // sitting or lying it stays as it is (at a work, the anvil, the field: it leaves the work and looks at him)
-    if(int(&n-npcs.data())==talkNpc && !n.down() && !(n.walk==2 && seatedMotion(n.action))) {
+    if((int(&n-npcs.data())==talkNpc || n.warn>0) && !n.down() && !(n.walk==2 && seatedMotion(n.action))) {
       const float y = std::atan2(hero.x-n.pos.x,hero.z-n.pos.z);
       if(std::fabs(std::remainder(y-n.yaw,6.2831853f))>0.05f) { n.yawTarget = y; n.turning = true; }
       }
@@ -5464,7 +5597,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       else n.yaw += diff>0 ? step : -step;
       placeNpc(n);
       }
-    if(n.e.kind.empty() && n.fight==0 && int(&n-npcs.data())!=talkNpc && dt>0) {
+    // (warning him of his weapon it stands where it is: ZS_ReactToWeapon, its day goes on after)
+    if(n.warn>0 && (n.walk==1 || n.walk==3)) { n.walk = 2; n.action = 0; n.path.clear(); }
+    if(n.e.kind.empty() && n.fight==0 && int(&n-npcs.data())!=talkNpc && n.warn==0 && dt>0) {
       if(n.follow!=0) followHero(n,hero,dt,n.ch && d<=roi);
       else            planDay(n,dt,n.ch && d<=roi);
       }
@@ -5491,7 +5626,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     // (the undead on the human skeleton fight with the motions of a person: their templates name hero motions - the
     // zombies and skeletons of the game have only standing ones of their own; before, being enemies but no friends
     // nor men of a town, they got no motions of fighting and only stood)
-    const MotionSet* fs = c.person ? ((n.ally || n.militia || n.undead || downPerson) && personFight.hit>=0 ? &personFight : nullptr) : setOf(c);
+    // (and every person fighting the hero: one provoked by him, one set on him by a talk, a hostile one - before,
+    // a man of a town told to attack (Attack of the infos) got no motions of fighting and stood where he was)
+    const MotionSet* fs = c.person ? ((n.ally || n.militia || n.undead || downPerson || n.provoked || n.hostile) && personFight.hit>=0 ? &personFight : nullptr) : setOf(c);
     // (an orc of a town at peace too: the hero may strike it, which starts the battle for the town)
     // the one the hero talks to: it stops fighting and running (Gorn ran off in the middle of his talk)
     if(int(&n-npcs.data())==talkNpc && n.fight!=5 && n.fight!=6 && n.fight!=8 && n.fight!=0) {
@@ -5687,7 +5824,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       const bool touchOnly = bladeOk && n.ch && !n.ch->mats.empty();
       const float heroDur = heroAnim && heroAnim->cur>=0 ? heroAnim->motions[size_t(heroAnim->cur)]->duration : 1.f;
       // the one before him in this blow: how near the blade comes (written to the log when the blow misses)
-      if(bladeOk && !heroStrikeDone && (n.hostile || n.battle>=0) && !n.down() && d<350.f &&
+      // who his blow may land on: every one but his friends and those following him (the PC: the hero may strike
+      // anyone; a person at peace struck fights back - ReactToDamage, below). Before, only enemies and the orcs of
+      // a town: a blow went through the people of a town as through the air
+      const bool mayHit = n.hostile || n.battle>=0 || (!n.ally && n.follow==0 && !n.off && int(&n-npcs.data())!=talkNpc);
+      if(bladeOk && !heroStrikeDone && mayHit && !n.down() && d<350.f &&
          (int(&n-npcs.data())==blowTarget || (n.pos.x-hero.x)*fwdHero.x+(n.pos.z-hero.z)*fwdHero.z>0.4f*d) &&
          (swingWho<0 || swingWho==int(&n-npcs.data()) || d<swingDist)) {
         float bg = 0, dg = 0;
@@ -5696,7 +5837,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         swingWho = int(&n-npcs.data()); swingDist = d;
         swingBoneGap = std::min(swingBoneGap,bg); swingBodyGap = std::min(swingBodyGap,dg);
         }
-      if((n.hostile || n.battle>=0) && heroAnim && heroAnim->attack==2 && heroAnim->cur>=0 && !heroStrikeDone && !n.down() &&
+      if(mayHit && heroAnim && heroAnim->attack==2 && heroAnim->cur>=0 && !heroStrikeDone && !n.down() &&
          (touchOnly ? (heroAnim->t>=heroDur*0.3f && heroAnim->t<=heroDur*0.92f && bladeMeets(n))
                     : (heroAnim->t>=heroDur*0.6f || (heroAnim->t>=heroDur*0.12f && bladeMeets(n)))) &&
          d<(int(&n-npcs.data())==blowTarget ? 280.f : 230.f)+bodyReach(n.e.kind) &&
@@ -5712,6 +5853,15 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // the hero strikes an orc of a town at peace: that one fights him (as in the game: it beats him down);
           // only when an orc of the town is killed does the town rise
           if(!n.hostile && n.battle>=0 && battles[size_t(n.battle)].state==0) { n.hostile = true; n.provoked = true; n.foe = -1; }
+          // one at peace struck (gEAttackReason 9 ReactToDamage of AssessHit): it fights him; a person cries out
+          // YouDareHitMe first (StartSayAttackReason, Script_Game.dll 0x100515aa). Beaten down, he is left with
+          // NeverHitMeAgain (StartSayAttackEnd); a crime of Attack where its town sees it (Viewer::crimesUpdate)
+          else if(!n.hostile && n.battle<0 && !n.ally) {
+            n.hostile = true; n.provoked = true; n.foe = -1; n.attackReason = 9; n.warn = 0;
+            if(n.fight==0 || n.fight==7) { n.fight = 1; n.cool = 0; }
+            if(n.e.kind.empty() && !n.voice.empty()) shouts.push_back({n.voice,"youdarehitme",n.pos});
+            if(onLog) onLog("provoked: " + n.e.name + " struck by the hero (ReactToDamage): fights him");
+            }
           // blocked: its weapon was up against this blow (decided as he raised it)
           // a parade held is a stance (CanParade of Script_Game.dll: the one striking in its field of view, the blow
           // not a HackAttack): it stops every blow of his from before it, the next of his combination too - before,

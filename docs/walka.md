@@ -313,6 +313,49 @@ Sprawdzone na plikach `.xmot` orka (położenie i obrót miednicy na początku i
 - `Entity::SetTimeScale` w `Script_Game.dll` dotyczy tylko magii (zamrożenie, bańka czasu, duch bohatera), nie
   walki.
 
+## Reakcja na broń: `AssessWarn` i `ZS_ReactToWeapon` (`Script_Game.dll`)
+
+- `AssessWarn` (0x100318c0): reaguje człekokształtny (`IsHumanoid`), gdy cel jest w odległości ≤ 1000 cm (stała
+  0x10107588). Zadanie `ZS_ReactToWeapon` (albo `ZS_ObserveSuspect`).
+- `ZS_ReactToWeapon` (0x10021200): wstaje (`_AI_StandUp`), dobywa broni (`_AI_SelectWeapon`), mówi `WeaponDown`
+  (`LookingForTroubleAgain`, gdy już walczył z graczem – `LastFightAgainstPlayer`; `StopMagic` przy czarze).
+  Stan `ZS_ReactToWeapon_WaitForSecondWarn`.
+- `…_WaitForSecondWarn` (0x10021830): po 4 s stanu (`GetStateTime`, stała 0x10107698) – broń schowana
+  (`HasDangerousWeapon` = 0): `WiseMove`, koniec; inaczej `ISaidWeaponDown`, `SendPerceptionWarn` (ostrzega innych),
+  stan `…_WaitForAttack`.
+- `…_WaitForAttack` (0x100219f0): po kolejnych 4 s – schowana: `WiseMove`; inaczej `AssessTarget` z powodem
+  6 ReactToWeapon (atak).
+- `OnReactToWeapon` (0x100216e0): odległość < 1000 cm – `YesGetLost`, dalej – `WiseMove`; koniec.
+
+Port (Fix 377, `World::reactToWeapon`): ludzie w pokoju (nie wrogowie, nie drużyna, nie bitwa o miasto). Nasze
+uproszczenia: na raz mówi jeden głos (co najmniej 1,5 s przerwy), NPC nie dobywa broni przy ostrzeżeniu, orkowie
+miast nie reagują, zmysły i ściany nie są czytane (w 10 m widzi).
+
+## Okrzyki ataku: `StartSayAttackReason` / `StartSayAttackEnd`
+
+`StartSayAttackReason` (0x100512d0), według `gEAttackReason`: 9 ReactToDamage `YouDareHitMe`, 13 Murder `Murder`,
+4 Theft `DirtyThief`, 5 UseInteractObject `HandsOff`, 11 Intruder `Intruder`, 10 GateGuard `YouAskedForIt`,
+1 LeaveZone `WhatDidYouDoInThere`, 2 Livestock `StopThis`, 8 StopFight `WillYouStopFighting`, wróg `DieEnemy_00..02`,
+potwory `DieMonster_00..02` / `DieBigMonster`, arena `ArenaAttack`.
+
+`StartSayAttackEnd` (0x10050cf0), po pokonaniu: 4 `ThiefDown`, 5 `NeverTouchOurStuffAgain`, 1/10/11
+`AndNowGetOutOfHere` / `NeverEnterAreaAgain`, 2 `YouLearnedALesson`, 9 `NeverHitMeAgain`, 6
+`YouBetterShouldHaveListened`, 8 `ThereIsNoFightingHere`; potwory `MonsterKilled_00..02`, `BigMonsterKilled`,
+wróg `Victory_00..02`.
+
+Port (Fix 375, 378): cios bohatera w spokojną postać – powód 9, `YouDareHitMe`, postać walczy; po powaleniu
+bohatera najbliższy z walczących mówi zdanie końca według powodu (9, 6, 2). `ThereIsAFight` (stan `ZS_WatchFight`)
+mówi przypadkowy widz w 15 m co najmniej co 8 s – odstęp nasz.
+
+## Teleport: `MagicTeleport` (`Script_Game.dll` 0x100573d0)
+
+Funkcja trafienia czaru (`FuncOnTargetHit` = `MagicTeleport` w 31 szablonach). Nazwa czaru (`PSInteraction::GetSpell`
+→ `Entity::GetName`) bez pierwszych 4 znaków (`bCString::Delete(0,4)`, przedrostek `Spl_`) to nazwa encji celu:
+`Entity::Teleport(nazwa)` dla gracza i drużyny (z wyjątkiem członków czekających: `WaitPlayerParty`,
+`DismissPlayerParty`). Port (Fix 380): cel `Teleport_<Miejsce>` z nazwy przedmiotu (zgadnięte: szablon czaru nie jest
+czytany), szukany w plikach świata (`World::entityPos`, także `.lrentdat`); zwój znika, runa zostaje; bez many,
+ruchu rzucania i efektu.
+
 ## Do odczytania
 
 1. Reszta gałęzi wręcz `SelectCombatMove` (0x1004ffb0, zestaw ataku 0x10006e60, tablice dla celu w paradzie),

@@ -207,6 +207,10 @@ class World {
     std::vector<std::string> cityNames() const;
     void           killNpc(size_t i);
     // the person fights the hero (Attack of the scripts of the dialogues, _AI_Attack)
+    // ZS_ReactToWeapon of Script_Game.dll: the people within 10 m of the hero with his weapon drawn warn him, warn
+    // again after 4 s, attack after 4 s more (called by the viewer in the game, not in talks)
+    void           reactToWeapon(float dt, const Float3& hero);
+    int            npcAttackReason(size_t i) const { return i<npcs.size() ? npcs[i].attackReason : 0; }
     void           npcAttackHero(size_t i) { if(i<npcs.size() && !npcs[i].down()) { npcs[i].hostile = true; npcs[i].provoked = true; npcs[i].foe = -1; npcs[i].ally = false; npcs[i].follow = 0; } }
     bool           cityCentre(const std::string& city, Float3& out) const;
     // a guard (gCNPC_PS GuardPoint, GuardStatus of the entity): where the entity it guards stands (known once the
@@ -788,6 +792,10 @@ class World {
       bool                                  defender = false;   // fights for his town whatever his alignment (Hamlar)
       bool                                  undead = false;     // a zombie, skeleton, mummy on the human skeleton (an enemy)
       bool                                  provoked = false;   // an orc of a town at peace struck by the hero
+      int                                   attackReason = 0;   // gEAttackReason of its fight with the hero (6 ReactToWeapon, 9 ReactToDamage)
+      bool                                  foughtHero = false; // LastFightAgainstPlayer: it has fought him before (LookingForTroubleAgain)
+      int                                   warn = 0;           // ZS_ReactToWeapon: 1 warned once, 2 twice (then it attacks)
+      float                                 warnT = 0;          // the time of its state (GetStateTime)
       std::vector<Float3>                   path;               // the way it goes (findPath)
       Float3                                prevPos;            // where it was the frame before (its real speed)
       bool                                  prevSet = false;
@@ -998,6 +1006,8 @@ class World {
     float                             heroKnockT = 0;
     int                               heroHitStrength = 2;               // of the last blow taken (OnHit)
     std::vector<Shout>                shouts;
+    float                             warnShoutT = 0;     // since a warning was last said (one voice at a time, not a choir)
+    float                             fightWatchT = 0;    // since a bystander last said ThereIsAFight
     float                             staggerCool = 0;
     // per motion of reeling: when the body is bent the most by the blow (s; NpcChar's skeleton, first use)
     std::unordered_map<const g3::Motion*,float> reelPeak;

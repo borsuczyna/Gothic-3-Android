@@ -713,6 +713,7 @@ void Viewer::render() {
         world->endHeroKneel(3);     // the talk with the statue over: he gets up     // the window of a body gone some other way (a loaded game): he gets up
       if(walk) storyUpdate();
       if(walk) { crimesUpdate(); guardsUpdate(); scriptSelfTest(); scriptTick(); }
+      if(walk && screen==Screen::Game && downMode==0) world->reactToWeapon(dt,heroPos);
       if(float hurt = world->takeHeroDamage(); hurt>0.f && downMode==0 && !conGod) {
         // his armour (GetProtection, AssessHit); the blows of the enemies are blade blows
         hurt = float(g3::rules::afterProtection(int(hurt+0.5f),heroProtection(g3::rules::Blade),settings.altBalance!=0));
@@ -2753,6 +2754,8 @@ bool Viewer::useItem(size_t at) {
   if(at>=inventory.size() || downMode!=0)
     return false;
   auto& e = inventory[at];
+  if(g3::lowerName(e.tmpl.name).find("teleport")!=std::string::npos)
+    return castTeleport(at);
   if(e.tmpl.category!=4 || e.tmpl.mods.empty())
     return false;
   std::string what;
@@ -2816,6 +2819,48 @@ bool Viewer::useItem(size_t at) {
             has({"bread","cookie","cake","cheese"}) ? "sfx_ani_eat_bread_" :
             has({"stew","porridge","rice","ragout","soup","bowl"}) ? "sfx_ani_eat_bowl_" : "sfx_ani_eat_munch_",heroPos);
   if(world) world->startHeroUse(drink);
+  return true;
+  }
+
+// A rune or a scroll of teleport (It_..._Teleport_<Place>: its gCInteraction_PS Spell, FuncOnTargetHit MagicTeleport).
+// MagicTeleport of Script_Game.dll (0x100573d0): the name of the spell without its first four letters (Spl_) is the
+// entity it goes to - Entity::Teleport(Teleport_<Place>) for the hero, and the party with him. Here the entity is
+// Teleport_<the part of the item's name from "Teleport_">, looked up in the world files (guessed from the name: the
+// spell template itself is not read). The scroll is used up, the rune stays. Ours: no mana taken, no casting motion
+// nor effect (eff_magic_teleport_cast_01) yet; the friends follow as after any long way (they come beside him).
+bool Viewer::castTeleport(size_t at) {
+  if(world==nullptr || at>=inventory.size())
+    return false;
+  auto& e = inventory[at];
+  const std::string nm = e.tmpl.name, low = g3::lowerName(nm);
+  const size_t k = low.find("teleport");
+  std::string place = k!=std::string::npos ? nm.substr(k) : std::string();     // Teleport_KapDun
+  std::string key;
+  if(auto u = place.find('_'); u!=std::string::npos) key = g3::lowerName(place.substr(u+1));
+  Float3 p;
+  bool ok = !place.empty() && world->entityPos(place,key.empty() ? std::string("teleport") : key,p);
+  // (also its name in another spelling: TP_<Place>, <Place>_Teleport)
+  if(!ok && !key.empty()) ok = world->entityPos(place.substr(place.find('_')+1)+"_Teleport",key,p);
+  if(world->onLog) world->onLog("teleport: " + nm + " -> " + place + (ok ? " at " + std::to_string(int(p.x)) + "," + std::to_string(int(p.y)) + "," +
+                                std::to_string(int(p.z)) : std::string(": the place not found in the world files")));
+  if(!ok) {
+    toast = e.title + ": nie znaleziono celu teleportu";
+    toastUntil = Application::tickCount()+2500;
+    return true;
+    }
+  const bool scroll = low.find("scroll")!=std::string::npos;
+  const std::string title = e.title;
+  if(scroll && --e.count<=0) {
+    inventory.erase(inventory.begin()+long(at));
+    for(auto& q:quick) if(q==nm) q.clear();
+    }
+  toast = title;
+  toastUntil = Application::tickCount()+2000;
+  // the hero stands there (on the ground under the point) once the world there is loaded (as goto of the console)
+  heroPos   = Float3{p.x,p.y+100.f,p.z};
+  placed    = false;
+  fallSpeed = 0;
+  startLoading(Vec3(heroPos.x,heroPos.y,heroPos.z),Screen::Game);
   return true;
   }
 
@@ -3403,7 +3448,8 @@ void Viewer::crimesUpdate() {
   for(auto& c:world->takeCrimes()) {
     if(c.npc>=world->npcCount()) continue;
     const std::string who = world->npcEntity(c.npc);
-    if(world->npcProvoked(c.npc)) continue;
+    // (provoked by a talk, or by his weapon not put away: no crime; struck at peace - ReactToDamage - is one)
+    if(world->npcProvoked(c.npc) && world->npcAttackReason(c.npc)!=9) continue;
     if(c.type==2) {
       auto it = crimeSeen.find(c.npc);
       if(it!=crimeSeen.end() && now-it->second<30000) { it->second = now; continue; }
