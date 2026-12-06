@@ -114,6 +114,33 @@ struct Tuning {
   float lungeStopGap = 10.f;          // the step of a blow ends this far from the body it goes for (cm) - ours
   float reelCarryScale = 1.f;         // the reeling carries as far as its motion says (CalcAniVelocity) - Game.dll
   bool  altBalance   = false;         // the alternative balancing of the options of the game (rules.h)
+
+  // ---- the feel of the fight (Fix 410): all ours - GUESSED, set for the touch screen ----
+  // soft lock: whom a blow turns to (a cone round where he faces / the camera aims), how fast he turns
+  float softLockArc   = 1.05f;        // ±60 deg
+  float softLockRange = 450.f;        // to the surface of the body (cm)
+  float softLockStick = 0.35f;        // the current target kept unless another is clearly better
+  float turnRate      = 9.f;          // rad/s while raising and in the first part of the blow
+  float turnUntil     = 0.35f;        // of the hit: the turning stops (the blade goes where it goes)
+  bool  cleave        = false;        // a blow of the player strikes others in its arc too (false: only his target
+                                      // when it is in reach, else the first body met - and that one becomes his target)
+  // stamina short: the action still goes, slower and weaker; the jump back needs the whole cost
+  float tiredRate     = 0.75f;        // speed of a blow begun with too little stamina
+  float tiredDamage   = 0.6f;         // its damage
+  float regenIdleFactor = 1.6f;       // standing in the stance (no blow, no parade): stamina back faster
+  // the parade: a parry throws the attacker out of rhythm harder than a quick stumble
+  Reel  parryReel     = Reel::Stumble;
+  // a blow in its harmful part is not interrupted by a light hit (a quick stumble; a power attack always interrupts)
+  bool  poiseInStrike = true;
+  // the tokens of attacking: how many go for one target at a time (the rest keep distance and circle)
+  int   attackTokens  = 2;
+  float circleGap     = 140.f;        // those waiting stand this much farther than the reach (cm)
+  // hitstop: both stand still a moment when a blow lands (0: off)
+  float hitstopHit    = 0.06f;
+  float hitstopBlock  = 0.05f;
+  float hitstopParry  = 0.10f;
+  float hitstopKill   = 0.12f;
+  float separationMargin = 6.f;       // bodies kept this much apart beyond their radii (cm)
   };
 
 }

@@ -184,8 +184,9 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     void play(int clip, float rate, bool loop) override {
       if(!w.heroAnim) return;
       auto& a = *w.heroAnim;
-      a.fightClip = clip; a.fightRate = rate; a.fightLoop = loop; ++a.fightSeq;
+      a.fightClip = clip; a.fightRate = rate; a.fightLoop = loop; ++a.fightSeq; a.fightHold = 0;
       }
+    void hold(float s) override { if(w.heroAnim) w.heroAnim->fightHold = std::max(w.heroAnim->fightHold,s); }
     bool weaponSegment(combat::Vec3&, combat::Vec3&) const override { return false; }   // reach and arc decide
     };
   struct NpcBody : combat::IPhysicsBody {
@@ -212,8 +213,9 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     NpcDrv(World& w, size_t i) : w(w), i(i) {}
     void play(int clip, float rate, bool loop) override {
       auto& n = w.npcs[i];
-      n.fClip = clip; n.fRate = rate; n.fLoop = loop; ++n.fSeq;
+      n.fClip = clip; n.fRate = rate; n.fLoop = loop; ++n.fSeq; n.fHold = 0;
       }
+    void hold(float s) override { auto& n = w.npcs[i]; n.fHold = std::max(n.fHold,s); }
     bool weaponSegment(combat::Vec3&, combat::Vec3&) const override { return false; }
     };
 
@@ -280,6 +282,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     std::unique_ptr<NpcBody> body;
     std::unique_ptr<NpcDrv>  anim;
     std::unique_ptr<Brain>   brain;
+    bool                     waitingWas = false;   // the log: it began / stopped waiting for its token
     };
 
   std::unique_ptr<combat::CombatSystem> cs;
@@ -610,12 +613,45 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     const Float3 tp = fv(tv.pos);
     const float dx = tp.x-n.pos.x, dz = tp.z-n.pos.z, dist = std::sqrt(dx*dx+dz*dz);
     if(sv.state!=combat::State::Idle && sv.state!=combat::State::Block) continue;
-    if(dist>want && sv.state==combat::State::Idle) {
-      // people run 450 cm/s, beasts 500 (the run motions of the game; GUESSED for the beasts)
-      const float speed = (n.e.kind.empty() || n.e.kind=="orc" ? 450.f : 500.f)*(dist<350.f ? 0.5f : 1.f);
-      moveTo(n,tp,std::min(speed*dt,dist-want));
+    // no token of attacking (others strike its foe now): it keeps a ring farther than its reach and walks round it,
+    // turned to the foe, till its turn comes (ours: the game's A.I. lets them all strike - GUESSED, for readability)
+    const float tunGap = cs.tuning().circleGap;
+    const bool waiting = !sv.token;
+    const float ring = waiting ? want+tunGap : want;
+    if(waiting != s.waitingWas) {
+      s.waitingWas = waiting;
+      if(onLog) onLog("fight: " + n.e.name + (waiting ? " waits its turn (no attack token), circling at " +
+                      std::to_string(int(ring)) + " cm" : " gets the attack token"));
+      }
+    if(sv.state==combat::State::Idle) {
+      const Float3 before = n.pos;
+      const float speedFull = n.e.kind.empty() || n.e.kind=="orc" ? 450.f : 500.f;   // run 450, beasts 500 (GUESSED)
+      float wantStep = 0;
+      if(dist>ring) {
+        const float speed = speedFull*(dist<350.f ? 0.5f : 1.f);
+        wantStep = std::min(speed*dt,dist-ring);
+        moveTo(n,tp,wantStep);
+        }
+      else if(waiting && dist>1.f) {
+        // round the foe at walking pace, a little out when too near; the other way when blocked
+        const float ux = dx/dist, uz = dz/dist;
+        const float out = dist<ring-40.f ? -0.6f : 0.f;
+        float sx = -uz*n.fOrbit+ux*out, sz = ux*n.fOrbit+uz*out;
+        const float sl = std::sqrt(sx*sx+sz*sz);
+        wantStep = 150.f*dt;
+        if(sl>1e-3f && !stepNpc(n,sx/sl,sz/sl,wantStep)) n.fOrbit = -n.fOrbit;
+        }
       float g = 0;
       if(groundHeight(n.pos.x,n.pos.z,n.pos.y+60.f,g) && g>n.pos.y-80.f) n.pos.y = g;
+      // stuck in a narrow place (a wall, a fence, another body): it walks round with a normal step (startDetour),
+      // never a jump
+      const float moved = std::hypot(n.pos.x-before.x,n.pos.z-before.z);
+      if(wantStep>1.f && moved<wantStep*0.25f && n.detourT<=0.f) n.fStuckT += dt; else n.fStuckT = 0;
+      if(n.fStuckT>0.5f) {
+        n.fStuckT = 0;
+        startDetour(n,tp);
+        if(onLog) onLog("fight: " + n.e.name + " stuck going for " + F.nameOf(best) + ", walks round (detour)");
+        }
       }
     // facing: the foe when near, else the way it runs
     const float face = dist<600.f || n.path.empty() ? std::atan2(dx,dz) : n.yawTarget;
@@ -626,26 +662,8 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     placeNpc(n);
     }
 
-  // the hero's foe (his blows turn to it): the nearest enemy fighting him within 5 m, else the nearest one before him
-  // within 3 m
-  {
-    combat::FighterId best = combat::kNone;
-    float bestD = 1e30f;
-    const combat::Vec3 fwd = combat::forwardOf(heroYaw);
-    for(auto& s:F.slots) {
-      const auto v = cs.view(s.id);
-      const combat::Vec3 d = combat::flat(v.pos-cv(heroPos));
-      const float dd = combat::length(d);
-      // never a friend of his (team 0): his companions, the people fighting at his side
-      if(v.team==0) continue;
-      const bool foe = cs.target(s.id)==F.hero && dd<500.f;
-      const bool before = dd<300.f && dd>1.f && combat::dot(d*(1.f/dd),fwd)>0.5f;
-      const float score = foe ? dd : before ? dd+1000.f : 1e30f;
-      if(score<bestD) { bestD = score; best = s.id; }
-      }
-    cs.setTarget(F.hero,best);
-  }
-
+  // the hero's foe: chosen by the fight itself (the soft lock, CombatSystem::softLock - in the cone of his aim, the
+  // one fighting him kept), so the bar at the top is always the one his blows go to
   cs.update(dt);
 
   for(auto id:F.gone)
@@ -684,6 +702,7 @@ void World::fightNpcMotion(Npc& n, NpcChar& c, float dt) {
   if(n.fClip>=0 && size_t(n.fClip)<motions.size()) {
     if(n.fSeq!=n.fShown || c.cur!=n.fClip) { c.cur = n.fClip; c.t = 0; n.fShown = n.fSeq; }
     c.t += dt*(n.fRate-1.f);          // (c.t went on by dt already)
+    if(n.fHold>0.f) { n.fHold = std::max(0.f,n.fHold-dt); c.t -= dt*n.fRate; }   // hitstop: stands where it met
     const float d = std::max(0.05f,motions[size_t(c.cur)]->duration);
     c.t = n.fLoop ? std::fmod(std::max(0.f,c.t),d) : std::clamp(c.t,0.f,d);
     return;

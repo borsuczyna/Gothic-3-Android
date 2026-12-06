@@ -545,6 +545,7 @@ class World {
       bool                                  fightLoop = false;
       float                                 fightRate = 1.f;
       uint32_t                              fightSeq = 0, fightShown = 0;
+      float                                 fightHold = 0;   // hitstop: the fight motion stands still (s)
       uint32_t                              rng = 12345;
       std::vector<g3::Affine>               mats;
       std::vector<g3::Vertex>               out;
@@ -609,6 +610,9 @@ class World {
       bool                                  fLoop = false;
       float                                 fRate = 1.f;
       uint32_t                              fSeq = 0, fShown = 0;
+      float                                 fHold = 0;       // hitstop: the fight motion stands still (s)
+      float                                 fStuckT = 0;     // running to its foe and not getting on (s)
+      float                                 fOrbit = 1.f;    // the way it circles waiting for its turn (+1 / -1)
       int                                   weaponDamage = 0, weaponDamageType = 2;   // of its weapon (template)
       const GpuMesh*                        weapon = nullptr;   // in its right hand (from its treasure sets)
       Mat4                                  weaponLocal;

@@ -24,9 +24,11 @@ float Resources::damage(float amount) {
   return o-hp_;
   }
 
-void Resources::update(float dt, const Tuning& t, bool blocking) {
+void Resources::update(float dt, const Tuning& t, bool blocking, bool idle) {
   sinceSpent_ += dt;
   if(sinceSpent_<t.regenDelay || sp_>=spMax_) return;
-  sp_ = std::min(spMax_,sp_+t.regenPerSec*(blocking ? t.regenBlockFactor : 1.f)*dt);
+  // holding the parade slower, standing in the stance (the action stopped) faster
+  const float k = blocking ? t.regenBlockFactor : idle ? t.regenIdleFactor : 1.f;
+  sp_ = std::min(spMax_,sp_+t.regenPerSec*k*dt);
   dirty_ = true;
   }

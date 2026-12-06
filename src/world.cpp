@@ -1025,8 +1025,11 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     if(begin) rate = a.drawing==1 ? a.rateReach : a.rateDown;
     if(end)   rate = a.drawing==1 ? a.rateOut : a.rateIn;
     }
-  if(fightMotion && a.cur==a.fightClip)
+  if(fightMotion && a.cur==a.fightClip) {
     rate = a.fightRate;
+    // hitstop of the fight: the blow stands still a moment where it met
+    if(a.fightHold>0.f) { a.fightHold = std::max(0.f,a.fightHold-dt); rate = 0.f; }
+    }
   const float tOld = a.t;
   a.t = std::max(0.f,a.t+dt*rate);
   for(float c:a.contacts[size_t(a.cur)]) {

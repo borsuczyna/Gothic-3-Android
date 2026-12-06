@@ -9,6 +9,7 @@
 // their harmful window against the bodies (each blow once on each body) -> the parade / parry / jump back / hit ->
 // damage, reeling, death, XP -> stamina back -> the HUD.
 
+#include "combat/attack_tokens.h"
 #include "combat/data.h"
 #include "combat/input_buffer.h"
 #include "combat/interfaces.h"
@@ -31,6 +32,9 @@ struct FighterView {
   float     hp = 0, hpMax = 1, sp = 0, spMax = 1;
   int       team = 0;
   bool      blocking = false;
+  FighterId target = kNone;
+  bool      token = true;            // may strike now (the tokens of attacking); false: keep distance, circle
+  bool      tired = false;           // its blow begun with too little stamina (slower, weaker)
   };
 
 class CombatSystem {
@@ -45,6 +49,10 @@ class CombatSystem {
     void      setWeapon(FighterId id, const WeaponData& w);
     void      setMoves(FighterId id, const MoveSet& m);
     void      setPlayer(FighterId id) { player_ = id; }
+    // the soft lock of the player: the fight chooses his target itself (on each blow and while he stands); off:
+    // the caller sets it with setTarget
+    void      setAutoTarget(bool on) { autoTarget_ = on; }
+    bool      hasToken(FighterId id) const;
     void      setTarget(FighterId id, FighterId target);
     void      setData(FighterId id, const FighterData& d);      // its values changed (level, team...): resources kept
     void      setResources(FighterId id, float hp, float hpMax, float sp, float spMax);
@@ -96,6 +104,9 @@ class CombatSystem {
       bool             sitUp = false;      // KnockDown: the getting up part
       FighterId        lastAttacker = kNone;
       float            sinceFought = 99.f; // since it last struck or was struck (the HUD, the music)
+      float            rate = 1.f;         // the speed of its blow (tired: slower)
+      bool             tired = false;      // the blow going on begun with too little stamina
+      float            freeze = 0;         // hitstop: stands still this long (s)
       };
 
     Fighter*       find(FighterId id);
@@ -107,6 +118,12 @@ class CombatSystem {
     void  advance(Fighter& f, float dt);
     bool  startAction(Fighter& f, Action a);
     void  carry(Fighter& f, float dt);
+    void  turn(Fighter& f, float dt);              // the soft lock: turned to its target in the cone
+    void  softLock(Fighter& f);                    // the player: his target chosen
+    void  setTargetOf(Fighter& f, FighterId t);
+    bool  inCone(const Fighter& f, const Fighter& t) const;
+    void  assignTokens();
+    void  hitstop(Fighter& a, Fighter& b, float seconds);
     void  separate();
     void  strikes(Fighter& f);
     void  resolve(Fighter& att, Fighter& vic, const Vec3& point);
@@ -122,6 +139,8 @@ class CombatSystem {
     std::vector<std::unique_ptr<Fighter>> fighters_;
     FighterId          nextId_ = 1;
     FighterId          player_ = kNone;
+    bool               autoTarget_ = true;
+    AttackTokens       tokens_;
     float              clock_ = 0;
   };
 

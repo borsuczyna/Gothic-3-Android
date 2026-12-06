@@ -34,7 +34,7 @@ class Resources {
       hp_ = std::clamp(hp,0.f,hpMax_); sp_ = std::clamp(sp,0.f,spMax_); dirty_ = true;
       }
     // the stamina comes back after regenDelay without spending (slower holding the parade)
-    void  update(float dt, const Tuning& t, bool blocking);
+    void  update(float dt, const Tuning& t, bool blocking, bool idle = false);
     bool  takeDirty() { const bool d = dirty_; dirty_ = false; return d; }
 
   private:

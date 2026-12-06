@@ -1,6 +1,7 @@
 #include "combat/combat_system.h"
 #include "combat/damage.h"
 #include "combat/hit_detection.h"
+#include "combat/targeting.h"
 #include "g3/rules.h"
 
 #include <algorithm>
@@ -141,33 +142,42 @@ void CombatSystem::enter(Fighter& f, State s, const MoveData* m, bool loop) {
   f.state = s;
   f.t     = 0;
   f.move  = m && m->valid ? m : nullptr;
-  f.dur   = f.move ? f.move->time() : defaultTime(s);
+  // a blow begun tired goes slower (all its parts); anything else at its own speed
+  const bool blow = s==State::Windup || s==State::Strike || s==State::Recover;
+  if(!blow) { f.rate = 1.f; f.tired = false; }
+  const float rate = blow ? f.rate : 1.f;
+  f.dur   = (f.move ? f.move->time() : defaultTime(s))/std::max(0.1f,rate);
   f.carryTotal = f.carryDone = 0;
   f.carryEase  = false;
-  if(f.anim) f.anim->play(f.move ? f.move->clip : -1,f.move ? f.move->rate : 1.f,loop);
+  if(f.anim) f.anim->play(f.move ? f.move->clip : -1,(f.move ? f.move->rate : 1.f)*rate,loop);
   }
 
 bool CombatSystem::startAction(Fighter& f, Action a) {
   if(isAttack(a)) {
     const bool counter = f.counterT>0;
     const float cost = counter ? 0.f : costOf(a);
-    if(f.res.sp()<tuning_.minStaminaToAct || !f.res.trySpend(cost)) {
+    // no stamina at all: no blow; too little: the blow goes, slower and weaker (Tuning::tiredRate, tiredDamage)
+    if(cost>0.f && f.res.sp()<tuning_.minStaminaToAct) {
       log("fight: " + f.data.name + " too tired for a blow (sp " + std::to_string(int(f.res.sp())) + ")");
       return false;
       }
+    f.tired = cost>0.f && f.res.sp()<cost;
+    if(f.tired) f.res.spendUpTo(cost); else f.res.trySpend(cost);
+    f.rate = f.tired ? tuning_.tiredRate : 1.f;
+    if(f.tired) log("fight: " + f.data.name + " strikes tired (sp " + std::to_string(int(f.res.sp())) + "): slower, weaker");
     f.action = a;
     f.struck.clear();
     f.bladePrev = false;
-    // the focus of the game: turned to the one it fights when near and before it (±75 deg, 4 m)
-    if(auto* t = find(f.target); t && t->state!=State::Dead && f.body && t->body) {
-      const Vec3 d = flat(t->body->position()-f.body->position());
-      const float dist = length(d);
-      if(dist>1.f && dist<400.f && dot(d*(1.f/dist),forwardOf(f.body->yaw()))>std::cos(tuning_.hitArc))
-        f.body->setYaw(std::atan2(d.x,d.z));
-      }
+    // the soft lock: the player's target chosen anew in the cone of his aim; the turning goes on while raising
+    if(f.id==player_ && autoTarget_) softLock(f);
+    if(counter)
+      if(auto* t = find(f.target); t && t->body && f.body && inCone(f,*t))
+        f.body->setYaw(yawTo(f.body->position(),t->body->position()));   // a counter: at once, no raising
+    const bool tiredNow = f.tired; const float rateNow = f.rate;
     const auto& b = f.moves.blow(a,f.combo);
     if(counter) enter(f,State::Strike,&b.hit);
-    else                          enter(f,State::Windup,&b.raise);
+    else        enter(f,State::Windup,&b.raise);
+    f.tired = tiredNow; f.rate = rateNow;
     if(f.state==State::Strike && f.body) {
       // the step of the blow forward: as far as its motion carries (the name of the motion; GetCombatMoveLength)
       const float len = b.hit.moveLength>0 ? b.hit.moveLength : float(std::max(0,g3::rules::combatMoveLength(gameAction(a))));
@@ -204,7 +214,9 @@ void CombatSystem::think(Fighter& f, float dt) {
   FighterView foe;
   const bool hasFoe = find(f.target)!=nullptr;
   if(hasFoe) foe = view(f.target);
-  const Action a = f.brain->think(self,hasFoe ? &foe : nullptr,dt);
+  Action a = f.brain->think(self,hasFoe ? &foe : nullptr,dt);
+  // no token of attacking: it waits its turn (parade, jump back yes; a blow no)
+  if(isAttack(a) && !self.token) a = Action::None;
   if(a!=Action::None) f.in.push(a,clock_);
   }
 
@@ -306,6 +318,102 @@ void CombatSystem::carry(Fighter& f, float dt) {
   f.carryDone += step;
   }
 
+bool CombatSystem::inCone(const Fighter& f, const Fighter& t) const {
+  if(!f.body || !t.body) return false;
+  const Vec3 d = flat(t.body->position()-f.body->position());
+  const float dist = length(d);
+  if(dist<1.f) return true;
+  if(dist-t.data.radius>tuning_.softLockRange*1.3f) return false;
+  const float ang = std::acos(std::clamp(dot(d*(1.f/dist),forwardOf(f.body->yaw())),-1.f,1.f));
+  return ang<=tuning_.softLockArc*1.3f+std::atan2(t.data.radius,dist);
+  }
+
+void CombatSystem::turn(Fighter& f, float dt) {
+  // while raising and in the first part of the hit it turns to its target - if that one is in its cone (a body
+  // behind is not swung round to)
+  if(!f.body || !(f.state==State::Windup || (f.state==State::Strike && f.dur>0 && f.t/f.dur<tuning_.turnUntil))) return;
+  const Fighter* t = find(f.target);
+  if(!t || t->state==State::Dead || !t->body || !inCone(f,*t)) return;
+  const Vec3 p = f.body->position();
+  f.body->setYaw(turnTowards(f.body->yaw(),yawTo(p,t->body->position()),tuning_.turnRate*dt));
+  if(f.state==State::Strike && f.carryTotal>0.f) f.carryDir = forwardOf(f.body->yaw());
+  }
+
+void CombatSystem::setTargetOf(Fighter& f, FighterId t) {
+  if(f.target==t) return;
+  f.target = t;
+  if(f.id==player_) {
+    events_.onTargetChanged(f.id,t);
+    if(const Fighter* n = find(t)) log("fight: target of the hero -> " + n->data.name);
+    }
+  }
+
+void CombatSystem::softLock(Fighter& f) {
+  if(!f.body) return;
+  std::vector<TargetCandidate> cands;
+  for(auto& vp:fighters_) {
+    const Fighter& v = *vp;
+    if(&v==&f || !v.body || v.state==State::Dead) continue;
+    if(v.data.team==f.data.team && v.target!=f.id) continue;     // never a friend (unless it fights him)
+    TargetCandidate c;
+    c.id = v.id; c.pos = v.body->position(); c.radius = v.data.radius;
+    c.hostile = v.target==f.id || (v.data.team!=f.data.team && v.data.team!=kBystanders);
+    cands.push_back(c);
+    }
+  SoftLockParams p;
+  p.arc = tuning_.softLockArc; p.range = tuning_.softLockRange; p.stick = tuning_.softLockStick;
+  FighterId t = pickTarget(f.body->position(),f.body->yaw(),cands,f.target,p);
+  if(t==kNone) {
+    // none before him: the one he has while it is near and alive, else the nearest one fighting him (the bar at
+    // the top shows the one his blows go to)
+    const Fighter* cur = find(f.target);
+    const Vec3 me = f.body->position();
+    auto near = [&](const Fighter& v, float r) { return v.body && length(flat(v.body->position()-me))-v.data.radius<r; };
+    if(cur && cur->state!=State::Dead && near(*cur,tuning_.softLockRange*2.f)) t = cur->id;
+    else {
+      float best = 1e30f;
+      for(auto& c:cands) {
+        const Fighter* v = find(c.id);
+        if(!v || v->target!=f.id || !near(*v,tuning_.softLockRange*2.f)) continue;
+        const float d = length(flat(c.pos-me));
+        if(d<best) { best = d; t = c.id; }
+        }
+      }
+    }
+  setTargetOf(f,t);
+  }
+
+void CombatSystem::assignTokens() {
+  std::vector<AttackTokens::Request> req;
+  for(auto& fp:fighters_) {
+    const Fighter& f = *fp;
+    if(!f.brain || f.state==State::Dead || f.target==kNone || !f.body) continue;
+    const Fighter* t = find(f.target);
+    if(!t || !t->body || t->state==State::Dead) continue;
+    AttackTokens::Request r;
+    r.attacker = f.id; r.target = f.target;
+    r.distance = length(flat(t->body->position()-f.body->position()));
+    r.busy = f.state==State::Windup || f.state==State::Strike || f.state==State::Recover;
+    req.push_back(r);
+    }
+  tokens_.assign(req,std::max(1,tuning_.attackTokens));
+  }
+
+bool CombatSystem::hasToken(FighterId id) const {
+  const Fighter* f = find(id);
+  return f && (!f->brain || tokens_.has(id));
+  }
+
+void CombatSystem::hitstop(Fighter& a, Fighter& b, float seconds) {
+  if(seconds<=0.f) return;
+  for(Fighter* f:{&a,&b}) {
+    if(f->state==State::Dead) continue;
+    f->freeze = std::max(f->freeze,seconds);
+    if(f->anim) f->anim->hold(seconds);
+    events_.onHitstop(f->id,seconds);
+    }
+  }
+
 void CombatSystem::separate() {
   // bodies do not go into each other: an overlap pushed out half each way (the dead lie where they fell and are
   // walked over); through moveAndSlide, so not into walls
@@ -318,7 +426,7 @@ void CombatSystem::separate() {
       if(std::fabs(pa.y-pb.y)>std::max(a.data.height,b.data.height)) continue;
       Vec3 d = flat(pb-pa);
       float dist = length(d);
-      const float over = a.data.radius+b.data.radius-dist;
+      const float over = a.data.radius+b.data.radius+tuning_.separationMargin-dist;
       if(over<=0.f) continue;
       d = dist>1e-3f ? d*(1.f/dist) : forwardOf(a.body->yaw());
       a.body->moveAndSlide(d*(-over*0.5f));
@@ -335,6 +443,13 @@ void CombatSystem::strikes(Fighter& f) {
   if(harmful && f.body) {
     const Vec3 pos = f.body->position();
     const float yaw = f.body->yaw(), r = reach(f);
+    // the player's blow goes to his target when that one is in reach (the bar at the top is whom he hurts); else to
+    // the first body it meets, which becomes his target (Tuning::cleave: all in the arc)
+    const bool single = f.id==player_ && !tuning_.cleave;
+    bool targetInReach = false;
+    if(single)
+      if(const Fighter* t = find(f.target); t && t->body && t->state!=State::Dead && !f.struck.count(t->id))
+        targetInReach = inReachAndArc(pos,yaw,r+f.data.radius,tuning_.hitArc,Capsule{t->body->position(),t->data.radius,t->data.height});
     for(auto& vp:fighters_) {
       Fighter& v = *vp;
       if(&v==&f || !v.body || v.state==State::Dead || f.struck.count(v.id)) continue;
@@ -344,6 +459,8 @@ void CombatSystem::strikes(Fighter& f) {
       if(v.data.team==kBystanders && !f.data.hero && v.id!=f.target) continue;
       // and a bystander fighting back strikes only the one it goes for
       if(f.data.team==kBystanders && v.id!=f.target) continue;
+      if(single && targetInReach && v.id!=f.target) continue;
+      if(single && !f.struck.empty()) break;
       const Capsule cap{v.body->position(),v.data.radius,v.data.height};
       if(!inReachAndArc(pos,yaw,r+f.data.radius,tuning_.hitArc,cap)) continue;
       Vec3 point = cap.feet+Vec3{0,cap.height*0.6f,0};
@@ -352,8 +469,9 @@ void CombatSystem::strikes(Fighter& f) {
         met = bladeMeets(f.bladePrev ? f.bladeA : a,f.bladePrev ? f.bladeB : b,a,b,f.weapon.bladeRadius,cap,point);
       if(!met) continue;
       f.struck.insert(v.id);
+      if(single && v.id!=f.target) setTargetOf(f,v.id);
       resolve(f,v,point);
-      if(f.state!=State::Strike) break;     // parried: its blow is over
+      if(f.state!=State::Strike || single) break;     // parried: its blow is over
       }
     }
   f.bladePrev = blade;
@@ -386,6 +504,7 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
   di.attacker = &att.data; di.weapon = &att.weapon; di.victim = &vic.data; di.action = att.action;
   di.phase = att.dur>0 && att.t/att.dur>0.5f ? 2 : 1;
   int dmg = blowDamage(di,tuning_.altBalance);
+  if(att.tired) dmg = std::max(1,int(float(dmg)*tuning_.tiredDamage+0.5f));
   bool broken = false;
 
   // the parade (CanParade: the one striking in its field of view): in its first moment a parry, else the blow is
@@ -397,7 +516,9 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
       events_.onParried(e);
       log("fight: " + vic.data.name + " parries " + att.data.name + " (" + std::to_string(int(vic.t*1000.f)) + " ms into its parade)");
       vic.counterT = tuning_.counterWindow;
-      stagger(att,Reel::Quick,e.dir*-1.f,0);
+      hitstop(att,vic,tuning_.hitstopParry);
+      // thrown out of rhythm: reeling back (a stumble), the one parrying may counter at once (counterT)
+      stagger(att,tuning_.parryReel,e.dir*-1.f,0);
       return;
       }
     const float missing = vic.res.spendUpTo(tuning_.costBlockHit);
@@ -405,6 +526,7 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
       e.outcome = Outcome::Blocked;
       e.damage  = int(vic.res.damage(float(dmg)*tuning_.blockDamageFactor)+0.5f);
       events_.onBlocked(e);
+      hitstop(att,vic,tuning_.hitstopBlock);
       // pushed back holding the parade (ParadeStumble: as far as its motion carries)
       const auto& ps = vic.moves.paradeStumble;
       vic.carryDir = e.dir; vic.carryEase = true;
@@ -426,6 +548,8 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
   if(!vic.res.alive()) {
     e.outcome = Outcome::Killed;
     events_.onHit(e);
+    events_.onKill(e);
+    hitstop(att,vic,tuning_.hitstopKill);
     log("fight: " + att.data.name + " kills " + vic.data.name + " (" + std::to_string(e.damage) + ")");
     die(vic,att.id);
     if(att.data.hero) {
@@ -437,12 +561,21 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
     }
   Reel r = reelOfBlow(di);
   if(broken && (r==Reel::None || r==Reel::Quick)) r = Reel::Stumble;
+  // a blow interrupts a raising always (at least a quick stumble); one in its harmful part goes on through a light
+  // hit (poise), a power attack breaks it anyway
+  if(vic.state==State::Windup && r==Reel::None) r = Reel::Quick;
+  bool kept = false;
+  if(tuning_.poiseInStrike && vic.state==State::Strike && r==Reel::Quick && att.action!=Action::PowerAttack && !broken) {
+    r = Reel::None; kept = true;
+    }
+  hitstop(att,vic,tuning_.hitstopHit);
   e.reel    = r;
   e.outcome = broken ? Outcome::GuardBroken : Outcome::Hit;
   events_.onHit(e);
   log("fight: " + att.data.name + " hits " + vic.data.name + " for " + std::to_string(e.damage) + " (hp " +
       std::to_string(int(vic.res.hp())) + "/" + std::to_string(int(vic.res.hpMax())) + ", " +
-      (r==Reel::Quick ? "quick stumble" : r==Reel::SitDown ? "knocked to sitting" : r==Reel::None ? "no reel" : "stumble") + ")");
+      (r==Reel::Quick ? "quick stumble" : r==Reel::SitDown ? "knocked to sitting" : kept ? "keeps its blow" :
+       r==Reel::None ? "no reel" : "stumble") + (att.tired ? ", tired blow" : "") + ")");
   stagger(vic,r,e.dir,att.move ? att.move->side : 0);
   }
 
@@ -481,17 +614,23 @@ void CombatSystem::die(Fighter& f, FighterId killer) {
 void CombatSystem::update(float dt) {
   dt = std::clamp(dt,0.f,0.1f);
   clock_ += dt;
+  assignTokens();
   for(auto& f:fighters_) {
     if(f->state==State::Dead) { advance(*f,dt); continue; }
+    // hitstop: it stands still (its taps wait in the buffer)
+    if(f->freeze>0.f) { f->freeze = std::max(0.f,f->freeze-dt); continue; }
+    if(f->id==player_ && autoTarget_ && (f->state==State::Idle || f->state==State::Block)) softLock(*f);
     think(*f,dt);
     advance(*f,dt);
+    turn(*f,dt);
     carry(*f,dt);
     }
   separate();
   for(auto& f:fighters_)
-    if(f->state==State::Strike) strikes(*f);
+    if(f->state==State::Strike && f->freeze<=0.f) strikes(*f);
   for(auto& f:fighters_) {
-    if(f->state!=State::Dead) f->res.update(dt,tuning_,f->state==State::Block);
+    // stamina back: slower holding the parade, faster standing in the stance (the action stopped)
+    if(f->state!=State::Dead) f->res.update(dt,tuning_,f->state==State::Block,f->state==State::Idle);
     f->sinceFought += dt;
     f->counterT = std::max(0.f,f->counterT-dt);
     if(f->res.takeDirty())
@@ -507,6 +646,9 @@ FighterView CombatSystem::view(FighterId id) const {
   if(f->body) { v.pos = f->body->position(); v.yaw = f->body->yaw(); }
   v.hp = f->res.hp(); v.hpMax = f->res.hpMax(); v.sp = f->res.sp(); v.spMax = f->res.spMax();
   v.blocking = f->state==State::Block;
+  v.target = f->target;
+  v.token = !f->brain || tokens_.has(f->id);
+  v.tired = f->tired;
   return v;
   }
 
@@ -534,8 +676,12 @@ HudCombatState CombatSystem::hud() const {
   if(!p) return h;
   h.player = bar(*p);
   // the one he fights: the one he aims at or struck last, else the nearest one fighting him (within 9 m)
+  // the soft lock's target (the one his blows go to) while alive and within 9 m - the same one the damage goes to
   const Fighter* t = find(p->target);
-  if(t && (t->state==State::Dead || t->sinceFought>8.f)) t = nullptr;
+  // (a bystander only once the fight has touched it: no bar over a peaceful one he merely looks at)
+  if(t && (t->state==State::Dead || !t->body || !p->body ||
+           length(flat(t->body->position()-p->body->position()))>900.f ||
+           (t->data.team==kBystanders && t->target!=player_ && t->sinceFought>8.f))) t = nullptr;
   if(!t && p->body) {
     float best = 900.f;
     for(auto& f:fighters_) {

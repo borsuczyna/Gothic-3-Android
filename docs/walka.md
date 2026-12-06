@@ -1049,3 +1049,45 @@ W porcie:
 - zwycięstwo → fanfara `myrtana_revolutionwon_day_01`;
 - śmierć → `myrtana_dead_day_01`;
 - dla showdownu nie mamy własnego kawałka, więc gra kawałek walki.
+
+## Jakość walki wręcz (Fix 410–414, nasze, zgadywane)
+
+Wszystkie wartości poniżej są **nasze, zgadywane** pod ekran dotykowy (`combat::Tuning`, `src/combat/data.h`). Gra na PC
+ich nie ma w tej postaci: celuje kursorem i kamerą, nie limituje atakujących. Do zastąpienia, jeśli znajdą się
+w `Script_Game.dll` / `Game.dll`.
+
+- **Soft lock (`targeting.h/.cpp`, `CombatSystem::softLock`)**:
+  - Cel gracza jest wybierany w stożku ±60° (`softLockArc` 1.05 rad) do 450 cm od powierzchni ciała (`softLockRange`).
+  - Ocena: odległość/zasięg + 0,7·kąt/stożek; obecny cel ma bonus `softLockStick` 0,35 i ×1,3 zasięgu i kąta; wrogowie dostają bonus 0,5.
+  - Cel jest wybierany przy każdym ciosie oraz w stanie Idle i Block.
+  - Gdy nikogo nie ma w stożku, zostaje dotychczasowy cel (≤ 9 m), a jeśli go nie ma, najbliższy z tych, którzy walczą z graczem.
+  - Przyjaciele (ta sama drużyna) nigdy nie są celem.
+- **Obrót**: w czasie zamachu i przez pierwsze 35% fazy trafienia (`turnUntil`) postać obraca się do celu z prędkością 9 rad/s (`turnRate`), ale tylko wtedy, gdy cel jest w stożku. Kontratak po parowaniu obraca od razu.
+- **Spójność HUD z obrażeniami**:
+  - Cios gracza (bez `cleave`) trafia tylko jego cel, gdy cel jest w zasięgu. W przeciwnym razie trafia pierwsze napotkane ciało, które od tej chwili staje się celem.
+  - Pasek u góry ekranu (`hud().target`) pokazuje właśnie ten cel.
+  - Postronny dostaje pasek dopiero wtedy, gdy walka go dotknie.
+- **Zmęczenie**:
+  - Cios przy SP poniżej kosztu, ale ≥ `minStaminaToAct`, nadal wychodzi, tylko wolniej (`tiredRate` 0,75) i słabiej (`tiredDamage` 0,6).
+  - Unik wymaga pełnego kosztu.
+  - W postawie bez akcji (Idle) regeneracja SP jest ×1,6 (`regenIdleFactor`), przy trzymaniu bloku ×0,25.
+- **Parowanie**:
+  - Okno parowania to pierwsze 0,2 s podniesienia bloku.
+  - Udane parowanie wybija atakującego potknięciem `parryReel` (Stumble, mocniejszym niż szybkie) i daje parującemu okno kontry 0,6 s.
+  - Zwykły blok: obrażenia ×0 (jak w skryptach), koszt 10 SP. Przy braku SP blok pęka.
+- **Przerywanie (poise)**:
+  - Trafienie w czasie zamachu zawsze przerywa cios (co najmniej szybkie potknięcie).
+  - W fazie trafienia lekkie trafienie (Quick) nie przerywa ciosu (`poiseInStrike`); atak silny przerywa zawsze.
+- **Żetony ataku (`attack_tokens.h/.cpp`)**:
+  - Na jeden cel uderza naraz najwyżej 2 NPC (`attackTokens`).
+  - Pierwszeństwo: kto jest w trakcie ciosu, potem dotychczasowi posiadacze, potem najbliżsi.
+  - Bez żetonu NPC nie zadaje ciosu, a blok i unik nadal może. Trzyma się `circleGap` 140 cm dalej niż zasięg i obchodzi cel bokiem (150 cm/s, przy przeszkodzie zmienia kierunek).
+- **Ciasne miejsca**:
+  - Kapsuły trzymają odstęp promień+promień+6 cm (`separationMargin`).
+  - NPC, który biegnie do celu i przez 0,5 s nie robi postępu, obchodzi przeszkodę (`startDetour`) normalnym krokiem, bez teleportu.
+- **Hitstop**:
+  - Obie postacie zamierają na 0,06 s przy trafieniu, 0,05 s przy bloku, 0,10 s przy parowaniu i 0,12 s przy zabiciu.
+  - Animacja stoi w miejscu (`IAnimationDriver::hold`): bohater `fightHold`, NPC `fHold`. Dotknięcia czekają w buforze.
+- **Zdarzenia**:
+  - `onHit`, `onBlocked`, `onParried`, `onStagger`, `onKill` (cios zabijający, każdy zabójca), `onTargetChanged`, `onHitstop`.
+  - Do tego dotychczasowe `onDodged`, `onGuardBroken`, `onDeath`, `onEnemyKilled` (XP).

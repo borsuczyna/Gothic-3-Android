@@ -43,7 +43,9 @@ add_library(g3combat STATIC
   src/combat/resources.cpp
   src/combat/hit_detection.cpp
   src/combat/damage.cpp
-  src/combat/combat_system.cpp)
+  src/combat/combat_system.cpp
+  src/combat/targeting.cpp
+  src/combat/attack_tokens.cpp)
 target_include_directories(g3combat PUBLIC src)
 
 set(APP_SOURCES src/main.cpp src/viewer.cpp src/console.cpp src/gamescript.cpp src/world.cpp src/fight.cpp src/ambience.cpp src/dialog.cpp src/video.cpp

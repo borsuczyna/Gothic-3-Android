@@ -46,6 +46,8 @@ class IAnimationDriver {
     // .xact, posed by the motion) along the blade of the weapon (WeaponData::bladeFrom/To). False: not known (then
     // the fight goes by the reach and the arc in front only)
     virtual bool weaponSegment(Vec3& a, Vec3& b) const = 0;
+    // hitstop: the motion stands still this long (s), then goes on where it was (default: ignored)
+    virtual void hold(float /*seconds*/) {}
   };
 
 // One blow that came to something (all the events carry the same)
@@ -74,6 +76,9 @@ class ICombatEvents {
     virtual void onResourcesChanged(FighterId, float /*hp*/, float /*hpMax*/, float /*sp*/, float /*spMax*/) {}
     virtual void onDeath(FighterId /*victim*/, FighterId /*killer*/) {}
     virtual void onEnemyKilled(FighterId /*victim*/, int /*xpReward*/) {}  // killed by the hero (GiveXP)
+    virtual void onKill(const HitEvent&) {}                               // the killing blow (any killer)
+    virtual void onTargetChanged(FighterId /*who*/, FighterId /*target*/) {}   // the soft lock of the player moved
+    virtual void onHitstop(FighterId /*who*/, float /*seconds*/) {}       // (camera shake, rumble)
     virtual void onLog(const std::string&) {}                             // lines for the log of the port
   };
 
