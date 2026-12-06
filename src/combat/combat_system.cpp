@@ -593,7 +593,8 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
       // pushed back holding the parade (ParadeStumble: as far as its motion carries)
       const auto& ps = vic.moves.paradeStumble;
       vic.carryDir = e.dir; vic.carryEase = true;
-      vic.carryTotal = (ps.valid && ps.moveLength>0 ? ps.moveLength : 30.f)*tuning_.reelCarryScale;
+      const float carryScale = tuning_.reelCarryScale*(vic.data.species==5 ? tuning_.orcReelCarryScale : 1.f);
+      vic.carryTotal = (ps.valid && ps.moveLength>0 ? ps.moveLength : 30.f)*carryScale;
       vic.carryDone = 0; vic.t = std::max(vic.t,tuning_.parryWindow+1e-3f);
       if(vic.dur<=0.f) vic.dur = ps.valid ? ps.time() : 0.4f;
       log("fight: " + vic.data.name + " holds the blow of " + att.data.name + " on its parade (sp " + std::to_string(int(vic.res.sp())) + ")");
@@ -664,7 +665,8 @@ void CombatSystem::stagger(Fighter& f, Reel r, const Vec3& dir, char side) {
   // carried back along the blow as far as the motion says (gCCharacterMovement_PS::CalcAniVelocity), hardest at
   // its start
   f.carryDir   = dir;
-  f.carryTotal = (f.move && f.move->moveLength>0 ? f.move->moveLength : 40.f)*tuning_.reelCarryScale;
+  const float carryScale = tuning_.reelCarryScale*(f.data.species==5 ? tuning_.orcReelCarryScale : 1.f);
+  f.carryTotal = (f.move && f.move->moveLength>0 ? f.move->moveLength : 40.f)*carryScale;
   f.carryEase  = true;
   events_.onStagger(f.id,r,dir);
   }

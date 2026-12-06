@@ -4812,6 +4812,207 @@ void World::resetSectors() {
     }
   }
 
+void World::ragdoll(Npc& n, float dt) {
+  auto& c = *n.ch;
+  auto& r = c.rag;
+  const size_t count = c.skeleton.size();
+  if(count<2 || c.mats.size()<count) { r.tried = true; return; }
+  g3::Affine model;
+  for(int i=0; i<3; ++i) {
+    for(int j=0; j<3; ++j) model.r[i][j] = n.model.m[j*4+i];
+    model.t[i] = n.model.m[12+i];
+    }
+  const g3::Affine inverse = g3::affineInverse(model);
+  auto point = [](const g3::Affine& a, const Float3& p) {
+    return Float3{a.r[0][0]*p.x+a.r[0][1]*p.y+a.r[0][2]*p.z+a.t[0],
+                  a.r[1][0]*p.x+a.r[1][1]*p.y+a.r[1][2]*p.z+a.t[1],
+                  a.r[2][0]*p.x+a.r[2][1]*p.y+a.r[2][2]*p.z+a.t[2]};
+    };
+  auto vector = [](const g3::Affine& a, const Float3& p) {
+    return Float3{a.r[0][0]*p.x+a.r[0][1]*p.y+a.r[0][2]*p.z,
+                  a.r[1][0]*p.x+a.r[1][1]*p.y+a.r[1][2]*p.z,
+                  a.r[2][0]*p.x+a.r[2][1]*p.y+a.r[2][2]*p.z};
+    };
+  if(r.rest) { c.mats = r.mats; return; }
+  auto simulated = [&](int i) { return i>=0 && size_t(i)<count && c.skeleton.parentOf(i)>=0; };
+  if(!r.on) {
+    r.tried = r.on = true;
+    r.t = r.still = r.groundT = 0;
+    r.skin0.assign(c.mats.begin(),c.mats.begin()+long(count));
+    r.g0.resize(count); r.p0.resize(count); r.kids.assign(count,{});
+    r.links.clear();
+    for(size_t i=0; i<count; ++i) {
+      r.g0[i] = c.skeleton.global(c.mats,int(i));
+      r.p0[i] = Float3{r.g0[i].t[0],r.g0[i].t[1],r.g0[i].t[2]};
+      const int parent = c.skeleton.parentOf(int(i));
+      if(parent>=0 && size_t(parent)<count) r.kids[size_t(parent)].push_back(int(i));
+      }
+    auto addLink = [&](int a, int b, float stiffness) {
+      r.links.push_back({a,b,(r.p0[size_t(a)]-r.p0[size_t(b)]).length(),stiffness});
+      };
+    for(size_t i=0; i<count; ++i) {
+      const int parent = c.skeleton.parentOf(int(i));
+      if(!simulated(int(i))) continue;
+      if(simulated(parent)) {
+        addLink(int(i),parent,1.f);
+        const int grandparent = c.skeleton.parentOf(parent);
+        if(simulated(grandparent)) addLink(int(i),grandparent,0.25f);
+        }
+      }
+    for(size_t i=0; i<count; ++i)
+      for(size_t a=0; a<r.kids[i].size(); ++a)
+        for(size_t b=a+1; b<r.kids[i].size(); ++b)
+          if(simulated(r.kids[i][a]) && simulated(r.kids[i][b]))
+            addLink(r.kids[i][a],r.kids[i][b],1.f);
+
+    r.p = r.p0; r.prev = r.p0; r.floor.assign(count,-1e9f);
+    Float3 dir = n.deathHitKnown ? n.deathHitDir : Float3{std::sin(n.yaw),0,std::cos(n.yaw)};
+    dir.y = 0;
+    if(dir.length()<0.01f) dir = Float3{std::sin(n.yaw),0,std::cos(n.yaw)};
+    dir = normalize(dir);
+    const Float3 at = n.deathHitKnown ? n.deathHitPoint : n.pos+Float3{0,110.f*n.scale,0};
+    const float baseSpeed = n.deathHitKnown ? std::clamp(n.deathHitVelocity.length()*1.5f,80.f,160.f) : 80.f;
+    float maxSpeed = 0;
+    for(size_t i=0; i<count; ++i) {
+      const Float3 worldPoint = point(model,r.p0[i]);
+      const float nearHit = std::max(0.f,1.f-(worldPoint-at).length()/90.f);
+      const Float3 velocity = dir*(baseSpeed+80.f*nearHit)+Float3{0,60.f*nearHit,0};
+      maxSpeed = std::max(maxSpeed,velocity.length());
+      r.prev[i] = r.p0[i]-vector(inverse,velocity)*(1.f/60.f);
+      }
+    if(onLog)
+      onLog("ragdoll: " + n.e.name + " (ZS_RagDollDead, " + std::to_string(count) +
+            " nodes) pushed up to " + std::to_string(int(maxSpeed)) + " cm/s " +
+            (n.deathHitKnown ? "from the killing blow" : "from the chest"));
+    n.deathHitKnown = false;
+    }
+
+  dt = std::min(dt,0.05f);
+  r.t += dt;
+  r.groundT -= dt;
+  if(r.groundT<=0) {
+    r.groundT = 0.1f;
+    for(size_t i=0; i<count; ++i) {
+      if(!simulated(int(i))) continue;
+      const Float3 worldPoint = point(model,r.p[i]);
+      float ground = 0;
+      if(groundHeight(worldPoint.x,worldPoint.z,worldPoint.y+80.f,ground))
+        r.floor[i] = point(inverse,Float3{worldPoint.x,ground,worldPoint.z}).y+3.f/std::max(0.01f,n.scale);
+      }
+    }
+  const Float3 gravity = vector(inverse,Float3{0,-981.f,0});
+  const int steps = std::max(1,int(std::ceil(dt*60.f-1e-3f)));
+  const float h = dt/float(steps);
+  std::vector<Float3> before = r.p;
+  for(int step=0; step<steps; ++step) {
+    for(size_t i=0; i<count; ++i) {
+      if(!simulated(int(i))) continue;
+      const Float3 velocity = r.p[i]-r.prev[i];
+      r.prev[i] = r.p[i];
+      r.p[i] = r.p[i]+velocity*0.995f+gravity*(h*h);
+      }
+    for(int iteration=0; iteration<8; ++iteration) {
+      for(const auto& link:r.links) {
+        Float3 delta = r.p[size_t(link.b)]-r.p[size_t(link.a)];
+        const float len = delta.length();
+        if(len<1e-4f) continue;
+        const float correction = (len-link.len)/len*0.5f*link.k;
+        r.p[size_t(link.a)] = r.p[size_t(link.a)]+delta*correction;
+        r.p[size_t(link.b)] = r.p[size_t(link.b)]-delta*correction;
+        }
+      for(size_t i=0; i<count; ++i) {
+        if(!simulated(int(i)) || r.p[i].y>=r.floor[i]) continue;
+        r.p[i].y = r.floor[i];
+        r.prev[i].x = r.p[i].x-(r.p[i].x-r.prev[i].x)*0.6f;
+        r.prev[i].z = r.p[i].z-(r.p[i].z-r.prev[i].z)*0.6f;
+        if(r.prev[i].y<r.p[i].y) r.prev[i].y = r.p[i].y;
+        }
+      }
+    }
+  float moved = 0;
+  for(size_t i=0; i<count; ++i)
+    if(simulated(int(i))) moved = std::max(moved,(r.p[i]-before[i]).length());
+  auto rotateFromTo = [](Float3 a, Float3 b) {
+    g3::Affine rotation;
+    a = normalize(a); b = normalize(b);
+    const Float3 v = cross(a,b);
+    const float cosine = dot(a,b);
+    if(cosine<-0.9999f) return rotation;
+    const float k = 1.f/(1.f+cosine);
+    const float skew[3][3] = {{0,-v.z,v.y},{v.z,0,-v.x},{-v.y,v.x,0}};
+    for(int i=0; i<3; ++i)
+      for(int j=0; j<3; ++j) {
+        float square = 0;
+        for(int q=0; q<3; ++q) square += skew[i][q]*skew[q][j];
+        rotation.r[i][j] = (i==j ? 1.f : 0.f)+skew[i][j]+square*k;
+        }
+    return rotation;
+    };
+  auto makeFrame = [](Float3 a, Float3 b, float frame[3][3]) {
+    const Float3 e1 = normalize(a), normal = cross(a,b);
+    if(normal.length()<1e-3f*a.length()*b.length()) return false;
+    const Float3 e3 = normalize(normal), e2 = cross(e3,e1);
+    const Float3 axes[3] = {e1,e2,e3};
+    for(int j=0; j<3; ++j) { frame[0][j] = axes[j].x; frame[1][j] = axes[j].y; frame[2][j] = axes[j].z; }
+    return true;
+    };
+  std::vector<g3::Affine> delta(count);
+  std::vector<char> state(count,0);
+  std::function<const g3::Affine&(int)> make = [&](int i) -> const g3::Affine& {
+    auto& transform = delta[size_t(i)];
+    if(state[size_t(i)]==2 || state[size_t(i)]==1) return transform;
+    state[size_t(i)] = 1;
+    std::vector<int> driven;
+    for(int child:r.kids[size_t(i)])
+      if(simulated(child) && (r.p0[size_t(child)]-r.p0[size_t(i)]).length()>0.5f) driven.push_back(child);
+    if(simulated(i) && !driven.empty()) {
+      const Float3 start = r.p0[size_t(i)], finish = r.p[size_t(i)];
+      g3::Affine rotation;
+      float originalFrame[3][3], currentFrame[3][3];
+      if(driven.size()>=2 &&
+         makeFrame(r.p0[size_t(driven[0])]-start,r.p0[size_t(driven[1])]-start,originalFrame) &&
+         makeFrame(r.p[size_t(driven[0])]-finish,r.p[size_t(driven[1])]-finish,currentFrame)) {
+        for(int a=0; a<3; ++a)
+          for(int b=0; b<3; ++b)
+            rotation.r[a][b] = currentFrame[a][0]*originalFrame[b][0]+currentFrame[a][1]*originalFrame[b][1]+
+                               currentFrame[a][2]*originalFrame[b][2];
+        }
+      else {
+        Float3 original{}, current{};
+        for(int child:driven) { original = original+r.p0[size_t(child)]; current = current+r.p[size_t(child)]; }
+        rotation = rotateFromTo(original*(1.f/float(driven.size()))-start,
+                                current*(1.f/float(driven.size()))-finish);
+        }
+      const Float3 rotated = vector(rotation,start);
+      rotation.t[0] = finish.x-rotated.x; rotation.t[1] = finish.y-rotated.y; rotation.t[2] = finish.z-rotated.z;
+      transform = rotation;
+      }
+    else if(const int parent = c.skeleton.parentOf(i); parent>=0 && size_t(parent)<count)
+      transform = make(parent);
+    else
+      for(int child:r.kids[size_t(i)])
+        if(simulated(child)) { transform = make(child); break; }
+    state[size_t(i)] = 2;
+    return transform;
+    };
+  for(size_t i=0; i<count; ++i) {
+    make(int(i));
+    c.mats[i] = g3::affineMul(delta[i],r.skin0[i]);
+    }
+  r.still = moved*n.scale<2.f*dt ? r.still+dt : 0.f;
+  if(r.still>=0.5f || r.t>=6.f) {
+    r.rest = true;
+    r.mats.assign(c.mats.begin(),c.mats.begin()+long(count));
+    if(onLog) {
+      float far = 0;
+      for(size_t i=0; i<count; ++i)
+        if(simulated(int(i))) far = std::max(far,(r.p[i]-r.p0[i]).length()*n.scale);
+      onLog("ragdoll: " + n.e.name + " at rest after " + std::to_string(r.t).substr(0,4) +
+            " s (moved up to " + std::to_string(int(far)) + " cm)");
+      }
+    }
+  }
+
 void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   frameDt = std::max(dt,0.f);
   int built = 0;
@@ -5059,6 +5260,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         c.skeleton.overlay(c.lipBound,float(k[i].second)*0.04f,float(k[j].second)*0.04f,w,c.mats);
         }
       }
+    if(n.deathRagdoll && (n.fight==5 || n.fight==6) && (c.rag.on || !c.rag.tried))
+      ragdoll(n,dt);
     g3::skin(c.bind,c.influences,c.mats,c.out);
     // the weapon: in the hand while fighting, else on the back (the friends of the hero walk with it there)
     const int wslot = n.weaponInHand() ? c.handSlot : c.backSlot;

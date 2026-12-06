@@ -902,7 +902,7 @@ Na nagraniu z PC zabity ork leci do tyłu wzdłuż ciosu i w ciągu około sekun
 - Inne gałęzie: gatunki 3 i 1 osobno; magia obszarowa: siła 80000 ze spadkiem 1 − d/500, co najmniej 0,2.
 - `SetTimeScale(0.35)`, gdy tryb ruchu to 7. Potem `ZS_RagDollDead_Loop`.
 
-W porcie (`World::ragdoll`, Fix 396, przywrócone w Fix 398 po ciosie zabójczym) nie ma PhysX. Ciało to cząstki w
+W porcie (`World::ragdoll`, przywrócone dla nowego systemu walki w Fix 420) nie ma PhysX. Ciało to cząstki w
 węzłach szkieletu, w przestrzeni modelu (model zostaje tam, gdzie postać padła):
 
 - kości trzymają długość (Verlet, 8 przebiegów więzów na krok ≤ 1/60 s);
@@ -911,9 +911,9 @@ węzłach szkieletu, w przestrzeni modelu (model zostaje tam, gdzie postać pad�
 - poza odbudowywana z cząstek: węzeł obrócony tak, żeby jego dzieci leżały przy swoich cząstkach;
 - spoczynek po 0,5 s ruchu poniżej 2 cm/s albo po 6 s.
 
-Zgadywane: pchnięcie 300 cm/s całego ciała wzdłuż ciosu, do 350 cm/s więcej i 120 cm/s w górę tam, gdzie ostrze
-trafiło (spadek na 90 cm). Na nagraniu z PC ork leci około 2 m w pół sekundy. Ogłuszeni nie stają się lalką. Brak
-ograniczeń kątów w stawach. Log: `ragdoll: … pushed up to N cm/s …`, `ragdoll: … at rest after T s (moved up to D cm)`.
+Zgadywane: prędkość ciosu zabójczego ×1,5, ograniczona do 80–160 cm/s dla całego ciała, lokalnie do 80 cm/s więcej
+i 60 cm/s w górę w promieniu 90 cm od trafienia. Ogłuszeni nie stają się lalką. Brak ograniczeń kątów w stawach.
+Log: `ragdoll: … pushed up to N cm/s …`, `ragdoll: … at rest after T s (moved up to D cm)`.
 
 ### Pchnięcie ostrzem i obrót barku (Fix 397, nasze, zgadywane)
 

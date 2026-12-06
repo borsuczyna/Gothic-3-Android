@@ -70,7 +70,7 @@ struct Duel {
   Anim   ha, oa;
   FighterId hero = kNone, orc = kNone;
 
-  explicit Duel(int orcHp = 200, float orcMass = 80.f, bool impulse = true) : cs(floor,ev,tune(impulse)) {
+  explicit Duel(int orcHp = 200, float orcMass = 80.f, bool impulse = true, MoveSet orcMoves = {}) : cs(floor,ev,tune(impulse)) {
     FighterData h; h.name = "PC_Hero"; h.hero = true; h.level = 5; h.strength = 40; h.hpMax = 200; h.spMax = 100;
     FighterData o; o.name = "Orc"; o.kind = "orc"; o.species = 5; o.level = 10; o.strength = 60;
     o.hpMax = orcHp; o.spMax = 100; o.team = 1; o.phys.mass = orcMass;
@@ -78,7 +78,7 @@ struct Duel {
     hb.p = {0,0,0};   hb.a = 0;                    // looking along +z
     ob.p = {0,0,120}; ob.a = float(M_PI);          // facing him
     hero = cs.add(h,sword,MoveSet{},&hb,&ha);
-    orc  = cs.add(o,sword,MoveSet{},&ob,&oa);
+    orc  = cs.add(o,sword,orcMoves,&ob,&oa);
     cs.setPlayer(hero);
     cs.setTarget(hero,orc);
     cs.setTarget(orc,hero);
@@ -99,6 +99,19 @@ int main() {
     expect(d.saw(Outcome::Hit),"the blow hits");
     expect(d.cs.resources(d.orc)->hp()<200.f,"the orc lost hit points");
     expect(d.ev.staggers>0,"the orc staggers");
+  }
+  std::printf("-- the orc's named stumble distance is scaled\n");
+  {
+    MoveSet moves;
+    moves.stumbleR.valid = true;
+    moves.stumbleR.duration = 0.8f;
+    moves.stumbleR.moveLength = 200.f;
+    Duel d(1000,80.f,false,moves);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.5f);
+    const float carried = d.ob.p.z-120.f;
+    std::printf("  orc carried %.0f cm of the 200 cm motion\n",carried);
+    expect(carried>=60.f && carried<=75.f,"the orc is carried back about 70 cm, not 200");
   }
   std::printf("-- a parry in its window\n");
   {
@@ -254,6 +267,9 @@ int main() {
   std::printf("-- pushed into a wall\n");
   {
     Duel d(1000);
+    Tuning tuning = d.cs.tuning();
+    tuning.wallImpactSpeed = 0.f;
+    d.cs.setTuning(tuning);
     d.ob.wallZ = 175.f;                          // its back 15 cm from a wall
     d.cs.input(d.hero,Action::Attack);
     d.run(1.5f);

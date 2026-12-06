@@ -405,6 +405,16 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     }
   void onBlocked(const combat::HitEvent& e) override { sound("sfx_col_fight_wh_me_me_",e.point); }
   void onParried(const combat::HitEvent& e) override { sound("sfx_col_fight_wh_me_me_",e.point); }
+  void onKill(const combat::HitEvent& e) override {
+    if(auto* s = slotOf(e.victim)) {
+      auto& n = w.npcs[s->npc];
+      n.deathRagdoll = true;
+      n.deathHitKnown = true;
+      n.deathHitPoint = fv(e.point);
+      n.deathHitDir = fv(e.dir);
+      n.deathHitVelocity = fv(e.impulse);
+      }
+    }
   void onResourcesChanged(combat::FighterId id, float hp, float hpMax, float, float) override {
     if(auto* s = slotOf(id)) { auto& n = w.npcs[s->npc]; n.hp = hp; n.hpMax = hpMax; }
     }

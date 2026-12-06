@@ -558,6 +558,17 @@ class World {
       std::vector<g3::Influence>            influences;
       std::vector<g3::Affine>               mats;
       std::array<std::unique_ptr<GpuMesh>,2> frames;
+      struct Rag {
+        bool on = false, tried = false, rest = false;
+        float t = 0, still = 0, groundT = 0;
+        std::vector<Float3> p, prev, p0;
+        std::vector<float> floor;
+        std::vector<g3::Affine> g0, skin0, mats;
+        std::vector<std::vector<int>> kids;
+        struct Link { int a, b; float len, k; };
+        std::vector<Link> links;
+        };
+      Rag rag;
       std::vector<g3::Skeleton::Bound>      bound;      // the motions of the people, bound to this skeleton
       int                                   cur = 0;
       float                                 t = 0, wait = 6;
@@ -690,6 +701,9 @@ class World {
       float                                 asideT = 0;         // blocked: stepping aside instead of pushing on
       float                                 knockX = 0, knockZ = 0;  // pushed by a blow that struck it (cm/s)
       float                                 knockT = 0;         // how long the push lasts yet (s)
+      bool                                  deathRagdoll = false;
+      Float3                                deathHitPoint, deathHitDir, deathHitVelocity;
+      bool                                  deathHitKnown = false;
       int                                   avoidFoe = -2;      // one it could not get to lately
       float                                 avoidT = 0;         // how long it rather takes another (s)
       Float3                                detourDir;
@@ -883,6 +897,7 @@ class World {
     std::vector<Crime>                crimes;
     const MotionSet*                  setOf(const NpcChar& c) const;
     void                              placeNpc(Npc& n);
+    void                              ragdoll(Npc& n, float dt);
     const MotionSet*                  motionsOf(const std::string& kind);
     std::unordered_map<std::string,g3::GuidEntity> pointsKnown;   // places of routines found (by GUID; not read again)
     std::unordered_set<std::string> pointsNowhere;   // GUIDs of places of routines found in no world file (not searched again)
