@@ -707,6 +707,9 @@ class World {
       float                                 dayStuck = 0;       // walking its day without getting on
       int                                   dayStuckN = 0;      // how often in a row
       float                                 groundCheck = 0;    // the next look whether it is under the ground (s)
+      float                                 fileY = 0;          // its height in the file of the world (the first update)
+      bool                                  fileYSet = false;
+      bool                                  deepLogged = false; // deep under a surface but left there: written once
       float                                 detourT = 0;        // going round what stopped it (s left)
       float                                 strafeT = 0;        // stepping aside round the one it fights (s left)
       int                                   strafeDir = 0;      // -1 left, 1 right, 0 standing

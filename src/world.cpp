@@ -3568,7 +3568,7 @@ void World::planDay(Npc& n, float dt, bool near) {
     if(n.dayStuck>1.5f) {
       n.dayStuck = 0;
       const float tx = n.target.x-n.pos.x, tz = n.target.z-n.pos.z, td = std::sqrt(tx*tx+tz*tz);
-      if(last && (td<150.f || (td<600.f && n.dayStuckN>=5))) {
+      if((last && td<150.f) || (td<600.f && n.dayStuckN>=5)) {
         // as good as there (or near it and stopped five times: a slave by the forge of Ardea, 4 m off for minutes) (a bench or a crate on its very place): it stays where it stands
         n.walk = 2; n.yawTarget = n.targetYaw; n.turning = true; n.dayStuckN = 0;
         placeNpc(n);
@@ -4338,15 +4338,35 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     // under the ground (Lester came to the raid of Ardea from 90 m away, where there was no collision yet, and
     // walked on 28 m under the hill: walking only steps 1.6 m up, so it never came out): nothing under it but a
     // surface above - it is put on that surface. Not seen by the hero either way (it was inside the hill)
+    if(!n.fileYSet) { n.fileY = n.pos.y; n.fileYSet = true; }
     n.groundCheck -= dt;
     if(n.groundCheck<=0 && d<2500.f) {
       n.groundCheck = 1.f;
       float gy = 0;
-      if(!groundHeight(n.pos.x,n.pos.z,n.pos.y+40.f,gy) && groundHeight(n.pos.x,n.pos.z,n.pos.y+100000.f,gy) && gy-n.pos.y>150.f) {
+      // (Fix 302: there may be something far below it - Lester walked on a surface 50 m under Ardea, y 130 against
+      // 5400 - so not only "nothing under it": no floor near under its feet and the surface over it high above.
+      // One on a floor (a cave, a cellar, the ground floor of a house) has its floor within 40 cm and stays.)
+      float below = 0, top = 0;
+      const bool floor = groundHeight(n.pos.x,n.pos.z,n.pos.y+40.f,below) && n.pos.y-below<80.f;
+      const bool onTop = groundHeight(n.pos.x,n.pos.z,n.pos.y+100000.f,top);
+      const bool lost = std::fabs(n.fileY-top)+500.f<std::fabs(n.fileY-n.pos.y);
+      if(onTop && top-n.pos.y>600.f && (!floor || (top-n.pos.y>2000.f && lost))) {
+        // (a floor under it but 20 m of world over it, and its own place of the world is up there, not down here:
+        // walked onto a mesh under the ground (Lester). The people of a mine or a cave have their place down there
+        // and stay)
+        gy = top;
         if(onLog) onLog("under the ground: " + n.e.name + " at " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.y)) + "," +
-                        std::to_string(int(n.pos.z)) + ", put on the surface " + std::to_string(int(gy-n.pos.y)) + " cm above");
+                        std::to_string(int(n.pos.z)) + ", put on the surface " + std::to_string(int(gy-n.pos.y)) + " cm above" +
+                        (floor ? " (stood on something down there, its height in the file " + std::to_string(int(n.fileY)) + ")" : ""));
         n.pos.y = gy;
+        if(n.follow==4) n.guideTo.y = gy;
         placeNpc(n);
+        }
+      else if(onTop && top-n.pos.y>2000.f && !n.deepLogged && onLog) {
+        n.deepLogged = true;   // (a mine, a cave - or not: then the log tells)
+        onLog("deep: " + n.e.name + " at " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.y)) + "," +
+              std::to_string(int(n.pos.z)) + ", surface " + std::to_string(int(top-n.pos.y)) + " cm above, its height in the file " +
+              std::to_string(int(n.fileY)) + ", left there");
         }
       }
     // the one the hero talks to looks at him the whole talk (its day turned it away again: the hero spoke to its back);
