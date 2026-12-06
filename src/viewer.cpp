@@ -3659,9 +3659,8 @@ void Viewer::storyUpdate() {
         // the way of the guide where we know it: StartGuidePlayer walks the navigation of the game, which we do not
         // have outside the towns - points measured by the player in the game (pos of the console), in order
         if(g3::lowerName(q)=="gorn_showreddock")
-          // (the sixth written as -1458 by the player: read as -14580, down in Reddock 20 m from FP_Reddock)
           world->setGuideWay(size_t(i),{{85951,4899,-9667},{81925,4808,-11843},{78520,4432,-11520},{79538,3867,-15000},
-                                        {74228,3656,-16594},{74561,3033,-14580}},true);
+                                        {74228,3656,-16594},{74561,3033,-1458}},true);
         if(world->onLog) world->onLog("story: " + d->delivery[0] + " leads to " + d->destination + " (" + q + ") at " +
                                       std::to_string(int(to.x)) + "," + std::to_string(int(to.z)) + " (StartGuidePlayer)");
         }
