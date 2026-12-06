@@ -478,6 +478,9 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     focus = World::Focus{};
   else
     focus = placed ? world->focusItem(heroPos,Float3{std::sin(heroYaw),0,std::cos(heroYaw)}) : World::Focus{};
+    // with the weapon drawn no focus on his companions (they are not fought; the focus of the fight: GetFocusNameAttitude)
+    if(focus.valid && focus.talk && world->heroArmed() && world->npcCompanion(focus.npc))
+      focus = World::Focus{};
   }
 
 void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
@@ -2986,7 +2989,48 @@ void Viewer::paintHud(Painter& p) {
   const Color goldC(0.92f,0.80f,0.52f,1.f), light(0.95f,0.92f,0.85f,1.f);
   fontItem.setPixelSize(H*0.042f*uiScale());
   fontSmall.setPixelSize(H*0.030f*uiScale());
-  const bool sameAsEnemy = false;
+  // the life of the enemy fighting him: a red bar at the top of the screen, its name red over its head (as before
+  // Fix 400, now from the HUD state of src/combat: CombatSystem::hud)
+  bool enemyShown = false;
+  Float3 enemyHead;
+  if(walk && world!=nullptr) {
+    std::string en;
+    float life = 0;
+    Float3 head;
+    if(world->enemyBar(en,life,head)) {
+      enemyShown = true; enemyHead = head;
+      const float bw = 201*H/768.f*1.5f, bh = 19*H/768.f*1.5f;
+      const float bx = (W-bw)*0.5f, by = H*0.035f;
+      const float k = bw/201.f;
+      if(world->uiTexture(hud::statusbar.file)!=nullptr)
+        sprite(p,hud::statusbar,bx,by,bw,bh);
+      else {
+        p.setBrush(Brush(Color(0.05f,0.02f,0.02f,0.85f)));
+        p.drawRect(int(bx+10.f*k),int(by+2.f*k),int(180.f*k),int(16.f*k));
+        }
+      p.setBrush(Brush(Color(0.72f,0.07f,0.05f,1.f)));
+      p.drawRect(int(bx+12.f*k),int(by+4.f*k),int(176.f*k*life),int(12.f*k));
+      p.setBrush(Brush(Color(1.f,1.f,1.f,0.18f)));
+      p.drawRect(int(bx+12.f*k),int(by+4.f*k),int(176.f*k*life),int(4.f*k));
+      const float* m = lastVp.m;
+      const float cx = head.x*m[0]+head.y*m[4]+head.z*m[8]+m[12];
+      const float cy = head.x*m[1]+head.y*m[5]+head.z*m[9]+m[13];
+      const float cw = head.x*m[3]+head.y*m[7]+head.z*m[11]+m[15];
+      if(!en.empty() && cw>1.f) {
+        const float sx = (cx/cw*0.5f+0.5f)*W, sy = (cy/cw*0.5f+0.5f)*H;
+        p.setFont(fontSmall);
+        const float tw = textW(fontSmall,en);
+        if(sx>-tw && sx<W+tw && sy>0 && sy<H) {
+          p.setBrush(Brush(Color(0,0,0,0.75f)));
+          p.drawText(int(sx-tw*0.5f)+1,int(sy)+1,en);
+          p.setBrush(Brush(Color(0.85f,0.10f,0.08f,1.f)));
+          p.drawText(int(sx-tw*0.5f),int(sy),en);
+          }
+        }
+      }
+  }
+  const bool sameAsEnemy = enemyShown && focus.valid &&
+                           std::fabs(focus.pos.x-enemyHead.x)<80.f && std::fabs(focus.pos.z-enemyHead.z)<80.f;
   if(walk && focus.valid && focus.talk && !sameAsEnemy) {
     // the name of the person over its head (FocusNameBone of the game), with a dark shadow
     const Float3 q = focus.pos;
@@ -3577,6 +3621,8 @@ void Viewer::fightTick(float dt) {
   if(world->heroFightDead()) {
     if(heroDiedAt==0) {
       heroDiedAt = Application::tickCount();
+      playDeathMusic();            // (the situation "dead" of HandleMusicSituation)
+      if(ambience) ambience->silence(20.f);
       toast = "Nie żyjesz";
       toastUntil = heroDiedAt+5000;
       }
@@ -5106,7 +5152,19 @@ void Viewer::updateSounds(float dt) {
   if(world!=nullptr)
     ambience->fightPiece((world->raidGoesOn() && world->cityAt(heroPos)=="ardea") || !world->battleAt(heroPos).empty()
                          ? "myrtana_revolution_day_01.ogg" : "");
-  ambience->fighting(false);     // (no fight: the new one of src/combat is not wired in)
+  // HandleMusicSituation of Script_Game.dll (0x100b4070): Revolution while an NPC within 30 m belongs to an enclave
+  // in revolution (the raid on Ardea, a battle of a town: the piece above), Fight while one there fights the hero or
+  // his party, else Explore. (Showdown: no piece of its own found - the one of fighting; dead: the music of death.)
+  if(world!=nullptr) {
+    const auto ms = world->musicSituation(heroPos);
+    const bool revolution = (world->raidGoesOn() && world->cityAt(heroPos)=="ardea") || !world->battleAt(heroPos).empty();
+    const bool on = walk && (ms==World::MusicSituation::Fight || ms==World::MusicSituation::Showdown || revolution);
+    if(on!=musicFightWas && world->onLog)
+      world->onLog(std::string("music: ") + (on ? (revolution ? "revolution" : ms==World::MusicSituation::Showdown ? "showdown" : "fight") : "explore") +
+                   " (HandleMusicSituation)");
+    musicFightWas = on;
+    ambience->fighting(on);
+    }
   const bool worldOn = screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Inventory ||
                        screen==Screen::Loot || screen==Screen::Trade || screen==Screen::Hint || (started && screen==Screen::Pause);
   // the music of the place: looked at now and then (a town, else the land)

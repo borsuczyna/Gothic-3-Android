@@ -295,6 +295,11 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     cs = std::make_unique<combat::CombatSystem>(*this,*this);
     }
 
+  // a companion of the hero: one going with him (JoinPlayer), or one of his friends (Gorn, Diego, Milten, Lester)
+  // while the raid on Ardea goes on (later they go their ways: Gorn in the prison of Gotha is no companion)
+  bool companion(const Npc& n) const { return w.npcCompanion(size_t(&n-w.npcs.data())); }
+  // an orc: the creature kind orc or the political alignment Orc (gEPoliticalAlignment 1)
+  static bool isOrc(const Npc& n) { return n.e.kind=="orc" || n.alignment==1; }
   Slot* slotOf(combat::FighterId id) { for(auto& s:slots) if(s.id==id) return &s; return nullptr; }
   std::string nameOf(combat::FighterId id) {
     if(id==hero) return "hero";
@@ -326,7 +331,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     if(e.attacker==hero)
       if(auto* s = slotOf(e.victim)) {
         auto& n = w.npcs[s->npc];
-        if(!n.hostile) {
+        if(!n.hostile && !n.ally && !n.militia && !companion(n)) {
           w.npcAttackHero(s->npc);
           if(w.onLog) w.onLog("fight: " + n.e.name + " struck by the hero, fights him now");
           }
@@ -452,6 +457,41 @@ bool World::heroFightBlocking() const {
 
 bool World::heroFightDead() const { return fightImpl && fightImpl->heroDead; }
 
+bool World::enemyBar(std::string& name, float& life, Float3& head) const {
+  if(!fightImpl) return false;
+  const auto h = fightImpl->cs->hud();
+  if(!h.target.valid || h.target.hpMax<=0.f) return false;
+  name = h.target.title;
+  life = std::clamp(h.target.hp/h.target.hpMax,0.f,1.f);
+  head = fv(h.target.head);
+  return true;
+  }
+
+// HandleMusicSituation of Script_Game.dll (0x100b4070): the hero dead -> "dead"; any NPC within 30 m (0x10107648:
+// 9e6 = 3000^2) of an enclave in revolution (status 1) -> Revolution, of a won one (status 2) not yet played ->
+// Victory; one fighting (AIMode 3) the hero or a member of his party -> Fight (Rhobar, Zuben, Kan, Xardas, Dragon:
+// Showdown); else Explore. Our enclaves: the raid on Ardea and the battles of the towns.
+World::MusicSituation World::musicSituation(const Float3& hero) const {
+  if(heroFightDead()) return MusicSituation::Dead;
+  bool fight = false, showdown = false;
+  if(fightImpl)
+    for(auto& s:fightImpl->slots) {
+      const auto& n = npcs[s.npc];
+      const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z;
+      if(dx*dx+dz*dz>3000.f*3000.f || n.fight!=1) continue;
+      const auto t = fightImpl->cs->target(s.id);
+      bool party = t==fightImpl->hero;
+      if(!party)
+        if(auto* o = const_cast<FightImpl&>(*fightImpl).slotOf(t)) party = npcCompanion(o->npc);
+      if(!party) continue;
+      fight = true;
+      const std::string ln = g3::lowerName(n.e.name);
+      for(const char* b:{"rhobar","zuben","kan","xardas","dragon"}) if(ln==b) showdown = true;
+      }
+  if(showdown) return MusicSituation::Showdown;
+  return fight ? MusicSituation::Fight : MusicSituation::Explore;
+  }
+
 bool World::heroInFight() const { return fightImpl && fightImpl->cs->fightingPlayer(); }
 
 void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf) {
@@ -485,20 +525,32 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
 
   // who takes part: the enemies and friends near the hero, and with his weapon drawn anyone near him (he may strike
   // them); far, gone or down: out
+  // (the raid on Ardea at the beginning: the whole village fights - the raiders, its people, the friends - within
+  // 90 m, as the people of the raid live there: updateNpcs)
+  const bool raid = raidGoesOn();
+  auto inRaid = [&](const Npc& n) { return raid && (n.raider || n.militia || (n.ally && n.follow!=0) || F.companion(n)); };
+  // the companions near: the orcs are their enemies (Fix 406), so the orcs near take part too
+  bool companionNear = false;
+  for(auto& n:npcs)
+    if(F.companion(n) && !n.off && !n.down()) {
+      const float dx = n.pos.x-heroPos.x, dz = n.pos.z-heroPos.z;
+      if(dx*dx+dz*dz<2500.f*2500.f) { companionNear = true; break; }
+      }
   for(size_t i=0; i<npcs.size(); ++i) {
     auto& n = npcs[i];
     const float dx = n.pos.x-heroPos.x, dz = n.pos.z-heroPos.z, d2 = dx*dx+dz*dz;
-    const bool fighter = n.hostile || n.ally || n.militia;
+    const bool fighter = n.hostile || n.ally || n.militia || (companionNear && F.isOrc(n));
+    const float range = inRaid(n) ? 9000.f : 2500.f;
     const bool want = !n.off && n.ch && !n.down() && n.follow!=2 && n.follow!=3 && n.follow!=4 &&
-                      ((fighter && d2<2500.f*2500.f) || (hf.armed && d2<900.f*900.f) ||
-                       (n.fid!=combat::kNone && d2<3000.f*3000.f));
+                      ((fighter && d2<range*range) || (hf.armed && d2<900.f*900.f));
     if(want && n.fid==combat::kNone) F.enlist(i);
     }
   for(size_t k=F.slots.size(); k-->0;) {
     auto& n = npcs[F.slots[k].npc];
     const float dx = n.pos.x-heroPos.x, dz = n.pos.z-heroPos.z;
-    const bool keep = !n.off && n.ch && !n.down() && dx*dx+dz*dz<3000.f*3000.f &&
-                      (n.hostile || n.ally || n.militia || hf.armed || n.fight==1);
+    const float range = inRaid(n) ? 9500.f : 3000.f;
+    const bool keep = !n.off && n.ch && !n.down() && dx*dx+dz*dz<range*range &&
+                      (n.hostile || n.ally || n.militia || hf.armed || n.fight==1 || (companionNear && F.isOrc(n)));
     if(!keep) F.dismiss(k);
     }
 
@@ -519,12 +571,23 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
       const float r = id==was ? range*2.f : range;
       if(dd<r && dd<bestD) { bestD = dd; best = id; }
       };
+    // (in the raid on Ardea the two sides find each other over the village: 30 m)
+    const float seek = inRaid(n) ? 3000.f : 1500.f;
     if(d.team==1) {
-      if(heroUp) consider(F.hero,heroV.pos,1500.f);
-      for(auto& o:F.slots) if(&o!=&s && cs.view(o.id).team==0) consider(o.id,cs.view(o.id).pos,1500.f);
+      if(heroUp) consider(F.hero,heroV.pos,seek);
+      for(auto& o:F.slots) if(&o!=&s && cs.view(o.id).team==0) consider(o.id,cs.view(o.id).pos,seek);
       }
     else if(d.team==0) {
-      for(auto& o:F.slots) if(&o!=&s && cs.view(o.id).team==1) consider(o.id,cs.view(o.id).pos,2000.f);
+      for(auto& o:F.slots) if(&o!=&s && cs.view(o.id).team==1) consider(o.id,cs.view(o.id).pos,std::max(seek,2000.f));
+      // the companions of the hero: the orcs are their enemies (asked by the player; the game makes rebels and orcs
+      // enemies only in a revolution or a raid of their enclave: GetRevolutionAttitude 0x1000ea50)
+      if(F.companion(n))
+        for(auto& o:F.slots) if(&o!=&s && F.isOrc(npcs[o.npc])) consider(o.id,cs.view(o.id).pos,1500.f);
+      }
+    if(best==combat::kNone || d.team==combat::kBystanders) {
+      // struck: it fights back the one who attacks it (a bystander, an orc going for a companion's blow)
+      for(auto& o:F.slots) if(&o!=&s && cs.target(o.id)==s.id && cs.view(o.id).state!=combat::State::Dead)
+        consider(o.id,cs.view(o.id).pos,1500.f);
       }
     cs.setTarget(s.id,best);
     if(best!=was && onLog && best!=combat::kNone)
@@ -573,6 +636,8 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
       const auto v = cs.view(s.id);
       const combat::Vec3 d = combat::flat(v.pos-cv(heroPos));
       const float dd = combat::length(d);
+      // never a friend of his (team 0): his companions, the people fighting at his side
+      if(v.team==0) continue;
       const bool foe = cs.target(s.id)==F.hero && dd<500.f;
       const bool before = dd<300.f && dd>1.f && combat::dot(d*(1.f/dd),fwd)>0.5f;
       const float score = foe ? dd : before ? dd+1000.f : 1e30f;

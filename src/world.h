@@ -218,6 +218,12 @@ class World {
     bool           heroFightBlocking() const;
     bool           heroFightDead() const;
     bool           heroInFight() const;            // an enemy fights him (stamina comes back by the fight)
+    // the enemy he fights (the HUD: its name over its head, its life in a bar at the top)
+    bool           enemyBar(std::string& name, float& life, Float3& head) const;
+    // HandleMusicSituation of the scripts (fight or explore; revolution and victory: the viewer by the battles)
+    enum class MusicSituation { Explore, Fight, Showdown, Dead };
+    MusicSituation musicSituation(const Float3& hero) const;
+    bool           npcCompanion(size_t i) const { return i<npcs.size() && (npcs[i].follow==1 || (npcs[i].ally && !npcs[i].militia && !freed)); }
     int            takeKillXp() { const int x = killXpPending; killXpPending = 0; return x; }
     void           fightReset();                   // a game loaded, a new game: no one fights
     struct FightSound { std::string name; Float3 pos; };

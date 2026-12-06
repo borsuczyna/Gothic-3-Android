@@ -342,6 +342,8 @@ void CombatSystem::strikes(Fighter& f) {
       if(v.data.team==f.data.team && v.id!=f.target) continue;
       // bystanders (team kBystanders) are struck only by the hero or by the one going for them
       if(v.data.team==kBystanders && !f.data.hero && v.id!=f.target) continue;
+      // and a bystander fighting back strikes only the one it goes for
+      if(f.data.team==kBystanders && v.id!=f.target) continue;
       const Capsule cap{v.body->position(),v.data.radius,v.data.height};
       if(!inReachAndArc(pos,yaw,r+f.data.radius,tuning_.hitArc,cap)) continue;
       Vec3 point = cap.feet+Vec3{0,cap.height*0.6f,0};

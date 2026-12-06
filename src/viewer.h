@@ -158,6 +158,7 @@ class Viewer final : public Tempest::Window {
     void                     giveXp(int amount);
     void                     fightTick(float dt);
     uint64_t                 heroDiedAt = 0;        // killed in the fight (tick count; 0 alive)
+    bool                     musicFightWas = false; // the music of fighting playing (logged when it changes)
     // talking (the dialogues of the game): what the player knows, the quests; the talk going on
     Dialogs::State           talkState;
     struct Talk {

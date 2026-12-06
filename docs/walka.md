@@ -996,3 +996,56 @@ Test na komputerze: `combat_check` (cel CMake poza Androidem).
   - wejście z viewer: cios, parada (przytrzymanie), odskok pod przyciskiem skoku z bronią w ręku;
   - wartości: poziom, siła, ochrona pancerza, obrażenia broni, poziom walki z `Perk_1H_2/3`;
   - HP i wytrzymałość wracają do `stats`, PD do `giveXp`.
+
+## Nastawienie i muzyka (`GetAttitude.cpp`, `HandleMusicSituation`; Fix 406–409)
+
+`GetAttitude` (0x1000e3b0) zwraca `gEAttitude` (0 None, 1 Friendly, 2 Neutral, 3 Angry, 4 Hostile, 5 Predator, 6 Panic). Kolejność:
+
+1. Postać bez danych albo sam gracz jako „self”: 0.
+2. NPC typu 3: nastawienie drugiego do gracza; członek drużyny ma nastawienie przywódcy (przywódca = self → 1).
+3. `AIMode 4` z celem = drugi → 6.
+4. `GetOutlawAttitude` (0x1000e900), potem `GetRevolutionAttitude` (0x1000ea50).
+5. Ta sama drużyna (przywódca drugiego = self albo przywódca self = drugi) → **1 Friendly**. Dlatego towarzysze nigdy nie atakują bohatera.
+6. Drugi to gracz: `GetAttitudeToPlayer` (0x1000ef00). Inni: `GetPoliticalAttitude` (0x1000f620), a gdy 0, to `GetSpeciesAttitude` (0x1000fbc0).
+
+`GetPoliticalAttitude` (`gEPoliticalAlignment`: 1 Orc, 2 Nrd, 3 Reb, 4 Mid, 5 Ass, 6 Nom, 7 Out, 8 Slave, 9 Pirate; z enklawy, inaczej z NPC):
+
+| Self | Hostile (4) | Neutral (2) | Friendly (1) |
+|---|---|---|---|
+| 2 Nordmarczyk | 3, 4, 6, 8 | 1, 5, 7 | 2, 9 |
+| 3 Rebeliant | 2, 4, 6 | 1, 5, 7 | 3, 8, 9 |
+| 4 | wszyscy poza 4, 9 | – | 4, 9 |
+
+Pirat (9) wobec 7 → 2, wobec 9 → 1, wobec innych bierze nastawienie enklawy. Asasyn (5) wobec orka zależy od rozdziału (rozdział 2 → 4, inaczej 1). **Rebelianci i orkowie są dla siebie neutralni.** Wrogami stają się przez `GetRevolutionAttitude`:
+
+- enklawa w statusie 1 (rewolucja) z `PropertyRevolution`;
+- enklawa przełączona (`PropertySwitched`);
+- najazd (`PropertyRaid`).
+
+Tak działa początkowa walka w Ardei: enklawa Ardei w rewolucji, orkowie najazdu przeciw mieszkańcom, bohaterowi i jego drużynie. Po zwycięstwie enklawa przechodzi w status 2.
+
+W porcie:
+
+| Rola | Drużyna |
+|---|---|
+| bohater, sprzymierzeńcy, milicja | 0 |
+| wrogowie (`hostile`) | 1 |
+| postronni | 2 |
+
+Najazd na Ardeę to `raiders` i `militia`. Walczy cała wioska do 90 m od bohatera, a strony szukają się na 30 m (nasze odległości). Towarzysz (idzie z bohaterem albo jest przyjacielem z Ardei do końca najazdu) atakuje orków do 15 m. To życzenie gracza, nie zasada gry, w której tak dzieje się tylko w rewolucji lub najeździe.
+
+`HandleMusicSituation` (0x100b4070), tylko dla gracza i przy zamkniętym menu:
+
+1. `AIMode 9` → sytuacja `"dead"`; zadanie `PS_Ghost` → `"soultravel"`.
+2. Każdy NPC w promieniu √`0x10107648` = √9e6 = **30 m**:
+   - z enklawy w statusie 1 → `TriggerRevolution` i koniec;
+   - w statusie 2, jeszcze niegrany (`PropertyMusicPlayed`) → `TriggerVictory` raz i koniec;
+   - w walce (`AIMode 3`) z celem = gracz albo członek jego drużyny → walka; dla Rhobara, Zubena, Kana, Xardasa i smoka → `TriggerShowdown`.
+3. Na końcu: walka → `TriggerFight`, inaczej `TriggerExplore`.
+
+W porcie:
+- walka → kawałek walki z `Ambience`;
+- rewolucja → `myrtana_revolution_day_01`;
+- zwycięstwo → fanfara `myrtana_revolutionwon_day_01`;
+- śmierć → `myrtana_dead_day_01`;
+- dla showdownu nie mamy własnego kawałka, więc gra kawałek walki.
