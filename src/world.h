@@ -680,6 +680,7 @@ class World {
       Float3                                home;
       float                                 homeYaw = 0;
       int                                   phase = -1;
+      float                                 arrivedHour = -1;   // the hour it came to its destination (OnProcessRoutine waits)
       int                                   walk = 0;
       Float3                                target;
       float                                 targetYaw = 0;

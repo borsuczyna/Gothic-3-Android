@@ -3424,9 +3424,13 @@ void World::resolvePlaces(const std::string& city) {
         }
       }
     }
+  size_t walkers = 0;
+  for(auto* n:who)
+    if(int(n->place[0].ok)+int(n->place[1].ok)+int(n->place[2].ok)>=2) ++walkers;
   if(onLog)
     onLog("places of " + city + ": " + std::to_string(found.size()) + " of " + std::to_string(guids.size()) +
-          " found, " + std::to_string(placed) + " given to " + std::to_string(who.size()) + " people");
+          " found, " + std::to_string(placed) + " given to " + std::to_string(who.size()) + " people, " +
+          std::to_string(walkers) + " with two or more (they follow the day: 0-6 sleep, 6-20 work, 20-24 rest)");
   }
 
 std::string World::regionAt(const Float3& p) const {
@@ -3510,7 +3514,8 @@ std::vector<Float3> World::navRoute(const Float3& from, const Float3& to) const 
   return out;
   }
 
-// The plan of the day: 7-19 work, 19-23 rest, 23-7 sleep, each at its place (else the one before, else home).
+// The plan of the day as the scripts of the game (docs/walka.md, "Rutyna dnia"): 0-6 sleep, 6-20 work, 20-24 rest,
+// each at its place (else the working point, else home); only people with two of the three points walk.
 // Near: it walks there and then sits, sleeps or stands; far: it is there at once.
 void World::planDay(Npc& n, float dt, bool near) {
   if(!n.placesLooked && !n.sector.empty()) {
@@ -3522,12 +3527,27 @@ void World::planDay(Npc& n, float dt, bool near) {
     n.placesLooked = true;
     }
   const float h = hourNow;
-  const int ph = h>=7.f && h<19.f ? 0 : (h>=19.f && h<23.f ? 1 : 2);
-  if(ph!=n.phase) {
+  // GetRoutineTime (Script_Game.dll 0x100a99d0) for humans and orcs: before 6 the sleeping point (0), from 6 to 20
+  // the working point (1), from 20 the relaxing point (2). SelectRoutineDestination's helper (0x10008600) takes
+  // that point, and the working point when the person has none of it (not the one before, as before: a sleeper
+  // without a bed went to its bench)
+  const int rt = h<6.f ? 0 : (h<20.f ? 1 : 2);
+  const int ph = rt==0 ? 2 : (rt==2 ? 1 : 0);          // the index of place[]: 0 work, 1 rest, 2 sleep
+  // gCNavigationAdmin::CallTheNextOnProcessRoutine (Game.dll 0x101205a0) runs OnProcessRoutine only for people with
+  // at least two of the three points (or roaming/patrol points): the others stay where the world file put them,
+  // at their task (ZS_Guard, ZS_Smith ...)
+  const int points = int(n.place[0].ok)+int(n.place[1].ok)+int(n.place[2].ok);
+  // OnProcessRoutine (0x100afa70) picks a new destination only after the person has been on its destination
+  // 2160 s (120 s in the test mode of the scripts) - read as seconds of the game: 36 minutes of the day (a guess
+  // of the unit: Entity::GetTimeStampInSeconds)
+  const bool settled = n.walk!=2 || n.arrivedHour<0.f || std::fmod(h-n.arrivedHour+48.f,24.f)>=0.6f;
+  if(ph!=n.phase && (n.phase<0 || settled)) {
     n.phase = ph;
     const Npc::Place* p = nullptr;
-    for(int k=ph; k>=0 && p==nullptr; --k) if(n.place[k].ok) p = &n.place[k];
-    if(p==nullptr && ph==2 && n.place[1].ok) p = &n.place[1];
+    if(points>=2) {
+      if(n.place[ph].ok)      p = &n.place[ph];
+      else if(n.place[0].ok)  p = &n.place[0];
+      }
     n.target    = p ? p->pos : n.home;
     n.targetYaw = p ? p->yaw : n.homeYaw;
     n.action    = 0;
@@ -3541,6 +3561,7 @@ void World::planDay(Npc& n, float dt, bool near) {
     const float dx = n.target.x-n.pos.x, dz = n.target.z-n.pos.z;
     if(!near || dx*dx+dz*dz<60.f*60.f) {
       n.pos = n.target; n.yaw = n.yawTarget = n.targetYaw; n.walk = 2; n.turning = false;
+      n.arrivedHour = h;
       placeNpc(n);
       }
     else {
@@ -3555,6 +3576,7 @@ void World::planDay(Npc& n, float dt, bool near) {
     const float dx = goal.x-n.pos.x, dz = goal.z-n.pos.z, d = std::sqrt(dx*dx+dz*dz);
     if(!near || (last && d<25.f)) {
       n.pos = n.target; n.yaw = n.yawTarget = n.targetYaw; n.walk = 2; n.turning = false; n.dayStuckN = 0;
+      n.arrivedHour = h;
       placeNpc(n);
       return;
       }
@@ -3571,6 +3593,7 @@ void World::planDay(Npc& n, float dt, bool near) {
       if((last && td<150.f) || (td<600.f && n.dayStuckN>=5)) {
         // as good as there (or near it and stopped five times: a slave by the forge of Ardea, 4 m off for minutes) (a bench or a crate on its very place): it stays where it stands
         n.walk = 2; n.yawTarget = n.targetYaw; n.turning = true; n.dayStuckN = 0;
+        n.arrivedHour = h;
         placeNpc(n);
         return;
         }

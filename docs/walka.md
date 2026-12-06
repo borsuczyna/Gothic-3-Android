@@ -366,3 +366,50 @@ wirtualnej, a tutaj każde wywołanie po nazwie przechodzi przez `GameScript::ca
   wartość tekst`. Zapis kończy się po 200 000 liniach;
 - **wywołania opóźnione**: `GameScript::callLater(wywołanie, ms, czekajNaKoniecRozmowy)`, wykonywane w `tick` co
   klatkę gry i rozmowy. W konsoli służy do tego `later <ms> <Funkcja> [argumenty]`.
+
+## Rutyna dnia (`Game.dll`, `Script_Game.dll`)
+
+Łańcuch wywołań w oryginale:
+
+1. `gCNavigationAdmin::Process` (Game.dll 0x10120720) w każdej klatce woła
+   `CallTheNextOnProcessRoutine` (0x101205a0). Ta przechodzi po kolei do 100 NPC na klatkę i dla każdego, który jest
+   w zasięgu (ROI) i ma punkty wędrówki/patrolu **albo co najmniej dwa z trzech punktów** (`SleepingPoint` +0x48,
+   `WorkingPoint` +0x20, `RelaxingPoint` +0x34 w `gCNavigation_PS`), uruchamia funkcję skryptu `OnProcessRoutine`.
+   Kto ma mniej punktów, nie dostaje rutyny i zostaje tam, gdzie stoi w pliku świata, przy swoim zadaniu
+   (`gCScriptRoutine_PS.CurrentTask`: `ZS_Guard`, `ZS_HangAround`, `ZS_Sleep`, `ZS_Smith` …).
+2. `OnProcessRoutine` (Script_Game 0x100afa70): bez nawigacji → `ZS_HangAround`. Przy statusie enklawy 1/2 albo
+   `AIMode` 8/9 nic nie robi. Gdy od dojścia na miejsce (`IsOnDestinationTimeStamp`) minęło mniej niż **2160 s**
+   (120 s w trybie testowym skryptów, bajt 0x10118aaa), też nic nie robi. W przeciwnym razie woła
+   `SelectRoutineDestination` (0x100a7050), a potem dla siebie i członków drużyny `StartGoto` do nowego celu
+   (`GetTravellingWalkMode`) i `SelectRoutineTask`.
+3. `SelectRoutineDestination` przez funkcję pomocniczą 0x10008600 wybiera punkt według `GetRoutineTime`:
+   0 → `SleepingPoint`, 2 → `RelaxingPoint`, a dla 1 albo braku tamtego punktu → `WorkingPoint`. Jeśli punkt jest
+   kotwicą (`gEAnchorType` 1: punkty wędrówki po nazwie, 2: patrol), bierze losowy wolny punkt interakcji
+   (`MaxUsers`, `UserCount`). Gdy wolnego nie ma, w logu gry pojawia się „Can't find free destination for NPC”.
+4. `GetRoutineTime` (0x100a99d0), czas świata w godzinach, rozgałęzienie według `gESpecies`:
+
+| gatunki | sen (0) | praca (1) | odpoczynek (2) |
+|---|---|---|---|
+| 0 Human, 5 Orc | 0–6 | 6–20 | 20–24 |
+| 9 Scavenger, 11 Boar, 14 Bison, 15 Rhino, 33 Pig, 34 Cow | 0–5 i 23–24 | 5–23 | – |
+| 10 Wolf, 12 Sabertooth, 16 Ripper | 4–6 | reszta doby | – |
+| 13 Shadowbeast | 6–20 | 20–6 | – |
+| pozostałe | – | zawsze | – |
+
+`gCScriptProcessingUnit::DetectDailyRoutineTask` (Game.dll 0x1016f6e0) uruchamia skryptową rutynę o nazwie z
+`gCScriptRoutine_PS.Routine` (`Rtn_Monster`, `Rtn_Dead`, `Rtn_Player`), a gdy ta nazwa jest pusta, uruchamia
+`ContinueRoutine` (0x100a5ea0). `ContinueRoutine` sprawdza kolejno: `AIMode` 9 → `ZS_Dead`, 8 → `ZS_StandUp`,
+powstanie enklawy → `ZS_RevolutionAttack`, ucieczka enklawy → `ZS_Flee`, życie ≤ 60 % → `ZS_HealSelf`, gracz jako
+cel po walce → `ZS_Attack`. W pozostałych przypadkach idzie do bieżącego celu. Punkty w plikach są tablicami według
+`RoutineNames` (np. `Start`, a po `SetRoutine` kolejne nazwy); pojedyncze `WorkingPoint` itd. to punkt bieżącej
+rutyny.
+
+Port (Fix 304, `World::planDay`): godziny dla ludzi według tabeli (0–6 sen, 6–20 praca, 20–24 odpoczynek). Gdy nie
+ma punktu danej pory, NPC idzie do punktu pracy. Rutynę dostaje tylko ten, kto ma co najmniej dwa punkty. Po dojściu
+na miejsce czeka co najmniej 0,6 h czasu gry, zanim ruszy dalej: 2160 przyjęte jako sekundy czasu gry, a ta jednostka
+jest zgadywana. Jeszcze nie przeniesione:
+- losowy wolny punkt kotwicy;
+- wybór punktu według `RoutineNames` po `SetRoutine`;
+- godziny zwierząt i orków (te nie mają u nas rutyny dnia);
+- zadania `CurrentTask` z pliku.
+
