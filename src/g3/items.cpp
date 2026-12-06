@@ -228,6 +228,22 @@ int g3::templateLong(const std::vector<uint8_t>& d, const char* name) {
   return v;
   }
 
+bool g3::templateFloat(const std::vector<uint8_t>& d, const char* name, float& out) {
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return false;
+  bool found = false;
+  scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
+    for(auto& pr:props)
+      if(!found && pr.name==name && pr.type=="float" && pr.size==4) {
+        std::memcpy(&out,pr.data,4);
+        found = true;
+        }
+    });
+  return found;
+  }
+
 int g3::npcTemplateEnum(const std::vector<uint8_t>& d, const char* name) {
   std::vector<std::string> S;
   size_t end = 0;

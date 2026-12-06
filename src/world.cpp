@@ -3000,6 +3000,7 @@ void World::armNpc(Npc& n) {
         auto it = itemsByGuid.find(g);
         if(it==itemsByGuid.end() || it->second.mesh.empty() || it->second.damage<=0) continue;
         n.weapon       = mesh(it->second.mesh);
+        n.weaponMesh   = it->second.mesh;
         n.weaponDamage = it->second.damage;
         n.weaponDamageType = it->second.damageType>0 ? it->second.damageType : 2;
         if(onLog) onLog(n.e.name + ": weapon " + it->second.name +

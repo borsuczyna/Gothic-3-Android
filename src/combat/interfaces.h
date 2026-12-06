@@ -57,8 +57,10 @@ struct HitEvent {
   Outcome   outcome  = Outcome::Hit;
   Reel      reel     = Reel::None;
   int       damage   = 0;             // life taken
-  Vec3      point;                    // where the blade met it (world)
+  Vec3      point;                    // where the blade met it (world): on the surface of its capsule
+  Vec3      normal;                   // the surface there (level, unit, out of the victim towards the blow)
   Vec3      dir;                      // the way the blow carries the body (level, unit)
+  Vec3      impulse;                  // the push given to the victim (cm/s, level; zero: none) - impulse.h
   };
 
 // What happens, for the sound (sfx_col_fight_*, the shouts), the pictures (the motions are already played through
@@ -79,6 +81,9 @@ class ICombatEvents {
     virtual void onKill(const HitEvent&) {}                               // the killing blow (any killer)
     virtual void onTargetChanged(FighterId /*who*/, FighterId /*target*/) {}   // the soft lock of the player moved
     virtual void onHitstop(FighterId /*who*/, float /*seconds*/) {}       // (camera shake, rumble)
+    virtual void onImpulse(FighterId /*who*/, const Vec3& /*velocity*/) {} // a push begun (a blow, a parry recoil)
+    // pushed into the world (a wall, a rock): where, the surface (away from it) and how fast (dust, a thud)
+    virtual void onWallImpact(FighterId, const Vec3& /*point*/, const Vec3& /*normal*/, float /*speed*/) {}
     virtual void onLog(const std::string&) {}                             // lines for the log of the port
   };
 

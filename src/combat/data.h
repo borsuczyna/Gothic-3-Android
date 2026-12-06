@@ -21,6 +21,8 @@ struct WeaponData {
   bool  fist       = true;     // no weapon: the fists
   Vec3  bladeFrom{0,0,10}, bladeTo{0,0,110};   // in the space of the weapon (cm)
   bool  bladeKnown = false;
+  bool  bladeFromMesh = false;  // the blade taken from the bounds of its mesh (no eCStrip_PS): the contact point only,
+                                // the reach stays that of the scripts
   float bladeRadius = 4.f;     // how thick the blade is taken (cm) - ours
   };
 
@@ -28,6 +30,12 @@ struct WeaponData {
 // the kind of the entity) or, for the hero, from his attributes in the port (strength, level, the talent of his
 // weapon). Life and stamina as the scripts compute them (rules::npcHitPointsMax; the hero from his attributes).
 constexpr int kBystanders = 2;    // the team of those who fight no one: struck only by the hero or one going for them
+// The body as the push of a blow sees it (impulse.h). The mass from the template (eCRigidBody_PS TotalMass,
+// Projects_compiled) when it has one, else from the volume of the capsule (CombatDataAssembler::body) - GUESSED.
+struct BodyPhysics {
+  float mass      = 80.f;        // kg
+  float stability = 0.f;         // 0..1: how much of a push it stands (ours: 0 for all until read)
+  };
 struct FighterData {
   std::string name;              // the entity (logs, HUD)
   std::string title;             // the name in the language of the game (stringtable: FO_<entity>) for the HUD
@@ -47,7 +55,7 @@ struct FighterData {
   float radius     = 40.f;       // the capsule of its body (cm): the port's personRadius / the template's shape
   float height     = 180.f;
   int   team       = 0;          // who fights whom (the hero and his friends 0; the A.I. sets the rest)
-  
+  BodyPhysics phys;
   };
 
 // One motion as the fight uses it. From the .xmot read by g3::loadMotion: its duration; how far it carries the
@@ -141,6 +149,23 @@ struct Tuning {
   float hitstopParry  = 0.10f;
   float hitstopKill   = 0.12f;
   float separationMargin = 6.f;       // bodies kept this much apart beyond their radii (cm)
+
+  // ---- the push of a blow (Fix 415, impulse.h): NOT in the game (it gives the living only the reeling motion),
+  // ours for the feel of a blow - every value GUESSED ----
+  bool  hitImpulse       = true;
+  float fixedStep        = 1.f/60.f;  // the step of the bodies (pushes, keeping apart), s
+  float impulseBaseSpeed = 260.f;     // cm/s a normal blow of an 80 kg body gives an 80 kg body
+  float impulseRefMass   = 80.f;
+  float impulsePowerMul  = 1.6f, impulseQuickMul = 0.6f;
+  float impulseBlockMul  = 0.45f;     // held on the parade
+  float impulseBrokenMul = 1.3f;      // the parade broken
+  float impulseKillMul   = 1.4f;      // the killing blow (the dead fall where the push takes them)
+  float impulseArmorDamp = 0.5f;      // impact protection 100% halves it
+  float impulseSwingMix  = 0.3f;      // how much the swing of the blade bends it sideways
+  float impulseMinSpeed  = 30.f, impulseMaxSpeed = 600.f;
+  float impulseTau       = 0.11f;     // s: it dies out exp(-t/tau) (~ v*tau cm in all: 260 cm/s -> ~29 cm)
+  float parryRecoilSpeed = 180.f;     // the attacker thrown back by a parry (cm/s for 80 kg)
+  float wallImpactSpeed  = 150.f;     // pushed into a wall at least this fast: the event and the log
   };
 
 }

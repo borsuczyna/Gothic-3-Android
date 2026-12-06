@@ -11,6 +11,7 @@
 
 #include "combat/attack_tokens.h"
 #include "combat/data.h"
+#include "combat/impulse.h"
 #include "combat/input_buffer.h"
 #include "combat/interfaces.h"
 #include "combat/resources.h"
@@ -35,6 +36,7 @@ struct FighterView {
   FighterId target = kNone;
   bool      token = true;            // may strike now (the tokens of attacking); false: keep distance, circle
   bool      tired = false;           // its blow begun with too little stamina (slower, weaker)
+  Vec3      push;                    // the push going on (cm/s)
   };
 
 class CombatSystem {
@@ -107,6 +109,8 @@ class CombatSystem {
       float            rate = 1.f;         // the speed of its blow (tired: slower)
       bool             tired = false;      // the blow going on begun with too little stamina
       float            freeze = 0;         // hitstop: stands still this long (s)
+      Knockback        kb;                 // the push of a blow going on
+      bool             wallLogged = false; // its push met a wall (logged once per push)
       };
 
     Fighter*       find(FighterId id);
@@ -125,6 +129,8 @@ class CombatSystem {
     void  assignTokens();
     void  hitstop(Fighter& a, Fighter& b, float seconds);
     void  separate();
+    void  physicsStep(float dt);                   // a fixed step: the pushes, then the bodies kept apart
+    void  push(Fighter& f, const Vec3& vel, const char* why);
     void  strikes(Fighter& f);
     void  resolve(Fighter& att, Fighter& vic, const Vec3& point);
     void  stagger(Fighter& f, Reel r, const Vec3& dir, char side);
@@ -142,6 +148,7 @@ class CombatSystem {
     bool               autoTarget_ = true;
     AttackTokens       tokens_;
     float              clock_ = 0;
+    float              physAcc_ = 0;
   };
 
 }

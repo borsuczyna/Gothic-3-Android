@@ -1091,3 +1091,46 @@ w `Script_Game.dll` / `Game.dll`.
 - **Zdarzenia**:
   - `onHit`, `onBlocked`, `onParried`, `onStagger`, `onKill` (cios zabijający, każdy zabójca), `onTargetChanged`, `onHitstop`.
   - Do tego dotychczasowe `onDodged`, `onGuardBroken`, `onDeath`, `onEnemyKilled` (XP).
+
+## Pchnięcie ciosem i dane fizyki (Fix 415–418)
+
+**Czego gra nie robi.** Według `Script_Game.dll` żywy trafiony dostaje tylko ruch zachwiania (`_AI_Stumble`, droga z
+nazwy animacji, `CalcAniVelocity`). Siła działa dopiero na zabitego (`ZS_RagDollDead`). Dlatego pchnięcie poniżej
+jest **nasze, zgadywane**, dodane na prośbę użytkownika dla odczucia „ciężkiego worka”. Wyłącza się je przez
+`Tuning::hitImpulse = false`. Zachwianie z animacji działa dalej pod spodem, tak jak w grze.
+
+- **Impuls (`src/combat/impulse.h/.cpp`, `hitImpulse`)**:
+  - Kierunek: od atakującego, w 30% zgięty bokiem według strony ciosu (`_L` rzuca w prawo atakującego, `_R` w lewo).
+  - Pęd: 260 cm/s × 80 kg, mnożony przez rodzaj ciosu (silny ×1,6, szybki ×0,6), wynik (blok ×0,45, przebity blok ×1,3, zabicie ×1,4) i siłę: `0,8 + 0,004·STR` w granicach 0,8–1,4. Do tego √(masa atakującego / 80).
+  - Prędkość = pęd / masa celu, × (1 − stabilność) × (1 − 0,5·ochrona obuchowa%). Wynik obcinany do 30–600 cm/s.
+- **Ruch (`stepKnockback`)**:
+  - Stały krok fizyki walki 1/60 s (`Tuning::fixedStep`, najwyżej 5 kroków na klatkę).
+  - Przesunięcie idzie przez `IPhysicsBody::moveAndSlide`, ten sam resolver co zwykły krok (`stepNpc` NPC, ruch bohatera): ściany, zbocza, ziemia.
+  - Gdy świat zabierze ponad 40% kroku, ciało zostaje przy ścianie, zostaje tylko część ślizgowa i zdarzenie `onWallImpact` (od 150 cm/s).
+  - Wygasanie: `exp(−dt/0,11 s)`, czyli 260 cm/s daje razem około 29 cm.
+  - W czasie hitstopu pchnięcie czeka, a startuje po nim.
+- **Ciała między sobą (`separate`, `shareMomentum`)**:
+  - Kapsuły rozpychane w stosunku mas (lżejszy ustępuje bardziej).
+  - Jeśli jedno stoi przy ścianie, resztę bierze drugie.
+  - Pchnięty, który wpada na innego, oddaje mu część pędu (zderzenie niesprężyste wzdłuż normalnej).
+- **Parowanie**: odrzut atakującego 180 cm/s × 80 / masa. **Blok**: obrońca cofa się słabiej.
+- **Zdarzenia**:
+  - `HitEvent` niesie `point` (na powierzchni kapsuły od strony ciosu, na wysokości ostrza), `normal` i `impulse`.
+  - Doszły `onImpulse` i `onWallImpact`.
+  - Przy zabiciu `impulse` jest policzony dla szmacianej lalki, ale ciało martwego nie jest tu przesuwane.
+- **Adaptery danych (`src/combat/game_data.h/.cpp`, `CombatDataAssembler`)**:
+
+  | Archiwum | Interfejs | Stan |
+  |---|---|---|
+  | `_compiledPhysic.pak` | `IPhysicShapeSource` | **nie rozkodowane**. `main.cpp` wypisuje w logu, ile i jakich plików zawiera (same końcówki nazw). Kapsuły zostają z portu. Nazwy z `Engine.dll`: `eCCollisionShape_PS.ShapeType` (`eECollisionShapeType_Box/TriMesh/ConvexHull/None/Plane/Capsule/Sphere/Point`), grupy `eEShapeGroup_*` (`Movement`, `MeleeWeapon`, `ParadeSphere`, `Shield` …). Wartości liczbowe wyliczeń nie są odczytane. |
+  | `Projects_compiled.*` / `.tple` | `ITemplateSource` | `eCRigidBody_PS.TotalMass` czytane przez bloki właściwości (`g3::templateFloat`). Bez niej masa z objętości kapsuły względem 80 kg / r 40 / h 180 (zgadywane). Inne nazwy klasy: `LinearDamping`, `AngularDamping`, `CenterOfMass`, `PhysicMaterial` (jeszcze nieużywane). |
+  | `_compiledMesh.pak` | `IMeshSource` | Granice `.xcmsh` broni (`g3::loadMesh`). Bez `eCStrip_PS` ostrze to dalsze 70% najdłuższego boku. Służy tylko do punktu kontaktu, zasięg zostaje skryptowy (`GetAttackRange`). |
+  | `_compiledAnimation.pak` | `IMotionSource` | `MoveSet` buduje już `World` z `.xmot`. Otwarte jest okno szkodliwe ciosu (`hitFrom/hitTo`), którego nie ma w czytanych częściach. |
+
+- **Log**:
+  - `fight: physics of X: capsule r R h H (port), mass M kg (template TotalMass | capsule volume, guessed)`;
+  - `fight: X pushed N cm/s (hit|blocked|guard broken|parry recoil, mass M kg)`;
+  - `fight: push of X over after D cm`;
+  - `fight: X thrown against the world at N cm/s`;
+  - `fight: blade of … from its bounds: L cm`;
+  - `_compiledPhysic.pak: N files: …`.

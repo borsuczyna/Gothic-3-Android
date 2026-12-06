@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <string>
 #include <cmath>
+#include <algorithm>
 #include <vector>
 
 using namespace combat;
@@ -17,10 +18,15 @@ struct Floor : ICombatWorldQuery {
 
 struct Body : IPhysicsBody {
   Vec3  p; float a = 0;
+  float wallZ = 1e9f;              // a wall across +z (the feet stop 40 cm before it)
   Vec3  position() const override { return p; }
   float yaw() const override { return a; }
   void  setYaw(float y) override { a = y; }
-  Vec3  moveAndSlide(const Vec3& d) override { p = p+Vec3{d.x,0,d.z}; return Vec3{d.x,0,d.z}; }
+  Vec3  moveAndSlide(const Vec3& d) override {
+    Vec3 n = p+Vec3{d.x,0,d.z};
+    if(n.z>wallZ-40.f) n.z = std::max(p.z,wallZ-40.f);
+    const Vec3 m = n-p; p = n; return m;
+    }
   };
 
 struct Anim : IAnimationDriver {
@@ -32,12 +38,14 @@ struct Anim : IAnimationDriver {
 
 struct Events : ICombatEvents {
   std::vector<Outcome> outcomes;
-  int xp = 0, staggers = 0, deaths = 0, kills = 0, hitstops = 0;
+  int xp = 0, staggers = 0, deaths = 0, kills = 0, hitstops = 0, walls = 0;
+  HitEvent last;
+  void onWallImpact(FighterId, const Vec3&, const Vec3&, float) override { ++walls; }
   FighterId lastTarget = kNone;
   void onKill(const HitEvent&) override        { ++kills; }
   void onHitstop(FighterId, float) override    { ++hitstops; }
   void onTargetChanged(FighterId, FighterId t) override { lastTarget = t; }
-  void onHit(const HitEvent& e) override       { outcomes.push_back(e.outcome); }
+  void onHit(const HitEvent& e) override       { outcomes.push_back(e.outcome); last = e; }
   void onBlocked(const HitEvent& e) override   { outcomes.push_back(e.outcome); }
   void onParried(const HitEvent& e) override   { outcomes.push_back(e.outcome); }
   void onDodged(const HitEvent& e) override    { outcomes.push_back(e.outcome); }
@@ -56,15 +64,16 @@ void expect(bool ok, const char* what) {
 struct Duel {
   Floor  floor;
   Events ev;
-  CombatSystem cs{floor,ev};
+  CombatSystem cs;
+  static Tuning tune(bool impulse) { Tuning t; t.hitImpulse = impulse; return t; }
   Body   hb, ob;
   Anim   ha, oa;
   FighterId hero = kNone, orc = kNone;
 
-  explicit Duel(int orcHp = 200) {
+  explicit Duel(int orcHp = 200, float orcMass = 80.f, bool impulse = true) : cs(floor,ev,tune(impulse)) {
     FighterData h; h.name = "PC_Hero"; h.hero = true; h.level = 5; h.strength = 40; h.hpMax = 200; h.spMax = 100;
     FighterData o; o.name = "Orc"; o.kind = "orc"; o.species = 5; o.level = 10; o.strength = 60;
-    o.hpMax = orcHp; o.spMax = 100; o.team = 1;
+    o.hpMax = orcHp; o.spMax = 100; o.team = 1; o.phys.mass = orcMass;
     WeaponData sword; sword.fist = false; sword.damage = 30; sword.damageType = 2;
     hb.p = {0,0,0};   hb.a = 0;                    // looking along +z
     ob.p = {0,0,120}; ob.a = float(M_PI);          // facing him
@@ -225,6 +234,45 @@ int main() {
     int with = 0; for(auto id:o) if(cs.view(id).token) ++with;
     expect(with==2,"two tokens");
     expect(cs.view(o[0]).token && !cs.view(o[2]).token,"the nearest have them");
+  }
+
+  std::printf("-- the push of a blow\n");
+  {
+    Duel off(1000,80.f,false); off.cs.input(off.hero,Action::Attack); off.run(1.5f);
+    Duel man(1000,80.f);       man.cs.input(man.hero,Action::Attack); man.run(1.5f);
+    Duel troll(1000,600.f);    troll.cs.input(troll.hero,Action::Attack); troll.run(1.5f);
+    const float base = off.ob.p.z-120.f, dMan = man.ob.p.z-120.f, dTroll = troll.ob.p.z-120.f;
+    std::printf("  carried back: motion only %.0f, man +push %.0f, troll +push %.0f cm\n",base,dMan,dTroll);
+    expect(dMan>base+15.f,"the blow pushes the body back beyond its reeling");
+    expect(dTroll<base+(dMan-base)*0.3f,"a heavy body hardly moves");
+    expect(length(man.ev.last.impulse)>0.f && dot(man.ev.last.impulse,Vec3{0,0,1})>0.f,"the impulse along the blow in the event");
+    const Vec3 c = man.ev.last.point;
+    const float r = length(flat(c-Vec3{0,0,120}));
+    std::printf("  contact %.0f %.0f %.0f, normal %.2f %.2f\n",c.x,c.y,c.z,man.ev.last.normal.x,man.ev.last.normal.z);
+    expect(std::fabs(r-40.f)<1.f && man.ev.last.normal.z<-0.9f,"the contact point on its surface, facing the blow");
+  }
+  std::printf("-- pushed into a wall\n");
+  {
+    Duel d(1000);
+    d.ob.wallZ = 175.f;                          // its back 15 cm from a wall
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.5f);
+    expect(d.ob.p.z<=135.f+0.01f,"no further than the wall");
+    expect(d.ev.walls>=1,"OnWallImpact");
+  }
+  std::printf("-- a pushed body runs into another\n");
+  {
+    Duel d(1000);
+    Body b2; b2.p = {0,0,205}; Anim a2;          // a second orc right behind the first
+    FighterData o2; o2.name = "Orc2"; o2.team = 1; o2.hpMax = 200;
+    WeaponData sw; sw.fist = false; sw.damage = 30;
+    d.cs.add(o2,sw,MoveSet{},&b2,&a2);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.5f);
+    const float gap = b2.p.z-d.ob.p.z;
+    std::printf("  orc2 moved %.0f cm, bodies %.0f cm apart\n",b2.p.z-205.f,gap);
+    expect(b2.p.z>206.f,"the one behind is shoved");
+    expect(gap>=80.f-0.5f,"they do not go into each other");
   }
   std::printf(failures ? "%d failed\n" : "all passed\n",failures);
   return failures ? 1 : 0;

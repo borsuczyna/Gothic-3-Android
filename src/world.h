@@ -615,6 +615,8 @@ class World {
       float                                 fOrbit = 1.f;    // the way it circles waiting for its turn (+1 / -1)
       int                                   weaponDamage = 0, weaponDamageType = 2;   // of its weapon (template)
       const GpuMesh*                        weapon = nullptr;   // in its right hand (from its treasure sets)
+      std::string                           weaponMesh;         // its .xcmsh (the blade of the fight from its bounds)
+      float                                 fMass = -1.f;       // kg for the push of a blow (<0: not put together yet)
       Mat4                                  weaponLocal;
       bool                                  armed = false;      // weapon looked for
       std::string                           voice;              // Voice of its template (shouts)

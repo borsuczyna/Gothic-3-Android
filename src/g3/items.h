@@ -60,6 +60,8 @@ class StringTable {
 int npcTemplateLevel(const std::vector<uint8_t>& data);
 // a whole number of a template (long or int: LevelMax...); -1 when it has none
 int templateLong(const std::vector<uint8_t>& data, const char* name);
+// a float of a template (eCRigidBody_PS TotalMass...); false when it has none
+bool templateFloat(const std::vector<uint8_t>& data, const char* name, float& out);
 // an enum of gCNPC_PS (PoliticalAlignment, Species, AttitudeToPlayer2...): its value, -1 if not there. The orders
 // of the enums (from the names in Game.dll): docs/formats.md, "Postacie"
 int npcTemplateEnum(const std::vector<uint8_t>& data, const char* name);

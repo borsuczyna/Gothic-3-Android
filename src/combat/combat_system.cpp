@@ -318,6 +318,34 @@ void CombatSystem::carry(Fighter& f, float dt) {
   f.carryDone += step;
   }
 
+void CombatSystem::push(Fighter& f, const Vec3& vel, const char* why) {
+  if(!f.body || dot(vel,vel)<1.f || f.state==State::Dead) return;
+  f.kb.vel = vel;
+  f.kb.travelled = 0;
+  f.wallLogged = false;
+  events_.onImpulse(f.id,vel);
+  log("fight: " + f.data.name + " pushed " + std::to_string(int(length(vel))) + " cm/s (" + why + ", mass " +
+      std::to_string(int(f.data.phys.mass)) + " kg)");
+  }
+
+void CombatSystem::physicsStep(float dt) {
+  for(auto& fp:fighters_) {
+    Fighter& f = *fp;
+    if(!f.body || f.state==State::Dead) { f.kb.vel = {}; continue; }
+    if(f.freeze>0.f || !f.kb.active()) continue;      // hitstop: the push waits for the moment to pass
+    const KnockbackStep r = stepKnockback(f.kb,*f.body,dt,tuning_.impulseTau);
+    if(r.wall && r.speedAtWall>=tuning_.wallImpactSpeed && !f.wallLogged) {
+      f.wallLogged = true;
+      const Vec3 p = f.body->position()+Vec3{0,f.data.height*0.5f,0}-r.wallNormal*f.data.radius;
+      events_.onWallImpact(f.id,p,r.wallNormal,r.speedAtWall);
+      log("fight: " + f.data.name + " thrown against the world at " + std::to_string(int(r.speedAtWall)) + " cm/s");
+      }
+    if(!f.kb.active())
+      log("fight: push of " + f.data.name + " over after " + std::to_string(int(f.kb.travelled)) + " cm");
+    }
+  separate();
+  }
+
 bool CombatSystem::inCone(const Fighter& f, const Fighter& t) const {
   if(!f.body || !t.body) return false;
   const Vec3 d = flat(t.body->position()-f.body->position());
@@ -415,8 +443,9 @@ void CombatSystem::hitstop(Fighter& a, Fighter& b, float seconds) {
   }
 
 void CombatSystem::separate() {
-  // bodies do not go into each other: an overlap pushed out half each way (the dead lie where they fell and are
-  // walked over); through moveAndSlide, so not into walls
+  // bodies do not go into each other: an overlap pushed out by their masses (the lighter gives way more; the dead
+  // lie where they fell and are walked over); through moveAndSlide, so not into walls. A pushed body running into
+  // another shares its push with it (shareMomentum): a man thrown against an orc moves it a little and stops
   for(size_t i=0; i<fighters_.size(); ++i)
     for(size_t j=i+1; j<fighters_.size(); ++j) {
       Fighter& a = *fighters_[i];
@@ -429,8 +458,13 @@ void CombatSystem::separate() {
       const float over = a.data.radius+b.data.radius+tuning_.separationMargin-dist;
       if(over<=0.f) continue;
       d = dist>1e-3f ? d*(1.f/dist) : forwardOf(a.body->yaw());
-      a.body->moveAndSlide(d*(-over*0.5f));
-      b.body->moveAndSlide(d*(over*0.5f));
+      const float ma = std::max(1.f,a.data.phys.mass), mb = std::max(1.f,b.data.phys.mass);
+      const Vec3 movedA = a.body->moveAndSlide(d*(-over*mb/(ma+mb)));
+      const Vec3 movedB = b.body->moveAndSlide(d*(over*ma/(ma+mb)));
+      // one of them against a wall: the other takes what is left (no one goes into the other)
+      const float left = over-length(flat(movedA))-length(flat(movedB));
+      if(left>0.5f) { a.body->moveAndSlide(d*(-left*0.5f)); b.body->moveAndSlide(d*(left*0.5f)); }
+      if(a.kb.active() || b.kb.active()) shareMomentum(a.kb,ma,b.kb,mb,d);
       }
   }
 
@@ -484,6 +518,31 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
   const Vec3 pa = att.body->position(), pv = vic.body->position();
   e.dir = normalize(flat(pv-pa));
   if(length(e.dir)<0.5f) e.dir = forwardOf(att.body->yaw());
+  // the contact: the blade's point when it was traced, else the surface of the capsule facing the attacker at the
+  // height of the chest; the normal out of the body there
+  e.normal = e.dir*-1.f;
+  if(!(att.anim && att.weapon.bladeKnown && !att.weapon.bladeFromMesh)) {
+    const float y = std::clamp(point.y-pv.y,0.f,vic.data.height);
+    e.point = pv+Vec3{0,y,0}+e.normal*vic.data.radius;
+    }
+  else if(const Vec3 rad = flat(point-pv); length(rad)>1.f) e.normal = normalize(rad);
+  // the push of this blow (impulse.h): the swing of the blade from the side of its motion (_L: from the left of the
+  // attacker to its right... the blade goes the other way: an _L blow throws to the attacker's right) - GUESSED
+  ImpulseInput ii;
+  ii.fromAttacker = e.dir;
+  const char side = att.move ? att.move->side : 0;
+  const Vec3 right = Vec3{e.dir.z,0,-e.dir.x};            // right of the attacker looking at the victim
+  ii.swing = side=='L' ? right*-1.f : side=='R' ? right : Vec3{};
+  ii.action = att.action;
+  ii.attackerStrength = att.data.strength;
+  ii.attackerMass = att.data.phys.mass;
+  ii.victim = &vic.data.phys;
+  ii.victimImpactProtection = vic.data.protection[1];
+  auto pushVictim = [&](Outcome o) {
+    ii.outcome = o;
+    e.impulse = hitImpulse(ii,tuning_);
+    push(vic,e.impulse,outcomeName(o));
+    };
   att.sinceFought = vic.sinceFought = 0;
   vic.lastAttacker = att.id;
   if(vic.target==kNone) vic.target = att.id;
@@ -517,6 +576,9 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
       log("fight: " + vic.data.name + " parries " + att.data.name + " (" + std::to_string(int(vic.t*1000.f)) + " ms into its parade)");
       vic.counterT = tuning_.counterWindow;
       hitstop(att,vic,tuning_.hitstopParry);
+      // the blade bounces off: the attacker thrown back a little (its mass against a man's)
+      if(tuning_.hitImpulse)
+        push(att,e.dir*(-tuning_.parryRecoilSpeed*tuning_.impulseRefMass/std::max(10.f,att.data.phys.mass)),"parry recoil");
       // thrown out of rhythm: reeling back (a stumble), the one parrying may counter at once (counterT)
       stagger(att,tuning_.parryReel,e.dir*-1.f,0);
       return;
@@ -525,6 +587,7 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
     if(missing<=0.f) {
       e.outcome = Outcome::Blocked;
       e.damage  = int(vic.res.damage(float(dmg)*tuning_.blockDamageFactor)+0.5f);
+      pushVictim(Outcome::Blocked);
       events_.onBlocked(e);
       hitstop(att,vic,tuning_.hitstopBlock);
       // pushed back holding the parade (ParadeStumble: as far as its motion carries)
@@ -547,6 +610,8 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
   e.damage = int(vic.res.damage(float(dmg))+0.5f);
   if(!vic.res.alive()) {
     e.outcome = Outcome::Killed;
+    ii.outcome = Outcome::Killed;
+    e.impulse = hitImpulse(ii,tuning_);       // for the ragdoll of the caller (the dead are not moved here)
     events_.onHit(e);
     events_.onKill(e);
     hitstop(att,vic,tuning_.hitstopKill);
@@ -571,6 +636,7 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
   hitstop(att,vic,tuning_.hitstopHit);
   e.reel    = r;
   e.outcome = broken ? Outcome::GuardBroken : Outcome::Hit;
+  pushVictim(e.outcome);
   events_.onHit(e);
   log("fight: " + att.data.name + " hits " + vic.data.name + " for " + std::to_string(e.damage) + " (hp " +
       std::to_string(int(vic.res.hp())) + "/" + std::to_string(int(vic.res.hpMax())) + ", " +
@@ -625,7 +691,9 @@ void CombatSystem::update(float dt) {
     turn(*f,dt);
     carry(*f,dt);
     }
-  separate();
+  // the bodies at a fixed step (the pushes die out the same at any frame rate); at most 5 steps a frame
+  physAcc_ = std::min(physAcc_+dt,tuning_.fixedStep*5.f);
+  while(physAcc_>=tuning_.fixedStep) { physicsStep(tuning_.fixedStep); physAcc_ -= tuning_.fixedStep; }
   for(auto& f:fighters_)
     if(f->state==State::Strike && f->freeze<=0.f) strikes(*f);
   for(auto& f:fighters_) {
@@ -649,6 +717,7 @@ FighterView CombatSystem::view(FighterId id) const {
   v.target = f->target;
   v.token = !f->brain || tokens_.has(f->id);
   v.tired = f->tired;
+  v.push = f->kb.vel;
   return v;
   }
 

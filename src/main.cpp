@@ -11,6 +11,7 @@
 #include <exception>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -190,6 +191,24 @@ int main(int argc, char** argv) {
       step = "reading the archives";
       vfs.addDataFolder(data.string(),{"Projects_compiled","_compiledMesh","_compiledMaterial","_compiledImage","Speedtrees","gui","Music","_compiledAnimation","Sound","Templates","Strings","Speech*","Infos*","Quests*"});
       log("archives: ",vfs.archives(),", files: ",vfs.files(),", voices (polish): ",vfs.find("_polish.ogg").size());
+      // _compiledPhysic.pak: not decoded yet (the collision shapes of the fight come from the port: the capsules of
+      // the people, the meshes of the world). What it holds, by the endings of its files, for the reader to come
+      try {
+        const fs::path phys = data/"_compiledPhysic.pak";
+        if(fs::exists(phys)) {
+          g3::Pak pak(phys.string());
+          std::map<std::string,size_t> ext;
+          for(auto& e:pak.entries()) {
+            const auto dot = e.path.find_last_of('.');
+            ++ext[dot==std::string::npos ? std::string("(none)") : g3::lowerName(e.path.substr(dot))];
+            }
+          std::string line;
+          for(auto& [k,v]:ext) line += " " + k + " " + std::to_string(v);
+          log("_compiledPhysic.pak: ",pak.entries().size()," files:",line," (not read yet: fight shapes from the port)");
+          }
+        else log("_compiledPhysic.pak: not in Data");
+        }
+      catch(...) { log("_compiledPhysic.pak: not readable"); }
       took("archives");
       world = std::make_unique<World>(device,vfs);
       took("world (people, items, dialogues)");

@@ -4,9 +4,13 @@
 // chooses blows, parades and jumps back.
 #include "world.h"
 #include "g3/rules.h"
+#include "g3/items.h"
+#include "g3/mesh.h"
+#include "combat/game_data.h"
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_set>
 
 namespace {
 combat::Vec3 cv(const Float3& p) { return {p.x,p.y,p.z}; }
@@ -294,7 +298,66 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
   std::vector<combat::FighterId> gone;     // died this frame: taken out after the update
   float                     logT = 0;
 
-  explicit FightImpl(World& w) : w(w), heroBody(w), heroDrv(w) {
+  // The data of the game for the fight (combat/game_data.h), one adapter per archive:
+  //  - _compiledPhysic.pak: INTEGRATION POINT, not decoded (main.cpp logs what it holds); the capsules stay the port's
+  //  - Projects_compiled / the .tple templates: TotalMass of eCRigidBody_PS through the property blocks we read
+  //  - _compiledMesh.pak: the bounds of the weapon's .xcmsh (g3::loadMesh)
+  //  - _compiledAnimation.pak: the MoveSets are built by World from the .xmot already (no adapter needed here)
+  struct GameData : combat::IPhysicShapeSource, combat::ITemplateSource, combat::IMeshSource {
+    World& w;
+    mutable std::unordered_map<std::string,float> mass;                    // template -> kg (<0: none)
+    mutable std::unordered_map<std::string,std::pair<bool,combat::MeshBounds>> bounds_;
+    explicit GameData(World& w) : w(w) {}
+    bool movementShape(const std::string&, combat::CollisionShapeInfo&) const override {
+      return false;     // _compiledPhysic.pak: the cooked shapes are not decoded yet
+      }
+    bool physics(const std::string& templ, combat::TemplatePhysics& out) const override {
+      const std::string key = g3::lowerName(templ);
+      auto it = mass.find(key);
+      if(it==mass.end()) {
+        float m = -1.f;
+        // its template as armNpc finds it: <folder>_<name>.tple with a character in it (not a treasure set)
+        const std::string me = "_" + key + ".tple";
+        for(auto& f:w.vfs.find(me)) {
+          if(!f.ends_with(me) || f.find("_ts_")!=std::string::npos) continue;
+          const auto d = w.vfs.read(f);
+          if(g3::npcTemplateLevel(d)<0) continue;
+          float v = 0;
+          if(g3::templateFloat(d,"TotalMass",v) && v>0.f) m = v;
+          break;
+          }
+        it = mass.emplace(key,m).first;
+        }
+      out.totalMass = it->second;
+      return it->second>0.f;
+      }
+    bool bounds(const std::string& meshName, combat::MeshBounds& out) const override {
+      const std::string key = g3::lowerName(meshName);
+      auto it = bounds_.find(key);
+      if(it==bounds_.end()) {
+        std::pair<bool,combat::MeshBounds> b{false,{}};
+        try {
+          const auto data = w.vfs.read(key);
+          if(!data.empty()) {
+            const g3::Mesh m = g3::loadMesh(data);
+            b.second.min = {m.bboxMin[0],m.bboxMin[1],m.bboxMin[2]};
+            b.second.max = {m.bboxMax[0],m.bboxMax[1],m.bboxMax[2]};
+            b.first = combat::length(b.second.max-b.second.min)>1.f;
+            }
+          }
+        catch(...) {}
+        it = bounds_.emplace(key,b).first;
+        }
+      out = it->second.second;
+      return it->second.first;
+      }
+    };
+  GameData                  gameData;
+  combat::CombatDataAssembler assembler{&gameData,&gameData,&gameData,nullptr};
+  float                     heroMass = -1.f;
+  std::unordered_set<std::string> bladeLogged;
+
+  explicit FightImpl(World& w) : w(w), heroBody(w), heroDrv(w), gameData(w) {
     cs = std::make_unique<combat::CombatSystem>(*this,*this);
     }
 
@@ -381,6 +444,15 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     d.radius = w.personRadius(n);
     d.height = n.e.kind.empty() ? 180.f : 160.f*n.scale;
     d.team = n.ally || n.militia ? 0 : n.hostile ? 1 : combat::kBystanders;
+    // its mass for the push of a blow: put together once (template TotalMass, else the volume of its capsule)
+    if(n.fMass<0.f) {
+      std::string why;
+      combat::FighterData t = d;
+      assembler.body(n.e.name,"",t,&why);
+      n.fMass = t.phys.mass;
+      if(w.onLog) w.onLog("fight: " + why);
+      }
+    d.phys.mass = n.fMass;
     return d;
     }
   combat::WeaponData weaponOf(const Npc& n) {
@@ -388,6 +460,9 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     wd.fist = !(n.e.kind.empty() && n.weapon);
     wd.damage = n.weaponDamage;
     wd.damageType = n.weaponDamageType;
+    std::string why;
+    assembler.weapon(n.weaponMesh,wd,bladeLogged.count(n.weaponMesh) ? nullptr : &why);
+    if(!why.empty()) { bladeLogged.insert(n.weaponMesh); if(w.onLog) w.onLog("fight: " + why); }
     return wd;
     }
 
@@ -511,6 +586,14 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   for(int k=0; k<3; ++k) hd.protection[k] = hf.protection[k];
   hd.hpMax = int(hf.hpMax); hd.spMax = int(hf.spMax);
   hd.canParade = hf.armed; hd.shield = hf.shield; hd.radius = 40.f; hd.height = 180.f; hd.team = 0;
+  if(F.heroMass<0.f) {
+    std::string why;
+    combat::FighterData t = hd;
+    F.assembler.body("PC_Hero","",t,&why);
+    F.heroMass = t.phys.mass;
+    if(onLog) onLog("fight: " + why);
+    }
+  hd.phys.mass = F.heroMass;
   combat::WeaponData hw;
   hw.fist = !hf.armed;
   hw.damage = hf.weaponDamage; hw.damageType = hf.damageType;
