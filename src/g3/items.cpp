@@ -16,9 +16,14 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
   out = ItemTemplate{};
   out.guids = templateGuids(d,14,std::min<size_t>(end,1200));
   scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
+    // (a block of gCDamage_PS: it has DamageHitMultiplier; gCDamageReceiver_PS has a DamageType too)
+    bool damageBlock = false;
+    for(auto& pr:props) if(pr.name=="DamageHitMultiplier") damageBlock = true;
     for(auto& pr:props) {
       uint16_t id = 0;
-      if(pr.name=="ResourceFileName" && pr.u16(id) && id<S.size() && out.mesh.empty())
+      if(pr.name=="DamageType" && pr.size==6 && damageBlock && out.damageType<0)
+        out.damageType = int(pr.enumValue());
+      else if(pr.name=="ResourceFileName" && pr.u16(id) && id<S.size() && out.mesh.empty())
         out.mesh = S[id];
       else if(pr.name=="Texture" && pr.type=="bCString" && pr.u16(id) && id<S.size()) {
         out.icon = S[id];
@@ -30,6 +35,11 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         }
       else if(pr.name=="Amount" && pr.size==4)
         std::memcpy(&out.amount,pr.data,4);
+      else if(pr.name=="Spell" && pr.size==0x17 && out.spell.empty()) {
+        // eCTemplateEntityProxy: u16, u8, the GUID of the template of the spell
+        static const char* hx = "0123456789abcdef";
+        for(int k=0; k<16; ++k) { const uint8_t v = pr.data[3+k]; out.spell += hx[v>>4]; out.spell += hx[v&15]; }
+        }
       else if(pr.name=="Category" && pr.size==6)
         out.category = pr.enumValue();
       else if((pr.name=="OffsetLeft" || pr.name=="OffsetRight") && pr.type=="bCVector" && pr.size==12) {

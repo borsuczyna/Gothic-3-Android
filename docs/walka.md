@@ -352,9 +352,48 @@ mówi przypadkowy widz w 15 m co najmniej co 8 s – odstęp nasz.
 Funkcja trafienia czaru (`FuncOnTargetHit` = `MagicTeleport` w 31 szablonach). Nazwa czaru (`PSInteraction::GetSpell`
 → `Entity::GetName`) bez pierwszych 4 znaków (`bCString::Delete(0,4)`, przedrostek `Spl_`) to nazwa encji celu:
 `Entity::Teleport(nazwa)` dla gracza i drużyny (z wyjątkiem członków czekających: `WaitPlayerParty`,
-`DismissPlayerParty`). Port (Fix 380): cel `Teleport_<Miejsce>` z nazwy przedmiotu (zgadnięte: szablon czaru nie jest
-czytany), szukany w plikach świata (`World::entityPos`, także `.lrentdat`); zwój znika, runa zostaje; bez many,
-ruchu rzucania i efektu.
+`DismissPlayerParty`). Port (Fix 380, 388): czar przedmiotu z jego szablonu (`gCInteraction_PS.Spell`, `eCTemplateEntityProxy`, GUID
+szablonu czaru), nazwa szablonu czaru od „Teleport” to encja celu; gdy szablonu nie ma – nazwa przedmiotu. Cel
+szukany w plikach świata (`World::entityPos`, także `.lrentdat`); zwój znika, runa zostaje; bez many, ruchu
+rzucania i efektu. Log: `teleport: <przedmiot> (spell <szablon>) -> <cel>`.
+
+## Śmierć czy nieprzytomność: `IsDeadlyDamage` (`Script_Game.dll` 0x1002db80)
+
+`OnHit`, gdy cios zabiera resztę życia (0x1002cd22): `IsDeadlyDamage(trafiony, zadający)` prawda → `ZS_RagDollDead`
+(śmierć); fałsz → `ZS_PiercedKO` (pchnięcie człowieka/orka), `ZS_Unconscious` (siła ciosu ≥3) albo
+`ZS_LieKnockDown`, a postać potem wstaje.
+
+- **`CanBeKilled`** (0x1002da00): fałsz, gdy `Immortal`; fałsz także dla gracza (albo postaci typu 3) na poziomie
+  trudności 0–1, gdy poziom gracza ≤2 i nie jest przemieniony (ochrona początkującego). Przy `CanBeKilled` fałsz
+  `OnHit` tnie obrażenia do 30 i nie zabiera ostatniego życia (0x1002cb89).
+- **Zabija** (gdy `CanBeKilled`): `IsBoss`; imię `Xardas`; czar (`PSInteraction::GetSpell` zadającego, 0x1002aeb0);
+  broń (0x1002af70), której `gCDamage_PS.DamageType` ≠ Impact (1) – albo trafiony nie jest człowiekiem ani orkiem
+  (`IsHumanoid` 0x10010f20). Czyli miecz, topór (Blade 2) zabijają człowieka; pałka, kostur (Impact) tylko
+  ogłuszają; zwierzęta giną od każdego ciosu.
+- Cios ani broni, ani czaru (strzała, ogień): według `GetAttitude` właściciela (4, 6 → zabija) – nie przeniesione.
+- `gEDamageType` (`Game.dll`): 0 None, 1 Impact, 2 Blade, 3 Missile, 4 Fire, 5 Ice, 6 Lightning, 7 Physics.
+
+`HasAttackReasonToKill` (0x100103b0) – czy postać dobija leżącego: tylko swój obecny cel, `AttackReason` 12 Enemy,
+13 Murder, 19 Revolution, 20 Kill zawsze; 10 GateGuard i 11 Intruder – gdy cel to gracz i nastawienie strefy do
+gracza (`GetZoneAttitudeToPlayer`) ≠ 1; reszta (m.in. 9 ReactToDamage, 6 ReactToWeapon) – nie dobija.
+
+Port (Fix 390): `World::blowIsDeadly` przy ciosie, który zabiera ostatnie życie – bohatera (typ obrażeń jego broni,
+`ItemTemplate::damageType`) i postaci (jej broń). Zgadnięte: `Immortal` ustawiają skrypty – u nas nieśmiertelni są
+sojusznicy i towarzysze; pięści liczone jako Impact. Dobijania (`PS_Melee_FinishingAttack`) jeszcze nie ma.
+
+## `ZS_HangAround` i `ZS_Smalltalk` (`Script_Game.dll` 0x10093de0, 0x1009f6c0)
+
+- `ZS_HangAround` na punkcie z `gEUseType` 91 (Smalltalk): `0x10009790` szuka innej postaci w `ZS_HangAround` na
+  punkcie Smalltalk w odległości ≤500 (stała 0x10107420), z nastawieniem politycznym (`GetPoliticalAttitude`);
+  jest – obie dostają `ZS_Smalltalk` (pierwsza `ZS_Smalltalk_Leader`, druga `_Partner`); nie ma –
+  `ZS_HangAround_DoNothing`. Na innych punktach `ZS_HangAround_Stand/Stool/Bench/SitGround/...`.
+- `ZS_Smalltalk_Leader_Loop` (0x100a02e0): `_AI_SaySVM` z kwestią `Smalltalk_00..09` głosu postaci – każda z dziesięciu
+  raz, zanim któraś się powtórzy (0x1000b6a0) – z gestem losowanym z {16, 20, 23, 24, 26}, potem czekanie
+  3000 + 88·(0..8) ms. Koniec, gdy partner zniknie: `ContinueRoutine`.
+
+Port (Fix 391): `World::idleLife` – para od razu po dojściu na punkty Smalltalk (≤5 m), mówią na zmianę (zgadnięte:
+kwestie partnera w `_Partner_Loop` nieodczytane), dźwięk `SVM_<głos>_Smalltalk_0N` przy bohaterze. Log:
+`smalltalk: <lider> (leader) and <partner> ...`.
 
 ## Do odczytania
 

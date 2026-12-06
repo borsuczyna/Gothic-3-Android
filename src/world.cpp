@@ -1699,6 +1699,45 @@ std::vector<World::LifeBar> World::lifeBars(const Float3& hero) const {
   return out;
   }
 
+// IsDeadlyDamage of Script_Game.dll (0x1002db80), asked by OnHit when a blow takes the last life (0x1002cd22):
+// deadly -> ZS_RagDollDead, else ZS_PiercedKO (a pierce on a man or an orc) / ZS_Unconscious / ZS_LieKnockDown, and
+// it gets up later. Deadly when CanBeKilled (0x1002da00: not Immortal; the hero spared at levels 1-2 on the easy
+// difficulties) and one of: IsBoss, the name Xardas, a spell, or a weapon whose gCDamage_PS DamageType is not Impact
+// (gEDamageType 1) or the one struck not a man nor an orc (IsHumanoid). So a sword or an axe (Blade) kills a man, a
+// club or a staff (Impact) only knocks him out; beasts die of every blow. (A blow neither of a weapon nor a spell -
+// an arrow, a fire - goes by the attitude of its owner: not done.) Ours: Immortal is set by the scripts, not read;
+// the friends of the hero and those following him are taken as immortal (they were only beaten before too), and
+// the fists (no weapon: -1) as a blunt blow - both guesses.
+bool World::blowIsDeadly(const Npc& n, int damageType, bool spell) const {
+  if(n.ally || n.follow!=0) return false;                      // (Immortal: a guess, see above)
+  if(spell) return true;
+  if(g3::lowerName(n.e.name)=="xardas") return true;
+  const bool humanoid = n.species==0 || n.species==5 || (n.species<0 && (n.e.kind.empty() || n.e.kind=="orc"));
+  const int dt = damageType<0 ? 1 : damageType;
+  return dt!=1 || !humanoid;
+  }
+
+std::string World::templateNameByGuid(const std::string& guid, const std::string& hint) const {
+  if(guid.empty()) return {};
+  auto scan = [&](bool all) {
+    for(auto& f:vfs.find(".tple")) {
+      if(!f.ends_with(".tple")) continue;
+      const std::string l = g3::lowerName(f);
+      const bool hinted = l.find(hint)!=std::string::npos;
+      if(all ? hinted : !hinted) continue;
+      auto d = vfs.read(f);
+      std::string base = f;
+      if(auto sl = base.find_last_of("/\\"); sl!=std::string::npos) base = base.substr(sl+1);
+      base.resize(base.size()-5);
+      for(auto& g:g3::templateGuids(d,0,std::min<size_t>(d.size(),400))) tmplNameGuid.emplace(g,base);
+      }
+    };
+  auto it = tmplNameGuid.find(guid);
+  if(it==tmplNameGuid.end() && tmplNameScan<1) { scan(false); tmplNameScan = 1; it = tmplNameGuid.find(guid); }
+  if(it==tmplNameGuid.end() && tmplNameScan<2) { scan(true);  tmplNameScan = 2; it = tmplNameGuid.find(guid); }
+  return it==tmplNameGuid.end() ? std::string() : it->second;
+  }
+
 std::string World::itemTitle(const g3::ItemTemplate& t) const {
   auto s = strings.get("FO_"+t.name);
   return s.empty() ? t.name : s;
@@ -3517,6 +3556,7 @@ void World::armNpc(Npc& n) {
         if(it==itemsByGuid.end() || it->second.mesh.empty() || it->second.damage<=0) continue;
         n.weapon       = mesh(it->second.mesh);
         n.weaponDamage = it->second.damage;
+        n.weaponDamageType = it->second.damageType;
         if(onLog) onLog(n.e.name + ": weapon " + it->second.name + " (" + std::to_string(n.weaponDamage) + ")" +
                         (n.weapon ? "" : ", no model"));
         if(n.weapon) return;
@@ -3929,6 +3969,29 @@ void World::idleLife(Npc& n, float dt, bool near) {
     n.chatWith = -1;
     return;
     }
+  // ZS_HangAround of Script_Game.dll (0x10093de0) at a point of the use Smalltalk (gEUseType 91): one standing in
+  // ZS_HangAround at another Smalltalk point within 5 m (0x10009790, the distance 500 at 0x10107420) is its partner:
+  // ZS_Smalltalk for both, the first the leader (ZS_Smalltalk_Leader), the other the partner; without one,
+  // ZS_HangAround_DoNothing (it stands). At once, not after a while: before, a chat began only now and then (20 to
+  // 60 s, within 3 m) and many stood side by side in silence
+  const int myUse = n.phase>=0 && n.phase<3 ? n.place[n.phase].use : -1;
+  if(n.chatWith<0 && myUse==91 && near && n.seat<0) {
+    for(size_t k=0; k<npcs.size(); ++k) {
+      auto& o = npcs[k];
+      if(k==self || o.chatWith>=0 || o.walk!=2 || o.seat>=0 || !o.ch || !idleOne(o)) continue;
+      const int oUse = o.phase>=0 && o.phase<3 ? o.place[o.phase].use : -1;
+      if(oUse!=91) continue;
+      const float dx = o.pos.x-n.pos.x, dz = o.pos.z-n.pos.z;
+      if(dx*dx+dz*dz>500.f*500.f || std::fabs(o.pos.y-n.pos.y)>150.f) continue;
+      n.chatWith = int(k); o.chatWith = int(self);
+      n.chatLeader = true; o.chatLeader = false;
+      n.chatT = o.chatT = 90.f+lifeRnd()*90.f;
+      n.chatTurnT = 0.5f; o.chatTurnT = 3.5f;
+      if(onLog) onLog("smalltalk: " + n.e.name + " (leader) and " + o.e.name + " at their Smalltalk points, " +
+                      std::to_string(int(std::sqrt(dx*dx+dz*dz))) + " cm apart (ZS_HangAround -> ZS_Smalltalk)");
+      break;
+      }
+    }
   // chatting: facing the other, now one now the other moves the hands
   if(n.chatWith>=0) {
     Npc* o = size_t(n.chatWith)<npcs.size() ? &npcs[size_t(n.chatWith)] : nullptr;
@@ -3944,8 +4007,19 @@ void World::idleLife(Npc& n, float dt, bool near) {
     if(std::fabs(std::remainder(y-n.yaw,6.2831853f))>0.2f && !n.turning) { n.yawTarget = y; n.turning = true; }
     n.chatTurnT -= dt;
     if(n.chatTurnT<=0 && n.ch && (o->ch==nullptr || o->ch->talkLeft<=0.f)) {
-      n.ch->talkLeft = 2.f+lifeRnd()*2.5f;
-      n.chatTurnT = n.ch->talkLeft+2.f+lifeRnd()*3.f;
+      // ZS_Smalltalk_Leader_Loop (0x100a02e0): _AI_SaySVM with one of the lines Smalltalk_00..09 of its voice, each
+      // of the ten once before any again (0x1000b6a0), then a wait of 3000 + 88 * (0..8) ms. Ours: the two speak in
+      // turn (the partner's own lines in _Partner_Loop are not read), and only near the hero (the sound fades out
+      // at 25 m anyway)
+      n.ch->talkLeft = 2.f+lifeRnd()*1.5f;
+      n.chatTurnT = n.ch->talkLeft+3.f+0.088f*float(int(lifeRnd()*9.f));
+      if(near && !n.voice.empty()) {
+        if((n.smalltalkUsed&0x3ff)==0x3ff) n.smalltalkUsed = 0;
+        int pick = int(lifeRnd()*10.f)%10;
+        while(n.smalltalkUsed&(1u<<pick)) pick = (pick+1)%10;
+        n.smalltalkUsed |= uint16_t(1u<<pick);
+        shouts.push_back({n.voice,"smalltalk_0" + std::to_string(pick),n.pos});
+        }
       }
     return;
     }
@@ -5647,12 +5721,17 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     if(n.ally && !n.armed) armNpc(n);      // the friends carry their weapon on the back from the start
     // (the people of a town after its battle too: those lying get up with the motions of fighting)
     const bool downPerson = c.person && (n.fight==5 || n.fight==6 || n.fight==8);   // lying or getting up
+    // (a person at peace within the reach of the hero swinging his weapon: his blow may land on it. Before, the
+    // whole of the fighting below - the blow of the hero with it - was only for those already fighting: enemies,
+    // friends, the orcs of a town; a blow went through every man of a town, only orcs could be struck)
+    const bool inHisSwing = c.person && heroAnim && heroAnim->attack!=0 && d<450.f && !n.ally && n.follow==0 &&
+                            int(&n-npcs.data())!=talkNpc;
     // (the undead on the human skeleton fight with the motions of a person: their templates name hero motions - the
     // zombies and skeletons of the game have only standing ones of their own; before, being enemies but no friends
     // nor men of a town, they got no motions of fighting and only stood)
     // (and every person fighting the hero: one provoked by him, one set on him by a talk, a hostile one - before,
     // a man of a town told to attack (Attack of the infos) got no motions of fighting and stood where he was)
-    const MotionSet* fs = c.person ? ((n.ally || n.militia || n.undead || downPerson || n.provoked || n.hostile) && personFight.hit>=0 ? &personFight : nullptr) : setOf(c);
+    const MotionSet* fs = c.person ? ((n.ally || n.militia || n.undead || downPerson || n.provoked || n.hostile || inHisSwing) && personFight.hit>=0 ? &personFight : nullptr) : setOf(c);
     // (an orc of a town at peace too: the hero may strike it, which starts the battle for the town)
     // the one the hero talks to: it stops fighting and running (Gorn ran off in the middle of his talk)
     if(int(&n-npcs.data())==talkNpc && n.fight!=5 && n.fight!=6 && n.fight!=8 && n.fight!=0) {
@@ -5660,7 +5739,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       }
     // (nor does it walk on the spot: its walk stopped where the talk began)
     if(int(&n-npcs.data())==talkNpc && (n.walk==1 || n.walk==3)) { n.walk = 2; n.action = 0; n.path.clear(); }
-    if(fs && (n.hostile || n.ally || n.battle>=0 || (n.militia && n.fight!=0) || downPerson) && dt>0 && int(&n-npcs.data())!=talkNpc) {
+    if(fs && (n.hostile || n.ally || n.battle>=0 || (n.militia && n.fight!=0) || downPerson || inHisSwing) && dt>0 && int(&n-npcs.data())!=talkNpc) {
       const int self = int(&n-npcs.data());
       if(n.hpMax<=0) {
         if(!n.armed)
@@ -5969,13 +6048,15 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // peaceful people first come when he can)
           const bool atPeace = !n.ally && n.battle<0;
           n.hp -= float(g3::rules::afterProtection(int(heroBlow+0.5f),g3::rules::npcProtection(n.levelMax),altBalance));
+          // no life left: dead or unconscious by IsDeadlyDamage of Script_Game.dll (the weapon of the hero)
+          if(n.hp<=0) n.knockedOut = !blowIsDeadly(n,heroWeaponDamageType,false);
           if(atPeace) {
             const size_t idx = size_t(&n-npcs.data());
             static const char* stock[] = {"sheep","pig","chicken","cow","goat"};   // (the kinds: guessed)
             bool farm = false;
             for(auto* k:stock) if(n.e.kind.find(k)!=std::string::npos) farm = true;
             // (a person he provoked only falls unconscious: no Murder, an Attack)
-            if(n.e.kind.empty()) addCrime(idx,n.hp<=0 && !n.provoked ? 4 : 2);
+            if(n.e.kind.empty()) addCrime(idx,n.hp<=0 && !n.knockedOut ? 4 : 2);
             else if(farm && n.hp<=0) addCrime(idx,1);
             }
           sfx.push_back({"sfx_col_fight_wh_me_fl_",n.pos});
@@ -5993,7 +6074,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
                                                      (isBig ? "bigmonsterkilled" : "monsterkilled"),npcs[size_t(f)].pos});
               }
             killXp += g3::rules::killXp(n.level,!n.e.kind.empty() && n.e.kind!="orc" && n.e.kind!="goblin",altBalance);
-            if(onLog) onLog((n.provoked && n.e.kind.empty() ? "defeated (unconscious) " : "killed ") + n.e.name);
+            if(onLog) onLog((n.knockedOut ? "defeated (unconscious, " : "killed (") + std::string("IsDeadlyDamage: weapon damage type ") +
+                            std::to_string(heroWeaponDamageType) + (n.species==0 || n.species==5 || n.e.kind.empty() || n.e.kind=="orc" ? ", humanoid" : "") + ") " + n.e.name);
             }
           else {
             byHero = true;
@@ -6410,6 +6492,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
 
               if(m.hp<=0) {
                 m.hitReq = 2;
+                // dead or unconscious (IsDeadlyDamage): by the weapon of the one striking (a person without one:
+                // its fists, taken as a blunt blow - a guess; a creature: its bite, not blunt)
+                m.knockedOut = !blowIsDeadly(m,n.weapon ? n.weaponDamageType : (nPerson ? 1 : 0),false);
                 if(td>1.f) { m.hitDirX = -tx/td; m.hitDirZ = -tz/td; }
                 if(m.battle>=0) startBattle(m.battle);   // an orc of a town killed (by a friend too): the town rises
                 if(m.hostile && !m.voice.empty()) shouts.push_back({m.voice,"dead",m.pos});
@@ -6478,7 +6563,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // (one only beaten - a friend of the hero, a man of a town - gets up later: it falls and lies, no dying)
           // (and one fighting him only because he provoked it - struck, his weapon not put away, a talk: in the game
           // a person beaten falls unconscious and gets up, only a finishing move kills; before, those died)
-          const bool getsUp = n.ally || n.militia || (c.person && (!n.hostile || n.provoked));
+          // (IsDeadlyDamage of Script_Game.dll decided it at the blow that took the last life: n.knockedOut. Before,
+          // ours: the friends, the men of a town and those he provoked got up, the rest died - the enemies of a battle
+          // for a town got up and the people he struck died, the wrong way round)
+          const bool getsUp = n.knockedOut;
           const int fall = bk ? fs->fallB : fs->fall, die = getsUp ? -1 : (bk ? fs->dieB : fs->die);
           if(c.cur==fall && fall>=0) {
             if(c.t>=mdur(fall)) {
@@ -6517,14 +6605,14 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           // (a man of a town beaten in its battle too: only enemies stay down)
           // getting up: its life back at once (else, still at none, it fell again the moment it began to rise - the
           // slaves of Ardea fell and rose and fell)
-          if((n.ally || n.militia || (c.person && (!n.hostile || n.provoked))) && n.fightT>12.f) {
+          if(n.knockedOut && n.fightT>12.f) {
             const int up = n.deathBack && fs->getUpB>=0 ? fs->getUpB : fs->getUp;
             n.hp = std::max(n.hp,n.hpMax*0.5f); n.fight = 8; n.fightT = 0; c.cur = -1; setMotion(up>=0 ? up : 0);
             }
           break;
         case 8:
           if(c.t>=mdur(c.cur)) {
-            n.fight = 0; n.hp = n.hpMax*0.5f; n.foe = -2; setMotion(0);
+            n.fight = 0; n.hp = n.hpMax*0.5f; n.foe = -2; setMotion(0); n.knockedOut = false;
             // up again after a fight he provoked: it leaves it at that (LastFightAgainstPlayer: it remembers)
             if(n.provoked) {
               n.provoked = false; n.hostile = false; n.foughtHero = true; n.attackReason = 0; n.warn = 0;
@@ -7450,6 +7538,7 @@ void World::killNpc(size_t i) {
   auto& n = npcs[i];
   n.hp = 0;
   if(n.hpMax<=0) n.hpMax = 1;
+  n.knockedOut = false;
   if(n.ch) n.hitReq = 2;      // it falls (and dies) as from a blow
   else     n.fight  = 6;      // not built (far): lying dead
   }

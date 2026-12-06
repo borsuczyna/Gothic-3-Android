@@ -2663,6 +2663,11 @@ void Viewer::equipWeapon(const std::string& name) {
     if(!name.empty() && e.tmpl.name==name) { weapon = name; mesh = e.tmpl.mesh; t = &e.tmpl; }
   if(world!=nullptr)
     world->setHeroWeapon(mesh,t!=nullptr && t->blade ? t->bladeFrom : nullptr,t!=nullptr && t->blade ? t->bladeTo : nullptr);
+  if(world!=nullptr) {
+    world->setHeroWeaponDamageType(t!=nullptr ? t->damageType : -1);
+    if(world->onLog && t!=nullptr) world->onLog("weapon of the hero: " + t->name + ", damage type " + std::to_string(t->damageType) +
+                                               (t->damageType==1 ? " (Impact: people only unconscious)" : " (people die)"));
+    }
   }
 
 // A shield (It_Shield_*: gEItemCategory 2 with a model and no body to put on; its PROT_* do not make it an
@@ -2825,8 +2830,8 @@ bool Viewer::useItem(size_t at) {
 // A rune or a scroll of teleport (It_..._Teleport_<Place>: its gCInteraction_PS Spell, FuncOnTargetHit MagicTeleport).
 // MagicTeleport of Script_Game.dll (0x100573d0): the name of the spell without its first four letters (Spl_) is the
 // entity it goes to - Entity::Teleport(Teleport_<Place>) for the hero, and the party with him. Here the entity is
-// Teleport_<the part of the item's name from "Teleport_">, looked up in the world files (guessed from the name: the
-// spell template itself is not read). The scroll is used up, the rune stays. Ours: no mana taken, no casting motion
+// Teleport_<the part of the spell template's name from "Teleport_"> (the item's own name when its spell is not
+// found), looked up in the world files. The scroll is used up, the rune stays. Ours: no mana taken, no casting motion
 // nor effect (eff_magic_teleport_cast_01) yet; the friends follow as after any long way (they come beside him).
 bool Viewer::castTeleport(size_t at) {
   if(world==nullptr || at>=inventory.size())
@@ -2837,15 +2842,20 @@ bool Viewer::castTeleport(size_t at) {
   teleportAt = Application::tickCount();
   auto& e = inventory[at];
   const std::string nm = e.tmpl.name, low = g3::lowerName(nm);
-  const size_t k = low.find("teleport");
-  std::string place = k!=std::string::npos ? nm.substr(k) : std::string();     // Teleport_KapDun
+  // the spell of the item (gCInteraction_PS Spell -> its template): its name gives the place, as MagicTeleport does
+  // (the item's own name does not always: the rune a test called "Ardea" was It_Teleport_AlShedim by its name)
+  const std::string spell = world->templateNameByGuid(e.tmpl.spell,"teleport");
+  const std::string from  = spell.empty() ? nm : spell;
+  const size_t k = g3::lowerName(from).find("teleport");
+  std::string place = k!=std::string::npos ? from.substr(k) : std::string();     // Teleport_KapDun
   std::string key;
   if(auto u = place.find('_'); u!=std::string::npos) key = g3::lowerName(place.substr(u+1));
   Float3 p;
   bool ok = !place.empty() && world->entityPos(place,key.empty() ? std::string("teleport") : key,p);
   // (also its name in another spelling: TP_<Place>, <Place>_Teleport)
   if(!ok && !key.empty()) ok = world->entityPos(place.substr(place.find('_')+1)+"_Teleport",key,p);
-  if(world->onLog) world->onLog("teleport: " + nm + " -> " + place + (ok ? " at " + std::to_string(int(p.x)) + "," + std::to_string(int(p.y)) + "," +
+  if(world->onLog) world->onLog("teleport: " + nm + " (spell " + (spell.empty() ? (e.tmpl.spell.empty() ? std::string("none in the template") :
+                                "template " + e.tmpl.spell + " not found") : spell) + ") -> " + place + (ok ? " at " + std::to_string(int(p.x)) + "," + std::to_string(int(p.y)) + "," +
                                 std::to_string(int(p.z)) : std::string(": the place not found in the world files")));
   if(!ok) {
     toast = e.title + ": nie znaleziono celu teleportu";

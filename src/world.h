@@ -169,6 +169,14 @@ class World {
     const g3::SkillTemplate* skillByName(const std::string& name) const;
     // where an entity of that name stands (FP_Reddock: the destination of a guide), looked for in the files of a town
     bool           entityPos(const std::string& name, const std::string& town, Float3& out) const;
+    // the name of a template (its .tple file without the folder part) by its GUID: first among the files whose name
+    // has the hint in it, then among all; empty when not found
+    std::string    templateNameByGuid(const std::string& guid, const std::string& hint) const;
+    // the damage type (gEDamageType) of the weapon of the hero: -1 none (the fists)
+    void           setHeroWeaponDamageType(int t) { heroWeaponDamageType = t; }
+    int            heroWeaponDamageType = -1;
+    mutable std::unordered_map<std::string,std::string> tmplNameGuid;
+    mutable int    tmplNameScan = 0;
     mutable std::unordered_map<std::string,std::pair<bool,Float3>> entityPosCache;
     mutable std::vector<g3::SkillTemplate>                         skillTemplates;
     mutable std::unordered_map<std::string,size_t>                 skillGuid;     // GUID -> skillTemplates
@@ -740,6 +748,8 @@ class World {
       int                                   hitReq = 0;         // hit by another this frame: 1 staggers, 2 falls
       const GpuMesh*                        weapon = nullptr;   // in its right hand (from its treasure sets)
       int                                   weaponDamage = 0;
+      int                                   weaponDamageType = -1;   // gEDamageType of the weapon (1 Impact, 2 Blade)
+      bool                                  knockedOut = false;      // down unconscious, not dead (IsDeadlyDamage)
       Mat4                                  weaponLocal;
       bool                                  armed = false;      // weapon looked for
       std::string                           voice;              // Voice of its template (shouts)
@@ -770,6 +780,8 @@ class World {
       float                                 idleBackYaw = 0;
       int                                   chatWith = -1;
       float                                 chatT = 0, chatTurnT = 0;
+      bool                                  chatLeader = false;  // ZS_Smalltalk_Leader (else _Partner)
+      uint16_t                              smalltalkUsed = 0;   // the Smalltalk_00..09 lines said (one of each first)
       int                                   walk = 0;
       Float3                                target;
       float                                 targetYaw = 0;
@@ -832,6 +844,8 @@ class World {
       Float3                                start;              // where it stood in the file
       };
     std::vector<Npc>                        npcs;
+    // IsDeadlyDamage of Script_Game.dll: the blow that took the last life kills (else: unconscious)
+    bool           blowIsDeadly(const Npc& n, int damageType, bool spell) const;
     std::vector<std::unique_ptr<g3::Motion>> npcMotions;   // 0: standing, then idle ones
     void                                    loadNpcs();
     std::unique_ptr<NpcChar>                buildNpc(const g3::NpcEntry& e);
