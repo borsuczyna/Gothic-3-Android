@@ -3471,7 +3471,11 @@ void World::resolvePlaces(const std::string& city) {
   size_t placed = 0;
   for(auto* n:who) {
     for(int k=0; k<3; ++k) {
-      for(auto& g:n->e.points[k]) {
+      // the point of its routine (RoutineNames: the same index), else the first one found as before
+      std::vector<std::string> order;
+      if(n->routine>=0 && size_t(n->routine)<n->e.points[k].size()) order.push_back(n->e.points[k][size_t(n->routine)]);
+      for(auto& g:n->e.points[k]) order.push_back(g);
+      for(auto& g:order) {
         auto it = found.find(g);
         if(it==found.end()) continue;
         auto& p = n->place[k];
@@ -3917,6 +3921,72 @@ std::string World::routineTask(const std::string& kind, int use, std::string& su
     case 108:                                                return "ZS_RunToAttackPoint";
     default:                                                 return "ZS_HangAround";
     }
+  }
+
+bool World::setRoutine(size_t i, const std::string& name, std::string& why, bool now) {
+  if(i>=npcs.size()) { why = "no such person"; return false; }
+  auto& n = npcs[i];
+  int idx = -1;
+  for(size_t r=0; r<n.e.routines.size(); ++r)
+    if(g3::lowerName(n.e.routines[r])==g3::lowerName(name)) idx = int(r);
+  if(idx<0) {
+    why = "no routine " + name + " (it has:";
+    for(auto& r:n.e.routines) why += " " + r;
+    why += ")";
+    return false;
+    }
+  n.routine = idx;
+  // its points of that routine: in the files of the towns its name speaks of (Reddock, Gotha_Prison: gotha) and of
+  // its own town; the navigation and the seats of those towns come with them
+  std::vector<std::string> guids;
+  for(int k=0; k<3; ++k)
+    if(size_t(idx)<n.e.points[k].size()) guids.push_back(n.e.points[k][size_t(idx)]);
+  std::vector<std::string> towns;
+  {
+    std::string l = g3::lowerName(name);
+    size_t a = 0;
+    while(a<=l.size()) { size_t b = l.find('_',a); if(b==std::string::npos) b = l.size(); if(b>a) towns.push_back(l.substr(a,b-a)); a = b+1; }
+    const auto a0 = n.sector.find("_01_"), b0 = n.sector.find("_npc");
+    if(a0!=std::string::npos && b0!=std::string::npos && b0>a0+4) towns.push_back(n.sector.substr(a0+4,b0-a0-4));
+  }
+  std::unordered_map<std::string,g3::GuidEntity> found;
+  for(auto& t:towns) {
+    if(t.size()<3) continue;
+    bool any = false;
+    for(auto& f:vfs.find("_"+t+"_")) {
+      if(!f.ends_with("_shyb.node") || f.find("navzone")!=std::string::npos) continue;
+      any = true;
+      for(auto& [g,e]:g3::findEntities(vfs.read(f),guids)) found.emplace(g,e);
+      }
+    if(any && !placesDone.count(t)) resolvePlaces(t);
+    if(found.size()>=guids.size()) break;
+    }
+  int got = 0;
+  for(int k=0; k<3; ++k) {
+    auto& p = n.place[k];
+    p.ok = false;
+    if(size_t(idx)>=n.e.points[k].size()) continue;
+    auto it = found.find(n.e.points[k][size_t(idx)]);
+    if(it==found.end()) continue;
+    p.pos  = Float3{it->second.m[12],it->second.m[13],it->second.m[14]};
+    p.yaw  = std::atan2(it->second.m[8],it->second.m[10]);
+    p.use  = it->second.use;
+    p.name = it->second.name;
+    p.ok   = true;
+    ++got;
+    }
+  // its home is now there (a routine of one point: the scripts send it there; planDay walks only with two)
+  for(int k:{0,1,2})
+    if(n.place[k].ok) { n.home = n.place[k].pos; n.homeYaw = n.place[k].yaw; break; }
+  leaveSeat(n);
+  n.follow = 0; n.stayed = false; n.chatWith = -1;
+  n.task.clear(); n.taskSub.clear(); n.action = 0;
+  n.phase = -1; n.walk = 0;
+  if(now) { n.pos = n.home; n.yaw = n.yawTarget = n.homeYaw; n.fileYSet = false; placeNpc(n); }   // (a loaded game)
+  why = "routine " + n.e.routines[size_t(idx)] + " (" + std::to_string(idx) + "): " + std::to_string(got) + " of " +
+        std::to_string(guids.size()) + " points found, home " + std::to_string(int(n.home.x)) + "," + std::to_string(int(n.home.z));
+  if(onLog) onLog("routine: " + n.e.name + " -> " + why);
+  return true;
   }
 
 bool World::setTask(size_t i, const std::string& zs, const std::string& from) {

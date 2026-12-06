@@ -2305,6 +2305,8 @@ bool Viewer::saveGame(int i) {
           << attr.alchemy << "\n";
       for(auto& k:talkState.known)
         out << "known=" << k << "\n";
+      for(auto& [g,r]:talkState.reput)
+        out << "reput=" << r << " " << g << "\n";
       for(auto& [q,v]:talkState.quests)
         out << "quest=" << v << " " << q << "\n";
       for(auto& q:talkState.order) {
@@ -2331,6 +2333,9 @@ bool Viewer::saveGame(int i) {
           const Float3 p = world->npcPos(i);
           out << "story=" << m << " " << p.x << " " << p.y << " " << p.z << " " << world->npcEntity(i) << "\n";
           }
+      if(world!=nullptr)
+        for(auto& [i,r]:world->routineChanges())
+          out << "routine=" << r << " " << world->npcEntity(i) << "\n";
       if(world!=nullptr)
         for(auto& [id,l]:world->chestStates()) {
           out << "chest=" << id;
@@ -2464,6 +2469,7 @@ bool Viewer::loadGame(int i) {
   std::string wpn, arm, shd;
   std::array<std::string,3> jw;      // worn jewellery (its attributes are in the saved ones already)
   std::vector<std::pair<std::string,int>> battlesSaved;
+  std::vector<std::pair<std::string,std::string>> routinesSaved;   // person, routine
   Stats st;
   while(std::getline(in,line)) {
     auto eq = line.find('=');
@@ -2478,6 +2484,7 @@ bool Viewer::loadGame(int i) {
     if(k=="xp")     std::sscanf(v.c_str(),"%d %d %d",&at.level,&at.xp,&at.lp);
     if(k=="attr")   std::sscanf(v.c_str(),"%d %d %d %d %d %d",&at.str,&at.dex,&at.intel,&at.smith,&at.thief,&at.alchemy);
     if(k=="known")  ts.known.insert(v);
+    if(k=="reput" && v.find(' ')!=std::string::npos) ts.reput[v.substr(v.find(' ')+1)] = std::atoi(v.c_str());
     if(k=="quest") {
       auto sp = v.find(' ');
       if(sp!=std::string::npos) ts.quests[v.substr(sp+1)] = std::atoi(v.c_str());
@@ -2534,6 +2541,11 @@ bool Viewer::loadGame(int i) {
       int m = 0; Float3 p; std::string e;
       if(ss >> m >> p.x >> p.y >> p.z >> e) story.push_back({m,p,e});
       }
+    if(k=="routine") {
+      std::istringstream ss(v);
+      std::string r, e;
+      if(ss >> r >> e) routinesSaved.emplace_back(e,r);
+      }
     if(k=="taken")  taken.insert(std::strtoull(v.c_str(),nullptr,10));
     if(k=="end")    complete = true;
     if(k=="weapon") wpn = v;
@@ -2576,6 +2588,9 @@ bool Viewer::loadGame(int i) {
   for(auto& [i,l]:bodyLoot)
     world->setNpcLoot(i,std::move(l));
   world->setChestStates(std::move(chestsSaved));
+  world->resetRoutines();
+  for(auto& [e,r]:routinesSaved)
+    if(int i = world->npcByEntity(e); i>=0) { std::string why; world->setRoutine(size_t(i),r,why,true); }
   for(auto& [m,p,e]:story)
     if(int i = world->npcByEntity(e); i>=0) {
       if(m==1) { world->stayAt(size_t(i),p); world->setFollow(size_t(i),1); }
@@ -3608,6 +3623,31 @@ bool Viewer::scriptCommand(const g3::InfoLine& l) {
     talkState.known.erase(l.id1);
   else if(c=="setsectorstatus" && !l.id1.empty())
     world->setSector(l.id1,!lowerEq(l.id2,"false") && l.id2!="0");
+  else if(c=="setteachenabled") {
+    // like trading: the one it is about teaches from now on (or no more: false)
+    const std::string who = l.entity1.empty() || lowerEq(l.entity1,"npc") ? talk.owner : l.entity1;
+    if(lowerEq(l.id1,"false")) talkState.known.erase("G3A_Teach_" + g3::lowerName(who));
+    else                       talkState.known.insert("G3A_Teach_" + g3::lowerName(who));
+    }
+  else if(c=="modreputenc" || c=="modreput") {
+    // the reputation of the hero with a group (ID1) changes by ID2: kept for the conditions of reputation
+    talkState.reput[g3::lowerName(l.id1)] += std::atoi(l.id2.c_str());
+    if(world->onLog) world->onLog("reputation " + l.id1 + ": " + std::to_string(talkState.reput[g3::lowerName(l.id1)]));
+    }
+  else if(c=="addquestlog") {
+    // a line into the log of a quest (ID1), its text (Text) as the lines of the talks
+    if(!l.id1.empty() && !l.text.empty())
+      talkState.log[l.id1].emplace_back(l.entity1.empty() || lowerEq(l.entity1,"npc") ? talk.owner : l.entity1,l.text);
+    }
+  else if(c=="playsound") {
+    // a sound of the game by its name (ID1)
+    if(!l.id1.empty()) playFrom(g3::lowerName(l.id1),".ogg",talkPos(),1.f,false);
+    }
+  else if(c=="showpicture" || c=="startefect" || c=="starteffect" || c=="setguardstatus" || c=="assesstarget" ||
+          c=="setsleepingpoint" || c=="setworkingpoint" || c=="setrelaxingpoint") {
+    // carried out as nothing yet (pictures, effects, guards, single points): written, the talk goes on
+    if(world->onLog) world->onLog("dialog command " + l.command + " " + l.id1 + " " + l.id2 + ": not done yet (ignored)");
+    }
   else if(c=="runquest" && talkState.quest(l.id1)==Dialogs::NotStarted) {
     talkState.quests[l.id1] = Dialogs::Running;
     questChanged(l.id1,Dialogs::Running);
@@ -3721,8 +3761,16 @@ void Viewer::talkNext() {
       if(off) talkState.known.erase("G3A_Trade_" + g3::lowerName(who));
       else    talkState.known.insert("G3A_Trade_" + g3::lowerName(who));
       }
-    else if(c=="setroutine")
-      world->stayHere(talk.npc);      // a new routine (Reddock, Gotha): it stays there
+    else if(c=="setroutine") {
+      // SetRoutine <name>: its routine of that name (RoutineNames), its points there (Reddock, Gotha ...); a name it
+      // has not: it stays where it is (as before)
+      const int w = lowerEq(l.entity1,"npc") || l.entity1.empty() ? int(talk.npc) : world->npcByEntity(l.entity1);
+      std::string why;
+      if(w>=0 && !world->setRoutine(size_t(w),l.id1,why)) {
+        world->stayHere(size_t(w));
+        if(world->onLog) world->onLog("routine: " + world->npcEntity(size_t(w)) + " stays: " + why);
+        }
+      }
     else if(c=="end")
       talk.endAfter = true;
     else if(c!="description" && !c.empty()) {

@@ -195,6 +195,21 @@ class World {
     // a state of the routines (ZS_Smith, ZS_Sleep, ZS_HangAround ...) set by a script: to its own point of that
     // state when it has one, else at its place; false: not a state of the routines
     bool           setTask(size_t i, const std::string& zs, const std::string& from);
+    // SetRoutine of the infos: the person takes its routine of that name (RoutineNames) and goes to its points
+    // (in another town too: Reddock, Gotha); false: no routine of that name (why says so)
+    bool           setRoutine(size_t i, const std::string& name, std::string& why, bool now = false);
+    // the routines changed by the story (for the saved game) and back to the first ones (loading)
+    std::vector<std::pair<size_t,std::string>> routineChanges() const {
+      std::vector<std::pair<size_t,std::string>> out;
+      for(size_t i=0; i<npcs.size(); ++i)
+        if(npcs[i].routine>0 && size_t(npcs[i].routine)<npcs[i].e.routines.size()) out.push_back({i,npcs[i].e.routines[size_t(npcs[i].routine)]});
+      return out;
+      }
+    void           resetRoutines() {
+      std::string why;
+      for(size_t i=0; i<npcs.size(); ++i)
+        if(npcs[i].routine>0 && !npcs[i].e.routines.empty()) setRoutine(i,npcs[i].e.routines[0],why,true);
+      }
     std::string    npcTask(size_t i) const { return i<npcs.size() ? npcs[i].task + (npcs[i].taskSub.empty() ? "" : "_" + npcs[i].taskSub) : std::string(); }
     bool           guideArrived(size_t i) const { return i<npcs.size() && npcs[i].arrived; }
     void           stayHere(size_t i);       // SetRoutine: its places become where it stands now
@@ -690,6 +705,7 @@ class World {
       // its state (ZS_*): SelectRoutineTask for the point of its routine, CurrentTask of the world file for those
       // that stay where they are, or set by a script; taskSub: the part of the state (Anvil, Bench, Bed ...)
       std::string                           task, taskSub;
+      int                                   routine = 0;        // index into e.routines (SetRoutine), 0: Start
       // life of those standing about (ours, not of the scripts): a free seat near home for a while, a chat with
       // another one standing near (ZS_Smalltalk); seat: index into seats, idleT: seconds to the next choice
       int                                   seat = -1;

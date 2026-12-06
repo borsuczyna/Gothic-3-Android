@@ -264,6 +264,133 @@ std::string Dialogs::whyClosed(const g3::Info& in, const State& st, const ItemCo
          (st.place.empty() ? std::string("-") : st.place) + ")";
   }
 
+std::vector<std::string> Dialogs::census(const std::function<bool(const std::string&)>& commandDone) const {
+  std::vector<std::string> out;
+  std::map<int,int> conds;
+  std::map<std::string,int> cmds;
+  for(auto& in:infos) {
+    ++conds[int(in.cond)];
+    for(auto& l:in.lines) ++cmds[lower(l.command)];
+    }
+  // the conditions open() knows (the others never open)
+  static const std::set<int> condKnown = {2,3,5,6,7,8,9,10,11,12,19,21};
+  {
+    std::string a = "story: infos " + std::to_string(infos.size()) + " by condition:", b;
+    for(auto& [c,n]:conds) {
+      a += " c" + std::to_string(c) + " " + std::to_string(n);
+      if(!condKnown.count(c)) b += " c" + std::to_string(c) + " " + std::to_string(n);
+      }
+    out.push_back(a);
+    out.push_back("story: conditions that never open with us:" + (b.empty() ? std::string(" none") : b));
+  }
+  {
+    std::vector<std::pair<int,std::string>> v;
+    for(auto& [c,n]:cmds) v.push_back({n,c});
+    std::sort(v.rbegin(),v.rend());
+    std::string a = "story: commands:", b;
+    for(auto& [n,c]:v) {
+      a += " " + c + " " + std::to_string(n);
+      if(!commandDone(c)) b += " " + c + " " + std::to_string(n);
+      }
+    out.push_back(a);
+    out.push_back("story: commands we do not carry out:" + (b.empty() ? std::string(" none") : b));
+  }
+  {
+    std::map<int,int> types;
+    for(auto& [k,q]:quests) ++types[q.type];
+    std::string a = "story: quests " + std::to_string(quests.size()) + " by type:";
+    for(auto& [t,n]:types) a += " t" + std::to_string(t) + " " + std::to_string(n);
+    out.push_back(a);
+  }
+  // the game events: set by infos (SetGameEvent) or the names of infos (told); the rest must come from elsewhere
+  // (the scripts, the world: ChestOpen, AnvilUsed ...)
+  std::set<std::string> made;
+  for(auto& in:infos) {
+    made.insert(lower(in.name));
+    for(auto& l:in.lines) if(lower(l.command)=="setgameevent") made.insert(lower(l.id1));
+    }
+  std::map<std::string,int> foreign;
+  for(auto& in:infos)
+    for(auto& k:in.knows)
+      if(!made.count(lower(k)) && lower(k).rfind("g3a_",0)!=0) ++foreign[k];
+  {
+    std::vector<std::pair<int,std::string>> v;
+    for(auto& [k,n]:foreign) v.push_back({n,k});
+    std::sort(v.rbegin(),v.rend());
+    std::string a = "story: game events no info sets (" + std::to_string(v.size()) + ", infos needing them):";
+    for(size_t i=0; i<v.size() && i<60; ++i) a += " " + v[i].second + " " + std::to_string(v[i].first);
+    out.push_back(a);
+  }
+  // reachable from the start: told infos give their names and events, start and finish quests; repeated until
+  // nothing new. Quest goals of the types the game watches (Viewer::storyUpdate) count as reachable; the events
+  // of the world (above) as not
+  static const std::set<int> typeKnown = {0,1,2,3,4,6,7,8,10};
+  std::set<std::string> ev;
+  std::set<std::string> qs, qok;
+  std::vector<char> got(infos.size(),0);
+  std::vector<std::string> why(infos.size());
+  for(bool changed=true; changed; ) {
+    changed = false;
+    for(size_t i=0; i<infos.size(); ++i) {
+      if(got[i]) continue;
+      const auto& in = infos[i];
+      std::string w;
+      if(!in.parent.empty() && !ev.count(lower(in.parent))) w = "after an info not reached";
+      for(auto& k:in.knows)
+        if(w.empty() && !ev.count(lower(k)) && lower(k).rfind("g3a_",0)!=0)
+          w = made.count(lower(k)) ? "event set by an info not reached" : "event " + k;
+      const std::string q = lower(in.quest);
+      const QuestDef* d = in.quest.empty() ? nullptr : quest(in.quest);
+      if(w.empty() && !q.empty()) {
+        switch(in.cond) {
+          case 5: case 6: case 21:
+            if(d) for(auto& f:d->finished) if(!qok.count(lower(f)) && w.empty()) w = "quest before it not over";
+            break;
+          case 7: case 11: case 12: if(!qs.count(q)) w = "quest not begun"; break;
+          case 8: case 9:
+            if(!qs.count(q)) w = "quest not begun";
+            else if(d && !typeKnown.count(d->type)) w = "goal of quest type " + std::to_string(d->type) + " not watched";
+            break;
+          case 10: if(!qok.count(q)) w = "quest not over"; break;
+          default: break;
+          }
+        }
+      if(w.empty() && !condKnown.count(int(in.cond)) && in.cond!=16 && in.cond!=17)
+        w = "condition c" + std::to_string(in.cond) + " not known";
+      if(!w.empty()) { why[i] = w; continue; }
+      got[i] = 1; changed = true;
+      ev.insert(lower(in.name));
+      for(auto& l:in.lines) {
+        const std::string c = lower(l.command);
+        if(c=="setgameevent") ev.insert(lower(l.id1));
+        if(c=="runquest")     qs.insert(lower(l.id1));
+        if(c=="succeedquest") { qs.insert(lower(l.id1)); qok.insert(lower(l.id1)); }
+        }
+      if(!q.empty() && (in.cond==6 || in.cond==21)) qs.insert(q);
+      if(!q.empty() && in.cond==8) qok.insert(q);
+      }
+    // begun quests with no finishing info end when their goal is reached (of a type the game watches)
+    for(auto& q:qs)
+      if(!qok.count(q) && !hasFinisher(q)) {
+        const QuestDef* d = quest(q);
+        if(d && typeKnown.count(d->type)) { qok.insert(q); changed = true; }
+        }
+    }
+  size_t n = 0;
+  std::map<std::string,int> reasons;
+  for(size_t i=0; i<infos.size(); ++i) if(got[i]) ++n; else ++reasons[why[i]];
+  {
+    std::vector<std::pair<int,std::string>> v;
+    for(auto& [r,c]:reasons) v.push_back({c,r});
+    std::sort(v.rbegin(),v.rend());
+    std::string a = "story: reachable infos " + std::to_string(n) + " of " + std::to_string(infos.size()) + ", quests begun " +
+                    std::to_string(qs.size()) + ", over " + std::to_string(qok.size()) + "; blocked by:";
+    for(size_t i=0; i<v.size() && i<40; ++i) a += " [" + v[i].second + "] " + std::to_string(v[i].first);
+    out.push_back(a);
+  }
+  return out;
+  }
+
 std::string Dialogs::questReport(const std::string& q, const State& st, const ItemCount& items) const {
   static const char* names[] = {"not started","running","success","closed"};
   const QuestDef* d = quest(q);

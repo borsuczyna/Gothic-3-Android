@@ -468,6 +468,15 @@ void Viewer::bindScript() {
     return ok(world->npcEntity(size_t(i)) + " idzie do " + std::to_string(int(to.x)) + " " + std::to_string(int(to.z)));
     },"<postać> <x z|postać|player>");
 
+  // the whole story: what of it we do not carry out yet, and what blocks it (once after loading)
+  if(world!=nullptr && world->onLog) {
+    static const std::set<std::string> ours = {"say","saykeepitup","saysvm","showsubtitle","description","end","give","giveall",
+      "givexp","setgameevent","cleargameevent","setsectorstatus","runquest","succeedquest","closequest","failquest",
+      "cancelquest","joinplayer","settradeenabled","setroutine","setteachenabled","modreputenc","modreput","addquestlog",
+      "playsound"};
+    for(auto& l:world->dialogs().census([this](const std::string& c) { return ours.count(c)>0 || script.implemented(c); }))
+      world->onLog(l);
+    }
   if(world!=nullptr && world->onLog)
     world->onLog("game script: " + std::to_string(gs::dllIndex().size()) + " functions in the index of the DLLs, " +
                  std::to_string(script.boundOfIndex()) + " of them ours, " + std::to_string(script.boundCount()) + " bound in all");

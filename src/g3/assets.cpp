@@ -629,6 +629,30 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
           }
         }
     }
+    // gCNavigation_PS RoutineNames: u8 1, u32 count, count string indices (u16) after the header of the property
+    {
+      const size_t own0 = i+1<nx ? ents[i+1].first : s1;
+      auto it = std::find(S.begin(),S.end(),std::string("RoutineNames"));
+      if(it!=S.end()) {
+        const uint16_t id = uint16_t(it-S.begin());
+        for(size_t q=s0; q+15<=own0; ++q) {
+          uint16_t x = 0;
+          std::memcpy(&x,d.data()+q,2);
+          if(x!=id) continue;
+          uint32_t size = 0, cnt = 0;
+          std::memcpy(&size,d.data()+q+6,4);
+          if(size<5 || q+10+size>own0) continue;
+          std::memcpy(&cnt,d.data()+q+11,4);
+          if(cnt>32 || 5+cnt*2!=size) continue;
+          for(uint32_t c=0; c<cnt; ++c) {
+            uint16_t v = 0;
+            std::memcpy(&v,d.data()+q+15+c*2,2);
+            e.routines.push_back(v<S.size() ? S[v] : std::string());
+            }
+          break;
+          }
+        }
+    }
     // gCScriptRoutine_PS CurrentTask: a bCString, a string index (u16) after the name of the property, its type,
     // u16, u32 size 2
     {

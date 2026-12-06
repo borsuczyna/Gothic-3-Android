@@ -549,3 +549,34 @@ Fix 312: przy każdej rozmowie log wypisuje zamknięte rozmowy postaci z powodem
 Powodem jest np. `after X`, `needs X`, nazwa zadania i jego stan albo `before it: <zadanie> <stan>`, gdy nie są
 skończone zadania wymagane wcześniej (FinishedQuests). Gdy postać nie ma nic otwartego, log pisze
 `talk with X: nothing open; closed: …`. Z tego widać, dlaczego fabuła stoi.
+
+## Fabuła jako całość (Fix 316–318)
+
+Rozmowy i zadania gra czyta z plików gracza w czasie działania (`compiledinfos`, pliki `.quest`, tablica tekstów).
+Brakuje nie danych, tylko mechanizmów, które wykonują ich polecenia i sprawdzają warunki.
+
+- **`SetRoutine <nazwa>`** (Fix 316). Postać przechodzi na rutynę o tej nazwie: `gCNavigation_PS.RoutineNames` (np.
+  `Start`, `Reddock`). Tablice `WorkingPoints`, `RelaxingPoints` i `SleepingPoints` mają ten sam indeks.
+  - Punkty są szukane w plikach miast z nazwy rutyny (`Gotha_Prison` → `gotha`) i miasta postaci. Razem z nimi
+    wczytuje się nawigacja i miejsca do siedzenia tamtego miasta.
+  - Pierwszy znaleziony punkt staje się domem. Przy jednym punkcie skrypt wysyła tam postać, a `planDay` rusza ją
+    dopiero przy dwóch.
+  - Zmienione rutyny trafiają do zapisu gry (`routine=`).
+  - Nazwa, której postać nie ma: postać zostaje na miejscu, jak dotąd.
+  - Log: `routine: X -> routine Reddock (1): N of M points found, home …`.
+- **Polecenia rozmów** (Fix 317):
+  - `SetTeachEnabled`: jak handel;
+  - `ModReputEnc`: reputacja w grupie, zapisywana w grze;
+  - `AddQuestLog`: wpis do dziennika;
+  - `PlaySound`: dźwięk o tej nazwie;
+  - `ShowPicture`, `StartEffect`, `SetGuardStatus`, `AssessTarget`, `Set*Point`: pomijane z wpisem w logu,
+    rozmowa idzie dalej.
+- **Przegląd fabuły po wczytaniu** (Fix 318, `Dialogs::census`):
+  - liczby rozmów według warunku i warunki, które u nas nigdy się nie otwierają;
+  - polecenia według liczby i te, których nie wykonujemy;
+  - zadania według typu;
+  - zdarzenia gry, których nie ustawia żadna rozmowa (ustawiają je skrypty albo świat);
+  - symulacja od początku gry: wypowiedziana rozmowa daje swoją nazwę i zdarzenia oraz zaczyna i kończy zadania, aż
+    nic nowego nie przybywa. Cele zadań typów, które pilnujemy, liczą się jako osiągalne.
+  - Wynik: `story: reachable infos N of 4591 …; blocked by: [powód] liczba …`, czyli co blokuje najwięcej rozmów naraz.
+    Według tej listy przenosimy kolejne mechanizmy.

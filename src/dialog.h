@@ -19,6 +19,7 @@ class Dialogs {
     // what the player knows and has done: saved with the game
     struct State {
       std::set<std::string>      known;    // told infos (by name) and game events (SetGameEvent)
+      std::map<std::string,int>  reput;    // the reputation of the hero with the groups (ModReputEnc), lower case
       std::map<std::string,int>  quests;   // Quest by name
       // the log of the quests: when each began (day, hour), the lines said about it (speaker, text key), in order
       std::map<std::string,std::pair<int,float>>                          began;
@@ -70,6 +71,10 @@ class Dialogs {
     std::string                  questReport(const std::string& quest, const State& st, const ItemCount& items) const;
     // the quests of the infos of a person said here (not over yet)
     std::vector<std::string>     questsOf(const std::string& owner, const State& st) const;
+    // the whole story at once (the log after loading): conditions and commands of all infos, which of them we do
+    // not carry out (ours: the commands that Viewer does), the game events nobody sets, and which infos can never be
+    // reached from the start of the game and what blocks the most of them
+    std::vector<std::string>     census(const std::function<bool(const std::string&)>& commandDone) const;
     std::string                  closedReport(const std::string& owner, const State& st, const ItemCount& items, size_t max = 40) const;
     // after the info was told: known; its quest begins (cond 6) or succeeds (cond 8, 9): the new state of it, else -1
     static int                   told(const g3::Info& in, State& st);

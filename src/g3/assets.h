@@ -86,6 +86,9 @@ struct NpcEntry {
   // gCScriptRoutine_PS CurrentTask: the state it is at when the world loads (ZS_Guard, ZS_HangAround, ZS_Sleep,
   // ZS_Smith ...; empty for most: their routine gives it)
   std::string task;
+  // gCNavigation_PS RoutineNames: the names of its routines (Start, Reddock, Gotha_Prison ...); the arrays of the
+  // points above are by the same index (SetRoutine of the infos chooses one)
+  std::vector<std::string> routines;
   // what it carries itself (gCInventory_PS of the entity: Ardea_Orkboss has It_Map_World): template GUID, amount
   std::vector<std::pair<std::string,int>> inventory;
   };
