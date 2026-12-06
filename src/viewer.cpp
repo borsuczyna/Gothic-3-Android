@@ -615,6 +615,16 @@ void Viewer::render() {
       // the loading of the world again every two minutes (cells come and go as he walks)
       if(++fpsLogs%12==0 && screen!=Screen::Loading)
         world->logLoadReport();
+      // the functions of the game still missing, how many times called (every 5 minutes; also at a save)
+      if(fpsLogs%30==0)
+        script.report("5 min");
+      }
+    if(world!=nullptr && world->onLog && !scriptTraceSet) {
+      scriptTraceSet = true;
+      script.setTraceDir(saveDir);   // gscalls.cfg in the folder of the user turns the tracer on
+      }
+    if(screen==Screen::Game || screen==Screen::Dialog) {
+      script.tick(now,screen==Screen::Dialog);
       }
     if(world!=nullptr && screen==Screen::Loading) {
       // the loading screen: cells as many as fit in ~60 ms, then the frame
@@ -2273,6 +2283,7 @@ std::string Viewer::slotSummary(int i) const {
   }
 
 bool Viewer::saveGame(int i) {
+  script.report("save");
   namespace fs = std::filesystem;
   try {
     const fs::path f = slotFile(i);
@@ -3677,6 +3688,7 @@ void Viewer::talkNext() {
       sc.self   = l.entity1;
       sc.target = l.entity2;
       sc.args   = {l.id1,l.id2};
+      sc.from   = "dialog " + in.name;
       const auto r = script.call(sc);
       if(r.done && world->onLog) world->onLog("dialog script " + l.command + ": " + r.text);
       }

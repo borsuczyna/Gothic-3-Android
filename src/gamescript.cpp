@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 
 namespace {
@@ -115,17 +116,115 @@ std::vector<std::string> GameScript::names(const std::string& prefix, bool onlyB
   }
 
 GameScript::Result GameScript::call(const Call& c) {
-  auto it = fns.find(lower(c.name));
-  if(it!=fns.end())
-    return it->second.fn(c);
+  const std::string l = lower(c.name);
+  auto it = fns.find(l);
+  if(it!=fns.end()) {
+    Result r = it->second.fn(c);
+    if(tracing()) trace(c,r);
+    return r;
+    }
   Result r;
   const auto* e = find(c.name);
   r.text = e!=nullptr ? std::string(e->name) + ": jest w grze (" + gs::kindName(e->kind) + ", " + e->source + "), jeszcze nie zrobione"
                       : c.name + ": nie ma takiej funkcji";
-  if(onLog && missLogged.insert(lower(c.name)).second)
-    onLog("script " + c.name + ": " + (e!=nullptr ? std::string("not implemented yet (") + gs::kindName(e->kind) + ", " + e->source + ")"
-                                                  : std::string("unknown")));
+  ++missingTotal;
+  auto& m = missing[l];
+  if(m.count++==0) {
+    // the first call: from where and with what; then only counted
+    m.shown = e!=nullptr ? e->name : c.name;
+    m.from  = c.from.empty() ? "?" : c.from;
+    for(size_t i=0; i<c.args.size(); ++i)
+      m.args += (i ? ", " : "") + c.args[i];
+    if(!c.self.empty())   m.args += (m.args.empty() ? "" : ", ") + ("self=" + c.self);
+    if(!c.target.empty()) m.args += (m.args.empty() ? "" : ", ") + ("target=" + c.target);
+    if(onLog)
+      onLog("script not implemented call [" + m.shown + "] from " + m.from + " (" + m.args + ")" +
+            (e!=nullptr ? std::string(", ") + gs::kindName(e->kind) + " " + e->source : std::string(", unknown to the game")));
+    }
+  if(tracing()) trace(c,r);
   return r;
+  }
+
+void GameScript::report(const char* why) {
+  if(missingTotal==missingReported || !onLog)
+    return;
+  missingReported = missingTotal;
+  std::vector<const Missing*> v;
+  for(auto& [k,m]:missing) v.push_back(&m);
+  std::sort(v.begin(),v.end(),[](const Missing* a, const Missing* b) { return a->count>b->count; });
+  std::string line;
+  for(size_t i=0; i<v.size() && i<25; ++i)
+    line += (i ? ", " : "") + v[i]->shown + " x" + std::to_string(v[i]->count);
+  onLog("game script missing (" + std::string(why) + "): " + std::to_string(missing.size()) + " functions, " +
+        std::to_string(missingTotal) + " calls: " + line);
+  }
+
+void GameScript::callLater(Call c, uint64_t delayMs, bool waitDialog) {
+  if(c.from.empty()) c.from = "later";
+  later.push_back(Later{std::move(c),Tempest::Application::tickCount()+delayMs,waitDialog});
+  }
+
+void GameScript::tick(uint64_t now, bool inDialog) {
+  if(later.empty())
+    return;
+  std::vector<Later> due;
+  for(size_t i=0; i<later.size(); ) {
+    if(later[i].at<=now && !(later[i].waitDialog && inDialog)) {
+      due.push_back(std::move(later[i]));
+      later.erase(later.begin()+ptrdiff_t(i));
+      } else {
+      ++i;
+      }
+    }
+  // (outside the loop: a due call may queue the next one)
+  for(auto& d:due) {
+    const auto r = call(d.c);
+    if(onLog) onLog("script later " + d.c.name + ": " + r.text);
+    }
+  }
+
+void GameScript::setTraceDir(const std::string& dir) {
+  traceNames.clear();
+  traceAll  = false;
+  tracePath.clear();
+  if(dir.empty())
+    return;
+  const std::string sep = (dir.back()=='/' || dir.back()=='\\') ? "" : "/";
+  FILE* f = std::fopen((dir + sep + "gscalls.cfg").c_str(),"r");
+  if(f==nullptr)
+    return;
+  char buf[256];
+  while(std::fgets(buf,sizeof(buf),f)) {
+    std::string n(buf);
+    while(!n.empty() && std::isspace(static_cast<unsigned char>(n.back()))) n.pop_back();
+    size_t b = 0;
+    while(b<n.size() && std::isspace(static_cast<unsigned char>(n[b]))) ++b;
+    n = n.substr(b);
+    if(n.empty() || n[0]=='#') continue;
+    if(n=="*") traceAll = true;
+    else       traceNames.insert(lower(n));
+    }
+  std::fclose(f);
+  tracePath = dir + sep + "gscalls.txt";
+  if(FILE* o = std::fopen(tracePath.c_str(),"w")) std::fclose(o);
+  if(onLog)
+    onLog("game script trace: " + (traceAll ? std::string("all calls") : std::to_string(traceNames.size()) + " names") + " -> " + tracePath);
+  }
+
+void GameScript::trace(const Call& c, const Result& r) {
+  if(tracePath.empty() || traceLines>=200000 || (!traceAll && !traceNames.count(lower(c.name))))
+    return;
+  FILE* f = std::fopen(tracePath.c_str(),"a");
+  if(f==nullptr)
+    return;
+  ++traceLines;
+  std::string a;
+  for(size_t i=0; i<c.args.size(); ++i) a += (i ? ", " : "") + c.args[i];
+  std::fprintf(f,"[%llu] %s self=%s target=%s (%s) from %s -> %s %d %s\n",
+               static_cast<unsigned long long>(Tempest::Application::tickCount()),c.name.c_str(),
+               c.self.empty() ? "-" : c.self.c_str(),c.target.empty() ? "-" : c.target.c_str(),a.c_str(),
+               c.from.empty() ? "?" : c.from.c_str(),r.done ? "done" : "missing",r.value,r.text.c_str());
+  std::fclose(f);
   }
 
 GameScript::Result GameScript::call(const std::string& name, std::vector<std::string> args, std::string self, std::string target) {

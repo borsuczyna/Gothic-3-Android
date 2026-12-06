@@ -43,6 +43,7 @@ class GameScript {
       std::string              name;
       std::string              self, target;
       std::vector<std::string> args;
+      std::string              from;   // who calls: "dialog <info>", "console", "later" ... (the log of the missing ones)
       std::string arg(size_t i) const { return i<args.size() ? args[i] : std::string(); }
       int         num(size_t i, int def = 0) const;
       };
@@ -70,11 +71,34 @@ class GameScript {
     size_t boundOfIndex() const;                              // of the index of the DLLs: how many are bound
     std::string describe(const std::string& name) const;      // "ZS_Attack (State, ZS_Attack.cpp, 0x10041230): ours"
 
+    // the missing ones (as OpenGothic-Android NB fix 52): the first call of a name goes to the log with its caller
+    // and its arguments, every later one is only counted; report() writes how many times each was called, the
+    // most used first ("game script missing (why): ..."), and nothing when no new call came since the last one
+    void   report(const char* why);
+    // a call later (ms of Application::tickCount), as the delayed functions of NB (RX_CALLBACK); waitDialog: not
+    // while a talk runs. tick() carries out the due ones
+    void   callLater(Call c, uint64_t delayMs, bool waitDialog = false);
+    void   tick(uint64_t now, bool inDialog);
+    size_t pending() const { return later.size(); }
+    // the tracer of the calls (as nbcalls.cfg of NB fix 241): gscalls.cfg in the folder of the user (a name on a
+    // line, or "*" for all) writes "[ms] Name self=.. target=.. (args) -> result" into gscalls.txt beside it
+    void   setTraceDir(const std::string& dir);
+    bool   tracing() const { return traceAll || !traceNames.empty(); }
+
     std::function<void(const std::string&)> onLog;
 
   private:
     struct Bound { Fn fn; std::string help; std::string name; };
+    struct Missing { uint64_t count = 0; std::string shown, from, args; };
+    struct Later { Call c; uint64_t at = 0; bool waitDialog = false; };
+    void   trace(const Call& c, const Result& r);
     std::unordered_map<std::string,Bound>            fns;     // lower case name
     std::unordered_map<std::string,const gs::Entry*> index;   // lower case name
-    std::set<std::string>                            missLogged;
+    std::unordered_map<std::string,Missing>          missing; // lower case name
+    uint64_t                                         missingTotal = 0, missingReported = 0;
+    std::vector<Later>                               later;
+    std::set<std::string>                            traceNames;   // lower case
+    bool                                             traceAll = false;
+    std::string                                      tracePath;
+    uint64_t                                         traceLines = 0;
   };

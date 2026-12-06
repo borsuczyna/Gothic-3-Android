@@ -260,6 +260,7 @@ class Viewer final : public Tempest::Window {
     // a hint of the game (OpenTutorial: TUT_Fight at the beginning in Ardea): its window over the world, the game
     // standing meanwhile; "Nie pokazuj wskazówek" and OK
     bool                     hintPending = false;
+    bool                     scriptTraceSet = false; // GameScript::setTraceDir done (once the log is up)
     int                      fpsLogs     = 0;       // the lines of fps written (every 12th: the report of loading)
     bool                     hintFight   = false;   // TUT_Fight when he first draws his weapon
     void                     showHint(const char* key);

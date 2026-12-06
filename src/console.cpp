@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <sstream>
 
 using namespace Tempest;
@@ -47,6 +48,7 @@ const ConCommand kCommands[] = {
   {"find",   "<tekst>",               "szuka postaci, przedmiotów, zadań, miast"},
   {"script", "<Funkcja> [argumenty]", "funkcja skryptu gry po nazwie (Kill, AddStrength, _AI_Goto_Ext, Attack...)"},
   {"scripts","[początek] [all]",      "funkcje skryptu: zrobione (all: także te z DLL, jeszcze nie zrobione)"},
+  {"later",  "<ms> <Funkcja> [arg]",  "funkcja skryptu gry po czasie (jak opóźnione wywołania NB)"},
   {"clear",  "",                      "czyści konsolę"},
 };
 
@@ -105,7 +107,7 @@ std::vector<std::string> Viewer::conSuggestions() const {
       pool = {"on","off"};
     else if(cmd=="sector" && arg==1)
       for(auto& [k,v]:world->sectorChanges()) pool.push_back(k);
-    else if(cmd=="script" && arg==1)
+    else if((cmd=="script" && arg==1) || (cmd=="later" && arg==2))
       pool = script.names(cur,false,24);
     else if(cmd=="script" && arg>=2) {
       for(auto& c:world->cityNames()) pool.push_back(c);
@@ -291,11 +293,22 @@ void Viewer::conExec(const std::string& line) {
     if(arg(1).empty()) { conPrint("script: podaj funkcję (scripts pokaże listę)",3); return; }
     GameScript::Call sc;
     sc.name = arg(1);
+    sc.from = "console";
     for(size_t i=2; i<w.size(); ++i) sc.args.push_back(w[i]);
     const auto r = script.call(sc);
     conPrint(sc.name + ": " + r.text + (r.done ? " [" + std::to_string(r.value) + "]" : std::string()),r.done ? 2 : 3);
     if(!r.done && script.implemented(sc.name) && !script.help(sc.name).empty())
       conPrint("  " + sc.name + " " + script.help(sc.name),0);
+    }
+  else if(cmd=="later") {
+    const int ms = std::atoi(arg(1).c_str());
+    if(ms<=0 || arg(2).empty()) { conPrint("later: podaj czas w ms i funkcję",3); return; }
+    GameScript::Call sc;
+    sc.name = arg(2);
+    sc.from = "console later";
+    for(size_t i=3; i<w.size(); ++i) sc.args.push_back(w[i]);
+    script.callLater(sc,uint64_t(ms));
+    conPrint(sc.name + " za " + std::to_string(ms) + " ms (" + std::to_string(script.pending()) + " w kolejce)",2);
     }
   else if(cmd=="scripts") {
     const bool all = lower(arg(1))=="all" || lower(arg(2))=="all";

@@ -350,4 +350,19 @@ SetGuardStatus, ClearGameEvent, SetSectorStatus, RunQuest, CloseQuest, StartEffe
 plików źródłowych (895 pozycji). `GameScript` (`src/gamescript.h`) wiąże z tymi nazwami nasze implementacje
 (`Viewer::bindScript`). Rozmowy przekazują tam polecenia, których same nie obsługują, a konsola udostępnia
 `script <Funkcja> [argumenty]` i `scripts [początek] [all]`. Funkcja z indeksu, która nie ma jeszcze implementacji,
-zostawia w logu jeden wpis: `script X: not implemented yet (rodzaj, plik)`.
+zostawia w logu wpis przy pierwszym wywołaniu (Fix 298).
+
+Fix 298 przejmuje trzy rozwiązania z `gamescript.cpp` w OpenGothic-Android (gałąź `touch-ui`, poprawki NB 52 i 241
+oraz opóźnione wywołania `RX_CALLBACK*`). Tam brakujące funkcje zewnętrzne Daedalusa łapie domyślny handler maszyny
+wirtualnej, a tutaj każde wywołanie po nazwie przechodzi przez `GameScript::call`:
+
+- **brakujące funkcje**: pierwsze wywołanie zapisuje w logu wpis
+  `script not implemented call [X] from <kto> (<argumenty>), <rodzaj> <plik>`, gdzie kto to `dialog <info>`,
+  `console` albo `later`. Kolejne wywołania są tylko liczone. Co 5 minut i przy zapisie gry pojawia się podsumowanie
+  `game script missing (5 min|save): N functions, M calls: …`, najczęściej wołane najpierw (25 pierwszych).
+  Z jednego testu widać, co zrobić w następnej kolejności;
+- **śledzenie wywołań**: plik `gscalls.cfg` w folderze `Gothic3Android` (nazwa funkcji w każdej linii albo `*` dla
+  wszystkich) włącza zapis do `gscalls.txt` obok: `[ms] Nazwa self=… target=… (argumenty) from … -> done|missing
+  wartość tekst`. Zapis kończy się po 200 000 liniach;
+- **wywołania opóźnione**: `GameScript::callLater(wywołanie, ms, czekajNaKoniecRozmowy)`, wykonywane w `tick` co
+  klatkę gry i rozmowy. W konsoli służy do tego `later <ms> <Funkcja> [argumenty]`.
