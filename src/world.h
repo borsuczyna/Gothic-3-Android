@@ -526,6 +526,8 @@ class World {
       float                                 airTime = 0;
       float                                 hitStop = 0;     // the blow met a body: it halts there a moment (s)
       float                                 bagT = 0;        // the blade through a body: slowed, as into a hanging bag
+      float                                 bounceT = 0;     // the blade on a weapon held up: halted, sprung back
+      bool                                  bouncing = false;
       int                                   takeBegin = -1, takeEnd = -1;     // the current way of taking
       int                                   bendBegin = -1, bendEnd = -1;     // down to the ground (whole body)
       int                                   reachBegin = -1, reachEnd = -1;   // the right hand reaches out
@@ -628,6 +630,7 @@ class World {
       float                                 reelT0 = 0;         // the reeling began this far into its motion (s)
       float                                 impX = 0, impZ = 0;  // thrown by a blow: speed (cm/s), dying away
       float                                 twist = 0;           // turned by a blow: the yaw still to come (rad)
+      float                                 carryK = 1;          // of the carry of this reeling (the hero's blows: less)
       float                                 hitDirX = 0, hitDirZ = 0;   // the way the last blow carries the body
       int                                   hitStrength = 2;    // of the last blow (OnHit): under 2 a quick stumble
       int                                   sitPhase = 0;       // knocked to sitting: 1 going down, 2 getting up

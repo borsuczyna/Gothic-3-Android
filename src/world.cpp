@@ -925,12 +925,14 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
       }
     else if(a.attack==2) {
       if(a.cur!=hit) { want = hit; restart = true; }
-      else if(done()) {
+      else if(done() || (a.bouncing && a.bounceT<=0)) {
+        a.bouncing = false; a.bounceT = 0;
         // the next blow when asked for; else back into the stance. (The game's Recover_L begins on the left
         // side, where none of these blows ends: played after them it jumped, so the stance is faded to)
         if(a.queued) { a.queued = false; ++a.combo; a.attack = 1; want = a.cur; }
         else { a.attack = 0; a.combo = 0; want = a.stand; }
         }
+      else if(a.bouncing) { want = a.cur; a.lunge = 0; }   // the blade sprung back from a weapon: no step on
       else {
         want = a.cur;
         const float d = dur(hit);
@@ -1124,13 +1126,18 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     }
   // the blade met a body (or a weapon): the blow halts there a moment, it is felt (it passed through as if air)
   if(a.hitStop>0) { a.hitStop -= dt; if(combat(a.cur)) rate *= 0.08f; }
+  if(a.bouncing && a.attack==2) {
+    // the blade on a weapon: still a moment, then back a little
+    a.bounceT -= dt;
+    rate = a.bounceT>0.12f ? 0.f : -0.6f;
+    }
   if(a.bagT>0) {
     const float u = 1.f-a.bagT/0.2f;              // 0 at the meeting, 1 when through
     if(combat(a.cur)) rate *= 0.3f+0.7f*u*u;
     a.bagT -= dt;
     }
   const float tOld = a.t;
-  a.t += dt*rate;
+  a.t = std::max(0.f,a.t+dt*rate);
   for(float c:a.contacts[size_t(a.cur)]) {
     // crossed the moment (also over the end of the loop)
     const float d = dur(a.cur);
@@ -1142,7 +1149,7 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   if(!a.once[size_t(a.cur)] && dur(a.cur)>0)
     a.t = std::fmod(a.t,dur(a.cur));
   if(a.prev>=0) {
-    a.tPrev += dt*rate;
+    a.tPrev += dt*std::max(rate,0.f);
     if(!a.once[size_t(a.prev)] && dur(a.prev)>0)
       a.tPrev = std::fmod(a.tPrev,dur(a.prev));
     a.tPrev = std::min(a.tPrev,dur(a.prev));
@@ -2254,7 +2261,7 @@ bool World::heroAttack() {
     return false;
   auto& a = *heroAnim;
   a.parrying = false;
-  if(a.attack==0) { a.attack = 1; a.combo = 0; a.queued = false; }
+  if(a.attack==0) { a.attack = 1; a.combo = 0; a.queued = false; a.bouncing = false; a.bounceT = 0; }
   else            a.queued = true;     // the next blow follows this one
   return true;
   }
@@ -4343,6 +4350,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       // hit by someone else (an ally, an enemy): staggering or falling, asked for in their turn
       // (not while it shrugs blows off after reeling, nor in the middle of its own blow: it strikes through)
       if(n.hitReq==1 && !n.down()) {
+        n.carryK = 1;
         n.hitReq = 0;
         // (its recovery after the blow is no longer the blow: there it can be made to reel)
         bool recovering = false;
@@ -4448,10 +4456,17 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             n.blocking = heroSwing;
             ++n.parries; n.parryT = 0;
             n.fightT = 0;
-            // (weapon on weapon: only the barest halt of his blade - longer it looked stuck on the orc's weapon)
-            heroAnim->hitStop = 0.04f;
-            // weapon on weapon: pushed back holding the parade (ZS_ParadeStumble, 90 cm), then free again
+            // The bag held from behind (the player: an orc parrying is someone holding the training bag - the hero
+            // strikes the weapon): the blade meets something hard - it halts 0.05 s and springs back a little
+            // (0.12 s of the blow backwards), then the blow is over (the next of the combo or the stance). The orc
+            // gives way only a little: a fifth of the carry of ZS_ParadeStumble (90 cm: ~18 cm), not thrown, not
+            // turned. Ours, from the description; before, the barest halt and the blade went on through.
+            heroAnim->bounceT  = 0.17f;
+            heroAnim->bouncing = true;
+            heroAnim->bagT     = 0;
+            n.impX = n.impZ = 0; n.twist = 0;
             n.hitDirX = fwdHero.x; n.hitDirZ = fwdHero.z;
+            n.carryK = 0.2f; n.reelT0 = 0;
             if(fs->paradeStumble>=0) { n.fight = 4; n.fightT = 0; n.blocking = -1; c.cur = -1; setMotion(fs->paradeStumble); }
             sfx.push_back({"sfx_col_fight_wh_me_me_",n.pos});
             if(onLog) onLog("parade: " + n.e.name + " (" + std::to_string(n.parries) + " in a row)");
@@ -4490,7 +4505,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             const float dl = std::max(0.01f,std::hypot(dx,dz));
             dx /= dl; dz /= dl;
             n.hitDirX = dx; n.hitDirZ = dz;
-            n.impX = dx*450.f; n.impZ = dz*450.f;
+            // (the bag goes back a little: ~40 cm in all, the throw alone - the carry of the reeling motion, up to
+            // 80 cm more, is left out for the hero's blows)
+            n.impX = dx*400.f; n.impZ = dz*400.f;
+            n.carryK = 0;
             if(onLog && debugFight)
               onLog("blow throws " + n.e.name + ": swing " + std::to_string(int(sl)) + " cm in the frame, across " +
                     std::to_string(int(100.f*std::fabs(sx*fwdHero.z-sz*fwdHero.x))) + "%");
@@ -4546,7 +4564,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       if((n.fight==4 || n.fight==5) && c.cur>=0 && size_t(c.cur)<motions.size() && (n.hitDirX!=0 || n.hitDirZ!=0)) {
         const auto& mo = *motions[size_t(c.cur)];
         if(mo.move>0 && mo.duration>0.05f && c.t<mo.duration) {
-          const float carry = n.fight==4 ? npcReelCarry(mo.move) : fallCarry(mo.move);
+          const float carry = n.fight==4 ? npcReelCarry(mo.move)*n.carryK : fallCarry(mo.move);
           float v = carry/mo.duration*std::min(dt,mo.duration-c.t+dt);
           if(n.fight==4) {
             // reeling: thrown back hardest at the moment of the blow, slowing over its first 0.4 s (distance
