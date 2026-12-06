@@ -3656,6 +3656,10 @@ void Viewer::storyUpdate() {
       // destination entity): the guide goes to FP_Reddock itself (by the gate), not into the middle of the town
       if(world->entityPos(d->destination,city,to) || world->cityCentre(city,to)) {
         world->setFollow(size_t(i),3,to);
+        // the way of the guide where we know it: StartGuidePlayer walks the navigation of the game, which we do not
+        // have outside the towns - points measured by the player in the game (pos of the console), in order
+        if(g3::lowerName(q)=="gorn_showreddock")
+          world->setGuideWay(size_t(i),{{85951,4899,-9667},{81925,4808,-11843},{78520,4432,-11520},{79538,3867,-15000}});
         if(world->onLog) world->onLog("story: " + d->delivery[0] + " leads to " + d->destination + " (" + q + ") at " +
                                       std::to_string(int(to.x)) + "," + std::to_string(int(to.z)) + " (StartGuidePlayer)");
         }

@@ -4320,7 +4320,7 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
     // the last stretch straight to the place
     // planned again every 30 s and when its way ends short of the place (the land far off was not known yet)
     n.roadT -= dt;
-    if(n.roadT<=0 || (n.roadAt>=n.road.size() && dg>3000.f && n.roadT<25.f)) {
+    if(!n.roadFixed && (n.roadT<=0 || (n.roadAt>=n.road.size() && dg>3000.f && n.roadT<25.f))) {
       const bool first = n.road.empty() && n.roadAt==0;
       n.roadT = 30.f;
       n.road = first ? roadRoute(n.pos,n.guideTo) : std::vector<Float3>{};
@@ -5120,6 +5120,20 @@ bool World::cityCentre(const std::string& city, Float3& out) const {
   return true;
   }
 
+void World::setGuideWay(size_t i, const std::vector<Float3>& way) {
+  if(i>=npcs.size() || way.empty()) return;
+  auto& n = npcs[i];
+  auto d2 = [](const Float3& a, const Float3& b) { return (a.x-b.x)*(a.x-b.x)+(a.z-b.z)*(a.z-b.z); };
+  n.road = way;
+  n.road.push_back(n.guideTo);
+  n.roadAt = 0;
+  const float mine = d2(n.pos,n.guideTo);
+  while(n.roadAt+1<n.road.size() && d2(n.road[n.roadAt],n.guideTo)>=mine) ++n.roadAt;
+  n.roadFixed = true;
+  n.roadT = 1e9f;
+  if(onLog) onLog("guide: " + n.e.name + " takes the given way of " + std::to_string(way.size()) + " points, from point " + std::to_string(n.roadAt+1));
+  }
+
 void World::setFollow(size_t i, int mode, const Float3& to) {
   if(i>=npcs.size())
     return;
@@ -5128,6 +5142,7 @@ void World::setFollow(size_t i, int mode, const Float3& to) {
   n.guideTo = to;
   n.road.clear(); n.roadAt = 0; n.viaT = 0; n.roadT = 0;      // a new way along the roads
   if(mode!=3) n.arrived = false;
+  n.roadFixed = false;
   if(mode==1) n.ally = true;        // with the hero: fights at his side
   if(mode==0) { n.phase = -1; n.walk = 0; }
   else        { leaveSeat(n); n.chatWith = -1; n.action = 0; n.dayStuckN = 0; }   // up from its seat, the chat over
