@@ -34,10 +34,12 @@ add_library(g3formats STATIC
   src/g3/animation.cpp
   src/g3/items.cpp
   src/g3/infos.cpp
+  src/x86/x86.cpp
   lib/miniz/miniz.c)
 target_include_directories(g3formats PUBLIC src lib/miniz)
 
 set(APP_SOURCES src/main.cpp src/viewer.cpp src/console.cpp src/gamescript.cpp src/world.cpp src/ambience.cpp src/dialog.cpp src/video.cpp
+                src/gamedll.cpp
                 lib/bink/video.cpp lib/bink/frame.cpp)
 if(ANDROID)
   add_library(gothic3 SHARED ${APP_SOURCES})
@@ -57,6 +59,9 @@ endif()
 if(NOT ANDROID)
   add_executable(g3check tests/g3check.cpp)
   target_link_libraries(g3check PRIVATE g3formats)
+  # the scripts of the game in the x86 interpreter: x86check <Script_Game.dll>
+  add_executable(x86check tests/x86check.cpp src/gamedll.cpp)
+  target_link_libraries(x86check PRIVATE g3formats)
 endif()
 
 if(ANDROID)

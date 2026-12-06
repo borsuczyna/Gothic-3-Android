@@ -712,7 +712,7 @@ void Viewer::render() {
       if(screen!=Screen::Dialog && screen!=Screen::Trade)
         world->endHeroKneel(3);     // the talk with the statue over: he gets up     // the window of a body gone some other way (a loaded game): he gets up
       if(walk) storyUpdate();
-      if(walk) { crimesUpdate(); guardsUpdate(); }
+      if(walk) { crimesUpdate(); guardsUpdate(); scriptSelfTest(); }
       if(float hurt = world->takeHeroDamage(); hurt>0.f && downMode==0 && !conGod) {
         // his armour (GetProtection, AssessHit); the blows of the enemies are blade blows
         hurt = float(g3::rules::afterProtection(int(hurt+0.5f),heroProtection(g3::rules::Blade),settings.altBalance!=0));
@@ -3440,6 +3440,61 @@ void Viewer::crimesUpdate() {
 // - the hero within 5 m of it: Active and the hero nearer the guard point than itself - Behind (he is past it);
 //   it speaks to him when it has an important info for him (FirstWarn, SecondWarn: AssessTalk);
 // - farther than 5 m: Active again (the warnings begin anew)
+// The scripts of the game run from its own Script_Game.dll (src/gamedll.cpp, src/x86): loaded from the game folder
+// (the parent of Data) once the world runs, then a test: IsGateGuard and GetPlayerCrime of the guards (and a few
+// others) run in the interpreter next to what our own code says of them. The log shows both, the instructions run
+// and the engine functions they called that we do not have yet
+void Viewer::scriptSelfTest() {
+  if(scriptTested || world==nullptr || screen!=Screen::Game || world->npcCount()==0)
+    return;
+  scriptTested = true;
+  auto log = [this](const std::string& s) { if(world->onLog) world->onLog(s); };
+  std::string dir = dataDir;
+  while(!dir.empty() && (dir.back()=='/' || dir.back()=='\\')) dir.pop_back();
+  const std::string game = std::filesystem::path(dir).parent_path().string();
+  ScriptDll::Host host;
+  host.log           = log;
+  host.guardStatus   = [this](size_t n) { return guardStatusOf(n); };
+  host.hasGuardPoint = [this](size_t n) { return world->npcHasGuardPoint(n); };
+  host.lastCrime     = [this](size_t n) {
+    auto it = talkState.nums.find("lastcrime."+g3::lowerName(world->npcEntity(n)));
+    return it==talkState.nums.end() ? 0 : it->second;
+    };
+  host.name          = [this](size_t n) { return world->npcEntity(n); };
+  scriptDll = std::make_unique<ScriptDll>();
+  const uint64_t t0 = Application::tickCount();
+  if(!scriptDll->load(game+"/Script_Game.dll",host)) {
+    scriptDll.reset();
+    return;
+    }
+  char at[96];
+  std::snprintf(at,sizeof(at),"IsGateGuard at 0x%08x, GetPlayerCrime at 0x%08x",unsigned(scriptDll->function("IsGateGuard")),
+                unsigned(scriptDll->function("GetPlayerCrime")));
+  log("scriptdll: loaded in "+std::to_string(Application::tickCount()-t0)+" ms; "+at);
+  int same = 0, diff = 0, failed = 0, guards = 0, others = 0;
+  const uint64_t s0 = scriptDll->m.steps;
+  for(size_t i=0; i<world->npcCount(); ++i) {
+    const bool gp = world->npcHasGuardPoint(i);
+    if(gp ? guards>=12 : others>=4) continue;
+    (gp ? guards : others)++;
+    const uint32_t h = ScriptDll::npcHandle(i);
+    int gate = 0, crime = 0;
+    const bool ok1 = scriptDll->callFunction("IsGateGuard",h,ScriptDll::kHero,0,gate);
+    const bool ok2 = scriptDll->callFunction("GetPlayerCrime",h,ScriptDll::kHero,0,crime);
+    if(!ok1 || !ok2) { ++failed; continue; }
+    const int oursGate  = (gp && guardStatusOf(i)!=3) ? 1 : 0;
+    const int oursCrime = host.lastCrime(i);
+    const bool eq = (gate!=0)==(oursGate!=0) && crime==oursCrime;
+    (eq ? same : diff)++;
+    log("scriptdll: "+world->npcEntity(i)+": IsGateGuard "+std::to_string(gate)+" (ours "+std::to_string(oursGate)+
+        "), GetPlayerCrime "+std::to_string(crime)+" (ours "+std::to_string(oursCrime)+")"+(eq ? "" : " DIFFERENT"));
+    }
+  std::string miss;
+  for(auto& [name,count]:scriptDll->m.missing) miss += " "+name;
+  log("scriptdll: test: "+std::to_string(same)+" same, "+std::to_string(diff)+" different, "+std::to_string(failed)+
+      " stopped; "+std::to_string(scriptDll->m.steps-s0)+" x86 instructions"+(miss.empty() ? std::string(", no engine function missing") : ", missing:"+miss));
+  }
+
 void Viewer::guardsUpdate() {
   if(world==nullptr || screen!=Screen::Game || downMode!=0)
     return;

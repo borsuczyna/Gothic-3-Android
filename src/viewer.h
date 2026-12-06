@@ -18,6 +18,7 @@
 
 #include "ambience.h"
 #include "gamescript.h"
+#include "gamedll.h"
 #include "video.h"
 
 #include <array>
@@ -213,6 +214,11 @@ class Viewer final : public Tempest::Window {
     std::map<size_t,uint64_t> crimeSeen;   // a person attacked: when last counted (one Attack per fight)
     uint64_t                 guardsAt = 0;
     std::string              shWaiting;          // the last report of what the infos of sh wait for
+    // the scripts of the game (Script_Game.dll of the game folder) in the x86 interpreter: for now a test of a few
+    // query scripts next to ours, once the world runs (the log: scriptdll)
+    void                     scriptSelfTest();
+    std::unique_ptr<ScriptDll> scriptDll;
+    bool                     scriptTested = false;
     uint64_t                 chestPending = 0;  // a chest opened: when (its window waits for the kneeling and the lid)
     std::map<std::string,uint64_t> guardTalkAt;   // guard/info: when it last began the talk itself (20 s apart)
     void                     storyUpdate();      // Ardea after the battle: the friends come to speak; leading

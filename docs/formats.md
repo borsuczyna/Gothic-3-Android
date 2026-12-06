@@ -390,3 +390,31 @@ Reguła otwarcia zamka (`Script_Game.dll` 0x1006d000):
 7. `Difficulty` 2 wymaga `Perk_LockPick_2`, 3 – `Perk_LockPick_3` (`TooHard`);
 8. potem gra uruchamia otwieranie wytrychem; gdy się nie uda, wytrych pęka (`PickBroke`, 0x10070588).
 
+
+## Skrypty gry w interpreterze x86 (Fix 359–361)
+
+`Script_Game.dll` (PE32, baza 0x10000000, sekcje `.text` `.rdata` `.data` `.rsrc` `.reloc`) jest czytany w czasie
+działania z folderu gry i wykonywany przez nasz interpreter (`src/x86`). Do repozytorium trafia tylko interpreter
+i nasze wersje funkcji silnika (`src/gamedll.cpp`).
+
+- **Importy**: 938 (Script.dll 691, SharedBase.dll 101, KERNEL32 61, Engine.dll 57, Game.dll 28). Każda funkcja
+  dostaje własny adres-pułapkę (0xFFE00000 + 16·n). Skok tam wywołuje naszą funkcję, potem zdejmujemy adres powrotu
+  i, przy `__thiscall`/`__stdcall`, argumenty. Zmienne (`None`, `world`, `music`, `gui2`, `g_fPosInfinity`,
+  `g_iDefaultMessagePriority` i zmienne statyczne z nazwą dekorowaną `…@@2…`) dostają własną, wyzerowaną pamięć.
+- **Rozmiar argumentów z nazwy MSVC**: `?nazwa@klasa@@` + dostęp (`Q` publiczna, `S` statyczna, `Y` globalna …)
+  + kwalifikator `this` + konwencja (`A` cdecl – czyści wołający; `E` thiscall, `G` stdcall – czyści wołany) + typ
+  zwracany + argumenty (`@`/`Z` na końcu, `X` = brak). 4 bajty: typy proste, wskaźniki, referencje, wyliczenia
+  `W4`. 8 bajtów: `N` double, `_J`/`_K`. Cyfry to odwołania do wcześniejszych typów argumentów, a w nazwach do
+  wcześniejszych nazw. Klasa zwracana przez wartość: ukryty wskaźnik jako pierwszy argument, wraca w `eax`.
+- **Klasy przez wartość**: `Entity` 0xa8, `Template` 0x14, `bCString`/`bCUnicodeString` 4, `bCVector` 12,
+  `bCVector2` 8, `bCQuaternion` 16, `bCMatrix` 64. Rozmiary `bCPropertyID` i `bCGuid` (20) są zgadnięte.
+- **Funkcje skryptów**: rejestrowane w konstruktorach statycznych: `push ".\Script\Plik.cpp"`, `push "Nazwa"`,
+  `push funkcja`, `call rejestrator` (osobny rejestrator dla Function, State, AiCommand, Callback …). Jedyny eksport
+  to `_ScriptInit@0`, który zwraca tablicę zarejestrowanych skryptów. Funkcja rodzaju Function: `__stdcall`,
+  `(gCScriptProcessingUnit*, Entity* self, Entity* other, int)`, `ret 0x10`. Gdy self/other = 0, skrypt pyta
+  `GetSelfEntity`/`GetOtherEntity`.
+- **Entity**: obiekt wartościowy z Script.dll, złożony z nakładek na zestawy właściwości (`PSNpc` pod +0x34 itd.).
+  U nas każde słowo obiektu trzyma uchwyt: 0 = None, 0xE0000000|(npc+1) = postać, 0xE0FFFFFF = bohater,
+  0xD0000000|(npc+1) = punkt straży postaci.
+- **Pamięć gościa**: strony po 64 KiB, stos 1 MiB pod 0x7F000000, TIB (`fs:`) pod 0x7F000000 (łańcuch SEH pusty),
+  sterta od 0x20000000.

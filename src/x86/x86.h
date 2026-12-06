@@ -1,0 +1,154 @@
+#pragma once
+// An interpreter of 32-bit x86 code: runs the script functions of the game (Script_Game.dll of the player's own game
+// folder) on the phone. The DLL is loaded as Windows would (its sections at its image base, its imports bound); the
+// functions it imports from the engine (Script.dll, SharedBase.dll, Engine.dll, Game.dll, KERNEL32.dll) are ours:
+// bound by name to host functions (src/gamedll.cpp) that do the same on our world. Nothing of the DLL is kept: it
+// is read at run time from the files of the game.
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace x86 {
+
+// an access to memory that is not mapped, an instruction not known, ...: the run stops
+struct Fault {
+  uint32_t    addr = 0;
+  std::string what;
+  };
+
+// the address space of the guest: 64 KiB pages, mapped on demand by the loader, the stack and the heap
+class Memory {
+  public:
+    static constexpr uint32_t kPageBits = 16, kPageSize = 1u<<kPageBits;
+    Memory() : pages(size_t(1)<<(32-kPageBits)) {}
+    void     map(uint32_t addr, uint32_t size);
+    bool     mapped(uint32_t a) const { return pages[a>>kPageBits]!=nullptr; }
+    uint8_t  r8 (uint32_t a) const { return *at(a); }
+    uint16_t r16(uint32_t a) const;
+    uint32_t r32(uint32_t a) const;
+    uint64_t r64(uint32_t a) const { return uint64_t(r32(a)) | (uint64_t(r32(a+4))<<32); }
+    void     w8 (uint32_t a, uint8_t v)  { *at(a) = v; }
+    void     w16(uint32_t a, uint16_t v);
+    void     w32(uint32_t a, uint32_t v);
+    void     w64(uint32_t a, uint64_t v) { w32(a,uint32_t(v)); w32(a+4,uint32_t(v>>32)); }
+    float    rf (uint32_t a) const;
+    double   rd (uint32_t a) const;
+    void     wf (uint32_t a, float v);
+    void     wd (uint32_t a, double v);
+    void     read (void* dst, uint32_t a, uint32_t n) const;
+    void     write(uint32_t a, const void* src, uint32_t n);
+    std::string cstr(uint32_t a, size_t max = 4096) const;
+
+  private:
+    uint8_t* at(uint32_t a) const {
+      auto& p = pages[a>>kPageBits];
+      if(!p) throw Fault{a,"memory not mapped"};
+      return p.get()+(a&(kPageSize-1));
+      }
+    std::vector<std::unique_ptr<uint8_t[]>> pages;
+  };
+
+class Machine;
+using HostFn = std::function<void(Machine&)>;
+
+// a function (or a variable) the DLL imports
+struct Import {
+  std::string dll, name;      // name: as the DLL names it (decorated C++ name)
+  uint32_t    thunk = 0;      // the address its calls go to (a function) or of its storage (a variable)
+  bool        data  = false;  // a variable (Entity::None ...): storage of our own, zeroed
+  bool        calleeCleans = false;
+  bool        classRet = false;   // returns a class by value: the caller's storage is the first argument
+  int         argBytes = -1;  // bytes of arguments on the stack (from the decorated name; -1: not known)
+  HostFn      fn;
+  uint64_t    calls = 0;
+  };
+
+class Machine {
+  public:
+    enum Reg { EAX, ECX, EDX, EBX, ESP, EBP, ESI, EDI };
+
+    Machine();
+    // the DLL (its file): mapped at its image base, its imports bound to thunks (or storage); false: err says why
+    bool     load(const std::vector<uint8_t>& file, std::string& err);
+    uint32_t exportAddr(const std::string& name) const;
+    struct Section { std::string name; uint32_t addr = 0, size = 0; };
+    const std::vector<Section>& sectionList() const { return sections; }
+    bool     inImage(uint32_t a) const { return a>=imageBase && a<imageEnd; }
+
+    // a host function for an import (by its decorated name); argBytes: overrides what the name says
+    bool     bind(const std::string& name, HostFn fn, int argBytes = -1);
+    const std::vector<Import>& importList() const { return imports; }
+
+    // calls a function of the guest: args pushed right to left, ecx = thisPtr; runs until it returns (or maxSteps
+    // instructions: a Fault). Returns eax
+    uint32_t call(uint32_t addr, const std::vector<uint32_t>& args, uint32_t thisPtr = 0, uint64_t maxSteps = 50'000'000);
+
+    // for the host functions: the arguments on the stack of the call (0: the first), this (ecx), the result
+    uint32_t arg(int i) const { return mem.r32(r[ESP]+4+4*uint32_t(i)); }
+    float    argF(int i) const { return mem.rf(r[ESP]+4+4*uint32_t(i)); }
+    uint32_t self() const { return r[ECX]; }
+    void     ret(uint32_t eax) { r[EAX] = eax; }
+    void     retF(double v) { fpush(v); }               // float / double results come in st(0)
+    int      argBytesNow = -1;                          // a host function may say how many bytes it takes
+
+    // guest memory for the host: a heap that only grows (strings, objects the engine would make)
+    uint32_t alloc(uint32_t size, uint32_t align = 8);
+
+    Memory   mem;
+    uint32_t r[8] = {};
+    uint32_t eip = 0;
+    bool     cf = false, zf = false, sf = false, of = false, pf = false, df = false;
+    uint64_t steps = 0;
+    std::function<void(const std::string&)> log;
+    std::unordered_map<std::string,uint64_t> missing;   // imports called without a host function: how often
+
+    static int argBytesOf(const std::string& decorated, bool& calleeCleans, bool& isData, bool* classRet = nullptr);
+
+  private:
+    struct ModRM { bool isReg = false; int reg = 0; uint32_t addr = 0; int field = 0; };
+    void     run(uint32_t until, uint64_t maxSteps);
+    void     step();
+    void     callImport(size_t idx);
+    ModRM    modrm(bool fs);
+    uint8_t  fetch8()  { return mem.r8(eip++); }
+    uint16_t fetch16() { uint16_t v = mem.r16(eip); eip += 2; return v; }
+    uint32_t fetch32() { uint32_t v = mem.r32(eip); eip += 4; return v; }
+    uint32_t get(const ModRM& m, int bits) const;
+    void     put(const ModRM& m, int bits, uint32_t v);
+    uint32_t reg(int i, int bits) const;
+    void     setReg(int i, int bits, uint32_t v);
+    void     push(uint32_t v) { r[ESP] -= 4; mem.w32(r[ESP],v); }
+    uint32_t pop() { uint32_t v = mem.r32(r[ESP]); r[ESP] += 4; return v; }
+    uint32_t alu(int op, uint32_t a, uint32_t b, int bits);
+    uint32_t shift(int op, uint32_t a, unsigned n, int bits);
+    void     logic(uint32_t v, int bits);
+    bool     cond(int cc) const;
+    void     fpu(uint8_t op);
+    void     sse(uint8_t op, int prefix);
+    void     fpush(double v) { top = (top-1)&7; st[top] = v; }
+    double   fpop() { double v = st[top]; top = (top+1)&7; return v; }
+    double&  sti(int i) { return st[(top+i)&7]; }
+    void     fcompare(double a, double b, bool eflags);
+    int64_t  fround(double v) const;
+
+    double   st[8] = {};
+    int      top = 0;
+    uint16_t fsw = 0, fcw = 0x027f;
+    uint8_t  xmm[8][16] = {};
+    uint32_t mxcsr = 0x1f80;
+    uint32_t fsBase = 0;
+
+    std::vector<Import> imports;
+    std::unordered_map<std::string,size_t> importByName;
+    std::unordered_map<std::string,uint32_t> exports;
+    std::vector<Section> sections;
+    uint32_t imageBase = 0, imageEnd = 0;
+    uint32_t heapTop = 0, heapEnd = 0;
+    static constexpr uint32_t kThunks = 0xFFE00000, kStop = 0xFFDFFFF0;
+  };
+
+}
