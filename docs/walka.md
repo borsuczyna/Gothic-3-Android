@@ -793,3 +793,14 @@ U nas (zgadywane, opisane w kodzie):
 - świadkami są żywe, spokojne osoby do 15 m;
 - `ResetCrime` czyści liczniki miasta;
 - `SayGuardNews` / `SayBossNews` oznaczają wieści jako powiedziane.
+
+## Logger skryptów na PC (`tools/g3logger`)
+
+Zastępczy `Script_Game.dll` dla oryginalnej gry. Po wywołaniu prawdziwego `_ScriptInit@0` podmienia `fn` w pięciu
+tablicach (`0x1011a1b0`: stany, polecenia SI, zdarzenia, rutyny, funkcje; wpis 12 bajtów `{name, fn, file}`) na
+łączniki, które zapisują wejście i oddają sterowanie oryginałowi. Funkcje (`stdcall`, 16 bajtów argumentów) mają
+podmieniany adres powrotu, żeby zapisać wynik. Wywołania silnika (`PSRoutine::SetState`, `Entity::StartGoto`,
+`Kill`, `Teleport`, `StartSaySVM`, `PSNpc::SetCurrentTarget`, `PropertyAttackReason`, `PSNavigation::SetRoutine`,
+`gCScriptAdmin::CallScriptFromScript`…) są podpinane w IAT oryginału. Nazwy encji czyta `eCEntity::GetName`
+(Engine.dll), a encję z opakowania PS czyta `eCEntityPropertySet::GetEntity`. Instrukcja jest w
+`tools/g3logger/README.md`.
