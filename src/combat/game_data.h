@@ -79,7 +79,7 @@ class CombatDataAssembler {
     // volume of the capsule against a man of 80 kg, 40 cm, 180 cm - GUESSED); why: one line for the log
     void body(const std::string& name, const std::string& templ, FighterData& d, std::string* why = nullptr) const;
     // the blade of a weapon from its mesh when its template has no eCStrip_PS: along the longest side of its
-    // bounds (it is drawn for the contact point only: the reach stays that of the scripts)
+    // bounds (a guess; the reach stays that of the scripts)
     void weapon(const std::string& mesh, WeaponData& w, std::string* why = nullptr) const;
     // a motion: what the source knows replaces what MoveData has
     void motion(const std::string& file, MoveData& m) const;

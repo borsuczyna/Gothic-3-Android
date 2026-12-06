@@ -1052,7 +1052,8 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     }
   float fadeTime = 0.2f;
   if(a.joinFade) fadeTime = 0.05f;
-  a.fade = std::min(1.f,a.fade+dt/fadeTime);
+  if(!fightHeld)
+    a.fade = std::min(1.f,a.fade+dt/fadeTime);
 
   // (played backwards: the time from the end)
   const float tc = a.reverse ? std::max(0.f,dur(a.cur)-a.t) : std::min(a.t,dur(a.cur));
@@ -3005,6 +3006,9 @@ void World::armNpc(Npc& n) {
         n.weaponMesh   = it->second.mesh;
         n.weaponDamage = it->second.damage;
         n.weaponDamageType = it->second.damageType>0 ? it->second.damageType : 2;
+        n.weaponBlade = it->second.blade;
+        n.weaponBladeFrom = {it->second.bladeFrom[0],it->second.bladeFrom[1],it->second.bladeFrom[2]};
+        n.weaponBladeTo = {it->second.bladeTo[0],it->second.bladeTo[1],it->second.bladeTo[2]};
         if(onLog) onLog(n.e.name + ": weapon " + it->second.name +
                         (n.weapon ? "" : ", no model"));
         if(n.weapon) return;
@@ -5132,6 +5136,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     if(!n.ch || d>near)
       continue;            // far: the last pose stays
     auto& c = *n.ch;
+    const bool fightHeld = n.fight==1 && n.fHold>0.f;
     auto rnd = [&]() { c.rng = c.rng*1664525u+1013904223u; return float(c.rng>>8)/float(1u<<24); };
     const auto& motions = *c.motions;
     c.t += dt;
@@ -5250,7 +5255,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       c.shown = c.cur;
       }
     c.tShown = std::min(c.t,motions[size_t(c.cur)]->duration);
-    c.fade   = std::min(1.f,c.fade+dt/std::max(0.05f,c.fadeTime));
+    if(!fightHeld)
+      c.fade = std::min(1.f,c.fade+dt/std::max(0.05f,c.fadeTime));
     if(c.prev>=0 && c.fade<1.f && size_t(c.prev)<c.bound.size())
       c.skeleton.pose(c.bound[size_t(c.cur)],c.tShown,&c.bound[size_t(c.prev)],c.tPrev,1.f-c.fade,c.mats);
     else

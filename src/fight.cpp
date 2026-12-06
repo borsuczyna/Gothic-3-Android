@@ -188,14 +188,27 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     };
   struct HeroDrv : combat::IAnimationDriver {
     World& w;
-    explicit HeroDrv(World& w) : w(w) {}
+    HeroBody& body;
+    HeroDrv(World& w, HeroBody& body) : w(w), body(body) {}
     void play(int clip, float rate, bool loop) override {
       if(!w.heroAnim) return;
       auto& a = *w.heroAnim;
       a.fightClip = clip; a.fightRate = rate; a.fightLoop = loop; ++a.fightSeq;
       }
     void hold(float s) override { if(w.heroAnim) w.heroAnim->fightHold = std::max(w.heroAnim->fightHold,s); }
-    bool weaponSegment(combat::Vec3&, combat::Vec3&) const override { return false; }   // reach and arc decide
+    bool weaponSegment(const combat::Vec3& localA, const combat::Vec3& localB,
+                       combat::Vec3& a, combat::Vec3& b) const override {
+      if(!w.heroAnim || !w.heroWeapon || !w.heroAnim->inHand || w.heroAnim->handSlot<0 || w.heroAnim->drawFrame<0)
+        return false;
+      const float c = std::cos(body.ang), s = std::sin(body.ang);
+      Mat4 model;
+      model.m[0] = c; model.m[2] = -s; model.m[8] = s; model.m[10] = c;
+      model.m[12] = body.pos.x; model.m[13] = body.pos.y; model.m[14] = body.pos.z;
+      const Mat4 weapon = w.heroAnim->weaponLocal*model;
+      a = cv(weapon.transformPoint(fv(localA)));
+      b = cv(weapon.transformPoint(fv(localB)));
+      return true;
+      }
     };
   struct NpcBody : combat::IPhysicsBody {
     World& w;
@@ -224,7 +237,16 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
       n.fClip = clip; n.fRate = rate; n.fLoop = loop; ++n.fSeq;
       }
     void hold(float s) override { auto& n = w.npcs[i]; n.fHold = std::max(n.fHold,s); }
-    bool weaponSegment(combat::Vec3&, combat::Vec3&) const override { return false; }
+    bool weaponSegment(const combat::Vec3& localA, const combat::Vec3& localB,
+                       combat::Vec3& a, combat::Vec3& b) const override {
+      const auto& n = w.npcs[i];
+      if(!n.ch || !n.weapon || !n.weaponInHand() || n.ch->handSlot<0 || n.ch->drawFrame<0)
+        return false;
+      const Mat4 weapon = n.weaponLocal*n.model;
+      a = cv(weapon.transformPoint(fv(localA)));
+      b = cv(weapon.transformPoint(fv(localB)));
+      return true;
+      }
     };
 
   // The A.I. of a fighter (ours, in the spirit of ZS_Attack_Loop / SelectCombatMove of Script_Game.dll: near enough
@@ -361,7 +383,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
   float                     heroMass = -1.f;
   std::unordered_set<std::string> bladeLogged;
 
-  explicit FightImpl(World& w) : w(w), heroBody(w), heroDrv(w), gameData(w) {
+  explicit FightImpl(World& w) : w(w), heroBody(w), heroDrv(w,heroBody), gameData(w) {
     cs = std::make_unique<combat::CombatSystem>(*this,*this);
     }
 
@@ -405,8 +427,15 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     sound(a==combat::Action::PowerAttack ? "sfx_ani_fight_whoosh_power_" : a==combat::Action::QuickAttack ?
           "sfx_ani_fight_whoosh_light_" : "sfx_ani_fight_whoosh_normal_",v.pos);
     }
+  void logContact(const combat::HitEvent& e, const char* outcome) {
+    if(w.onLog)
+      w.onLog("fight: contact " + nameOf(e.attacker) + " -> " + nameOf(e.victim) + " " + outcome +
+              (e.bladeContact ? " animated blade" : " reach fallback") + " at " +
+              std::to_string(int(e.point.x)) + " " + std::to_string(int(e.point.y)) + " " + std::to_string(int(e.point.z)));
+    }
   void onHit(const combat::HitEvent& e) override {
     sound("sfx_col_fight_wh_me_fl_",e.point);      // metal on flesh
+    logContact(e,"hit");
     if(e.outcome!=combat::Outcome::Killed && e.reel!=combat::Reel::None)
       shout(e.victim,e.reel==combat::Reel::SitDown ? "down" : "aargh");
     // the hero struck someone who was not his enemy: it fights him now (AssessHit)
@@ -419,8 +448,8 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
           }
         }
     }
-  void onBlocked(const combat::HitEvent& e) override { sound("sfx_col_fight_wh_me_me_",e.point); }
-  void onParried(const combat::HitEvent& e) override { sound("sfx_col_fight_wh_me_me_",e.point); }
+  void onBlocked(const combat::HitEvent& e) override { sound("sfx_col_fight_wh_me_me_",e.point); logContact(e,"block"); }
+  void onParried(const combat::HitEvent& e) override { sound("sfx_col_fight_wh_me_me_",e.point); logContact(e,"parry"); }
   void onKill(const combat::HitEvent& e) override {
     shout(e.victim,"dead");
     if(auto* s = slotOf(e.victim)) {
@@ -482,14 +511,26 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     d.phys.mass = n.fMass;
     return d;
     }
+  void prepareWeapon(const std::string& mesh, combat::WeaponData& wd) {
+    if(wd.fist || mesh.empty()) return;
+    const bool first = bladeLogged.insert(mesh).second;
+    std::string why;
+    assembler.weapon(mesh,wd,first ? &why : nullptr);
+    if(first && w.onLog) {
+      if(why.empty())
+        why = wd.bladeKnown ? "blade of " + mesh + " from template offsets" : "blade of " + mesh + " unavailable: reach fallback";
+      w.onLog("fight: " + why);
+      }
+    }
   combat::WeaponData weaponOf(const Npc& n) {
     combat::WeaponData wd;
-    wd.fist = !(n.e.kind.empty() && n.weapon);
+    wd.fist = !n.weapon;
     wd.damage = n.weaponDamage;
     wd.damageType = n.weaponDamageType;
-    std::string why;
-    assembler.weapon(n.weaponMesh,wd,bladeLogged.count(n.weaponMesh) ? nullptr : &why);
-    if(!why.empty()) { bladeLogged.insert(n.weaponMesh); if(w.onLog) w.onLog("fight: " + why); }
+    wd.bladeFrom = n.weaponBladeFrom; wd.bladeTo = n.weaponBladeTo;
+    wd.bladeKnown = n.weaponBlade && std::isfinite(combat::length(wd.bladeTo-wd.bladeFrom)) &&
+                    combat::length(wd.bladeTo-wd.bladeFrom)>1.f;
+    prepareWeapon(n.weaponMesh,wd);
     return wd;
     }
 
@@ -625,6 +666,10 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   combat::WeaponData hw;
   hw.fist = !hf.armed;
   hw.damage = hf.weaponDamage; hw.damageType = hf.damageType;
+  hw.bladeFrom = hf.bladeFrom; hw.bladeTo = hf.bladeTo;
+  hw.bladeKnown = hf.bladeKnown && std::isfinite(combat::length(hw.bladeTo-hw.bladeFrom)) &&
+                  combat::length(hw.bladeTo-hw.bladeFrom)>1.f;
+  F.prepareWeapon(hf.weaponMesh,hw);
   if(F.hero==combat::kNone) {
     F.hero = cs.add(hd,hw,heroMoves,&F.heroBody,&F.heroDrv,nullptr);
     cs.setPlayer(F.hero);

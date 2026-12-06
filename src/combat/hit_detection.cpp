@@ -41,15 +41,16 @@ bool combat::inReachAndArc(const Vec3& from, float yaw, float reach, float arc, 
 
 bool combat::bladeMeets(const Vec3& a0, const Vec3& b0, const Vec3& a1, const Vec3& b1, float bladeRadius,
                         const Capsule& target, Vec3& point, int substeps) {
-  const int n = std::max(1,substeps);
-  bool  hit  = false;
-  float best = 1e30f;
+  const float distance = std::max(length(a1-a0),length(b1-b0));
+  const float spacing = std::max(1.f,target.radius+bladeRadius);
+  if(!std::isfinite(distance)) return false;
+  const int n = std::clamp(std::max(substeps,int(std::ceil(std::min(distance/spacing,64.f)))),1,64);
   for(int i=0; i<=n; ++i) {
     const float u = float(i)/float(n);
     const Vec3 a = a0+(a1-a0)*u, b = b0+(b1-b0)*u;
     Vec3 cb, cc;
     const float d = segmentDistance(a,b,target.a(),target.b(),&cb,&cc);
-    if(d<=target.radius+bladeRadius && d<best) { best = d; point = cb; hit = true; }
+    if(d<=target.radius+bladeRadius) { point = cb; return true; }
     }
-  return hit;
+  return false;
   }

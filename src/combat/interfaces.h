@@ -45,7 +45,7 @@ class IAnimationDriver {
     // the blade in the world now: from the slot of the right hand (Slot_RightHand_Weapon of the skeleton of the
     // .xact, posed by the motion) along the blade of the weapon (WeaponData::bladeFrom/To). False: not known (then
     // the fight goes by the reach and the arc in front only)
-    virtual bool weaponSegment(Vec3& a, Vec3& b) const = 0;
+    virtual bool weaponSegment(const Vec3& localA, const Vec3& localB, Vec3& a, Vec3& b) const = 0;
     // hitstop: the motion stands still this long (s), then goes on where it was (default: ignored)
     virtual void hold(float /*seconds*/) {}
   };
@@ -61,6 +61,7 @@ struct HitEvent {
   Vec3      normal;                   // the surface there (level, unit, out of the victim towards the blow)
   Vec3      dir;                      // the way the blow carries the body (level, unit)
   Vec3      impulse;                  // the push given to the victim (cm/s, level; zero: none) - impulse.h
+  bool      bladeContact = false;     // contact traced from the animated weapon, not the reach fallback
   };
 
 // What happens, for the sound (sfx_col_fight_*, the shouts), the pictures (the motions are already played through

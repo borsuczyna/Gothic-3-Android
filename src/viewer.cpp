@@ -3620,8 +3620,14 @@ void Viewer::fightTick(float dt) {
   hf.armed  = world->heroArmed();
   hf.shield = !shield.empty();
   for(auto& e:inventory)
-    if(!weapon.empty() && e.tmpl.name==weapon) { hf.weaponDamage = e.tmpl.damage; hf.damageType = e.tmpl.damageType>0 ? e.tmpl.damageType : 2; }
+    if(!weapon.empty() && e.tmpl.name==weapon) {
+      hf.weaponDamage = e.tmpl.damage; hf.damageType = e.tmpl.damageType>0 ? e.tmpl.damageType : 2;
+      hf.weaponMesh = e.tmpl.mesh; hf.bladeKnown = e.tmpl.blade;
+      hf.bladeFrom = {e.tmpl.bladeFrom[0],e.tmpl.bladeFrom[1],e.tmpl.bladeFrom[2]};
+      hf.bladeTo = {e.tmpl.bladeTo[0],e.tmpl.bladeTo[1],e.tmpl.bladeTo[2]};
+      }
   world->fightUpdate(dt,heroPos,heroYaw,hf);
+  world->setHero(true,heroPos,heroYaw);
   stats.hp  = hf.hp;
   stats.sta = hf.sp;
   for(auto& fs:world->takeFightSounds())

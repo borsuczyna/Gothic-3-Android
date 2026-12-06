@@ -131,10 +131,7 @@ float CombatSystem::costOf(Action a) const {
   }
 
 float CombatSystem::reach(const Fighter& f) const {
-  // with the blade known: from the middle of the body the arm (60 cm, ours) and the blade; else the reach of the
-  // body of the kind of the scripts (GetAttackRange: people and orcs 200 with a weapon, 50 with the fists)
-  if(f.weapon.bladeKnown && !f.weapon.fist)
-    return 60.f+length(f.weapon.bladeTo);
+  // GetAttackRange of the scripts remains the broad phase, even when the blade's length is estimated.
   return float(g3::rules::combatBodyRange(f.data.kind,f.weapon.fist));
   }
 
@@ -470,20 +467,25 @@ void CombatSystem::separate() {
 
 void CombatSystem::strikes(Fighter& f) {
   Vec3 a, b;
-  const bool blade = f.anim && f.weapon.bladeKnown && !f.weapon.fist && f.anim->weaponSegment(a,b);
+  const bool blade = f.anim && f.weapon.bladeKnown && !f.weapon.fist &&
+                     f.anim->weaponSegment(f.weapon.bladeFrom,f.weapon.bladeTo,a,b);
   const MoveData* m = f.move;
   const float frac = f.dur>0 ? f.t/f.dur : 1.f;
-  const bool harmful = frac>=(m ? m->hitFrom : 0.f) && frac<=(m ? m->hitTo : 1.f);
+  const bool harmful = blade || (frac>=(m ? m->hitFrom : 0.f) && frac<=(m ? m->hitTo : 1.f));
   if(harmful && f.body) {
     const Vec3 pos = f.body->position();
     const float yaw = f.body->yaw(), r = reach(f);
-    // the player's blow goes to his target when that one is in reach (the bar at the top is whom he hurts); else to
-    // the first body it meets, which becomes his target (Tuning::cleave: all in the arc)
+    // Prefer the player's target only when the blade actually meets it; otherwise hit the first eligible body.
     const bool single = f.id==player_ && !tuning_.cleave;
     bool targetInReach = false;
     if(single)
-      if(const Fighter* t = find(f.target); t && t->body && t->state!=State::Dead && !f.struck.count(t->id))
-        targetInReach = inReachAndArc(pos,yaw,r+f.data.radius,tuning_.hitArc,Capsule{t->body->position(),t->data.radius,t->data.height});
+      if(const Fighter* t = find(f.target); t && t->body && t->state!=State::Dead && !f.struck.count(t->id)) {
+        const Capsule cap{t->body->position(),t->data.radius,t->data.height};
+        targetInReach = inReachAndArc(pos,yaw,r+f.data.radius,tuning_.hitArc,cap);
+        Vec3 contact;
+        if(targetInReach && blade)
+          targetInReach = bladeMeets(f.bladePrev ? f.bladeA : a,f.bladePrev ? f.bladeB : b,a,b,f.weapon.bladeRadius,cap,contact);
+        }
     for(auto& vp:fighters_) {
       Fighter& v = *vp;
       if(&v==&f || !v.body || v.state==State::Dead || f.struck.count(v.id)) continue;
@@ -504,24 +506,31 @@ void CombatSystem::strikes(Fighter& f) {
       if(!met) continue;
       f.struck.insert(v.id);
       if(single && v.id!=f.target) setTargetOf(f,v.id);
-      resolve(f,v,point);
-      if(f.state!=State::Strike || single) break;     // parried: its blow is over
+      const Outcome outcome = resolve(f,v,point,blade);
+      // On contact, blend into the recovery instead of carrying the swing through the body (our approximation).
+      if(blade && !tuning_.cleave && f.state==State::Strike && outcome!=Outcome::Dodged &&
+         outcome!=Outcome::Parried) {
+        const auto& recovery = f.moves.blow(f.action,f.combo).recover;
+        if(recovery.valid) enter(f,State::Recover,&recovery);
+        }
+      if(f.state!=State::Strike || single) break;
       }
     }
   f.bladePrev = blade;
   if(blade) { f.bladeA = a; f.bladeB = b; }
   }
 
-void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
+Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, bool bladeContact) {
   HitEvent e;
   e.attacker = att.id; e.victim = vic.id; e.action = att.action; e.point = point;
+  e.bladeContact = bladeContact;
   const Vec3 pa = att.body->position(), pv = vic.body->position();
   e.dir = normalize(flat(pv-pa));
   if(length(e.dir)<0.5f) e.dir = forwardOf(att.body->yaw());
   // the contact: the blade's point when it was traced, else the surface of the capsule facing the attacker at the
   // height of the chest; the normal out of the body there
   e.normal = e.dir*-1.f;
-  if(!(att.anim && att.weapon.bladeKnown && !att.weapon.bladeFromMesh)) {
+  if(!bladeContact) {
     const float y = std::clamp(point.y-pv.y,0.f,vic.data.height);
     e.point = pv+Vec3{0,y,0}+e.normal*vic.data.radius;
     }
@@ -555,7 +564,7 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
       e.outcome = Outcome::Dodged;
       events_.onDodged(e);
       log("fight: " + vic.data.name + " jumps away from the blow of " + att.data.name);
-      return;
+      return e.outcome;
       }
     }
 
@@ -581,7 +590,7 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
         push(att,e.dir*(-tuning_.parryRecoilSpeed*tuning_.impulseRefMass/std::max(10.f,att.data.phys.mass)),"parry recoil");
       // thrown out of rhythm: reeling back (a stumble), the one parrying may counter at once (counterT)
       stagger(att,tuning_.parryReel,e.dir*-1.f,0);
-      return;
+      return e.outcome;
       }
     const float missing = vic.res.spendUpTo(tuning_.costBlockHit);
     if(missing<=0.f) {
@@ -599,7 +608,7 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
       if(vic.dur<=0.f) vic.dur = ps.valid ? ps.time() : 0.4f;
       log("fight: " + vic.data.name + " holds the blow of " + att.data.name + " on its parade (sp " + std::to_string(int(vic.res.sp())) + ")");
       if(!vic.res.alive()) die(vic,att.id);
-      return;
+      return e.outcome;
       }
     broken = true;
     vic.in.releaseBlock();
@@ -623,7 +632,7 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
       events_.onEnemyKilled(vic.id,xp);
       log("fight: XP +" + std::to_string(xp) + " for " + vic.data.name + " (GiveXP: level " + std::to_string(vic.data.level) + ")");
       }
-    return;
+    return e.outcome;
     }
   Reel r = reelOfBlow(di);
   if(broken && (r==Reel::None || r==Reel::Quick)) r = Reel::Stumble;
@@ -644,6 +653,7 @@ void CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point) {
       (r==Reel::Quick ? "quick stumble" : r==Reel::SitDown ? "knocked to sitting" : kept ? "keeps its blow" :
        r==Reel::None ? "no reel" : "stumble") + (att.tired ? ", tired blow" : "") + ")");
   stagger(vic,r,e.dir,att.move ? att.move->side : 0);
+  return e.outcome;
   }
 
 void CombatSystem::stagger(Fighter& f, Reel r, const Vec3& dir, char side) {

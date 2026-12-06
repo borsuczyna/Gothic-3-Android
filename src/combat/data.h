@@ -21,8 +21,7 @@ struct WeaponData {
   bool  fist       = true;     // no weapon: the fists
   Vec3  bladeFrom{0,0,10}, bladeTo{0,0,110};   // in the space of the weapon (cm)
   bool  bladeKnown = false;
-  bool  bladeFromMesh = false;  // the blade taken from the bounds of its mesh (no eCStrip_PS): the contact point only,
-                                // the reach stays that of the scripts
+  bool  bladeFromMesh = false;  // the blade estimated from the bounds of its mesh (no eCStrip_PS)
   float bladeRadius = 4.f;     // how thick the blade is taken (cm) - ours
   };
 

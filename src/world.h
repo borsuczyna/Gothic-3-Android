@@ -209,6 +209,9 @@ class World {
       int   protection[3] = {0,0,0};     // blade, impact, missile (percent)
       float hp = 100, hpMax = 100, sp = 100, spMax = 100;
       int   weaponDamage = 0, damageType = 2;
+      std::string weaponMesh;
+      bool  bladeKnown = false;
+      combat::Vec3 bladeFrom, bladeTo;
       bool  armed = false, shield = false, invulnerable = false;
       };
     // one frame of the fight: the hero's feet and yaw in and out (a blow carries him, the focus turns him)
@@ -627,6 +630,8 @@ class World {
       int                                   weaponDamage = 0, weaponDamageType = 2;   // of its weapon (template)
       const GpuMesh*                        weapon = nullptr;   // in its right hand (from its treasure sets)
       std::string                           weaponMesh;         // its .xcmsh (the blade of the fight from its bounds)
+      bool                                  weaponBlade = false;
+      combat::Vec3                          weaponBladeFrom, weaponBladeTo;
       float                                 fMass = -1.f;       // kg for the push of a blow (<0: not put together yet)
       Mat4                                  weaponLocal;
       bool                                  armed = false;      // weapon looked for

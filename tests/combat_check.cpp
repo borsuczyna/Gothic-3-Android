@@ -1,6 +1,7 @@
 // The fight module against stand-in bodies on a flat floor: two fighters a step apart, the outcomes of a blow
 // (parry, block, broken parade, jump back, hit with a reel, kill with XP). Prints what happened; exit 1 on failure.
 #include "combat/combat_system.h"
+#include "combat/hit_detection.h"
 
 #include <cstdio>
 #include <string>
@@ -31,10 +32,16 @@ struct Body : IPhysicsBody {
 
 struct Anim : IAnimationDriver {
   float lastRate = 1.f; int holds = 0;
+  bool blade = false;
+  Vec3 bladeA, bladeB;
   std::vector<int> clips;
   void play(int clip, float r, bool) override { lastRate = r; clips.push_back(clip); }
   void hold(float) override { ++holds; }
-  bool weaponSegment(Vec3&, Vec3&) const override { return false; }
+  bool weaponSegment(const Vec3&, const Vec3&, Vec3& a, Vec3& b) const override {
+    if(!blade) return false;
+    a = bladeA; b = bladeB;
+    return true;
+    }
   };
 
 struct Events : ICombatEvents {
@@ -90,6 +97,61 @@ struct Duel {
 }
 
 int main() {
+  std::printf("-- animated blade contact\n");
+  {
+    Duel d(200,80.f,true);
+    WeaponData sword; sword.fist = false; sword.damage = 30; sword.bladeKnown = true;
+    d.cs.setWeapon(d.hero,sword);
+    MoveSet moves; moves.blows[0][0].recover.valid = true; moves.blows[0][0].recover.duration = 0.5f;
+    d.cs.setMoves(d.hero,moves);
+    d.ha.blade = true;
+    d.ha.bladeA = {-100,100,90}; d.ha.bladeB = {-100,100,140};
+    d.cs.input(d.hero,Action::Attack);
+    d.run(0.45f);
+    expect(d.ev.outcomes.empty() && d.cs.resources(d.orc)->hp()==200.f,"a blade outside the body does not hit");
+    d.ha.bladeA.x = 0; d.ha.bladeB.x = 0;
+    d.cs.update(1.f/60.f);
+    expect(d.saw(Outcome::Hit) && d.ev.last.bladeContact,"the swept blade hits on contact");
+    expect(d.cs.resources(d.orc)->hp()<200.f,"contact applies damage");
+    expect(d.cs.view(d.hero).state==State::Recover,"contact ends the swing in recovery");
+    expect(length(d.ev.last.impulse)>0.f,"contact gives the victim a push");
+    d.run(0.6f);
+    expect(d.ob.p.z>120.f,"the victim moves after the hitstop");
+  }
+  {
+    Duel d;
+    WeaponData sword; sword.fist = false; sword.damage = 30; sword.bladeKnown = true;
+    d.cs.setWeapon(d.hero,sword);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    expect(d.saw(Outcome::Hit) && !d.ev.last.bladeContact,"missing weapon pose falls back to reach");
+  }
+  {
+    Duel d(200,80.f,false);
+    WeaponData sword; sword.fist = false; sword.damage = 30; sword.bladeKnown = true;
+    d.cs.setWeapon(d.hero,sword);
+    d.cs.setAutoTarget(false);
+    Body otherBody; otherBody.p = {110,0,120};
+    Anim otherAnim;
+    FighterData other; other.name = "Other"; other.team = 1; other.hpMax = 200;
+    const FighterId otherId = d.cs.add(other,sword,MoveSet{},&otherBody,&otherAnim);
+    d.ha.blade = true;
+    d.ha.bladeA = {110,100,100}; d.ha.bladeB = {110,100,140};
+    d.cs.input(d.hero,Action::Attack);
+    d.run(0.7f);
+    expect(d.cs.resources(d.orc)->hp()==200.f && d.cs.resources(otherId)->hp()<200.f,
+           "a nearby target does not prevent hitting the body actually touched");
+  }
+  {
+    Vec3 point;
+    const Capsule cap{{0,0,0},40.f,180.f};
+    expect(bladeMeets({-100,100,-10},{-100,100,10},{100,100,-10},{100,100,10},0.f,cap,point,20),
+           "swept blade crosses the capsule");
+    expect(point.x<0.f,"the contact is on the entry side, not deep inside the body");
+    const Capsule small{{17,0,0},10.f,100.f};
+    expect(bladeMeets({-500,50,-5},{-500,50,5},{500,50,-5},{500,50,5},0.f,small,point),
+           "fast blade crossing is sampled finely enough to hit");
+  }
   std::printf("-- console invulnerability\n");
   {
     Duel d(200,80.f,false);

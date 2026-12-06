@@ -13,6 +13,7 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
   bool item = false;
   int  modTag = -1;
   bool modOpen = false;
+  bool bladeLeft = false, bladeRight = false;
   out = ItemTemplate{};
   out.guids = templateGuids(d,14,std::min<size_t>(end,1200));
   scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
@@ -44,7 +45,7 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         out.category = pr.enumValue();
       else if((pr.name=="OffsetLeft" || pr.name=="OffsetRight") && pr.type=="bCVector" && pr.size==12) {
         std::memcpy(pr.name=="OffsetLeft" ? out.bladeFrom : out.bladeTo,pr.data,12);
-        if(pr.name=="OffsetRight") out.blade = true;
+        if(pr.name=="OffsetLeft") bladeLeft = true; else bladeRight = true;
         }
       else if(pr.name=="DamageAmount" && pr.type=="long" && pr.size==4) {
         int32_t v = 0;
@@ -91,6 +92,7 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         }
       }
     });
+  out.blade = bladeLeft && bladeRight;
   if(!out.armor)
     out.body.clear();       // a body without protection: a person's body part, not an armour
   if(!item || (out.mesh.empty() && out.body.empty()))

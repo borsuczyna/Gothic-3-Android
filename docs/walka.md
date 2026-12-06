@@ -286,7 +286,9 @@ Sprawdzone na plikach `.xmot` orka (położenie i obrót miednicy na początku i
 - **Bez przeskoku:** broń i strona muszą być wspólne dla całego ciągu.
 - **Stwory bez upadku:** większość zwierząt ma tylko `…_LieDead_…_Ambient_Loop`, bo w grze pada je fizyka (`ZS_RagDollDead`). U nas przejście do tej pozy trwa 0,6 s.
 
-## Trafienie ostrzem i kształty kości
+## Trafienie ostrzem i kształty kości (historyczne, stara walka)
+
+Poniższy opis dotyczy starej walki usuniętej w Fix 400. Obecne trafienia opisuje sekcja Fix 426.
 
 - Cios bohatera trafia tylko przy dotknięciu ciała ostrzem (od 30% do 92% ruchu ciosu; wcześniej od 10%, co z bliska dawało trafienie zaraz po zamachu). Bez dotknięcia jest chybieniem. Ostrze nie zatrzymuje się w ciele.
 - Ciało to kształty kości albo, zapasowo, cała bryła: pionowa kapsuła od najniższej do najwyższej kości (promień 0,8 promienia postaci). To przybliżenie, bo w grze kształty liczy PhysX.
@@ -950,7 +952,7 @@ Biblioteka `g3combat` w czystym C++, bez Tempesta i Vulkana. Świat, fizyka, ani
 | `interfaces.h` | `ICombatWorldQuery`, `IPhysicsBody`, `IAnimationDriver`, `ICombatEvents`, `IHudCombatState`, `ICombatBrain` |
 | `resources.*` | HP i wytrzymałość: koszty, odnawianie, flaga zmian dla HUD |
 | `input_buffer.h` | kolejka dotknięć (do 4, świeże przez `inputBuffer` s), trzymanie parady |
-| `hit_detection.*` | kapsuła, zasięg i łuk, przeciągnięcie ostrza (odległość odcinek–odcinek, 4 podkroki) |
+| `hit_detection.*` | kapsuła, zasięg i łuk, przeciągnięcie ostrza (odległość odcinek–odcinek, 4–64 podkroki) |
 | `damage.*` | obrażenia (`heroBlow`, `afterProtection`, `blowByMove`, `creatureBlowOnPerson`), zatoczenie (`hitStrength` → `reelOf`), PD (`killXp`), `CanParade` |
 | `combat_system.*` | maszyna stanów, ruch ciosu i odrzutu, rozpychanie ciał, rozstrzyganie trafień, dane HUD |
 
@@ -985,7 +987,7 @@ Test na komputerze: `combat_check` (cel CMake poza Androidem).
 
 ### Podpięcie do gry (`src/fight.cpp`, Fix 403–405)
 
-- **Ruchy:** `World::fightMoves(rodzaj, …)` szuka plików po początkach nazw: `<k>_stand_none_<broń>_p0_attack_{raise,hit,recover}_n_{fwd,left,right}_`, `powerattack_*`, `quickattack{r,l}_*`, `parade_begin`, `<k>_parade_none_<broń>_p0_move_stand` / `paradestumblel_hit`, `quickstumble_hit`, `stumble{l,r}_hit`, `sitknockdown`, `lieknockdown_begin` / `ambient_loop`. Broń ruchów to ta, którą ma zwykły cios (ludzie `1h`, orkowie zwykle `2h`). Ruchu odskoku nie znamy: szukamy słów `jumpback`/`dodge`/`evade`, a bez takiego pliku zostaje sam ruch ciała (150 cm). Okno trafienia to 15–85% ruchu ciosu (zgadywane).
+- **Ruchy:** `World::fightMoves(rodzaj, …)` szuka plików po początkach nazw: `<k>_stand_none_<broń>_p0_attack_{raise,hit,recover}_n_{fwd,left,right}_`, `powerattack_*`, `quickattack{r,l}_*`, `parade_begin`, `<k>_parade_none_<broń>_p0_move_stand` / `paradestumblel_hit`, `quickstumble_hit`, `stumble{l,r}_hit`, `sitknockdown`, `lieknockdown_begin` / `ambient_loop`. Broń ruchów to ta, którą ma zwykły cios (ludzie `1h`, orkowie zwykle `2h`). Ruchu odskoku nie znamy: szukamy słów `jumpback`/`dodge`/`evade`, a bez takiego pliku zostaje sam ruch ciała (150 cm). Przy zapasowym wykrywaniu zasięgiem okno trafienia to 15–85% ruchu ciosu (zgadywane).
 - **Ciała:** NPC przesuwa się przez `stepNpc` (ściany, stopnie, bohater), a bohater promieniami na wysokości kolan i piersi z poślizgiem wzdłuż ściany. Wysokość nóg pochodzi z `groundHeight`.
 - **Animacje:** NPC dostaje `fClip`/`fRate`/`fLoop`, a odtwarza je `fightNpcMotion`. Bohater dostaje `HeroAnim::fightClip`, który ma pierwszeństwo w `animateHero`. Gdy walka nie gra ruchu, NPC biegnie (`run`) albo stoi z bronią (`stand2`).
 - **Powalenie i wstawanie:** dobierana jest para `SitKnockDown` i `Stand` dla tej samej broni. Jeśli brakuje jednego z ruchów, zamiast wstawania z nieosiągniętej pozy używane jest zatoczenie. Kolejne trafienia nie przerywają wstawania (przybliżenie portu). Log podaje wybrane nazwy i numery ruchów.
@@ -1067,7 +1069,7 @@ w `Script_Game.dll` / `Game.dll`.
   - Przyjaciele (ta sama drużyna) nigdy nie są celem.
 - **Obrót**: w czasie zamachu i przez pierwsze 35% fazy trafienia (`turnUntil`) postać obraca się do celu z prędkością 9 rad/s (`turnRate`), ale tylko wtedy, gdy cel jest w stożku. Kontratak po parowaniu obraca od razu.
 - **Spójność HUD z obrażeniami**:
-  - Cios gracza (bez `cleave`) trafia tylko jego cel, gdy cel jest w zasięgu. W przeciwnym razie trafia pierwsze napotkane ciało, które od tej chwili staje się celem.
+  - Cios gracza (bez `cleave`) trafia cel, gdy ostrze go dotknie; bez danych ostrza wystarcza zasięg. W przeciwnym razie trafia pierwsze napotkane ciało, które od tej chwili staje się celem.
   - Pasek u góry ekranu (`hud().target`) pokazuje właśnie ten cel.
   - Postronny dostaje pasek dopiero wtedy, gdy walka go dotknie.
 - **Zmęczenie**:
@@ -1118,7 +1120,7 @@ jest **nasze, zgadywane**, dodane na prośbę użytkownika dla odczucia „cię�
   - Pchnięty, który wpada na innego, oddaje mu część pędu (zderzenie niesprężyste wzdłuż normalnej).
 - **Parowanie**: odrzut atakującego 180 cm/s × 80 / masa. **Blok**: obrońca cofa się słabiej.
 - **Zdarzenia**:
-  - `HitEvent` niesie `point` (na powierzchni kapsuły od strony ciosu, na wysokości ostrza), `normal` i `impulse`.
+  - `HitEvent` niesie `point` (punkt ostrza przy kontakcie albo zapasowo powierzchnia kapsuły od strony ciosu), `normal` i `impulse`.
   - Doszły `onImpulse` i `onWallImpact`.
   - Przy zabiciu `impulse` jest policzony dla szmacianej lalki, ale ciało martwego nie jest tu przesuwane.
 - **Adaptery danych (`src/combat/game_data.h/.cpp`, `CombatDataAssembler`)**:
@@ -1127,7 +1129,7 @@ jest **nasze, zgadywane**, dodane na prośbę użytkownika dla odczucia „cię�
   |---|---|---|
   | `_compiledPhysic.pak` | `IPhysicShapeSource` | **nie rozkodowane**. `main.cpp` wypisuje w logu, ile i jakich plików zawiera (same końcówki nazw). Kapsuły zostają z portu. Nazwy z `Engine.dll`: `eCCollisionShape_PS.ShapeType` (`eECollisionShapeType_Box/TriMesh/ConvexHull/None/Plane/Capsule/Sphere/Point`), grupy `eEShapeGroup_*` (`Movement`, `MeleeWeapon`, `ParadeSphere`, `Shield` …). Wartości liczbowe wyliczeń nie są odczytane. |
   | `Projects_compiled.*` / `.tple` | `ITemplateSource` | `eCRigidBody_PS.TotalMass` czytane przez bloki właściwości (`g3::templateFloat`). Bez niej masa z objętości kapsuły względem 80 kg / r 40 / h 180 (zgadywane). Inne nazwy klasy: `LinearDamping`, `AngularDamping`, `CenterOfMass`, `PhysicMaterial` (jeszcze nieużywane). |
-  | `_compiledMesh.pak` | `IMeshSource` | Granice `.xcmsh` broni (`g3::loadMesh`). Bez `eCStrip_PS` ostrze to dalsze 70% najdłuższego boku. Służy tylko do punktu kontaktu, zasięg zostaje skryptowy (`GetAttackRange`). |
+  | `_compiledMesh.pak` | `IMeshSource` | Granice `.xcmsh` broni (`g3::loadMesh`). Bez `eCStrip_PS` ostrze to dalsze 70% najdłuższego boku, zgadywane. Służy do kontaktu; wstępny zasięg zostaje skryptowy (`GetAttackRange`). |
   | `_compiledAnimation.pak` | `IMotionSource` | `MoveSet` buduje już `World` z `.xmot`. Otwarte jest okno szkodliwe ciosu (`hitFrom/hitTo`), którego nie ma w czytanych częściach. |
 
 - **Log**:
@@ -1137,3 +1139,18 @@ jest **nasze, zgadywane**, dodane na prośbę użytkownika dla odczucia „cię�
   - `fight: X thrown against the world at N cm/s`;
   - `fight: blade of … from its bounds: L cm`;
   - `_compiledPhysic.pak: N files: …`.
+
+### Kontakt widocznej broni (Fix 426)
+
+- Punkt mocowania broni i obrót postaci są takie jak przy rysowaniu. Odcinek jest przeciągany między klatkami
+  przeciw kapsule ciała; odległość i łuk są nadal wstępnym filtrem. Trafienie sprawdzane jest przez całą fazę ciosu.
+- Końce odcinka pochodzą z `OffsetLeft` i `OffsetRight` szablonu, używanych przez efekt śladu. Ich użycie jako
+  ostrza jest **przybliżeniem**, nie odczytem kształtu broni z PhysX. Gdy brak obu końców, dalsze 70% najdłuższej
+  osi granic modelu to **zgadywane** ostrze. Promień ostrza 4 cm i kapsuły ciał także są przybliżone.
+- Bez modelu, slotu lub danych ostrza zostaje wcześniejsze trafianie według zasięgu i łuku. Wybrany cel ma
+  pierwszeństwo tylko gdy faktycznie dotyka go ostrze; inaczej cios może trafić inną napotkaną postać.
+- Po kontakcie cios przechodzi do animacji powrotu, jeśli istnieje; to **nasze przybliżenie** zatrzymania broni,
+  nie symulacja jej zderzenia z siatką. Poza tym działa dotychczasowe zgadywane odepchnięcie i zachwianie.
+  Hitstop zatrzymuje również mieszanie animacji. Nie gwarantuje to braku przenikania siatek przy każdej pozie.
+- Log `fight: blade of …` podaje źródło ostrza lub zasięg zastępczy, a `fight: contact … animated blade` /
+  `reach fallback` rozróżnia sposób wykrycia trafienia, bloku i parowania.

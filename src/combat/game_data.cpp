@@ -40,6 +40,8 @@ void CombatDataAssembler::weapon(const std::string& mesh, WeaponData& w, std::st
   if(w.fist || w.bladeKnown || mesh.empty() || !meshes_) return;
   MeshBounds b;
   if(!meshes_->bounds(mesh,b)) return;
+  for(float v:{b.min.x,b.min.y,b.min.z,b.max.x,b.max.y,b.max.z})
+    if(!std::isfinite(v)) return;
   const Vec3 e = b.max-b.min;
   int k = 0;
   if(e.y>e.x && e.y>=e.z) k = 1; else if(e.z>e.x && e.z>e.y) k = 2;
@@ -50,8 +52,9 @@ void CombatDataAssembler::weapon(const std::string& mesh, WeaponData& w, std::st
   const bool  up = std::fabs(hi)>=std::fabs(lo);
   const float tip = up ? hi : lo, base = up ? lo+(hi-lo)*0.3f : hi-(hi-lo)*0.3f;
   w.bladeFrom = at(base); w.bladeTo = at(tip);
+  w.bladeKnown = true;
   w.bladeFromMesh = true;
-  if(why) *why = "blade of " + mesh + " from its bounds: " + std::to_string(int(std::fabs(tip-base))) + " cm (_compiledMesh)";
+  if(why) *why = "blade of " + mesh + " from its bounds: " + std::to_string(int(std::fabs(tip-base))) + " cm (guessed)";
   }
 
 void CombatDataAssembler::motion(const std::string& file, MoveData& m) const {
