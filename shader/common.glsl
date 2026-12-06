@@ -15,6 +15,11 @@ layout(binding = 2, std140) uniform Scene {
   } scene;
 layout(binding = 3) uniform sampler2D shadowMap;
 
+// the options Jasność / Kontrast (w of ambient and of the sun). Functions declared before the macros below: those
+// replace every token 'ambient' / 'sunColor', also after 'scene.'
+float brightScale()   { return scene.ambient.w; }
+float contrastScale() { return scene.sunColor.w; }
+
 // the time of day comes from the program (src/viewer.cpp, lighting)
 #define sunDir   normalize(scene.sun.xyz)
 #define sunColor scene.sunColor.rgb

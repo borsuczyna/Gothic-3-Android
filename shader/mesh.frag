@@ -94,7 +94,7 @@ void main() {
   float lum = dot(color, vec3(0.299, 0.587, 0.114));
   color = mix(vec3(lum), color, 1.35) * 1.1;
   // the options Jasność / Kontrast (BrightnessScaling, ContrastScaling of the game): w of ambient and of the sun
-  color = (color * scene.ambient.w - 0.5) * scene.sunColor.w + 0.5;
+  color = (color * brightScale() - 0.5) * contrastScale() + 0.5;
   color = clamp(color, 0.0, 1.0);
   color = color * color * (3.0 - 2.0 * color) * 0.35 + color * 0.65;
   // alpha blended (BlendMode 2 of the material: cobwebs, flags): the alpha of the picture
