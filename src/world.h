@@ -1007,6 +1007,7 @@ class World {
     int                               heroHitStrength = 2;               // of the last blow taken (OnHit)
     std::vector<Shout>                shouts;
     float                             warnShoutT = 0;     // since a warning was last said (one voice at a time, not a choir)
+    bool                              warnArmed = false;  // his weapon drawn at the last call (written to the log when it changes)
     float                             fightWatchT = 0;    // since a bystander last said ThereIsAFight
     float                             staggerCool = 0;
     // per motion of reeling: when the body is bent the most by the blow (s; NpcChar's skeleton, first use)

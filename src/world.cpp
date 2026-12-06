@@ -4526,11 +4526,29 @@ void World::reactToWeapon(float dt, const Float3& hero) {
     shouts.push_back({n.voice,key,n.pos});
     warnShoutT = 0;
     };
+  // (IsHumanoid: people, and the orcs of a town at peace; the people of Ardea stay militia after the raid - only
+  // ally is cleared - so militia alone does not keep them out: before, nobody in Ardea reacted)
   auto eligible = [&](const Npc& n) {
-    return n.e.kind.empty() && n.ch && !n.off && !n.down() && !n.hostile && !n.ally && !n.militia && n.follow==0 &&
-           n.battle<0 && n.fight==0 && int(&n-npcs.data())!=talkNpc;
+    const bool orcAtPeace = n.e.kind=="orc" && n.battle>=0 && size_t(n.battle)<battles.size() && battles[size_t(n.battle)].state==0;
+    return (n.e.kind.empty() || orcAtPeace) && n.ch && !n.off && !n.down() && !n.hostile && !n.ally && n.follow==0 &&
+           (n.battle<0 || orcAtPeace) && n.fight==0 && int(&n-npcs.data())!=talkNpc;
     };
   auto dist = [&](const Npc& n) { const float x = n.pos.x-hero.x, y = n.pos.y-hero.y, z = n.pos.z-hero.z; return std::sqrt(x*x+y*y+z*z); };
+  // (in the log: his weapon drawn or put away, and who within 10 m may take it up)
+  if(armed!=warnArmed) {
+    warnArmed = armed;
+    if(onLog) {
+      std::string who;
+      int k = 0, all = 0;
+      for(auto& n:npcs) {
+        if(dist(n)>=1000.f || n.off) continue;
+        ++all;
+        if(eligible(n) && ++k<=8) who += " " + n.e.name;
+        }
+      onLog(std::string("weapon: the hero's weapon ") + (armed ? "drawn" : "put away") + "; within 10 m " + std::to_string(all) +
+            " people, " + std::to_string(k) + " who react:" + who);
+      }
+    }
   bool fightNear = false;
   for(auto& n:npcs) {
     if(n.provoked && n.hostile && !n.down() && n.e.kind.empty() && dist(n)<1500.f) fightNear = true;
