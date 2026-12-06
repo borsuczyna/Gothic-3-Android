@@ -3425,7 +3425,8 @@ void Viewer::storyUpdate() {
   if(int h = world->npcByEntity("Hamlar"); h>=0) {
     const Float3 hp = world->npcPos(size_t(h));
     Float3 f; float fd = 0;
-    gather = world->nearestFire(hp,f,fd) && fd<2500.f ? f : hp;
+    // a campfire or a fireplace, not a torch on a wall (the friends were put by a torch, up a wall or in a house)
+    gather = world->nearestFire(hp,f,fd,85.f) && fd<2500.f ? f : hp;
     hasGather = true;
     }
   if(hasGather && !talkState.known.count("G3A_Gathered")) {
@@ -3433,9 +3434,20 @@ void Viewer::storyUpdate() {
     int k = 0;
     for(const char* who : {"Gorn","Diego","Milten","Lester"}) {
       const int i = world->npcByEntity(who);
-      if(i<0 || !world->npcAlive(size_t(i)) || world->followMode(size_t(i))!=0) continue;
-      const float a = 1.2f+float(k++)*0.9f;      // round the fire, 2.5 m off it
-      world->setFollow(size_t(i),4,gather+Float3{std::sin(a)*250.f,0,std::cos(a)*250.f});
+      if(i<0 || !world->npcAlive(size_t(i)) || world->followMode(size_t(i))!=0) {
+        if(world->onLog) world->onLog(std::string("story: ") + who + " not to the fire (" +
+                                      (i<0 ? "not in the world" : !world->npcAlive(size_t(i)) ? "dead" : "busy: follow " + std::to_string(world->followMode(size_t(i)))) + ")");
+        continue;
+        }
+      const float a = 1.2f+float(k++)*0.9f;      // round the fire, 2.5 m off it, on the ground there
+      Float3 to = gather+Float3{std::sin(a)*250.f,0,std::cos(a)*250.f};
+      float gy = 0;
+      if(world->groundHeight(to.x,to.z,to.y+300.f,gy) && std::fabs(gy-to.y)<600.f) to.y = gy;
+      world->setFollow(size_t(i),4,to);
+      if(world->onLog) world->onLog(std::string("story: ") + who + " to the fire at " + std::to_string(int(to.x)) + "," +
+                                    std::to_string(int(to.y)) + "," + std::to_string(int(to.z)) + ", now " +
+                                    std::to_string(int(world->npcPos(size_t(i)).x)) + "," + std::to_string(int(world->npcPos(size_t(i)).y)) + "," +
+                                    std::to_string(int(world->npcPos(size_t(i)).z)));
       }
     }
   const bool atGather = !hasGather ||

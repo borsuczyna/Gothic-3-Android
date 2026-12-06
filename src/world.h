@@ -356,7 +356,8 @@ class World {
 
     // the lights of fires near the point into the scene constants (the nearest 8), strength by day/night
     void nearLights(const Float3& p, float night, SceneUbo& ubo) const;
-    bool nearestFire(const Float3& p, Float3& at, float& dist) const;   // with a flame of a fire or torch
+    // with a flame of a fire or torch (minFlame 85: only campfires and fireplaces)
+    bool nearestFire(const Float3& p, Float3& at, float& dist, float minFlame = 30.f) const;
     // the flames of the fires near the camera (additive, after the solid world)
     void drawFires(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& pso,
                    const Mat4& viewProj, const Float3& camPos, const Float3& camRight, float time);
@@ -705,6 +706,7 @@ class World {
       float                                 moveSpd = 0;        // how fast it really moves (cm/s, smoothed)
       float                                 dayStuck = 0;       // walking its day without getting on
       int                                   dayStuckN = 0;      // how often in a row
+      float                                 groundCheck = 0;    // the next look whether it is under the ground (s)
       float                                 detourT = 0;        // going round what stopped it (s left)
       float                                 strafeT = 0;        // stepping aside round the one it fights (s left)
       int                                   strafeDir = 0;      // -1 left, 1 right, 0 standing

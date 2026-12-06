@@ -1382,14 +1382,14 @@ void World::nearLights(const Float3& p, float night, SceneUbo& ubo) const {
   ubo.lightInfo[0] = float(n);
   }
 
-bool World::nearestFire(const Float3& p, Float3& at, float& dist) const {
+bool World::nearestFire(const Float3& p, Float3& at, float& dist, float minFlame) const {
   bool found = false;
   dist = 1e9f;
   for(auto& [k,c]:cells) {
     if(!c.loaded)
       continue;
     for(auto& f:c.fires)
-      if(f.flame>=30) {
+      if(f.flame>=minFlame) {
         const float d = (f.pos-p).length();
         if(d<dist) { dist = d; at = f.pos; found = true; }
         }
@@ -3568,8 +3568,8 @@ void World::planDay(Npc& n, float dt, bool near) {
     if(n.dayStuck>1.5f) {
       n.dayStuck = 0;
       const float tx = n.target.x-n.pos.x, tz = n.target.z-n.pos.z, td = std::sqrt(tx*tx+tz*tz);
-      if(last && td<150.f) {
-        // as good as there (a bench or a crate on its very place): it stays where it stands
+      if(last && (td<150.f || (td<600.f && n.dayStuckN>=5))) {
+        // as good as there (or near it and stopped five times: a slave by the forge of Ardea, 4 m off for minutes) (a bench or a crate on its very place): it stays where it stands
         n.walk = 2; n.yawTarget = n.targetYaw; n.turning = true; n.dayStuckN = 0;
         placeNpc(n);
         return;
@@ -3615,27 +3615,28 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
     };
   n.phase = -1;                     // the plan of the day again afterwards
   if(n.follow==4) {
-    // going to a place and staying there (the friends to the fire of Ardea after the battle)
+    // going to a place and staying there (the friends to the fire of Ardea after the battle; _AI_Goto_Ext of the
+    // scripts)
     const float gx = n.guideTo.x-n.pos.x, gz = n.guideTo.z-n.pos.z, dg = std::sqrt(gx*gx+gz*gz);
     // not getting on (the fire behind sacks and benches): near it, it stays where it is
     if(n.moveSpd<20.f && n.detourT<=0) n.dayStuck += dt; else n.dayStuck = 0;
     if(n.dayStuck>1.5f && (n.dayStuckN<3 || dg>=600.f)) { n.dayStuck = 0; ++n.dayStuckN; startDetour(n,n.guideTo); }
     if(dg<120.f || !near || (n.dayStuck>1.5f && dg<600.f)) {
       n.dayStuckN = 0;
-      if(!near) n.pos = n.guideTo;   // far from the hero: it is there at once
+      if(!near) {
+        // far from the hero: it is there at once, on the ground of that place (the point may be the height of a
+        // flame or of a person)
+        n.pos = n.guideTo;
+        float gy = 0;
+        if(groundHeight(n.pos.x,n.pos.z,n.guideTo.y+300.f,gy) && std::fabs(gy-n.guideTo.y)<1000.f) n.pos.y = gy;
+        }
+      if(onLog) onLog("follow: " + n.e.name + " at its place " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.y)) + "," +
+                      std::to_string(int(n.pos.z)) + (near ? "" : " (out of sight)"));
       if(near && dg>=120.f && onLog) onLog("follow: " + n.e.name + " stuck " + std::to_string(int(dg)) + " cm from its place, stays");
       n.dayStuck = 0;
       stayHere(size_t(&n-npcs.data()));
       return;
       }
-    go(gx,gz,dg);
-    return;
-    }
-  if(n.follow==4) {
-    // sent somewhere (_AI_Goto_Ext of the scripts): walks there and stays; out of the hero's sight it is there at once
-    const float gx = n.guideTo.x-n.pos.x, gz = n.guideTo.z-n.pos.z, dg = std::sqrt(gx*gx+gz*gz);
-    if(!near) { n.pos.x = n.guideTo.x; n.pos.z = n.guideTo.z; ground(); }
-    if(!near || dg<150.f) { stand(); stayHere(size_t(&n-npcs.data())); return; }
     go(gx,gz,dg);
     return;
     }
@@ -4334,6 +4335,20 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       }
     else if(n.ch && d>std::max(7000.f,near+2000.f))
       n.ch.reset();
+    // under the ground (Lester came to the raid of Ardea from 90 m away, where there was no collision yet, and
+    // walked on 28 m under the hill: walking only steps 1.6 m up, so it never came out): nothing under it but a
+    // surface above - it is put on that surface. Not seen by the hero either way (it was inside the hill)
+    n.groundCheck -= dt;
+    if(n.groundCheck<=0 && d<2500.f) {
+      n.groundCheck = 1.f;
+      float gy = 0;
+      if(!groundHeight(n.pos.x,n.pos.z,n.pos.y+40.f,gy) && groundHeight(n.pos.x,n.pos.z,n.pos.y+100000.f,gy) && gy-n.pos.y>150.f) {
+        if(onLog) onLog("under the ground: " + n.e.name + " at " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.y)) + "," +
+                        std::to_string(int(n.pos.z)) + ", put on the surface " + std::to_string(int(gy-n.pos.y)) + " cm above");
+        n.pos.y = gy;
+        placeNpc(n);
+        }
+      }
     // the one the hero talks to looks at him the whole talk (its day turned it away again: the hero spoke to its back);
     // sitting or lying it stays as it is
     if(int(&n-npcs.data())==talkNpc && !n.down() && !(n.walk==2 && n.action>0)) {
