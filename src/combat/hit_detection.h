@@ -6,13 +6,15 @@
 
 #include "combat/types.h"
 
+#include <algorithm>
+
 namespace combat {
 
 struct Capsule {
   Vec3  feet;               // the bottom of the upright capsule (the feet)
   float radius = 40.f, height = 180.f;
-  Vec3  a() const { return feet+Vec3{0,radius,0}; }                       // the axis of the capsule
-  Vec3  b() const { return feet+Vec3{0,std::max(radius,height-radius),0}; }
+  Vec3  a() const { return feet+Vec3{0.f,radius,0.f}; }                       // the axis of the capsule
+  Vec3  b() const { return feet+Vec3{0.f,std::max<float>(radius,height-radius),0.f}; }
   };
 
 // the least distance between two segments and the points on them
