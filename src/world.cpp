@@ -4008,6 +4008,19 @@ bool World::setRoutine(size_t i, const std::string& name, std::string& why, bool
     if(any && !placesDone.count(t)) resolvePlaces(t);
     if(found.size()>=guids.size()) break;
     }
+  // not in the files of those towns (Gorn: Reddock - its points lie with FP_Reddock in start_points): the other
+  // world files (before, none was found and it went back to its home in Ardea)
+  if(found.size()<guids.size()) {
+    std::vector<std::string> rest;
+    for(auto& g:guids) if(!found.count(g)) rest.push_back(g);
+    for(auto& f:vfs.find("_shyb.node")) {
+      if(f.find("navzone")!=std::string::npos || f.find("_nav")!=std::string::npos) continue;
+      for(auto& [g,e]:g3::findEntities(vfs.read(f),rest)) {
+        if(found.emplace(g,e).second && onLog) onLog("routine: point " + e.name + " of " + n.e.name + " in " + f);
+        }
+      if(found.size()>=guids.size()) break;
+      }
+    }
   int got = 0;
   for(int k=0; k<3; ++k) {
     auto& p = n.place[k];
@@ -4022,9 +4035,12 @@ bool World::setRoutine(size_t i, const std::string& name, std::string& why, bool
     p.ok   = true;
     ++got;
     }
-  // its home is now there (a routine of one point: the scripts send it there; planDay walks only with two)
+  // its home is now there (a routine of one point: the scripts send it there; planDay walks only with two); with
+  // no point found it stays where it is (not back to the home of its old routine)
+  bool homeSet = false;
   for(int k:{0,1,2})
-    if(n.place[k].ok) { n.home = n.place[k].pos; n.homeYaw = n.place[k].yaw; break; }
+    if(n.place[k].ok) { n.home = n.place[k].pos; n.homeYaw = n.place[k].yaw; homeSet = true; break; }
+  if(!homeSet) { n.home = n.pos; n.homeYaw = n.yaw; n.placesLooked = true; }
   leaveSeat(n);
   n.follow = 0; n.stayed = false; n.chatWith = -1;
   n.task.clear(); n.taskSub.clear(); n.action = 0;
@@ -4102,8 +4118,13 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
   const float hx = hero.x-n.pos.x, hz = hero.z-n.pos.z, dh = std::sqrt(hx*hx+hz*hz);
   auto ground = [&]() {
     float gy = 0;
+    const float y0 = n.pos.y;
     if(groundHeight(n.pos.x,n.pos.z,n.pos.y+250.f,gy) && std::fabs(gy-n.pos.y)<300.f) n.pos.y = gy;
     else if(groundHeight(n.pos.x,n.pos.z,hero.y+250.f,gy)) n.pos.y = gy;
+    // (a jump up or down in one step: through a rock or off it - the log says where)
+    if(std::fabs(n.pos.y-y0)>120.f && onLog)
+      onLog("walk: " + n.e.name + " jumps " + std::to_string(int(n.pos.y-y0)) + " cm at " + std::to_string(int(n.pos.x)) + "," +
+            std::to_string(int(n.pos.z)) + " (hero at y " + std::to_string(int(hero.y)) + ")");
     };
   auto stand = [&]() {
     n.walk = 2; n.action = 0;
