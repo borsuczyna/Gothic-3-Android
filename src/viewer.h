@@ -156,6 +156,8 @@ class Viewer final : public Tempest::Window {
     struct Attributes { int str = 10, dex = 10, intel = 0, smith = 0, thief = 0, alchemy = 0;
                         int level = 1, xp = 0, lp = 0; } attr;
     void                     giveXp(int amount);
+    void                     fightTick(float dt);
+    uint64_t                 heroDiedAt = 0;        // killed in the fight (tick count; 0 alive)
     // talking (the dialogues of the game): what the player knows, the quests; the talk going on
     Dialogs::State           talkState;
     struct Talk {

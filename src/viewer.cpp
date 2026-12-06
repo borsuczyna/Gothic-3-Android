@@ -256,8 +256,7 @@ void Viewer::tick(float dt) {
       if(stats.sta<=0.f)
         sprintOn = false;
       }
-    else
-      stats.sta = std::min(stats.staMax,stats.sta+18.f*dt);
+    // (standing and walking it comes back by the fight of src/combat: World::fightUpdate, 18/s after 0.8 s)
     stats.mana = std::min(stats.manaMax,stats.mana+0.5f*dt);
     tickWalk(dt,mx,mz,sprintOn || keys[6]);
     return;
@@ -306,7 +305,8 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       }
     }
 
-  const bool busy = world->heroBusy();
+  // (also in a blow, reeling, down in the fight: the stick waits)
+  const bool busy = world->heroBusy() || world->heroFightBusy() || world->heroFightDead();
   if(busy) {
     // taking an item (bending down, reaching out): he stands still, the stick waits
     mx = mz = 0;
@@ -659,6 +659,7 @@ void Viewer::render() {
       if(walk) { crimesUpdate(); guardsUpdate(); scriptSelfTest(); scriptTick(); }
       for(auto& sh:world->takeShouts())
         playShout(sh.voice,sh.key,sh.pos);
+      if(walk) fightTick((screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint) ? dt : 0.f);
       }
     if(world!=nullptr && walk && (screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint ||
                                   screen==Screen::Loot))      // (kneeling at the open chest or the body searched)
@@ -840,9 +841,9 @@ Point Viewer::quickOrigin() const {
 bool Viewer::buttonShown(int b) const {
   if(b==BtnJump || b==BtnAction || b==BtnSprint || b==BtnBag || b==BtnRun)
     return walk || editLayout;
-  // (the blow and the parade: no fight yet - the new one of src/combat is not wired in)
+  // the blow and the parade: with the weapon drawn (the fight of src/combat)
   if(b==BtnAttack || b==BtnParry)
-    return false;
+    return (walk && world!=nullptr && world->heroArmed()) || editLayout;
   if(b==BtnWeapon)
     return (walk && world!=nullptr && world->heroHasWeapon()) || editLayout;
   return true;
@@ -1008,7 +1009,20 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
     t.button = buttonAt(e.x,e.y);
     t.move   = false;
     if(t.button==BtnJump) {
-      jumpReq = true;
+      // with the weapon drawn: the jump back of the fight (dodge), else a jump
+      if(walk && world!=nullptr && world->heroArmed()) world->heroFightInput(combat::Action::Dodge);
+      else jumpReq = true;
+      } else if(t.button==BtnAttack) {
+      if(walk && world!=nullptr && world->heroArmed()) {
+        // a blow where the camera looks (the foe before him turns him to it: the focus of the fight)
+        if(!world->heroFightBusy()) heroYaw = yaw;
+        world->heroFightInput(combat::Action::Attack);
+        }
+      } else if(t.button==BtnParry) {
+      if(walk && world!=nullptr && world->heroArmed()) {
+        if(!world->heroFightBusy()) heroYaw = yaw;
+        world->heroFightInput(combat::Action::BlockPress);     // held while the finger stays on it
+        }
       } else if(t.button==BtnRun) {
       runToggle = !runToggle;
       } else if(t.button==BtnMode) {
@@ -1128,6 +1142,8 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
   t.x = e.x;
   t.y = e.y;
   if(up) {
+    if(t.button==BtnParry && world!=nullptr)
+      world->heroFightInput(combat::Action::BlockRelease);
     t.active = false;
     t.button = -1;
     t.move   = false;
@@ -3532,6 +3548,45 @@ void Viewer::guardsUpdate() {
       if(world->onLog) world->onLog("guard " + who + ": the hero went away, Active again");
       }
     }
+  }
+
+// The fight (src/combat through World::fightUpdate): the hero's values in, his life and stamina back, the sounds of
+// the blows, the XP of the enemies he killed (OnEnemyKilled), his death
+void Viewer::fightTick(float dt) {
+  if(world==nullptr)
+    return;
+  World::HeroFight hf;
+  hf.level    = attr.level;
+  hf.strength = attr.str;
+  // his talent with the one-handed weapon (Perk_1H_2, _3): the fighting level of OnHit
+  hf.fightLevel = itemCount("Perk_1H_3")>0 ? 2 : itemCount("Perk_1H_2")>0 ? 1 : 0;
+  for(int k=0; k<3; ++k) hf.protection[k] = heroProtection(k);
+  hf.hp = stats.hp; hf.hpMax = stats.hpMax; hf.sp = stats.sta; hf.spMax = stats.staMax;
+  hf.armed  = world->heroArmed();
+  hf.shield = !shield.empty();
+  for(auto& e:inventory)
+    if(!weapon.empty() && e.tmpl.name==weapon) { hf.weaponDamage = e.tmpl.damage; hf.damageType = e.tmpl.damageType>0 ? e.tmpl.damageType : 2; }
+  world->fightUpdate(dt,heroPos,heroYaw,hf);
+  stats.hp  = hf.hp;
+  stats.sta = hf.sp;
+  for(auto& fs:world->takeFightSounds())
+    playSfx(fs.name,fs.pos);
+  if(const int xp = world->takeKillXp(); xp>0)
+    giveXp(xp);
+  // killed: the game ends there (its menu of loading); ours for now: he lies 6 s, then gets up with half his life
+  if(world->heroFightDead()) {
+    if(heroDiedAt==0) {
+      heroDiedAt = Application::tickCount();
+      toast = "Nie żyjesz";
+      toastUntil = heroDiedAt+5000;
+      }
+    else if(Application::tickCount()-heroDiedAt>6000) {
+      stats.hp = std::max(1.f,stats.hpMax*0.5f);
+      heroDiedAt = 0;
+      if(world->onLog) world->onLog("fight: the hero gets up again with half his life (ours: the game would end)");
+      }
+    }
+  else heroDiedAt = 0;
   }
 
 // The beginning of the story in Ardea: when all the orcs of the raid are dead, the four friends come one after

@@ -28,6 +28,7 @@
 #include "g3/mesh.h"
 #include "g3/pak.h"
 #include "mat.h"
+#include "combat/combat_system.h"
 
 // Per frame data of shader/mesh.frag (binding 2)
 struct SceneUbo {
@@ -48,6 +49,7 @@ struct SceneUbo {
 class World {
   public:
     World(Tempest::Device& device, const g3::Vfs& vfs);
+    ~World();
 
     // Finds the cells of the world and the objects of the locations; loads the low detail world for the horizon.
     void init();
@@ -201,6 +203,25 @@ class World {
     // the person turns against the hero (Attack of the infos, _AI_Attack, ZS_Attack, a guard past its warnings):
     // only marked hostile - there is no fight yet (the new one of src/combat is not wired in)
     void           npcAttackHero(size_t i) { if(i<npcs.size() && !npcs[i].down()) { npcs[i].hostile = true; npcs[i].ally = false; npcs[i].follow = 0; } }
+    // The fight (src/combat, Fix 403): what the viewer gives of the hero each frame and gets back (hp, stamina)
+    struct HeroFight {
+      int   level = 1, strength = 10, fightLevel = 0;
+      int   protection[3] = {0,0,0};     // blade, impact, missile (percent)
+      float hp = 100, hpMax = 100, sp = 100, spMax = 100;
+      int   weaponDamage = 0, damageType = 2;
+      bool  armed = false, shield = false;
+      };
+    // one frame of the fight: the hero's feet and yaw in and out (a blow carries him, the focus turns him)
+    void           fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf);
+    void           heroFightInput(combat::Action a);
+    bool           heroFightBusy() const;          // in a blow, reeling, down: he does not walk
+    bool           heroFightBlocking() const;
+    bool           heroFightDead() const;
+    bool           heroInFight() const;            // an enemy fights him (stamina comes back by the fight)
+    int            takeKillXp() { const int x = killXpPending; killXpPending = 0; return x; }
+    void           fightReset();                   // a game loaded, a new game: no one fights
+    struct FightSound { std::string name; Float3 pos; };
+    std::vector<FightSound> takeFightSounds() { return std::move(fightSounds); }
     bool           cityCentre(const std::string& city, Float3& out) const;
     // a guard (gCNPC_PS GuardPoint, GuardStatus of the entity): where the entity it guards stands (known once the
     // places of its town were looked up); its status from the world file
@@ -279,6 +300,7 @@ class World {
       }
     float          npcYaw(size_t i) const { return i<npcs.size() ? npcs[i].yaw : 0.f; }
     void           reviveAll() {
+      fightReset();
       freed = false;
       for(auto& n:npcs) {
         if(n.militia) n.ally = true;
@@ -512,6 +534,11 @@ class World {
       int                                   cur = -1, prev = -1;
       float                                 t = 0, tPrev = 0, fade = 1;
       float                                 idleWait = 8;
+      // the motion the fight plays (src/combat; -1: his own motions)
+      int                                   fightClip = -1;
+      bool                                  fightLoop = false;
+      float                                 fightRate = 1.f;
+      uint32_t                              fightSeq = 0, fightShown = 0;
       uint32_t                              rng = 12345;
       std::vector<g3::Affine>               mats;
       std::vector<g3::Vertex>               out;
@@ -564,12 +591,19 @@ class World {
       int                                   level = -1;
       int                                   levelMax = -1;      // LevelMax of its template (it grows up to it)
       float                                 hp = 0, hpMax = 0;
-      int                                   fight = 0;
+      int                                   fight = 0;          // 1: fighting (src/combat)
       bool                                  down() const { return fight==5 || fight==6; }
-      bool                                  weaponInHand() const { return hostile || !e.kind.empty(); }
+      bool                                  weaponInHand() const { return hostile || fight==1 || !e.kind.empty(); }
       float                                 fightT = 0;         // since it began to fall
       bool                                  ally = false;       // fights the enemies with the hero
       int                                   hitReq = 0;         // 2: killed by the scripts (it falls where it stands)
+      // in the fight of src/combat (fight 1): its fighter, the motion the fight plays on it
+      combat::FighterId                     fid = combat::kNone;
+      int                                   fClip = -1;
+      bool                                  fLoop = false;
+      float                                 fRate = 1.f;
+      uint32_t                              fSeq = 0, fShown = 0;
+      int                                   weaponDamage = 0, weaponDamageType = 2;   // of its weapon (template)
       const GpuMesh*                        weapon = nullptr;   // in its right hand (from its treasure sets)
       Mat4                                  weaponLocal;
       bool                                  armed = false;      // weapon looked for
@@ -813,10 +847,24 @@ class World {
       size_t                                   idleEnd = 0;
       // running (the hostile ones), dying: the fall from standing, the dying on the ground, lying dead
       int run = -1, fall = -1, die = -1, dead = -1;
+      int stand2 = -1;                       // standing with the weapon ready (fighting)
+      combat::MoveSet moves;                 // its motions of the fight (src/combat)
       };
     std::map<std::string,MotionSet>   kindMotions;
     std::set<std::string>             kindByName;         // creatures known by the name of their entity (logged once)
     MotionSet                         personFight;        // indices into npcMotions
+    combat::MoveSet                   heroMoves;          // the hero's motions of the fight (into heroAnim->motions)
+    // the motions of the fight of a kind (k: "hero" for people and the hero, "orc", "wolf"...): find(prefix) loads the
+    // first file of that beginning and gives its index, any(word, start) the first with the word in it
+    combat::MoveSet                   fightMoves(const std::string& k, const std::vector<std::unique_ptr<g3::Motion>>& list,
+                                                 const std::function<int(const std::string&)>& addFile, std::string& log);
+    struct FightImpl;
+    struct FightDel { void operator()(FightImpl* p) const; };   // (FightImpl is complete only in fight.cpp)
+    std::unique_ptr<FightImpl,FightDel> fightImpl;
+    int                               killXpPending = 0;
+    std::vector<FightSound>           fightSounds;
+    void                              fightNpcMotion(Npc& n, NpcChar& c, float dt);
+    friend struct FightImpl;
     std::vector<Shout>                shouts;
     std::unordered_map<std::string,g3::ItemTemplate> itemsByGuid;
     void                              armNpc(Npc& n);

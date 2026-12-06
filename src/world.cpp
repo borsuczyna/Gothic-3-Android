@@ -554,6 +554,30 @@ void World::loadHeroMotions() {
     for(int d=0; d<4; ++d) { fill(s1.walk[d],s0.walk[d]); fill(s1.run[d],s0.run[d]); }
     for(int d=0; d<2; ++d) fill(s1.turn[d],s0.turn[d]);
   }
+  // the fight of src/combat: the blows of the combination, the parade, reeling, falling (looped ones: held poses)
+  {
+    std::string fl;
+    heroMoves = fightMoves("hero",a.motions,[&](const std::string& f) {
+      const bool loop = f.find("_move_")!=std::string::npos || f.find("_loop")!=std::string::npos;
+      return add(f,0,!loop);
+      },fl);
+    // The speed of the blows, measured on the original (PC, a recording at 30 fps, a combo of three with a sword and
+    // a shield): the first from the stance to the end of its sweep 0.63 s, the second 0.53 s, the third 0.80 s, back
+    // into the stance after the last 0.17 s (the player found them a little too fast on the phone: 15% longer).
+    // Raise and strike of each together played so fast; which recorded blow is which of ours is the order of the
+    // combo - a guess.
+    const float want[3] = {0.63f*1.15f,0.53f*1.15f,0.80f*1.15f};
+    fl += "; blows played at";
+    for(int c=0; c<3; ++c) {
+      auto& b = heroMoves.blows[0][size_t(c)];
+      const float d = (b.raise.valid ? b.raise.duration : 0.f) + (b.hit.valid ? b.hit.duration : 0.f);
+      const float rate = d>0 ? std::clamp(d/want[c],0.5f,3.f) : 1.f;
+      b.raise.rate = b.hit.rate = rate;
+      if(b.recover.valid) b.recover.rate = std::clamp(b.recover.duration/0.25f,0.5f,3.f);
+      fl += " x" + std::to_string(rate).substr(0,4);
+      }
+    heroLog += "hero fight motions:" + fl + "\n";
+  }
   a.drawBegin  = motion(sword+"holdright_begin_n_fwd_",true);
   a.drawEnd    = motion(sword+"holdright_end_n_fwd_",true);
   a.drawBeginS = motion("hero_stand_shield_1h_p0_hold_begin_n_fwd_",true);
@@ -851,7 +875,13 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
 
   int  want    = -1;
   bool restart = false;
-  if(a.drawing!=0) {
+  const bool fightMotion = a.fightClip>=0 && size_t(a.fightClip)<a.motions.size() && a.drawing==0;
+  if(fightMotion) {
+    // the fight (src/combat) plays its motion: a blow, the parade, reeling, falling; each asked anew from its start
+    want = a.fightClip;
+    if(a.fightSeq!=a.fightShown) { restart = true; a.fightShown = a.fightSeq; }
+    }
+  else if(a.drawing!=0) {
     // drawing: reach for the hilt (Begin), pull the weapon out (End); putting away: End backwards (the weapon
     // round into its sheath), then Begin backwards (the hand down). The weapon (and the shield) change over
     // between the two, where the hand is at the hilt.
@@ -995,6 +1025,8 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     if(begin) rate = a.drawing==1 ? a.rateReach : a.rateDown;
     if(end)   rate = a.drawing==1 ? a.rateOut : a.rateIn;
     }
+  if(fightMotion && a.cur==a.fightClip)
+    rate = a.fightRate;
   const float tOld = a.t;
   a.t = std::max(0.f,a.t+dt*rate);
   for(float c:a.contacts[size_t(a.cur)]) {
@@ -2520,6 +2552,18 @@ void World::loadNpcs() {
     personFight.die  = day(ly+"die_begin_n_fwd_");
     break;
     }
+  // the fight of src/combat: the blows, parades, reeling of a man with a one-handed weapon (as the hero), standing
+  // ready with it
+  personFight.stand2 = day("hero_stand_none_1h_p0_move_stand_n_fwd_");
+  {
+    std::string fl;
+    personFight.moves = fightMoves("hero",npcMotions,[&](const std::string& f) {
+      const size_t before = npcMotions.size();
+      add(f);
+      return npcMotions.size()>before ? int(before) : -1;
+      },fl);
+    if(onLog) onLog("fight motions of people:" + fl);
+  }
   if(onLog)
     onLog("talk gestures: " + std::to_string(npcGestureEnd-npcIdleEnd) + gest + "; day motions: walk " +
           std::to_string(npcWalk) + ", run " + std::to_string(npcRun) + ", bench " + std::to_string(npcSitBench) + ", ground " + std::to_string(npcSitGround) +
@@ -2725,6 +2769,16 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
     const std::string deadName = lastFound;
     if(onLog)
       onLog("dying of " + kind + ": fall " + fallName + ", on the ground " + dieName + ", lying " + deadName);
+    // the fight of src/combat: its blows, parades, reeling; standing ready with its weapon
+    set.stand2 = role({k+"_stand_none_2h_p0_move_stand_n_fwd_",k+"_stand_none_1h_p0_move_stand_n_fwd_",
+                       k+"_stand_none_fist_p0_move_stand_n_fwd_"});
+    std::string fl;
+    set.moves = fightMoves(k,set.list,[&](const std::string& f) {
+      const size_t before = set.list.size();
+      add(f);
+      return set.list.size()>before ? int(before) : -1;
+      },fl);
+    if(onLog) onLog("fight motions of " + kind + ":" + fl);
     }
   if(onLog)
     onLog("motions of " + kind + ": " + std::to_string(set.list.size()) + " (run " + std::to_string(set.run) +
@@ -2943,6 +2997,8 @@ void World::armNpc(Npc& n) {
         auto it = itemsByGuid.find(g);
         if(it==itemsByGuid.end() || it->second.mesh.empty() || it->second.damage<=0) continue;
         n.weapon       = mesh(it->second.mesh);
+        n.weaponDamage = it->second.damage;
+        n.weaponDamageType = it->second.damageType>0 ? it->second.damageType : 2;
         if(onLog) onLog(n.e.name + ": weapon " + it->second.name +
                         (n.weapon ? "" : ", no model"));
         if(n.weapon) return;
@@ -4883,7 +4939,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     // standing, the dying on the ground (each where the kind has it), then lying dead. (The fight itself is out:
     // a new sword fight is being made.)
     if(n.hitReq==2 && !n.down()) { n.hitReq = 0; n.fight = 5; n.fightT = 0; }
-    if(n.fight!=0 && !n.down()) { n.fight = 0; c.cur = 0; c.t = 0; }
+    if(n.fight!=0 && n.fight!=1 && !n.down()) { n.fight = 0; c.cur = 0; c.t = 0; }
     if(fs && n.down() && dt>0) {
       n.fightT += dt;
       auto setMotion = [&](int m) { if(m>=0 && c.cur!=m) { c.cur = m; c.t = 0; } };
@@ -4906,7 +4962,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         }
       }
     const float dur = motions[size_t(c.cur)]->duration;
-    if(n.fight>=1) {
+    if(n.fight==1)
+      fightNpcMotion(n,c,dt);       // fighting (src/combat): the motion the fight plays
+    else if(n.fight>=1) {
       // dying: the fall and the dying held at their end, lying dead looped
       if(n.fight==6) c.t = std::fmod(c.t,std::max(dur,0.05f));
       }

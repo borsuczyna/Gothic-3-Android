@@ -26,6 +26,13 @@ class Resources {
     void  heal(float amount)  { const float o = hp_; hp_ = std::min(hpMax_,hp_+std::max(0.f,amount)); dirty_ |= hp_!=o; }
     void  setHp(float v)      { hp_ = std::clamp(v,0.f,hpMax_); dirty_ = true; }
     void  setSp(float v)      { sp_ = std::clamp(v,0.f,spMax_); dirty_ = true; }
+    // from outside (the viewer's stats: potions, sprinting): the most and the current; stamina taken away counts as
+    // spent (no coming back meanwhile: the sprint drains it)
+    void  set(float hp, float hpMax, float sp, float spMax) {
+      hpMax_ = std::max(1.f,hpMax); spMax_ = std::max(0.f,spMax);
+      if(sp<sp_-1e-3f) sinceSpent_ = 0;
+      hp_ = std::clamp(hp,0.f,hpMax_); sp_ = std::clamp(sp,0.f,spMax_); dirty_ = true;
+      }
     // the stamina comes back after regenDelay without spending (slower holding the parade)
     void  update(float dt, const Tuning& t, bool blocking);
     bool  takeDirty() { const bool d = dirty_; dirty_ = false; return d; }

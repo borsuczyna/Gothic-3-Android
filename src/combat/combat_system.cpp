@@ -93,6 +93,11 @@ void CombatSystem::remove(FighterId id) {
 void CombatSystem::setWeapon(FighterId id, const WeaponData& w) { if(auto* f = find(id)) f->weapon = w; }
 void CombatSystem::setMoves(FighterId id, const MoveSet& m)     { if(auto* f = find(id)) f->moves = m; }
 void CombatSystem::setTarget(FighterId id, FighterId target)    { if(auto* f = find(id)) f->target = target; }
+void CombatSystem::setData(FighterId id, const FighterData& d)  { if(auto* f = find(id)) f->data = d; }
+void CombatSystem::setResources(FighterId id, float hp, float hpMax, float sp, float spMax) {
+  if(auto* f = find(id)) f->res.set(hp,hpMax,sp,spMax);
+  }
+FighterId CombatSystem::target(FighterId id) const { const auto* f = find(id); return f ? f->target : kNone; }
 
 void CombatSystem::input(FighterId id, Action a) {
   auto* f = find(id);
@@ -335,6 +340,8 @@ void CombatSystem::strikes(Fighter& f) {
       if(&v==&f || !v.body || v.state==State::Dead || f.struck.count(v.id)) continue;
       // enemies only: another team, or the one it fights (the hero may strike anyone he aims at)
       if(v.data.team==f.data.team && v.id!=f.target) continue;
+      // bystanders (team kBystanders) are struck only by the hero or by the one going for them
+      if(v.data.team==kBystanders && !f.data.hero && v.id!=f.target) continue;
       const Capsule cap{v.body->position(),v.data.radius,v.data.height};
       if(!inReachAndArc(pos,yaw,r+f.data.radius,tuning_.hitArc,cap)) continue;
       Vec3 point = cap.feet+Vec3{0,cap.height*0.6f,0};

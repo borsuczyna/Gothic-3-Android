@@ -27,6 +27,7 @@ struct WeaponData {
 // A character. From its template (.tple of NPC: gCNPC_PS, gCCharacterProperties_PS - Level, LevelMax, Species,
 // the kind of the entity) or, for the hero, from his attributes in the port (strength, level, the talent of his
 // weapon). Life and stamina as the scripts compute them (rules::npcHitPointsMax; the hero from his attributes).
+constexpr int kBystanders = 2;    // the team of those who fight no one: struck only by the hero or one going for them
 struct FighterData {
   std::string name;              // the entity (logs, HUD)
   std::string title;             // the name in the language of the game (stringtable: FO_<entity>) for the HUD
@@ -46,6 +47,7 @@ struct FighterData {
   float radius     = 40.f;       // the capsule of its body (cm): the port's personRadius / the template's shape
   float height     = 180.f;
   int   team       = 0;          // who fights whom (the hero and his friends 0; the A.I. sets the rest)
+  
   };
 
 // One motion as the fight uses it. From the .xmot read by g3::loadMotion: its duration; how far it carries the

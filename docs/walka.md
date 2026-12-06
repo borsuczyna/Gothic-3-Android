@@ -981,3 +981,18 @@ powrotu po 40%, łuk trafienia ±75°, domyślne czasy stanów bez animacji (zam
 Do zastąpienia odczytem z `Script_Game.dll` / `Game.dll` (`gCCombatSystem_PS`, `gCCharacterMovement_PS`).
 
 Test na komputerze: `combat_check` (cel CMake poza Androidem).
+
+### Podpięcie do gry (`src/fight.cpp`, Fix 403–405)
+
+- **Ruchy:** `World::fightMoves(rodzaj, …)` szuka plików po początkach nazw: `<k>_stand_none_<broń>_p0_attack_{raise,hit,recover}_n_{fwd,left,right}_`, `powerattack_*`, `quickattack{r,l}_*`, `parade_begin`, `<k>_parade_none_<broń>_p0_move_stand` / `paradestumblel_hit`, `quickstumble_hit`, `stumble{l,r}_hit`, `sitknockdown`, `lieknockdown_begin` / `ambient_loop`. Broń ruchów to ta, którą ma zwykły cios (ludzie `1h`, orkowie zwykle `2h`). Ruchu odskoku nie znamy: szukamy słów `jumpback`/`dodge`/`evade`, a bez takiego pliku zostaje sam ruch ciała (150 cm). Okno trafienia to 15–85% ruchu ciosu (zgadywane).
+- **Ciała:** NPC przesuwa się przez `stepNpc` (ściany, stopnie, bohater), a bohater promieniami na wysokości kolan i piersi z poślizgiem wzdłuż ściany. Wysokość nóg pochodzi z `groundHeight`.
+- **Animacje:** NPC dostaje `fClip`/`fRate`/`fLoop`, a odtwarza je `fightNpcMotion`. Bohater dostaje `HeroAnim::fightClip`, który ma pierwszeństwo w `animateHero`. Gdy walka nie gra ruchu, NPC biegnie (`run`) albo stoi z bronią (`stand2`).
+- **Kto z kim:** drużyna 0 to bohater, sprzymierzeńcy i milicja, drużyna 1 to wrogowie (`hostile`), drużyna 2 to postronni (`kBystanders`). Do walki wchodzą wrogowie i przyjaciele do 25 m od bohatera, a przy wyciągniętej broni każdy do 9 m. Wychodzą powyżej 30 m albo po śmierci.
+- **SI (`FightImpl::Brain`, zgadywana):**
+  - w zasięgu uderza od razu: przerwa 0,35–1,25 s, krótsza dla lepszych; 15% silny cios, 15% szybki;
+  - na nadchodzący cios: parada z szansą 35% + 15% × poziom walki albo odskok (8%, stworzenia bez parady 18%);
+  - paradę trzyma, dopóki cios nadchodzi (co najmniej 0,35 s).
+- **Bohater:**
+  - wejście z viewer: cios, parada (przytrzymanie), odskok pod przyciskiem skoku z bronią w ręku;
+  - wartości: poziom, siła, ochrona pancerza, obrażenia broni, poziom walki z `Perk_1H_2/3`;
+  - HP i wytrzymałość wracają do `stats`, PD do `giveXp`.

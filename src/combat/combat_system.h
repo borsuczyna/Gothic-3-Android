@@ -45,7 +45,10 @@ class CombatSystem {
     void      setWeapon(FighterId id, const WeaponData& w);
     void      setMoves(FighterId id, const MoveSet& m);
     void      setPlayer(FighterId id) { player_ = id; }
-    void      setTarget(FighterId id, FighterId target);   // the one it fights (the HUD bar of the hero, a lunge)
+    void      setTarget(FighterId id, FighterId target);
+    void      setData(FighterId id, const FighterData& d);      // its values changed (level, team...): resources kept
+    void      setResources(FighterId id, float hp, float hpMax, float sp, float spMax);
+    FighterId target(FighterId id) const;   // the one it fights (the HUD bar of the hero, a lunge)
     void      setTuning(const Tuning& t) { tuning_ = t; }
     const Tuning& tuning() const { return tuning_; }
 

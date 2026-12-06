@@ -1,0 +1,633 @@
+// The fight in the world: src/combat (the state machine, stamina, hits, damage) hooked to the people, the creatures
+// and the hero of World. Here: the motions of the fight read by their names, the bodies (moved through the collision
+// of the world), the motions played on the skeletons, who fights whom, the running to the foe and the A.I. that
+// chooses blows, parades and jumps back.
+#include "world.h"
+#include "g3/rules.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace {
+combat::Vec3 cv(const Float3& p) { return {p.x,p.y,p.z}; }
+Float3       fv(const combat::Vec3& p) { return {p.x,p.y,p.z}; }
+
+// CanParade of Script_Game.dll (0x1000d480): people, orcs, skeletons, zombies, minecrawlers hold up a parade
+bool kindParades(const std::string& kind) {
+  if(kind.empty()) return true;
+  for(const char* k:{"orc","skeleton","zombie","minecrawler","goblin"})
+    if(kind.find(k)!=std::string::npos) return true;
+  return false;
+  }
+}
+
+// ---- the motions of the fight ---------------------------------------------------------------------------------
+
+combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::unique_ptr<g3::Motion>>& list,
+                                  const std::function<int(const std::string&)>& addFile, std::string& log) {
+  combat::MoveSet ms;
+  std::unordered_map<std::string,int> got;     // a file loaded once even when several roles take it
+  auto load = [&](const std::string& f) {
+    auto it = got.find(f);
+    if(it!=got.end()) return it->second;
+    const int i = addFile(f);
+    got[f] = i;
+    return i;
+    };
+  auto first = [&](const std::vector<std::string>& prefixes, std::string* name = nullptr) -> int {
+    for(auto& p:prefixes)
+      for(auto& f:vfs.find(p))
+        if(f.starts_with(p) && f.ends_with(".xmot")) {
+          const int i = load(f);
+          if(i>=0) { if(name) *name = f; return i; }
+          }
+    return -1;
+    };
+  // the hit of a blow harms in its middle part (from 15 to 85 % of the motion) - GUESSED: the frames in which the
+  // weapon of the game touches (gCTouchDamage_PS) are not read
+  auto data = [&](int i, bool hit = false) {
+    combat::MoveData m;
+    if(i<0 || size_t(i)>=list.size()) return m;
+    m.valid      = true;
+    m.clip       = i;
+    m.duration   = std::max(0.05f,list[size_t(i)]->duration);
+    m.moveLength = list[size_t(i)]->move;
+    m.side       = list[size_t(i)]->side;
+    if(hit) { m.hitFrom = 0.15f; m.hitTo = 0.85f; }
+    return m;
+    };
+  // the weapon of the motions: the one its plain blow has (people 1h, orcs mostly 2h, beasts none/fist)
+  std::vector<std::string> ws = {"1h","2h","fist","none"};
+  for(size_t w=0; w<ws.size(); ++w) {
+    bool has = false;
+    for(auto& f:vfs.find(k+"_stand_none_"+ws[w]+"_p0_attack_hit_n_fwd_")) if(f.ends_with(".xmot")) { has = true; break; }
+    if(has) { std::rotate(ws.begin(),ws.begin()+long(w),ws.begin()+long(w)+1); break; }
+    }
+  auto stand  = [&](const std::string& act) { std::vector<std::string> v; for(auto& w:ws) v.push_back(k+"_stand_none_"+w+"_p0_"+act); return v; };
+  auto parade = [&](const std::string& act) { std::vector<std::string> v; for(auto& w:ws) v.push_back(k+"_parade_none_"+w+"_p0_"+act); return v; };
+  // the plain blows of the combination: forward, from the left, from the right (Attack_Raise / _Hit / _Recover)
+  const char* sides[3] = {"fwd","left","right"};
+  const int recFwd = first(stand("attack_recover_n_fwd_"));
+  int blows = 0;
+  for(int c=0; c<3; ++c) {
+    auto& b = ms.blows[0][size_t(c)];
+    b.raise   = data(first(stand(std::string("attack_raise_n_")+sides[c]+"_")));
+    b.hit     = data(first(stand(std::string("attack_hit_n_")+sides[c]+"_")),true);
+    const int r = first(stand(std::string("attack_recover_n_")+sides[c]+"_"));
+    b.recover = data(r>=0 ? r : recFwd);
+    if(b.hit.valid) ++blows;
+    }
+  // the power attack and the quick attacks (QuickAttackR, QuickAttackL)
+  {
+    auto& b = ms.blows[1][0];
+    b.raise = data(first(stand("powerattack_raise_n_fwd_")));
+    b.hit   = data(first(stand("powerattack_hit_n_fwd_")),true);
+    b.recover = data(first(stand("powerattack_recover_n_fwd_")));
+    const char* q[2] = {"quickattackr","quickattackl"};
+    for(int c=0; c<2; ++c) {
+      auto& qb = ms.blows[2][size_t(c)];
+      qb.raise   = data(first(stand(std::string(q[c])+"_raise_n_fwd_")));
+      qb.hit     = data(first(stand(std::string(q[c])+"_hit_n_fwd_")),true);
+      qb.recover = data(first(stand(std::string(q[c])+"_recover_n_fwd_")));
+      }
+  }
+  ms.paradeBegin   = data(first(stand("parade_begin_n_fwd_")));
+  ms.paradeHold    = data(first(parade("move_stand_n_fwd_")));
+  ms.paradeStumble = data(first(parade("paradestumblel_hit_n_fwd_")));
+  ms.quickStumble  = data(first(stand("quickstumble_hit_n_fwd_")));
+  ms.stumbleL      = data(first(stand("stumblel_hit_n_fwd_")));
+  ms.stumbleR      = data(first(stand("stumbler_hit_n_fwd_")));
+  // the jump back: by a word in the name (which motion the game plays for it is not read - GUESSED)
+  std::string dodgeName = "-";
+  for(const char* word:{"jumpback","_dodge","_evade","jumpb_"}) {
+    if(ms.dodge.valid) break;
+    for(auto& f:vfs.find(word))
+      if(f.starts_with(k+"_") && f.ends_with(".xmot")) { const int i = load(f); if(i>=0) { ms.dodge = data(i); dodgeName = f; break; } }
+    }
+  // knocked to sitting (ZS_SitKnockDown): from standing down, from sitting up, with the weapon of the blows first
+  for(int down=1; down>=0; --down) {
+    int found = -1;
+    for(auto& w:ws) {
+      for(auto& f:vfs.find("sitknockdown")) {
+        if(!f.ends_with(".xmot") || f.find("_"+w+"_")==std::string::npos) continue;
+        const bool fromStand = f.starts_with(k+"_stand_");
+        const bool toStand   = f.starts_with(k+"_sitknockdown_") && f.find("_stand_")!=std::string::npos;
+        if(down ? fromStand : toStand) { found = load(f); if(found>=0) break; }
+        }
+      if(found>=0) break;
+      }
+    (down ? ms.sitDown : ms.sitUp) = data(found);
+    }
+  // down and lying dead (the hero; the others fall by the dying of World)
+  std::string fallName;
+  ms.fall = data(first(stand("lieknockdown_begin_n_fwd_"),&fallName));
+  {
+    std::string w = "none";
+    for(auto& x:ws) if(fallName.find("_stand_none_"+x+"_p")!=std::string::npos) { w = x; break; }
+    ms.dead = data(first({k+"_lieknockdown_none_"+w+"_p0_ambient_loop_n_fwd_",k+"_lieknockdown_none_none_p0_ambient_loop_n_fwd_"}));
+    }
+  auto has = [](const combat::MoveData& m) { return m.valid ? "+" : "-"; };
+  log += " weapon " + ws[0] + ", blows " + std::to_string(blows) + "/3, power " + has(ms.blows[1][0].hit) +
+         ", quick " + has(ms.blows[2][0].hit) + has(ms.blows[2][1].hit) + ", recover " + has(ms.blows[0][0].recover) +
+         ", parade " + has(ms.paradeBegin) + has(ms.paradeHold) + has(ms.paradeStumble) + ", reel " + has(ms.quickStumble) +
+         has(ms.stumbleL) + has(ms.stumbleR) + ", sit " + has(ms.sitDown) + has(ms.sitUp) + ", down " + has(ms.fall) +
+         has(ms.dead) + ", jump back " + dodgeName;
+  return ms;
+  }
+
+// ---- the bindings --------------------------------------------------------------------------------------------
+
+struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
+  World& w;
+
+  // the hero: his feet and yaw are the viewer's; given in and taken back each frame
+  struct HeroBody : combat::IPhysicsBody {
+    World& w;
+    Float3 pos;
+    float  ang = 0;
+    explicit HeroBody(World& w) : w(w) {}
+    combat::Vec3 position() const override { return cv(pos); }
+    float        yaw() const override { return ang; }
+    void         setYaw(float y) override { ang = y; }
+    combat::Vec3 moveAndSlide(const combat::Vec3& d) override {
+      Float3 step{d.x,0,d.z};
+      float len = step.length();
+      if(len<1e-3f) return {};
+      // walls at the knees and the chest stop him; along one he slides (as his walking does)
+      for(int pass=0; pass<2; ++pass) {
+        const Float3 dir = step*(1.f/len);
+        bool shut = false;
+        for(float h:{50.f,110.f}) {
+          float t = 0; Float3 nn;
+          if(w.raycast(pos+Float3{0,h,0},dir,len+35.f,t,&nn) && std::fabs(nn.y)<0.6f) {
+            shut = true;
+            const Float3 hn = normalize(Float3{nn.x,0,nn.z});
+            step = step-hn*dot(step,hn);
+            len  = step.length();
+            break;
+            }
+          }
+        if(!shut) break;
+        if(pass==1 || len<1e-3f) return {};
+        }
+      const Float3 before = pos;
+      pos = pos+step;
+      float g = 0;
+      if(w.groundHeight(pos.x,pos.z,pos.y+50.f,g) && g>pos.y-65.f) pos.y = g;
+      else if(!w.groundHeight(pos.x,pos.z,pos.y+50.f,g)) { pos = before; return {}; }   // no ground: stays
+      return cv(pos-before);
+      }
+    };
+  struct HeroDrv : combat::IAnimationDriver {
+    World& w;
+    explicit HeroDrv(World& w) : w(w) {}
+    void play(int clip, float rate, bool loop) override {
+      if(!w.heroAnim) return;
+      auto& a = *w.heroAnim;
+      a.fightClip = clip; a.fightRate = rate; a.fightLoop = loop; ++a.fightSeq;
+      }
+    bool weaponSegment(combat::Vec3&, combat::Vec3&) const override { return false; }   // reach and arc decide
+    };
+  struct NpcBody : combat::IPhysicsBody {
+    World& w;
+    size_t i;
+    NpcBody(World& w, size_t i) : w(w), i(i) {}
+    combat::Vec3 position() const override { return cv(w.npcs[i].pos); }
+    float        yaw() const override { return w.npcs[i].yaw; }
+    void         setYaw(float y) override { auto& n = w.npcs[i]; n.yaw = n.yawTarget = y; n.turning = false; w.placeNpc(n); }
+    combat::Vec3 moveAndSlide(const combat::Vec3& d) override {
+      auto& n = w.npcs[i];
+      const Float3 before = n.pos;
+      const float len = std::sqrt(d.x*d.x+d.z*d.z);
+      if(len<1e-3f || !w.stepNpc(n,d.x,d.z,len)) return {};
+      float g = 0;
+      if(w.groundHeight(n.pos.x,n.pos.z,n.pos.y+60.f,g) && g>n.pos.y-80.f) n.pos.y = g;
+      w.placeNpc(n);
+      return cv(n.pos-before);
+      }
+    };
+  struct NpcDrv : combat::IAnimationDriver {
+    World& w;
+    size_t i;
+    NpcDrv(World& w, size_t i) : w(w), i(i) {}
+    void play(int clip, float rate, bool loop) override {
+      auto& n = w.npcs[i];
+      n.fClip = clip; n.fRate = rate; n.fLoop = loop; ++n.fSeq;
+      }
+    bool weaponSegment(combat::Vec3&, combat::Vec3&) const override { return false; }
+    };
+
+  // The A.I. of a fighter (ours, in the spirit of ZS_Attack_Loop / SelectCombatMove of Script_Game.dll: near enough
+  // it strikes at once, a blow coming at it it parades or jumps back, it does not stand idle). The chances and
+  // pauses are GUESSED: the scoring of the extended A.I. (docs/walka.md) is not carried over yet.
+  struct Brain : combat::ICombatBrain {
+    const combat::MoveSet* moves = nullptr;
+    float    reach = 200.f;      // center to center, from where it strikes
+    int      fightLevel = 0;
+    bool     parades = true;
+    bool     active = false;     // it has a foe and fights
+    float    wait = 0.3f;        // till its next blow (s)
+    float    holdT = 0;          // holding the parade (s)
+    uint32_t rng = 1;
+    float rnd() { rng = rng*1664525u+1013904223u; return float(rng>>8)/float(1u<<24); }
+    bool  has(int kind, int c = 0) const { return moves && moves->blows[size_t(kind)][size_t(c)].hit.valid; }
+    combat::Action think(const combat::FighterView& self, const combat::FighterView* foe, float dt) override {
+      using combat::Action; using combat::State;
+      wait = std::max(0.f,wait-dt);
+      if(!active || !foe || foe->state==State::Dead) {
+        if(self.state==State::Block) return Action::BlockRelease;
+        return Action::None;
+        }
+      const combat::Vec3 d = combat::flat(foe->pos-self.pos);
+      const float dist = combat::length(d);
+      const bool  near = dist<=reach+40.f;
+      // the foe's blow coming and aimed at it (it faces it)
+      const bool foeFaces = dist>1.f && combat::dot(combat::forwardOf(foe->yaw),d*(-1.f/dist))>0.5f;
+      const bool coming   = near && foeFaces && (foe->state==State::Windup ||
+                                                 (foe->state==State::Strike && foe->stateTime<0.15f));
+      if(self.state==State::Block) {
+        holdT += dt;
+        if(!coming && holdT>0.35f) { holdT = 0; wait = std::min(wait,0.15f); return Action::BlockRelease; }
+        return Action::None;
+        }
+      if(self.state==State::Strike) {
+        // the next blow of the combination now and then (the better ones more often)
+        if(near && rnd()<dt*(1.2f+0.6f*float(fightLevel))) return Action::Attack;
+        return Action::None;
+        }
+      if(self.state!=State::Idle) return Action::None;
+      if(coming) {
+        const float roll = rnd();
+        const float pParade = parades ? 0.35f+0.15f*float(fightLevel) : 0.f;
+        const float pDodge  = parades ? 0.08f : 0.18f;
+        if(roll<pParade) { holdT = 0; return Action::BlockPress; }
+        if(roll<pParade+pDodge && self.sp>20.f) return Action::Dodge;
+        }
+      if(near && wait<=0.f && self.sp>5.f) {
+        wait = 0.35f+rnd()*(0.9f-0.15f*float(fightLevel));
+        const float roll = rnd();
+        if(roll<0.15f && has(1)) return Action::PowerAttack;
+        if(roll<0.30f && has(2)) return Action::QuickAttack;
+        return Action::Attack;
+        }
+      return Action::None;
+      }
+    };
+
+  struct Slot {
+    size_t                   npc = 0;
+    combat::FighterId        id = combat::kNone;
+    std::unique_ptr<NpcBody> body;
+    std::unique_ptr<NpcDrv>  anim;
+    std::unique_ptr<Brain>   brain;
+    };
+
+  std::unique_ptr<combat::CombatSystem> cs;
+  HeroBody                  heroBody;
+  HeroDrv                   heroDrv;
+  combat::FighterId         hero = combat::kNone;
+  bool                      heroDead = false;
+  std::vector<Slot>         slots;
+  std::vector<combat::FighterId> gone;     // died this frame: taken out after the update
+  float                     logT = 0;
+
+  explicit FightImpl(World& w) : w(w), heroBody(w), heroDrv(w) {
+    cs = std::make_unique<combat::CombatSystem>(*this,*this);
+    }
+
+  Slot* slotOf(combat::FighterId id) { for(auto& s:slots) if(s.id==id) return &s; return nullptr; }
+  std::string nameOf(combat::FighterId id) {
+    if(id==hero) return "hero";
+    if(auto* s = slotOf(id)) return w.npcs[s->npc].e.name;
+    return "?";
+    }
+
+  // ICombatWorldQuery
+  bool raycast(const combat::Vec3& from, const combat::Vec3& dir, float len, float& t, combat::Vec3* normal) const override {
+    Float3 nn;
+    const bool hit = w.raycast(fv(from),fv(dir),len,t,&nn);
+    if(hit && normal) *normal = cv(nn);
+    return hit;
+    }
+  bool groundHeight(float x, float z, float yMax, float& y) const override { return w.groundHeight(x,z,yMax,y); }
+
+  // ICombatEvents
+  void sound(const std::string& name, const combat::Vec3& at) { w.fightSounds.push_back({name,fv(at)}); }
+  void onActionStarted(combat::FighterId id, combat::Action a, int) override {
+    if(!combat::isAttack(a)) return;
+    const auto v = cs->view(id);
+    // the swish of the swing (the sounds of the game: SFX_ANI_FIGHT_WHOOSH_*)
+    sound(a==combat::Action::PowerAttack ? "sfx_ani_fight_whoosh_power_" : a==combat::Action::QuickAttack ?
+          "sfx_ani_fight_whoosh_light_" : "sfx_ani_fight_whoosh_normal_",v.pos);
+    }
+  void onHit(const combat::HitEvent& e) override {
+    sound("sfx_col_fight_wh_me_fl_",e.point);      // metal on flesh
+    // the hero struck someone who was not his enemy: it fights him now (AssessHit)
+    if(e.attacker==hero)
+      if(auto* s = slotOf(e.victim)) {
+        auto& n = w.npcs[s->npc];
+        if(!n.hostile) {
+          w.npcAttackHero(s->npc);
+          if(w.onLog) w.onLog("fight: " + n.e.name + " struck by the hero, fights him now");
+          }
+        }
+    }
+  void onBlocked(const combat::HitEvent& e) override { sound("sfx_col_fight_wh_me_me_",e.point); }
+  void onParried(const combat::HitEvent& e) override { sound("sfx_col_fight_wh_me_me_",e.point); }
+  void onResourcesChanged(combat::FighterId id, float hp, float hpMax, float, float) override {
+    if(auto* s = slotOf(id)) { auto& n = w.npcs[s->npc]; n.hp = hp; n.hpMax = hpMax; }
+    }
+  void onDeath(combat::FighterId victim, combat::FighterId killer) override {
+    if(victim==hero) {
+      heroDead = true;
+      if(w.onLog) w.onLog("fight: the hero is killed by " + nameOf(killer));
+      return;
+      }
+    if(auto* s = slotOf(victim)) {
+      auto& n = w.npcs[s->npc];
+      n.hp = 0; n.fight = 5; n.fightT = 0; n.fClip = -1;      // the dying of World: fall, dying on the ground, lying
+      gone.push_back(victim);
+      }
+    }
+  void onEnemyKilled(combat::FighterId victim, int xp) override {
+    w.killXpPending += xp;
+    if(w.onLog) w.onLog("fight: OnEnemyKilled " + nameOf(victim) + ", XP " + std::to_string(xp));
+    }
+  void onLog(const std::string& s) override { if(w.onLog) w.onLog(s); }
+
+  // its values as the game counts them (the templates: level, LevelMax; the formulas of the scripts)
+  combat::FighterData dataOf(size_t i) {
+    auto& n = w.npcs[i];
+    combat::FighterData d;
+    const int lvMax = std::max({1,n.level,n.levelMax});
+    const int lv    = g3::rules::npcCurrentLevel(std::max(1,n.level),lvMax,w.heroLevel);
+    d.name = n.e.name; d.title = n.title; d.kind = n.e.kind; d.species = std::max(0,n.species);
+    d.level = lv; d.levelMax = lvMax;
+    d.fightLevel = g3::rules::fightLevelOfNpc(lv);
+    d.strength = g3::rules::npcStrength(lv);
+    const int p = g3::rules::npcProtection(lvMax);
+    d.protection[0] = d.protection[1] = d.protection[2] = p;
+    d.hpMax = int(std::max(1.f,n.hpMax));
+    d.spMax = 100;
+    d.canParade = kindParades(n.e.kind);
+    d.radius = w.personRadius(n);
+    d.height = n.e.kind.empty() ? 180.f : 160.f*n.scale;
+    d.team = n.ally || n.militia ? 0 : n.hostile ? 1 : combat::kBystanders;
+    return d;
+    }
+  combat::WeaponData weaponOf(const Npc& n) {
+    combat::WeaponData wd;
+    wd.fist = !(n.e.kind.empty() && n.weapon);
+    wd.damage = n.weaponDamage;
+    wd.damageType = n.weaponDamageType;
+    return wd;
+    }
+
+  void enlist(size_t i) {
+    auto& n = w.npcs[i];
+    if(!n.ch) return;
+    if(!n.armed) w.armNpc(n);
+    if(n.hpMax<=0.f) {
+      n.hpMax = float(g3::rules::npcHitPointsMax(std::max({1,n.level,n.levelMax})));
+      n.hp = n.hpMax;
+      }
+    const combat::MoveSet* moves = nullptr;
+    if(n.ch->person) moves = &w.personFight.moves;
+    else if(auto* ms = w.setOf(*n.ch)) moves = &ms->moves;
+    static const combat::MoveSet none;
+    Slot s;
+    s.npc   = i;
+    s.body  = std::make_unique<NpcBody>(w,i);
+    s.anim  = std::make_unique<NpcDrv>(w,i);
+    s.brain = std::make_unique<Brain>();
+    s.brain->moves = moves;
+    s.brain->rng = uint32_t(i*2654435761u)|1u;
+    const auto d = dataOf(i);
+    s.brain->fightLevel = d.fightLevel;
+    s.brain->parades = d.canParade;
+    s.id = cs->add(d,weaponOf(n),moves ? *moves : none,s.body.get(),s.anim.get(),s.brain.get());
+    cs->setResources(s.id,n.hp,n.hpMax,100.f,100.f);
+    n.fid = s.id;
+    n.fClip = -1;
+    slots.push_back(std::move(s));
+    }
+  void dismiss(size_t k) {
+    auto& n = w.npcs[slots[k].npc];
+    cs->remove(slots[k].id);
+    n.fid = combat::kNone;
+    n.fClip = -1;
+    if(n.fight==1) { n.fight = 0; if(n.ch) { n.ch->cur = 0; n.ch->t = 0; } }
+    slots.erase(slots.begin()+long(k));
+    }
+  };
+
+World::~World() = default;
+void World::FightDel::operator()(FightImpl* p) const { delete p; }
+
+void World::fightReset() {
+  if(!fightImpl) return;
+  for(auto& s:fightImpl->slots) {
+    auto& n = npcs[s.npc];
+    n.fid = combat::kNone; n.fClip = -1;
+    if(n.fight==1) n.fight = 0;
+    }
+  fightImpl.reset();
+  if(heroAnim) heroAnim->fightClip = -1;
+  }
+
+void World::heroFightInput(combat::Action a) {
+  if(fightImpl && fightImpl->hero!=combat::kNone) fightImpl->cs->input(fightImpl->hero,a);
+  }
+
+bool World::heroFightBusy() const {
+  if(!fightImpl || fightImpl->hero==combat::kNone) return false;
+  using combat::State;
+  const auto s = fightImpl->cs->view(fightImpl->hero).state;
+  return s!=State::Idle && s!=State::Block;
+  }
+
+bool World::heroFightBlocking() const {
+  return fightImpl && fightImpl->hero!=combat::kNone && fightImpl->cs->view(fightImpl->hero).state==combat::State::Block;
+  }
+
+bool World::heroFightDead() const { return fightImpl && fightImpl->heroDead; }
+
+bool World::heroInFight() const { return fightImpl && fightImpl->cs->fightingPlayer(); }
+
+void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf) {
+  if(!fightImpl) fightImpl.reset(new FightImpl(*this));
+  auto& F  = *fightImpl;
+  auto& cs = *F.cs;
+  F.heroBody.pos = heroPos;
+  F.heroBody.ang = heroYaw;
+
+  // the hero: his values (the viewer's stats, his weapon, his armour)
+  combat::FighterData hd;
+  hd.name = "PC_Hero"; hd.hero = true; hd.level = hf.level; hd.levelMax = hf.level; hd.fightLevel = hf.fightLevel;
+  hd.strength = hf.strength;
+  for(int k=0; k<3; ++k) hd.protection[k] = hf.protection[k];
+  hd.hpMax = int(hf.hpMax); hd.spMax = int(hf.spMax);
+  hd.canParade = hf.armed; hd.shield = hf.shield; hd.radius = 40.f; hd.height = 180.f; hd.team = 0;
+  combat::WeaponData hw;
+  hw.fist = !hf.armed;
+  hw.damage = hf.weaponDamage; hw.damageType = hf.damageType;
+  if(F.hero==combat::kNone) {
+    F.hero = cs.add(hd,hw,heroMoves,&F.heroBody,&F.heroDrv,nullptr);
+    cs.setPlayer(F.hero);
+    }
+  else { cs.setData(F.hero,hd); cs.setWeapon(F.hero,hw); }
+  if(F.heroDead && hf.hp>0.f) { cs.revive(F.hero); F.heroDead = false; if(onLog) onLog("fight: the hero up again"); }
+  if(const auto* r = cs.resources(F.hero))
+    if(std::fabs(r->hp()-hf.hp)>0.5f || std::fabs(r->sp()-hf.sp)>0.5f || r->hpMax()!=hf.hpMax || r->spMax()!=hf.spMax)
+      cs.setResources(F.hero,hf.hp,hf.hpMax,hf.sp,hf.spMax);
+  // the weapon put away: no blow, no parade hanging on
+  if(!hf.armed && heroFightBlocking()) cs.input(F.hero,combat::Action::BlockRelease);
+
+  // who takes part: the enemies and friends near the hero, and with his weapon drawn anyone near him (he may strike
+  // them); far, gone or down: out
+  for(size_t i=0; i<npcs.size(); ++i) {
+    auto& n = npcs[i];
+    const float dx = n.pos.x-heroPos.x, dz = n.pos.z-heroPos.z, d2 = dx*dx+dz*dz;
+    const bool fighter = n.hostile || n.ally || n.militia;
+    const bool want = !n.off && n.ch && !n.down() && n.follow!=2 && n.follow!=3 && n.follow!=4 &&
+                      ((fighter && d2<2500.f*2500.f) || (hf.armed && d2<900.f*900.f) ||
+                       (n.fid!=combat::kNone && d2<3000.f*3000.f));
+    if(want && n.fid==combat::kNone) F.enlist(i);
+    }
+  for(size_t k=F.slots.size(); k-->0;) {
+    auto& n = npcs[F.slots[k].npc];
+    const float dx = n.pos.x-heroPos.x, dz = n.pos.z-heroPos.z;
+    const bool keep = !n.off && n.ch && !n.down() && dx*dx+dz*dz<3000.f*3000.f &&
+                      (n.hostile || n.ally || n.militia || hf.armed || n.fight==1);
+    if(!keep) F.dismiss(k);
+    }
+
+  // whom each fights: the enemies the hero (when they see him near: 15 m, kept up to 30 m) or the nearest friend of
+  // his; the friends the nearest enemy (20 m). Who has a foe fights (fight 1), the others live their day.
+  const auto heroV = cs.view(F.hero);
+  const bool heroUp = !F.heroDead && hf.hp>0.f;
+  for(auto& s:F.slots) {
+    auto& n = npcs[s.npc];
+    auto d = F.dataOf(s.npc);
+    cs.setData(s.id,d);
+    cs.setWeapon(s.id,F.weaponOf(n));
+    const combat::FighterId was = cs.target(s.id);
+    combat::FighterId best = combat::kNone;
+    float bestD = 1e30f;
+    auto consider = [&](combat::FighterId id, const combat::Vec3& p, float range) {
+      const float dd = combat::length(combat::flat(p-cv(n.pos)));
+      const float r = id==was ? range*2.f : range;
+      if(dd<r && dd<bestD) { bestD = dd; best = id; }
+      };
+    if(d.team==1) {
+      if(heroUp) consider(F.hero,heroV.pos,1500.f);
+      for(auto& o:F.slots) if(&o!=&s && cs.view(o.id).team==0) consider(o.id,cs.view(o.id).pos,1500.f);
+      }
+    else if(d.team==0) {
+      for(auto& o:F.slots) if(&o!=&s && cs.view(o.id).team==1) consider(o.id,cs.view(o.id).pos,2000.f);
+      }
+    cs.setTarget(s.id,best);
+    if(best!=was && onLog && best!=combat::kNone)
+      onLog("fight: " + n.e.name + " (team " + std::to_string(d.team) + ", level " + std::to_string(d.level) + ", hp " +
+            std::to_string(int(n.hp)) + "/" + std::to_string(int(n.hpMax)) + ") goes for " + F.nameOf(best) + " at " +
+            std::to_string(int(bestD)) + " cm");
+    const auto sv = cs.view(s.id);
+    s.brain->active = best!=combat::kNone;
+    if(best!=combat::kNone) n.fight = 1;
+    else if(n.fight==1 && sv.state==combat::State::Idle) { n.fight = 0; n.fClip = -1; if(n.ch) { n.ch->cur = 0; n.ch->t = 0; } }
+
+    // to the foe: running while far, then turned to it (only free: not in a blow, a parade or reeling)
+    const float rA = d.radius;
+    const float range = float(g3::rules::combatBodyRange(n.e.kind,F.weaponOf(n).fist));
+    if(best==combat::kNone || dt<=0.f) continue;
+    const auto tv = cs.view(best);
+    const float rT = best==F.hero ? 40.f : F.dataOf(F.slotOf(best)->npc).radius;
+    const float want = std::max(rA+rT+10.f,range*0.6f+rA+rT);
+    s.brain->reach = range+rA+rT;
+    const Float3 tp = fv(tv.pos);
+    const float dx = tp.x-n.pos.x, dz = tp.z-n.pos.z, dist = std::sqrt(dx*dx+dz*dz);
+    if(sv.state!=combat::State::Idle && sv.state!=combat::State::Block) continue;
+    if(dist>want && sv.state==combat::State::Idle) {
+      // people run 450 cm/s, beasts 500 (the run motions of the game; GUESSED for the beasts)
+      const float speed = (n.e.kind.empty() || n.e.kind=="orc" ? 450.f : 500.f)*(dist<350.f ? 0.5f : 1.f);
+      moveTo(n,tp,std::min(speed*dt,dist-want));
+      float g = 0;
+      if(groundHeight(n.pos.x,n.pos.z,n.pos.y+60.f,g) && g>n.pos.y-80.f) n.pos.y = g;
+      }
+    // facing: the foe when near, else the way it runs
+    const float face = dist<600.f || n.path.empty() ? std::atan2(dx,dz) : n.yawTarget;
+    const float diff = std::remainder(face-n.yaw,6.2831853f);
+    const float turn = 7.f*dt;
+    n.yaw += std::clamp(diff,-turn,turn);
+    n.yawTarget = n.yaw; n.turning = false;
+    placeNpc(n);
+    }
+
+  // the hero's foe (his blows turn to it): the nearest enemy fighting him within 5 m, else the nearest one before him
+  // within 3 m
+  {
+    combat::FighterId best = combat::kNone;
+    float bestD = 1e30f;
+    const combat::Vec3 fwd = combat::forwardOf(heroYaw);
+    for(auto& s:F.slots) {
+      const auto v = cs.view(s.id);
+      const combat::Vec3 d = combat::flat(v.pos-cv(heroPos));
+      const float dd = combat::length(d);
+      const bool foe = cs.target(s.id)==F.hero && dd<500.f;
+      const bool before = dd<300.f && dd>1.f && combat::dot(d*(1.f/dd),fwd)>0.5f;
+      const float score = foe ? dd : before ? dd+1000.f : 1e30f;
+      if(score<bestD) { bestD = score; best = s.id; }
+      }
+    cs.setTarget(F.hero,best);
+  }
+
+  cs.update(dt);
+
+  for(auto id:F.gone)
+    for(size_t k=0; k<F.slots.size(); ++k)
+      if(F.slots[k].id==id) {
+        auto& n = npcs[F.slots[k].npc];
+        cs.remove(id);
+        n.fid = combat::kNone;
+        F.slots.erase(F.slots.begin()+long(k));
+        break;
+        }
+  F.gone.clear();
+
+  heroPos = F.heroBody.pos;
+  heroYaw = F.heroBody.ang;
+  if(const auto* r = cs.resources(F.hero)) { hf.hp = r->hp(); hf.sp = r->sp(); }
+
+  F.logT -= dt;
+  if(onLog && F.logT<=0.f && !F.slots.empty() && cs.fightingPlayer()) {
+    F.logT = 3.f;
+    std::string line = "fight: hero " + std::string(combat::stateName(heroV.state)) + " hp " + std::to_string(int(hf.hp)) +
+                       " sp " + std::to_string(int(hf.sp)) + ";";
+    for(auto& s:F.slots) {
+      const auto v = cs.view(s.id);
+      if(cs.target(s.id)==combat::kNone) continue;
+      line += " " + npcs[s.npc].e.name + " " + combat::stateName(v.state) + " hp " + std::to_string(int(v.hp)) + "/" +
+              std::to_string(int(v.hpMax)) + " sp " + std::to_string(int(v.sp)) + " ->" + F.nameOf(cs.target(s.id)) + ";";
+      }
+    onLog(line);
+    }
+  }
+
+// The motion of a fighter (fight 1): the one the fight asked for, else running to its foe or standing ready
+void World::fightNpcMotion(Npc& n, NpcChar& c, float dt) {
+  const auto& motions = *c.motions;
+  if(n.fClip>=0 && size_t(n.fClip)<motions.size()) {
+    if(n.fSeq!=n.fShown || c.cur!=n.fClip) { c.cur = n.fClip; c.t = 0; n.fShown = n.fSeq; }
+    c.t += dt*(n.fRate-1.f);          // (c.t went on by dt already)
+    const float d = std::max(0.05f,motions[size_t(c.cur)]->duration);
+    c.t = n.fLoop ? std::fmod(std::max(0.f,c.t),d) : std::clamp(c.t,0.f,d);
+    return;
+    }
+  const MotionSet* ms = c.person ? &personFight : setOf(c);
+  int m = 0;
+  if(ms && n.moveSpd>40.f && ms->run>=0) m = ms->run;
+  else if(ms && ms->stand2>=0)          m = ms->stand2;
+  if(size_t(m)>=motions.size()) m = 0;
+  if(c.cur!=m) { c.cur = m; c.t = 0; }
+  c.t = std::fmod(std::max(0.f,c.t),std::max(0.05f,motions[size_t(m)]->duration));
+  }

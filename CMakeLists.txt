@@ -46,7 +46,7 @@ add_library(g3combat STATIC
   src/combat/combat_system.cpp)
 target_include_directories(g3combat PUBLIC src)
 
-set(APP_SOURCES src/main.cpp src/viewer.cpp src/console.cpp src/gamescript.cpp src/world.cpp src/ambience.cpp src/dialog.cpp src/video.cpp
+set(APP_SOURCES src/main.cpp src/viewer.cpp src/console.cpp src/gamescript.cpp src/world.cpp src/fight.cpp src/ambience.cpp src/dialog.cpp src/video.cpp
                 src/gamedll.cpp
                 lib/bink/video.cpp lib/bink/frame.cpp)
 if(ANDROID)
