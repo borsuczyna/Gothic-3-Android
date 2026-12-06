@@ -378,7 +378,7 @@ class World {
     // the lights of fires near the point into the scene constants (the nearest 8), strength by day/night
     void nearLights(const Float3& p, float night, SceneUbo& ubo) const;
     // with a flame of a fire or torch (minFlame 85: only campfires and fireplaces)
-    bool nearestFire(const Float3& p, Float3& at, float& dist, float minFlame = 30.f) const;
+    bool nearestFire(const Float3& p, Float3& at, float& dist, float minFlame = 30.f, bool noTorch = false) const;
     // the flames of the fires near the camera (additive, after the solid world)
     void drawFires(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& pso,
                    const Mat4& viewProj, const Float3& camPos, const Float3& camRight, float time);
@@ -730,6 +730,7 @@ class World {
       float                                 viaT = 0;
       std::vector<Float3>                   road;               // the points of the roads it goes along (a guide)
       size_t                                roadAt = 0;
+      float                                 roadT = 0;      // till the way of a guide is planned again
       bool                                  stayed = false;     // stays where it was left (SetRoutine)
       float                                 stuck = 0, lastTd = 0;   // running at the foe without getting nearer
       bool                                  goodsMade = false;
@@ -1016,6 +1017,7 @@ class World {
     Roads                             roads;
     void                              loadRoads();
     std::vector<Float3>               roadRoute(const Float3& from, const Float3& to);
+    std::vector<Float3>               longPath(const Float3& from, const Float3& to) const;
     bool                              clearLine(const Float3& a, const Float3& b) const;
     bool                              shove(Npc& n, float dx, float dz);
     void                              boneShapes(NpcChar& c);

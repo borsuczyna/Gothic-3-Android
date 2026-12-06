@@ -636,5 +636,10 @@ Fix 325–326 (nasze, zgadywane, nie z DLL):
 - Dijkstra od wszystkich wejść startu (koszt początkowy = odległość od startu), koniec w wyjściu z minimalnym
   kosztem + odległość do celu;
 - kara 4000 (40 m) za punkt do 15 m od żywego groźnego zwierzęcia (`kind` niepusty, nie ork, nie łagodne);
-- brak trasy: jeden punkt pośredni obok stada przy prostej (do 20 m od niej), po przeciwnej stronie, odsunięty
-  o |odległość środka stada od prostej| + rozrzut stada + 35 m.
+- (Fix 326, usunięte w Fix 327) punkt obok stada – za daleki, prowadził przez domy.
+
+Fix 327: drogi gry nie łączą miast, więc przewodnik idzie trasą po terenie (`World::longPath`): siatka 3 m, A*,
+krok w górę/dół ≤ 160 cm, `clearLine` między środkami, koszt ×11 do 18 m od groźnego zwierzęcia i ×3 do 30 m,
+nieznana ziemia ×1,3; trasa liczona od nowa co 30 s i po ponownym utknięciu. Punkty co 15 m i na zakrętach
+(≥ 6 m). Fix 328: zbiórka przy ognisku powtarzana po wczytaniu (bez towarzyszy w drużynie, prowadzących i dalszych
+niż 60 m).

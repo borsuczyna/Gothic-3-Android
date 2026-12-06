@@ -2388,6 +2388,7 @@ void Viewer::resetGame() {
   gameDay = 1;
   attr = Attributes{};
   talkState = Dialogs::State{};
+  gathered = false;
   if(world!=nullptr) { world->resetSectors(); world->resetBattles(); world->reviveAll(); world->heroRevive(); world->setChestStates({}); }
   downMode = 0;
   inventory.clear();
@@ -2597,6 +2598,7 @@ bool Viewer::loadGame(int i) {
       else       world->stayAt(size_t(i),p);
       }
   storyAt = 0;
+  gathered = false;
   world->heroRevive();
   downMode = 0;
   toastUntil = 0;
@@ -3448,15 +3450,29 @@ void Viewer::storyUpdate() {
   if(int h = world->npcByEntity("Hamlar"); h>=0) {
     const Float3 hp = world->npcPos(size_t(h));
     Float3 f; float fd = 0;
-    // a campfire or a fireplace, not a torch on a wall (the friends were put by a torch, up a wall or in a house)
-    gather = world->nearestFire(hp,f,fd,85.f) && fd<2500.f ? f : hp;
+    // a campfire, a fireplace or a cooking fire, not a torch on a wall (the friends were put by a torch, up a
+    // wall or in a house)
+    gather = world->nearestFire(hp,f,fd,30.f,true) && fd<2500.f ? f : hp;
     hasGather = true;
     }
-  if(hasGather && !talkState.known.count("G3A_Gathered")) {
+  // once after the battle, and again after loading a game (the routine of the world file would take them away
+  // from the fire): those still in Ardea and not with the hero or leading him
+  if(hasGather && !gathered) {
+    const bool again = talkState.known.count("G3A_Gathered")>0;
+    gathered = true;
     talkState.known.insert("G3A_Gathered");
+    if(world->onLog) world->onLog("story: the fire of the friends at " + std::to_string(int(gather.x)) + "," +
+                                  std::to_string(int(gather.z)) + (again ? " (after loading)" : ""));
     int k = 0;
     for(const char* who : {"Gorn","Diego","Milten","Lester"}) {
       const int i = world->npcByEntity(who);
+      const Float3 np = i>=0 ? world->npcPos(size_t(i)) : Float3{};
+      const float far = std::sqrt((np.x-gather.x)*(np.x-gather.x)+(np.z-gather.z)*(np.z-gather.z));
+      if(again && i>=0 && (far>6000.f || talkState.known.count("G3A_Party_"+g3::lowerName(who)))) {
+        if(world->onLog) world->onLog(std::string("story: ") + who + " not to the fire (" +
+                                      (far>6000.f ? "away from Ardea" : "with the hero") + ")");
+        continue;
+        }
       if(i<0 || !world->npcAlive(size_t(i)) || world->followMode(size_t(i))!=0) {
         if(world->onLog) world->onLog(std::string("story: ") + who + " not to the fire (" +
                                       (i<0 ? "not in the world" : !world->npcAlive(size_t(i)) ? "dead" : "busy: follow " + std::to_string(world->followMode(size_t(i)))) + ")");

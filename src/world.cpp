@@ -1382,14 +1382,14 @@ void World::nearLights(const Float3& p, float night, SceneUbo& ubo) const {
   ubo.lightInfo[0] = float(n);
   }
 
-bool World::nearestFire(const Float3& p, Float3& at, float& dist, float minFlame) const {
+bool World::nearestFire(const Float3& p, Float3& at, float& dist, float minFlame, bool noTorch) const {
   bool found = false;
   dist = 1e9f;
   for(auto& [k,c]:cells) {
     if(!c.loaded)
       continue;
     for(auto& f:c.fires)
-      if(f.flame>=minFlame) {
+      if(f.flame>=minFlame && !(noTorch && f.flame==38.f)) {
         const float d = (f.pos-p).length();
         if(d<dist) { dist = d; at = f.pos; found = true; }
         }
@@ -4125,6 +4125,7 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
       const float sx = n.pos.x-n.stuckAt.x, sz = n.pos.z-n.stuckAt.z;
       const bool again = sx*sx+sz*sz<400.f*400.f;
       n.stuckAt = n.pos;
+      if(again && n.dayStuckN>=2 && n.roadT<27.f) n.roadT = 0;     // its way runs into something: planned again from here
       if(again && n.dayStuckN>=3 && n.viaT<=0 && dg>1.f) {
         const float ux = gx/dg, uz = gz/dg;
         for(float a : {1.05f,-1.05f,1.9f,-1.9f}) {
@@ -4153,11 +4154,17 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
       }
     // along the roads of the game (as StartGuidePlayer walks the navigation): their points one after another,
     // the last stretch straight to the place
-    if(n.road.empty() && n.roadAt==0) {
-      n.road = roadRoute(n.pos,n.guideTo);
-      n.roadAt = n.road.empty() ? 1 : 0;      // (looked for: not again)
-      if(onLog) onLog("guide: " + n.e.name + (n.road.empty() ? std::string(" no road, straight") :
-                      " along the roads, " + std::to_string(n.road.size()) + " points"));
+    // planned again every 30 s and when its way ends short of the place (the land far off was not known yet)
+    n.roadT -= dt;
+    if(n.roadT<=0 || (n.roadAt>=n.road.size() && dg>3000.f && n.roadT<25.f)) {
+      const bool first = n.road.empty() && n.roadAt==0;
+      n.roadT = 30.f;
+      n.road = first ? roadRoute(n.pos,n.guideTo) : std::vector<Float3>{};
+      if(n.road.size()<2) n.road = longPath(n.pos,n.guideTo);
+      n.roadAt = 0;
+      if(onLog) onLog("guide: " + n.e.name + (n.road.empty() ? std::string(" no way, straight") :
+                      " way of " + std::to_string(n.road.size()) + " points"));
+      if(n.road.empty()) n.roadAt = 1;
       }
     while(n.roadAt<n.road.size()) {
       const Float3& r = n.road[n.roadAt];
@@ -4400,6 +4407,135 @@ std::vector<Float3> World::findPath(const Float3& from, const Float3& toFar, int
   return out;
   }
 
+// The way of a guide over the land (the roads of the game do not join the towns: "the roads of the start and of
+// the goal do not meet"). A grid of 3 m cells over the stretch and 40 m round it, A* over the ground: no step up
+// or down of more than 1.6 m between cells (a roof, a wall, a cliff), no wall between their middles (clearLine),
+// the cells near a living beast that attacks cost much more (the pack of boars by the way from Ardea to Reddock),
+// a cell with no ground known (its collision not loaded yet: far from the hero) is walkable at a higher cost - the
+// way is planned again as they go. Ours (guessed): the game walks its navigation (StartGuidePlayer).
+std::vector<Float3> World::longPath(const Float3& from, const Float3& to) const {
+  constexpr float cell = 300.f, margin = 4000.f;
+  const float x0 = std::min(from.x,to.x)-margin, z0 = std::min(from.z,to.z)-margin;
+  const int nx = std::min(360,int((std::fabs(from.x-to.x)+2.f*margin)/cell)+1);
+  const int nz = std::min(360,int((std::fabs(from.z-to.z)+2.f*margin)/cell)+1);
+  auto key = [&](int x, int z) { return z*nx+x; };
+  auto centre = [&](int x, int z, float y) { return Float3{x0+(float(x)+0.5f)*cell,y,z0+(float(z)+0.5f)*cell}; };
+  int sx = std::clamp(int((from.x-x0)/cell),0,nx-1), sz = std::clamp(int((from.z-z0)/cell),0,nz-1);
+  int gx = std::clamp(int((to.x-x0)/cell),0,nx-1),   gz = std::clamp(int((to.z-z0)/cell),0,nz-1);
+  // the beasts that attack
+  static const char* harmless[] = {"chicken","rabbit","deer","meatbug","seagull","pig","cow","turtle","sheep"};
+  std::vector<Float3> beasts;
+  for(auto& n:npcs) {
+    if(n.e.kind.empty() || n.e.kind=="orc" || n.down() || n.ally) continue;
+    bool calm = false;
+    for(auto* h:harmless) if(n.e.kind.find(h)!=std::string::npos) calm = true;
+    if(!calm) beasts.push_back(n.pos);
+    }
+  auto danger = [&](const Float3& p) {
+    float c = 0;
+    for(auto& b:beasts) {
+      const float dx = b.x-p.x, dz = b.z-p.z, d2 = dx*dx+dz*dz;
+      if(d2<1800.f*1800.f) return 10.f;          // within 18 m: a cell as 11
+      if(d2<3000.f*3000.f) c = std::max(c,2.f);
+      }
+    return c;
+    };
+  // the ground of a cell (NaN: none under the probe; +inf: not known) looked for from just above the cell it is
+  // reached from (under a gate, not on its top)
+  std::unordered_map<int,float> height;
+  auto groundOf = [&](int x, int z, float yRef) {
+    auto it = height.find(key(x,z));
+    if(it!=height.end()) return it->second;
+    float gy = 0;
+    const Float3 c = centre(x,z,0);
+    float v = std::numeric_limits<float>::infinity();
+    if(groundHeight(c.x,c.z,yRef+250.f,gy)) v = gy;
+    else if(groundHeight(c.x,c.z,yRef+3000.f,gy)) v = gy;      // up a hill
+    height[key(x,z)] = v;
+    return v;
+    };
+  struct Node { float f; int k; bool operator<(const Node& o) const { return f>o.f; } };
+  std::priority_queue<Node> open;
+  std::unordered_map<int,float> cost;
+  std::unordered_map<int,int>   prev;
+  auto h = [&](int x, int z) { return std::hypot(float(x-gx),float(z-gz))*cell; };
+  height[key(sx,sz)] = from.y;
+  cost[key(sx,sz)] = 0;
+  open.push({h(sx,sz),key(sx,sz)});
+  int found = -1, best = key(sx,sz), budget = 25000;
+  const auto t0 = std::chrono::steady_clock::now();
+  float bestH = h(sx,sz);
+  while(!open.empty() && budget-->0) {
+    const Node nd = open.top(); open.pop();
+    const int cx = nd.k%nx, cz = nd.k/nx;
+    if(cx==gx && cz==gz) { found = nd.k; break; }
+    const float cc = cost[nd.k];
+    if(nd.f-h(cx,cz)>cc+1.f) continue;
+    float cy = height[nd.k];
+    const bool known = std::isfinite(cy);
+    for(int dz=-1; dz<=1; ++dz)
+      for(int dx=-1; dx<=1; ++dx) {
+        if(dx==0 && dz==0) continue;
+        const int x = cx+dx, z = cz+dz;
+        if(x<0 || z<0 || x>=nx || z>=nz) continue;
+        float y = groundOf(x,z,known ? cy : from.y);
+        if(std::isnan(y)) continue;
+        const bool yKnown = std::isfinite(y);
+        if(known && yKnown && std::fabs(y-cy)>160.f) continue;
+        float step = (dx!=0 && dz!=0) ? cell*1.414f : cell;
+        if(known && yKnown) {
+          if(!clearLine(centre(cx,cz,cy),centre(x,z,y))) continue;
+          }
+        else step *= 1.3f;
+        step *= 1.f+danger(centre(x,z,0));
+        const int k = key(x,z);
+        auto it = cost.find(k);
+        if(it!=cost.end() && it->second<=cc+step) continue;
+        cost[k] = cc+step;
+        prev[k] = nd.k;
+        const float hh = h(x,z);
+        if(hh<bestH) { bestH = hh; best = k; }
+        open.push({cc+step+hh,k});
+        }
+    }
+  if(found<0) found = best;
+  if(found==key(sx,sz)) {
+    if(onLog) onLog("land way: none from " + std::to_string(int(from.x)) + "," + std::to_string(int(from.z)));
+    return {};
+    }
+  std::vector<Float3> pts;
+  for(int k=found; ; ) {
+    const float y = height[k];
+    pts.push_back(centre(k%nx,k/nx,std::isfinite(y) ? y : from.y));
+    auto it = prev.find(k);
+    if(it==prev.end() || it->second==key(sx,sz)) break;
+    k = it->second;
+    }
+  std::reverse(pts.begin(),pts.end());
+  if(found==key(gx,gz)) pts.back() = to;
+  // a point every few cells where the way bends, and always every 15 m
+  std::vector<Float3> out;
+  for(size_t i=0; i<pts.size(); ++i) {
+    const bool last = i+1==pts.size();
+    bool bend = false;
+    if(i>0 && !last) {
+      const float ax = pts[i].x-pts[i-1].x, az = pts[i].z-pts[i-1].z, bx = pts[i+1].x-pts[i].x, bz = pts[i+1].z-pts[i].z;
+      bend = std::fabs(ax*bz-az*bx)>1.f;
+      }
+    const Float3& lastOut = out.empty() ? from : out.back();
+    const float dx = pts[i].x-lastOut.x, dz = pts[i].z-lastOut.z;
+    if(last || dx*dx+dz*dz>1500.f*1500.f || (bend && dx*dx+dz*dz>600.f*600.f)) out.push_back(pts[i]);
+    }
+  if(onLog) {
+    std::string s = "land way: " + std::to_string(out.size()) + " points, " + std::to_string(int(cost[found]/100.f)) + " (cost), " +
+                    std::to_string(beasts.size()) + " beasts, " + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-t0).count()) + " ms" +
+                    (found==key(gx,gz) ? "" : ", not to the end (budget)") + ":";
+    for(size_t i=0; i<out.size() && i<12; ++i) s += " " + std::to_string(int(out[i].x)) + "," + std::to_string(int(out[i].z));
+    onLog(s);
+    }
+  return out;
+  }
+
 void World::loadRoads() {
   if(roads.loaded) return;
   roads.loaded = true;
@@ -4483,31 +4619,7 @@ std::vector<Float3> World::roadRoute(const Float3& from, const Float3& to) {
     for(auto* h:harmless) if(n.e.kind.find(h)!=std::string::npos) calm = true;
     if(!calm) beasts.push_back(n.pos);
     }
-  // With no road: round the pack that lies by the straight line. The point beside its middle, 35 m past the
-  // farthest beast, on the side away from it (guess: the game's own guides keep to roads; this is ours).
-  auto fail = [&](const std::string& why) {
-    if(onLog) onLog("roads: no way: " + why);
-    const float lx = to.x-from.x, lz = to.z-from.z, len = std::sqrt(lx*lx+lz*lz);
-    if(len<1000.f) return std::vector<Float3>{};
-    const float ux = lx/len, uz = lz/len;
-    float cx = 0, cz = 0, cnt = 0;
-    std::vector<Float3> near;
-    for(auto& b:beasts) {
-      const float t = (b.x-from.x)*ux+(b.z-from.z)*uz, side = -(b.x-from.x)*uz+(b.z-from.z)*ux;
-      if(t<0 || t>len || std::fabs(side)>2000.f) continue;
-      near.push_back(b); cx += b.x; cz += b.z; cnt += 1;
-      }
-    if(cnt==0) return std::vector<Float3>{};
-    cx /= cnt; cz /= cnt;
-    const float t = (cx-from.x)*ux+(cz-from.z)*uz, side = -(cx-from.x)*uz+(cz-from.z)*ux;
-    float spread = 0;
-    for(auto& b:near) spread = std::max(spread,std::sqrt((b.x-cx)*(b.x-cx)+(b.z-cz)*(b.z-cz)));
-    const float off = (side>0 ? -1.f : 1.f)*(std::fabs(side)+spread+3500.f);
-    const Float3 p = {from.x+ux*t-uz*off, from.y+(to.y-from.y)*t/len, from.z+uz*t+ux*off};
-    if(onLog) onLog("roads: round " + std::to_string(int(cnt)) + " beasts by (" + std::to_string(int(p.x)) + "," +
-                    std::to_string(int(p.z)) + ")");
-    return std::vector<Float3>{p};
-    };
+  auto fail = [&](const std::string& why) { if(onLog) onLog("roads: no way: " + why); return std::vector<Float3>{}; };
   if(roads.pts.empty()) return fail("no roads");
   auto flat = [](const Float3& a, const Float3& b) { const float dx = a.x-b.x, dz = a.z-b.z; return std::sqrt(dx*dx+dz*dz); };
   // where a point may join the roads: every end of the zones it stands in (a zone is walked across), and the
@@ -4832,7 +4944,7 @@ void World::setFollow(size_t i, int mode, const Float3& to) {
   auto& n = npcs[i];
   n.follow  = mode;
   n.guideTo = to;
-  n.road.clear(); n.roadAt = 0; n.viaT = 0;      // a new way along the roads
+  n.road.clear(); n.roadAt = 0; n.viaT = 0; n.roadT = 0;      // a new way along the roads
   if(mode!=3) n.arrived = false;
   if(mode==1) n.ally = true;        // with the hero: fights at his side
   if(mode==0) { n.phase = -1; n.walk = 0; }
