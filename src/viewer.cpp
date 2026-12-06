@@ -3386,8 +3386,11 @@ void Viewer::storyUpdate() {
       std::string city = g3::lowerName(d->destination);
       if(city.rfind("fp_",0)==0) city = city.substr(3);
       Float3 to;
-      if(world->cityCentre(city,to))
+      if(world->cityCentre(city,to)) {
         world->setFollow(size_t(i),3,to);
+        if(world->onLog) world->onLog("story: " + d->delivery[0] + " leads to " + d->destination + " (" + q + ") at " +
+                                      std::to_string(int(to.x)) + "," + std::to_string(int(to.z)) + " (StartGuidePlayer)");
+        }
       else if(world->onLog)
         world->onLog("story: no place for " + d->destination);
       }
@@ -3507,6 +3510,8 @@ void Viewer::talkBegin(size_t npc, const std::string& title, const std::string& 
   talkState.place = world->cityAt(talkPos());
   const g3::Info* first = D.important(talk.owner,talkState,items);
   if(first==nullptr && D.choices(talk.owner,talkState,items).empty()) {
+    if(world->onLog && D.has(talk.owner))
+      world->onLog("talk with " + talk.owner + ": nothing open; closed:" + D.closedReport(talk.owner,talkState,items));
     if(npc!=SIZE_MAX && brushOff(npc,title))
       return;
     toast = title + ": nie ma nic do powiedzenia";
@@ -3531,6 +3536,8 @@ void Viewer::talkBegin(size_t npc, const std::string& title, const std::string& 
       o += " " + in->name + "[c" + std::to_string(in->cond) + (in->quest.empty() ? "" : " " + in->quest) +
            (in->folder.empty() ? "" : " " + in->folder) + "]";
     world->onLog("  open:" + (o.empty() ? std::string(" none") : o));
+    if(const std::string c = D.closedReport(talk.owner,talkState,items); !c.empty())
+      world->onLog("  closed:" + c);
     }
   if(first!=nullptr)
     talkStart(first);
@@ -4579,20 +4586,33 @@ bool Viewer::brushOff(size_t npc, const std::string& title) {
   auto& [last,times] = pester[npc];
   times = (last!=0 && now-last<60000) ? times+1 : 1;
   last  = now;
-  static const char* calm[]  = {"leavemealone","dontbother","bother","goaway","notime","busy","whatdoyouwant","whatisit",
-                                "whatsup","annoy","nottalk","dontwant","nothing"};
-  static const char* sharp[] = {"trouble","warn","enough","getlost","beatit","scram","last","stop","lastwarning","goaway"};
-  auto pickFrom = [&](const char* const* w, size_t n) {
+  // the keys by their whole names (the first test: parts of names took notenoughgold, isaidstopmagic): calm ones,
+  // and from the third time within a minute the sharp ones; those with a subtitle in the string table first
+  static const char* calm[]  = {"leavemealone","dontdisturbme","certainlybusy","notnow","betternottalk","whatdoyouwant",
+                                "smalltalkrefuse","bettergonow"};
+  static const char* sharp[] = {"getlost","getoutofhere","isaidgetoutofhere","andnowgetoutofhere","lookingfortroubleagain",
+                                "yesgetlost","stopthis","thatsit"};
+  auto subtitle = [&](const std::string& key, const std::string& file) {
+    const std::string base = file.substr(0,file.size()-lang.size());
+    for(const std::string& k : {base,"svm_"+voice+"_"+key,"svm_"+key,key})
+      if(!world->gameText(k).empty()) return k;
+    return std::string();
+    };
+  auto pickFrom = [&](const char* const* w, size_t n, bool withText) {
     std::vector<const std::pair<std::string,std::string>*> out;
     for(auto& kv:keys) {
       if(kv.first.empty()) continue;
-      for(size_t i=0; i<n; ++i) if(kv.first.find(w[i])!=std::string::npos) { out.push_back(&kv); break; }
+      for(size_t i=0; i<n; ++i)
+        if(kv.first==w[i] && (!withText || !subtitle(kv.first,kv.second).empty())) { out.push_back(&kv); break; }
       }
     return out;
     };
-  auto pool = times>=3 ? pickFrom(sharp,std::size(sharp)) : pickFrom(calm,std::size(calm));
-  if(pool.empty()) pool = pickFrom(calm,std::size(calm));
-  if(pool.empty()) pool = pickFrom(sharp,std::size(sharp));
+  std::vector<const std::pair<std::string,std::string>*> pool;
+  for(bool withText : {true,false}) {
+    if(pool.empty() && times>=3) pool = pickFrom(sharp,std::size(sharp),withText);
+    if(pool.empty())             pool = pickFrom(calm,std::size(calm),withText);
+    if(pool.empty())             pool = pickFrom(sharp,std::size(sharp),withText);
+    }
   if(pool.empty()) {
     if(world->onLog) world->onLog("brush off: " + world->npcEntity(npc) + " (" + voice + ") has no line for it");
     return false;
@@ -4600,10 +4620,8 @@ bool Viewer::brushOff(size_t npc, const std::string& title) {
   shoutPick = shoutPick*1664525u+1013904223u;
   const auto& [key,file] = *pool[size_t(shoutPick>>8)%pool.size()];
   // its subtitle: the string table under the name of the file, the key of the voice or the key alone
-  const std::string base = file.substr(0,file.size()-lang.size());
-  std::string text, from;
-  for(const std::string& k : {base,"svm_"+voice+"_"+key,"svm_"+key,key})
-    if(text = world->gameText(k); !text.empty()) { from = k; break; }
+  const std::string from = subtitle(key,file);
+  const std::string text = from.empty() ? std::string() : world->gameText(from);
   world->npcFace(npc,heroPos);
   world->npcGesture(npc,2.5f);
   playFile(file,world->npcPos(npc),1.f,false);

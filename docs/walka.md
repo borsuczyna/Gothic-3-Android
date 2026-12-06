@@ -526,3 +526,26 @@ Teksty i głosy pochodzą z plików gracza, nie z repozytorium. Zgadywane: nie o
 `ZS_Talk` dla postaci bez infos, ani czy za natręctwo atakuje (u nas nie atakuje). Log: `brush off: X <klucz>
 (N. time, <plik>, subtitle <klucz>|no subtitle)`.
 
+
+## Koniec rozmowy i zadania (`gCInfo_PS::OnEndInfo`, Game.dll 0x101c1270)
+
+Po wypowiedzeniu rozmowy gra przełącza się na jej warunku (`gEInfoCondType`; tablica skoków 0x101c25c0, indeksy
+bajtowe 0x101c25f4 dla wartości 6..36):
+- **6 Activator** i **21 Reactivator** (ta sama gałąź 0x101c12b9) ustawiają zadanie na *Running*
+  (`gCQuest_PS::SetStatus(1)`). Gdy zadanie jest typu 7 (FollowNpc, prowadzenie):
+  - szuka encji celu (inaczej w logu gry: „Destination entity not found”);
+  - inne trwające zadania prowadzenia tego samego przewodnika dostają status 6;
+  - uruchamia skrypt `StartGuidePlayer` (przewodnik, cel);
+- osobne gałęzie mają 11 DoCancel, 14, 15, 16 Teach, 26–29, 33, 34 i 36;
+- 19 Ready oraz pozostałe warunki nie zmieniają stanu zadania.
+
+Port (Fix 311): `Dialogs::told` uruchamia zadanie dla 6 i 21. Reactivator jest otwarty, gdy zadanie nie trwa
+i nie zostało wypełnione; ten warunek jest zgadywany. Zadanie prowadzenia wysyła przewodnika do celu
+(`Viewer::storyUpdate`, log `story: Gorn leads to FP_Reddock (Gorn_ShowReddock) …`). Przewodnik omija przeszkody
+(Fix 313) i co 20 s pisze w logu `guide: X leads, N m left`. Po dojściu pisze `guide: X arrived`, a potem podchodzi
+do bohatera, żeby zamknąć zadanie.
+
+Fix 312: przy każdej rozmowie log wypisuje zamknięte rozmowy postaci z powodem: `closed: NAZWA[cW tT: powód]`.
+Powodem jest np. `after X`, `needs X`, nazwa zadania i jego stan albo `before it: <zadanie> <stan>`, gdy nie są
+skończone zadania wymagane wcześniej (FinishedQuests). Gdy postać nie ma nic otwartego, log pisze
+`talk with X: nothing open; closed: …`. Z tego widać, dlaczego fabuła stoi.

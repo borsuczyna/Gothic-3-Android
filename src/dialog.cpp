@@ -120,6 +120,10 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
       return itemsOk && (q<0 || (q==NotStarted && prerequisitesDone(in.quest,st)));
     case 19:                    // Ready: the quest open or running (not over yet)
       return itemsOk && (q<0 || q==NotStarted || q==Running);
+    case 21:                    // Reactivator: begins the quest again as the Activator does (OnEndInfo: the same
+                                // case); open while it does not run and has not succeeded (a guess: the check of
+                                // AreConditionsFulfilled for it not read)
+      return itemsOk && (q<0 || ((q==NotStarted || q==Closed) && prerequisitesDone(in.quest,st)));
     case 7: case 11:            // Running, DoCancel: while the quest runs
       return itemsOk && (q<0 || q==Running);
     case 12:                    // Failed
@@ -220,7 +224,11 @@ int Dialogs::told(const g3::Info& in, State& st) {
   st.known.insert(in.name);
   if(in.quest.empty())
     return -1;
-  if(in.cond==6 && st.quest(in.quest)==NotStarted) {
+  // gCInfo_PS::OnEndInfo (Game.dll 0x101c1270): Activator (6) and Reactivator (21) set the quest running; a quest
+  // of leading (FollowNpc, type 7) then runs the script StartGuidePlayer of its guide to the destination
+  // (Viewer::storyUpdate sends the guide). Ready (19) and the others do nothing to the quest there
+  const int qs = st.quest(in.quest);
+  if((in.cond==6 && qs==NotStarted) || (in.cond==21 && (qs==NotStarted || qs==Closed))) {
     st.quests[in.quest] = Running;
     return Running;
     }
@@ -229,6 +237,48 @@ int Dialogs::told(const g3::Info& in, State& st) {
     return Success;
     }
   return -1;
+  }
+
+std::string Dialogs::whyClosed(const g3::Info& in, const State& st, const ItemCount& items) const {
+  if(open(in,st,items))
+    return {};
+  if(!in.permanent && st.known.count(in.name)) return "told";
+  if(!in.parent.empty() && !st.known.count(in.parent)) return "after " + in.parent;
+  for(auto& k:in.knows)    if(!st.known.count(k)) return "needs " + k;
+  for(auto& k:in.knowsNot) if(st.known.count(k))  return "not with " + k;
+  static const char* names[] = {"not started","running","success","closed"};
+  if(!in.quest.empty()) {
+    const int q = st.quest(in.quest);
+    std::string r = in.quest + " " + (q>=0 && q<4 ? names[q] : "?");
+    if((in.cond==5 || in.cond==6 || in.cond==21) && q==NotStarted && !prerequisitesDone(in.quest,st)) {
+      r += ", before it:";
+      if(const QuestDef* d = quest(in.quest))
+        for(auto& f:d->finished) {
+          const int s = st.quest(f);
+          if(s==NotStarted || s==Running) r += " " + f + " " + (s>=0 && s<4 ? names[s] : "?");
+          }
+      }
+    return r;
+    }
+  return "place/items (" + (in.folder.empty() ? std::string("-") : in.folder) + ", here " +
+         (st.place.empty() ? std::string("-") : st.place) + ")";
+  }
+
+std::string Dialogs::closedReport(const std::string& owner, const State& st, const ItemCount& items, size_t max) const {
+  auto it = byOwner.find(lower(owner));
+  if(it==byOwner.end())
+    return {};
+  std::string o;
+  size_t n = 0;
+  for(size_t i:it->second) {
+    const auto& in = infos[i];
+    if(!in.permanent && st.known.count(in.name)) continue;     // told: not of interest
+    const std::string w = whyClosed(in,st,items);
+    if(w.empty()) continue;
+    if(++n>max) { o += " ..."; break; }
+    o += " " + in.name + "[c" + std::to_string(in.cond) + " t" + std::to_string(in.type) + ": " + w + "]";
+    }
+  return o;
   }
 
 void Dialogs::talkEnded(const std::string& owner, State& st) {

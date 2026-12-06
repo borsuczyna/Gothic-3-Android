@@ -709,6 +709,7 @@ class World {
       int                                   follow = 0;
       Float3                                guideTo;
       bool                                  arrived = false;    // led him there
+      float                                 guideLogT = 0;      // the next line of the leading in the log (s)
       bool                                  stayed = false;     // stays where it was left (SetRoutine)
       float                                 stuck = 0, lastTd = 0;   // running at the foe without getting nearer
       bool                                  goodsMade = false;

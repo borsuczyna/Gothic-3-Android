@@ -4034,9 +4034,27 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
     }
   if(n.follow==3) {
     const float gx = n.guideTo.x-n.pos.x, gz = n.guideTo.z-n.pos.z, dg = std::sqrt(gx*gx+gz*gz);
-    if(dg<1200.f)       { n.arrived = true; stand(); return; }
+    if(dg<1200.f) {
+      if(!n.arrived && onLog) onLog("guide: " + n.e.name + " arrived, " + std::to_string(int(dg)) + " cm from the place");
+      n.arrived = true; stand(); return;
+      }
     if(!near)           return;     // far from the hero: it waits for him
     if(dh>1500.f)       { stand(); return; }
+    // not getting on (a rock, a fence, a tree): round it, as the friends to the fire (StartGuidePlayer walks the
+    // navigation of the game; we have none outside the towns)
+    if(n.moveSpd<20.f && n.detourT<=0) n.dayStuck += dt; else n.dayStuck = 0;
+    if(n.dayStuck>1.5f) {
+      n.dayStuck = 0; ++n.dayStuckN;
+      startDetour(n,n.guideTo);
+      if(onLog) onLog("guide: " + n.e.name + " stuck at " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.z)) +
+                      ", " + std::to_string(int(dg/100.f)) + " m left, goes round (" + std::to_string(n.dayStuckN) + ")");
+      }
+    // now and then how far it is yet
+    n.guideLogT -= dt;
+    if(n.guideLogT<=0) {
+      n.guideLogT = 20.f;
+      if(onLog) onLog("guide: " + n.e.name + " leads, " + std::to_string(int(dg/100.f)) + " m left");
+      }
     go(gx,gz,dg);
     return;
     }
@@ -4514,6 +4532,7 @@ void World::setFollow(size_t i, int mode, const Float3& to) {
   if(mode!=3) n.arrived = false;
   if(mode==1) n.ally = true;        // with the hero: fights at his side
   if(mode==0) { n.phase = -1; n.walk = 0; }
+  else        { leaveSeat(n); n.chatWith = -1; n.action = 0; n.dayStuckN = 0; }   // up from its seat, the chat over
   }
 
 void World::stayHere(size_t i) {

@@ -63,6 +63,10 @@ class Dialogs {
     // the choice that ends a talk (PC_Hero, "Koniec")
     const g3::Info*              endChoice() const { return end; }
     bool                         open(const g3::Info& in, const State& st, const ItemCount& items) const;
+    // why an info is not open (told, after another, a game event, its quest ...), empty when it is open; and for
+    // a person all its closed ones with their reasons (the log: why the story does not go on)
+    std::string                  whyClosed(const g3::Info& in, const State& st, const ItemCount& items) const;
+    std::string                  closedReport(const std::string& owner, const State& st, const ItemCount& items, size_t max = 16) const;
     // after the info was told: known; its quest begins (cond 6) or succeeds (cond 8, 9): the new state of it, else -1
     static int                   told(const g3::Info& in, State& st);
     // the talk with the person is over: from now on it has talked to the player (no more Hello infos)
