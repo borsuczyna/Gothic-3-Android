@@ -45,6 +45,8 @@ const ConCommand kCommands[] = {
   {"sector", "<sektor> [on|off]",     "włącza albo wyłącza sektor (SetSectorStatus)"},
   {"run",    "<Polecenie> [ID1] [ID2] [Entity1] [Entity2]", "polecenie skryptu dialogu (Give, GiveXP, RunQuest...)"},
   {"find",   "<tekst>",               "szuka postaci, przedmiotów, zadań, miast"},
+  {"script", "<Funkcja> [argumenty]", "funkcja skryptu gry po nazwie (Kill, AddStrength, _AI_Goto_Ext, Attack...)"},
+  {"scripts","[początek] [all]",      "funkcje skryptu: zrobione (all: także te z DLL, jeszcze nie zrobione)"},
   {"clear",  "",                      "czyści konsolę"},
 };
 
@@ -103,6 +105,16 @@ std::vector<std::string> Viewer::conSuggestions() const {
       pool = {"on","off"};
     else if(cmd=="sector" && arg==1)
       for(auto& [k,v]:world->sectorChanges()) pool.push_back(k);
+    else if(cmd=="script" && arg==1)
+      pool = script.names(cur,false,24);
+    else if(cmd=="script" && arg>=2) {
+      for(auto& c:world->cityNames()) pool.push_back(c);
+      if(cur.size()>=2) {
+        for(size_t i=0; i<world->npcCount(); ++i) pool.push_back(world->npcEntity(i));
+        for(auto& n:world->itemNames()) pool.push_back(n);
+        }
+      pool.push_back("player");
+      }
     else if(cmd=="run" && arg==1)
       pool = {"Give","GiveXP","SetGameEvent","ClearGameEvent","SetSectorStatus","RunQuest","SucceedQuest","FailQuest"};
     }
@@ -274,6 +286,25 @@ void Viewer::conExec(const std::string& line) {
       }
     if(scriptCommand(l)) conPrint("run " + l.command + ": wykonane",2);
     else conPrint("run " + l.command + ": nieznane albo bez zmiany",3);
+    }
+  else if(cmd=="script") {
+    if(arg(1).empty()) { conPrint("script: podaj funkcję (scripts pokaże listę)",3); return; }
+    GameScript::Call sc;
+    sc.name = arg(1);
+    for(size_t i=2; i<w.size(); ++i) sc.args.push_back(w[i]);
+    const auto r = script.call(sc);
+    conPrint(sc.name + ": " + r.text + (r.done ? " [" + std::to_string(r.value) + "]" : std::string()),r.done ? 2 : 3);
+    if(!r.done && script.implemented(sc.name) && !script.help(sc.name).empty())
+      conPrint("  " + sc.name + " " + script.help(sc.name),0);
+    }
+  else if(cmd=="scripts") {
+    const bool all = lower(arg(1))=="all" || lower(arg(2))=="all";
+    const std::string p = lower(arg(1))=="all" ? std::string() : arg(1);
+    const auto n = script.names(p,!all,40);
+    for(auto& s:n)
+      conPrint((script.implemented(s) ? "+ " : "  ") + script.describe(s),0);
+    conPrint(std::to_string(script.boundCount()) + " zrobionych (" + std::to_string(script.boundOfIndex()) + " z " +
+             std::to_string(gs::dllIndex().size()) + " w indeksie DLL)",2);
     }
   else if(cmd=="find") {
     const std::string t = lower(arg(1));

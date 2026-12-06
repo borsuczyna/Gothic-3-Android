@@ -328,3 +328,26 @@ Użycie posągu (`gEUseType_Shrine` = 107) odgrywa ruch akcji (`_AI_AniStateActi
 `PSDialog::TeachEnabled` = prawda i otwiera z nim rozmowę (0x10030d50); po rozmowie zadanie `PS_Interact_End`.
 Właścicielem kwestii w infos jest nazwa modelu: `G3_Object_Interact_Innos_Statue_01` (35 kwestii),
 `G3_Object_Interact_Beliar_Statue_01` (32). Pulpit: `PS_Interact_Bookstand` (0x10073030).
+
+## Indeks funkcji skryptu (`tools/skrypty.py`, `src/gamescript.*`)
+
+`Script_Game.dll` przy starcie rejestruje każdą funkcję skryptu: kod startowy podaje plik źródłowy
+(`.\Script\…\X.cpp`), nazwę i adres funkcji, a potem wywołuje rejestrator jej rodzaju:
+
+| rejestrator | rodzaj | liczba | przykłady |
+|---|---|---|---|
+| 0x1000dfd0 | funkcje (zapytania i czynności) | 387 | `CanParade`, `Kill`, `GiveXP`, `AddStrength`, `MagicHeal`, `JoinPlayerParty` |
+| 0x10012880 | stany (`ZS_*` rutyn i SI, `PS_*` gracza, `IS_*` rozmów; `_Loop`, `_End`) | 384 | `ZS_Attack`, `PS_Interact_Shrine` |
+| 0x10037d90 | rozkazy SI | 55 | `_AI_Attack`, `_AI_Goto_Ext`, `_AI_TakeItem`, `_AI_Die` |
+| 0x100127f0 | reakcje stanów (`On*`) | 45 | `OnAttack_Goto`, `OnFlee_GotoFleePoint` |
+| 0x10086b10 | rutyny | 3 | `Rtn_Monster`, `Rtn_Dead`, `Rtn_Player` |
+
+Polecenia skryptów rozmów wykonuje `Game.dll`: `SetGameEvent, PlaySound, Attack, AssessTarget, Give, GiveXP,
+SetTeachEnabled, SetTradeEnabled, SetPartyEnabled, SetSleepingPoint, SetWorkingPoint, SetRelaxingPoint, SetRoutine,
+SetGuardStatus, ClearGameEvent, SetSectorStatus, RunQuest, CloseQuest, StartEffect, ShowGameMessage, AddQuestLog`.
+
+`tools/skrypty.py Script_Game.dll Game.dll > src/gamescript_index.inc` zapisuje indeks: same nazwy, adresy i nazwy
+plików źródłowych (895 pozycji). `GameScript` (`src/gamescript.h`) wiąże z tymi nazwami nasze implementacje
+(`Viewer::bindScript`). Rozmowy przekazują tam polecenia, których same nie obsługują, a konsola udostępnia
+`script <Funkcja> [argumenty]` i `scripts [początek] [all]`. Funkcja z indeksu, która nie ma jeszcze implementacji,
+zostawia w logu jeden wpis: `script X: not implemented yet (rodzaj, plik)`.

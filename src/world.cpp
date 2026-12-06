@@ -3631,6 +3631,14 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
     go(gx,gz,dg);
     return;
     }
+  if(n.follow==4) {
+    // sent somewhere (_AI_Goto_Ext of the scripts): walks there and stays; out of the hero's sight it is there at once
+    const float gx = n.guideTo.x-n.pos.x, gz = n.guideTo.z-n.pos.z, dg = std::sqrt(gx*gx+gz*gz);
+    if(!near) { n.pos.x = n.guideTo.x; n.pos.z = n.guideTo.z; ground(); }
+    if(!near || dg<150.f) { stand(); stayHere(size_t(&n-npcs.data())); return; }
+    go(gx,gz,dg);
+    return;
+    }
   if(n.follow==3) {
     const float gx = n.guideTo.x-n.pos.x, gz = n.guideTo.z-n.pos.z, dg = std::sqrt(gx*gx+gz*gz);
     if(dg<1200.f)       { n.arrived = true; stand(); return; }

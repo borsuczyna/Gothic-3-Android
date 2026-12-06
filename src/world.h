@@ -185,6 +185,8 @@ class World {
     std::vector<std::string> itemNames() const;
     std::vector<std::string> cityNames() const;
     void           killNpc(size_t i);
+    // the person fights the hero (Attack of the scripts of the dialogues, _AI_Attack)
+    void           npcAttackHero(size_t i) { if(i<npcs.size() && !npcs[i].down()) { npcs[i].hostile = true; npcs[i].provoked = true; npcs[i].foe = -1; npcs[i].ally = false; npcs[i].follow = 0; } }
     bool           cityCentre(const std::string& city, Float3& out) const;
     void           setFollow(size_t i, int mode, const Float3& to = Float3{});
     int            followMode(size_t i) const { return i<npcs.size() ? npcs[i].follow : 0; }
@@ -683,7 +685,8 @@ class World {
       int                                   action = 0;         // motion (npcMotions) at the place, 0: standing
       std::vector<Float3>                   route;              // the points of the navigation on the way there
       size_t                                routeAt = 0;
-      // the story: 1 goes with the hero (JoinPlayer), 2 comes to the hero to speak, 3 leads him to guideTo
+      // the story: 1 goes with the hero (JoinPlayer), 2 comes to the hero to speak, 3 leads him to guideTo, 4 goes to
+      // guideTo and stays there (_AI_Goto_Ext)
       int                                   follow = 0;
       Float3                                guideTo;
       bool                                  arrived = false;    // led him there

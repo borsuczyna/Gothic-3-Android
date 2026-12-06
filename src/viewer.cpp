@@ -53,6 +53,7 @@ Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw
   heroYaw   = startYaw;
   startPos  = start;
   startYaw0 = startYaw;
+  bindScript();
   // the start goes straight to the menu: the world loads behind it, cell by cell
   // text of the menus: a serif font of the system (Android), else one of the desktop
   for(const char* f:{"/system/fonts/NotoSerif-Bold.ttf","/system/fonts/NotoSerif-Regular.ttf",
@@ -3668,7 +3669,17 @@ void Viewer::talkNext() {
       world->stayHere(talk.npc);      // a new routine (Reddock, Gotha): it stays there
     else if(c=="end")
       talk.endAfter = true;
-    // the other commands (trade, teaching, routines, fights, ...) wait for their parts of the game
+    else if(c!="description" && !c.empty()) {
+      // the other commands (Attack, SetPartyEnabled, ShowGameMessage ...): by name in the game script; the ones not
+      // done yet go to the log once
+      GameScript::Call sc;
+      sc.name   = l.command;
+      sc.self   = l.entity1;
+      sc.target = l.entity2;
+      sc.args   = {l.id1,l.id2};
+      const auto r = script.call(sc);
+      if(r.done && world->onLog) world->onLog("dialog script " + l.command + ": " + r.text);
+      }
     }
   {
     const int qs = Dialogs::told(in,talkState);

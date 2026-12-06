@@ -17,6 +17,7 @@
 #include <Tempest/Sound>
 
 #include "ambience.h"
+#include "gamescript.h"
 #include "video.h"
 
 #include <array>
@@ -177,6 +178,9 @@ class Viewer final : public Tempest::Window {
     Float3                   talkPos() const;   // where the one talked to stands (a person or an object)
     void                     talkStart(const g3::Info* in);
     bool                     scriptCommand(const g3::InfoLine& l);
+    // the functions of the game's scripts by name (gamescript.h): the dialogues, the console and the AI call them
+    GameScript               script;
+    void                     bindScript();
     // the console of the test mode (console.cpp)
     std::vector<std::pair<std::string,int>> conLines;    // text, kind: 0 plain, 1 typed, 2 done, 3 error
     std::vector<std::string> conHistory;
