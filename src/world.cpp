@@ -4505,10 +4505,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
             const float dl = std::max(0.01f,std::hypot(dx,dz));
             dx /= dl; dz /= dl;
             n.hitDirX = dx; n.hitDirZ = dz;
-            // (the bag goes back a little: ~40 cm in all, the throw alone - the carry of the reeling motion, up to
-            // 80 cm more, is left out for the hero's blows)
+            // (the throw ~40 cm at once, and the carry of the reeling motion, up to 80 cm, after it: the player
+            // found the throw alone too little)
             n.impX = dx*400.f; n.impZ = dz*400.f;
-            n.carryK = 0;
+            n.carryK = 1;
             if(onLog && debugFight)
               onLog("blow throws " + n.e.name + ": swing " + std::to_string(int(sl)) + " cm in the frame, across " +
                     std::to_string(int(100.f*std::fabs(sx*fwdHero.z-sz*fwdHero.x))) + "%");
