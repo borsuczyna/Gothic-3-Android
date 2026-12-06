@@ -560,6 +560,11 @@ void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
   s.params[1] = (world!=nullptr && settings.shadows>0) ? 1.f : 0.f;
   s.params[2] = texel;
   s.params[3] = drawDistance()*1.5f;   // far plane (shader/water.frag)
+  {
+    static const float br[] = {0.8f,0.9f,1.f,1.1f,1.25f}, ct[] = {0.9f,1.f,1.12f};
+    s.ambient[3]  = br[std::clamp(settings.bright,0,4)];      // shader/mesh.frag: brightness
+    s.sunColor[3] = ct[std::clamp(settings.contrast,0,2)];    // and contrast
+  }
   s.camera[3] = 20.f;                 // near plane
   enc.setFramebuffer({},{shadowMap,1.f,Tempest::Preserve});
   if(world!=nullptr && settings.shadows>0)
@@ -1335,6 +1340,10 @@ void Viewer::setSettingsFile(const std::string& file) {
     if(k=="videos")  settings.videos  = std::clamp(v,0,1);
     if(k=="hints")   settings.hints   = std::clamp(v,0,1);
     if(k=="altbalance") settings.altBalance = std::clamp(v,0,1);
+    if(k=="quality")  settings.quality  = std::clamp(v,-1,3);
+    if(k=="bright")   settings.bright   = std::clamp(v,0,4);
+    if(k=="contrast") settings.contrast = std::clamp(v,0,2);
+    if(k=="uiscale")  settings.uiScale  = std::clamp(v,0,3);
     // place<i>=x y scale (layout of the controls), quick<i>=template (the quick bar)
     if(k.rfind("place",0)==0) {
       int i = std::atoi(k.c_str()+5);
@@ -1374,6 +1383,10 @@ void Viewer::saveSettings() const {
       << "videos="  << settings.videos  << "\n"
       << "hints="   << settings.hints   << "\n"
       << "altbalance=" << settings.altBalance << "\n"
+      << "quality=" << settings.quality << "\n"
+      << "bright="  << settings.bright  << "\n"
+      << "contrast=" << settings.contrast << "\n"
+      << "uiscale=" << settings.uiScale << "\n"
       << "layout=3\n";
   for(int i=0; i<kPlaces; ++i)
     if(places[size_t(i)].x>=0 || places[size_t(i)].scale!=1.f)
@@ -1412,7 +1425,7 @@ namespace {
 enum MenuAction {
   ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack, ActSaveMenu, ActLoadMenu,
   ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos, ActWait, ActAltBalance,
-  ActDistance, ActRelief, ActTextures, ActHints, ActConsole,
+  ActDistance, ActRelief, ActTextures, ActHints, ActConsole, ActQuality, ActBright, ActContrast, ActUiScale,
   ActOptGroup = 100      // + the group (5 of them): before, the next action after it was taken for a group
   };
 }
@@ -1641,11 +1654,23 @@ void Viewer::menuAction(int a) {
                                                                                                         : Screen::Main;
       break;
     case ActExit:     SystemApi::exit(); break;
-    case ActGrass:    settings.grass   = (settings.grass+1)%3;   applySettings(); saveSettings(); break;
-    case ActShadows:  settings.shadows = (settings.shadows+1)%3; applySettings(); saveSettings(); break;
+    case ActGrass:    settings.grass   = (settings.grass+1)%3; settings.quality = -1;   applySettings(); saveSettings(); break;
+    case ActShadows:  settings.shadows = (settings.shadows+1)%3; settings.quality = -1; applySettings(); saveSettings(); break;
     case ActDistance: settings.distance = (settings.distance+1)%3; saveSettings(); break;
     case ActRelief:   settings.relief  = 1-settings.relief;      applySettings(); saveSettings(); break;
-    case ActTextures: settings.textures = (settings.textures+1)%3; saveSettings(); break;
+    case ActTextures: settings.textures = (settings.textures+1)%3; settings.quality = -1; saveSettings(); break;
+    case ActQuality: {
+      // the profiles of ge3.ini: Low (DistanceHigh 1, TextureQuality 1, VegetationQuality 0, ShadowQuality 0), Medium
+      // (2, 2, 1, 1), High (3, 2, 3, 3), VeryHigh (3, 3, 3, 4) - on ours: distance, textures, grass, shadows, relief
+      settings.quality = (settings.quality+1)%4;
+      static const int dist[] = {0,1,2,2}, tex[] = {0,1,1,2}, grass[] = {0,1,2,2}, shad[] = {0,1,2,2}, rel[] = {0,1,1,1};
+      settings.distance = dist[settings.quality]; settings.textures = tex[settings.quality];
+      settings.grass = grass[settings.quality]; settings.shadows = shad[settings.quality]; settings.relief = rel[settings.quality];
+      applySettings(); saveSettings(); break;
+      }
+    case ActBright:   settings.bright   = (settings.bright+1)%5;   saveSettings(); break;
+    case ActContrast: settings.contrast = (settings.contrast+1)%3; saveSettings(); break;
+    case ActUiScale:  settings.uiScale  = (settings.uiScale+1)%4;  saveSettings(); break;
     case ActDay:      settings.day     = (settings.day+1)%3;     saveSettings(); break;
     case ActFps:      settings.fps     = (settings.fps+1)%2;     saveSettings(); break;
     case ActLook:     settings.look    = (settings.look+1)%4;    saveSettings(); break;
@@ -4116,7 +4141,12 @@ void Viewer::paintDialog(Painter& p) {
   const float W = float(w()), H = float(this->h());
   // the views of the game, larger than on its page: the dialogue as wide as 80% of the screen (the text readable on a
   // phone); X, Y: coordinates of the page as before, around the place of each view
-  const float S  = std::min(W*0.80f/980.f,H*0.40f/213.f);
+  // the option "Skala interfejsu": the window grows up to the width of the screen; past that its letters and rows
+  // grow inside it (fewer rows at once, the arrows for the rest)
+  const float k  = uiK();
+  const float S0 = std::min(W*0.80f/980.f,H*0.40f/213.f);
+  const float S  = std::min({W*0.80f*k/980.f,H*0.40f*k/213.f,W*0.98f/980.f,H*0.62f/213.f});
+  const float fe = std::max(1.f,k*S0/S);           // what is left of the scale for the letters
   float vx0 = 0, vy0 = 0, sx0 = 0, sy0 = 0;        // a point of the view on the page and on the screen
   auto X = [&](float v) { return sx0+(v-vx0)*S; };
   auto Y = [&](float v) { return sy0+(v-vy0)*S; };
@@ -4127,7 +4157,7 @@ void Viewer::paintDialog(Painter& p) {
     return x;
     };
   auto put = [&](Font& f, float px, const std::string& s, float x, float base, Color c) {
-    f.setPixelSize(px*S);
+    f.setPixelSize(px*S*fe);
     p.setFont(f);
     p.setBrush(Brush(Color(0.f,0.f,0.f,0.8f)));
     p.drawText(int(x+S),int(base+S),s);
@@ -4158,18 +4188,18 @@ void Viewer::paintDialog(Painter& p) {
     // the line (IDD_VIEW_TALK at 227,100): at the top of the screen, in the middle
     vx0 = 227; vy0 = 100; sx0 = (W-570.f*S)*0.5f; sy0 = H*0.03f;
     // the speaker in red (as in the log of the game), the text below, as many lines as it needs
-    fontItem.setPixelSize(16*S);
+    fontItem.setPixelSize(16*S*fe);
     auto lines = wrap(fontItem,talk.text,526*S);
-    const float h = std::max(81.f,30.f+18.f*float(lines.size())+10.f);
+    const float h = std::max(81.f,30.f*fe+18.f*fe*float(lines.size())+10.f);
     sprite(p,HudSprite{"g3_hud_backgrounds_17.dds",1,606,570,81},X(227),Y(100),570*S,h*S);
     const std::string& sp = talk.speaker;
-    fontItem.setPixelSize(16*S);
-    put(fontItem,16,sp,X(227+285)-textW(fontItem,sp)*0.5f,Y(100+24),name);
-    float y = 100+44;
+    fontItem.setPixelSize(16*S*fe);
+    put(fontItem,16,sp,X(227+285)-textW(fontItem,sp)*0.5f,Y(100+24*fe),name);
+    float y = 100+44*fe;
     for(auto& l:lines) {
-      fontItem.setPixelSize(16*S);
+      fontItem.setPixelSize(16*S*fe);
       put(fontItem,16,l,X(227+285)-textW(fontItem,l)*0.5f,Y(y),light);
-      y += 18;
+      y += 18*fe;
       }
     // a tap anywhere: the next line
     menuItems.push_back({0.f,0.f,W,float(this->h()),2500});
@@ -4180,8 +4210,8 @@ void Viewer::paintDialog(Painter& p) {
   // more with the arrows of the theme
   vx0 = 22; vy0 = 534; sx0 = (W-980.f*S)*0.5f; sy0 = H-213.f*S-H*0.015f;
   sprite(p,HudSprite{"g3_hud_backgrounds_17.dds",1,1,980,213},X(22),Y(534),980*S,213*S);
-  const float  lx = 22+60, ly = 534+22, lw = 830, rowH = 169.f/5.f;
-  const size_t rows = 5;
+  const size_t rows = size_t(std::clamp(int(5.f/fe+0.05f),3,5));
+  const float  lx = 22+60, ly = 534+22, lw = 830, rowH = 169.f/float(rows);
   const size_t maxScroll = talk.choices.size()>rows ? talk.choices.size()-rows : 0;
   talk.scroll = std::min(talk.scroll,maxScroll);
   if(maxScroll>0) {
@@ -4204,7 +4234,7 @@ void Viewer::paintDialog(Painter& p) {
       s = "Koniec";
     const int action = 2600+int(k);
     const bool down  = menuPressed==action;
-    fontItem.setPixelSize(19*S);
+    fontItem.setPixelSize(19*S*fe);
     while(s.size()>4 && textW(fontItem,s)>lw*S) s = s.substr(0,s.size()-4) + "…";
     const float y = ly+rowH*float(i);
     if(down) {
@@ -4215,8 +4245,8 @@ void Viewer::paintDialog(Painter& p) {
     menuItems.push_back({X(lx-6),Y(y),(lw+12)*S,rowH*S,action});
     }
   if(!toast.empty() && Application::tickCount()<toastUntil) {
-    fontItem.setPixelSize(17*S);
-    put(fontItem,17,toast,W*0.5f-textW(fontItem,toast)*0.5f,Y(534)-30.f*S,goldC);
+    fontItem.setPixelSize(17*S*fe);
+    put(fontItem,17,toast,W*0.5f-textW(fontItem,toast)*0.5f,Y(534)-30.f*S*fe,goldC);
     }
   }
 
@@ -4554,7 +4584,14 @@ void Viewer::paintMenu(Painter& p) {
       else {
         centred(fontItem,groups[optionsPage-1],y-dy*0.9f,gold);
         switch(optionsPage) {
-          case 1:
+          case 1: {
+            static const char* prof[] = {"niska","średnia","wysoka","bardzo wysoka"};
+            static const char* br[]   = {"80%","90%","100%","110%","125%"};
+            static const char* ct[]   = {"niski","normalny","wysoki"};
+            item(std::string("Jakość grafiki: ")+(settings.quality<0 ? "własna" : prof[settings.quality]),y,ActQuality); y += dy;
+            item(std::string("Jasność: ")+br[settings.bright],y,ActBright); y += dy;
+            item(std::string("Kontrast: ")+ct[settings.contrast],y,ActContrast); y += dy;
+            }
             item(std::string("Trawa: ")+grass[settings.grass],y,ActGrass); y += dy;
             item(std::string("Cienie: ")+shadows[settings.shadows],y,ActShadows); y += dy;
             item(std::string("Odległość widzenia: ")+dist[settings.distance],y,ActDistance); y += dy;
@@ -4574,6 +4611,10 @@ void Viewer::paintMenu(Painter& p) {
           case 4:
             item(std::string("Czułość kamery: ")+look[settings.look],y,ActLook); y += dy;
             item(std::string("Przyciski: ")+uiSize[settings.ui],y,ActUi); y += dy;
+            {
+              static const char* sc[] = {"100%","115%","130%","150%"};
+              item(std::string("Skala interfejsu: ")+sc[settings.uiScale],y,ActUiScale); y += dy;
+            }
             item(std::string("Przewijanie: ")+speeds[settings.speed],y,ActSpeed); y += dy;
             break;
           case 5:

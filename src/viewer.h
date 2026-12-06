@@ -255,7 +255,15 @@ class Viewer final : public Tempest::Window {
       int relief   = 1;    // the normal maps of the textures on/off
       int textures = 2;    // texture quality 0 low, 1 medium, 2 high: imagequality.ini of the game, from the next start
       int hints    = 1;    // the hints of the game (its tutorial windows, TUT_*); off with "Nie pokazuj wskazówek"
+      // as the options of the game (ge3.ini [Options.Low..VeryHigh], [Options.Gamma]): the profile of quality that
+      // sets the others at once (-1: own choice), brightness and contrast (BrightnessScaling, ContrastScaling)
+      int quality  = -1;   // 0 low, 1 medium, 2 high, 3 very high
+      int bright   = 2;    // 0..4: x0.8, 0.9, 1.0, 1.1, 1.25
+      int contrast = 1;    // 0..2: 0.9, 1.0, 1.12
+      // ours: the size of the windows of the game (the choices of a talk, its lines) 100, 115, 130, 150 %
+      int uiScale  = 0;
       } settings;
+    float uiK() const { static const float k[] = {1.f,1.15f,1.3f,1.5f}; return k[std::clamp(settings.uiScale,0,3)]; }
     float drawDistance() const { return settings.distance==0 ? 30000.f : settings.distance==1 ? 45000.f : 60000.f; }
     void                     testKit();
     void                     backKey();      // the back key of the phone: one step back
