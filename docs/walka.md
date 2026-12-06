@@ -629,3 +629,12 @@ Port:
   - czeka, gdy bohater jest dalej niż 10 m, i rusza, gdy podejdzie na 6 m.
 - **Doświadczenie za przeciwnika pokonanego przez towarzysza** (idzie z bohaterem, prowadzi go albo walczy po jego
   stronie): wzór `killXp` jak za własne zabicie. To zgadywane.
+
+Fix 325–326 (nasze, zgadywane, nie z DLL):
+
+- wejście do sieci: końce ścieżek strefy, w której stoi start/cel, plus 6 najbliższych punktów do 40 m;
+- Dijkstra od wszystkich wejść startu (koszt początkowy = odległość od startu), koniec w wyjściu z minimalnym
+  kosztem + odległość do celu;
+- kara 4000 (40 m) za punkt do 15 m od żywego groźnego zwierzęcia (`kind` niepusty, nie ork, nie łagodne);
+- brak trasy: jeden punkt pośredni obok stada przy prostej (do 20 m od niej), po przeciwnej stronie, odsunięty
+  o |odległość środka stada od prostej| + rozrzut stada + 35 m.

@@ -4464,6 +4464,7 @@ void World::loadRoads() {
       if(inside) in.push_back(e);
       }
     for(size_t a=0; a<in.size(); ++a) for(size_t b=a+1; b<in.size(); ++b) { link(in[a],in[b]); ++links; }
+    roads.zones.push_back({z,minX,maxX,minZ,maxZ,y,std::move(in)});
     }
   if(onLog)
     onLog("roads: " + std::to_string(files) + " navigation files, " + std::to_string(paths) + " paths, " +
@@ -4473,39 +4474,100 @@ void World::loadRoads() {
 std::vector<Float3> World::roadRoute(const Float3& from, const Float3& to) {
   loadRoads();
   std::vector<Float3> out;
-  if(roads.pts.empty()) return out;
-  auto nearest = [&](const Float3& p, float maxD) {
-    int best = -1; float bd = maxD*maxD;
-    for(size_t i=0; i<roads.pts.size(); ++i) {
-      const float dx = roads.pts[i].x-p.x, dz = roads.pts[i].z-p.z, d = dx*dx+dz*dz;
-      if(d<bd && std::fabs(roads.pts[i].y-p.y)<800.f) { bd = d; best = int(i); }
+  // the beasts that attack (a pack of boars by the way to Reddock): the points within 15 m of a living one cost more
+  static const char* harmless[] = {"chicken","rabbit","deer","meatbug","seagull","pig","cow","turtle","sheep"};
+  std::vector<Float3> beasts;
+  for(auto& n:npcs) {
+    if(n.e.kind.empty() || n.e.kind=="orc" || n.down() || n.ally) continue;
+    bool calm = false;
+    for(auto* h:harmless) if(n.e.kind.find(h)!=std::string::npos) calm = true;
+    if(!calm) beasts.push_back(n.pos);
+    }
+  // With no road: round the pack that lies by the straight line. The point beside its middle, 35 m past the
+  // farthest beast, on the side away from it (guess: the game's own guides keep to roads; this is ours).
+  auto fail = [&](const std::string& why) {
+    if(onLog) onLog("roads: no way: " + why);
+    const float lx = to.x-from.x, lz = to.z-from.z, len = std::sqrt(lx*lx+lz*lz);
+    if(len<1000.f) return std::vector<Float3>{};
+    const float ux = lx/len, uz = lz/len;
+    float cx = 0, cz = 0, cnt = 0;
+    std::vector<Float3> near;
+    for(auto& b:beasts) {
+      const float t = (b.x-from.x)*ux+(b.z-from.z)*uz, side = -(b.x-from.x)*uz+(b.z-from.z)*ux;
+      if(t<0 || t>len || std::fabs(side)>2000.f) continue;
+      near.push_back(b); cx += b.x; cz += b.z; cnt += 1;
       }
-    return best;
+    if(cnt==0) return std::vector<Float3>{};
+    cx /= cnt; cz /= cnt;
+    const float t = (cx-from.x)*ux+(cz-from.z)*uz, side = -(cx-from.x)*uz+(cz-from.z)*ux;
+    float spread = 0;
+    for(auto& b:near) spread = std::max(spread,std::sqrt((b.x-cx)*(b.x-cx)+(b.z-cz)*(b.z-cz)));
+    const float off = (side>0 ? -1.f : 1.f)*(std::fabs(side)+spread+3500.f);
+    const Float3 p = {from.x+ux*t-uz*off, from.y+(to.y-from.y)*t/len, from.z+uz*t+ux*off};
+    if(onLog) onLog("roads: round " + std::to_string(int(cnt)) + " beasts by (" + std::to_string(int(p.x)) + "," +
+                    std::to_string(int(p.z)) + ")");
+    return std::vector<Float3>{p};
     };
-  const int a = nearest(from,4000.f), b = nearest(to,4000.f);
-  if(a<0 || b<0 || a==b) return out;
-  // Dijkstra over the points (the roads are few thousand points)
+  if(roads.pts.empty()) return fail("no roads");
+  auto flat = [](const Float3& a, const Float3& b) { const float dx = a.x-b.x, dz = a.z-b.z; return std::sqrt(dx*dx+dz*dz); };
+  // where a point may join the roads: every end of the zones it stands in (a zone is walked across), and the
+  // nearest points within 40 m
+  auto entries = [&](const Float3& p) {
+    std::vector<int> e;
+    for(auto& z:roads.zones) {
+      if(p.x<z.minX || p.x>z.maxX || p.z<z.minZ || p.z>z.maxZ || std::fabs(p.y-z.y)>800.f) continue;
+      bool inside = false;
+      for(size_t a=0, b=z.poly.size()-1; a<z.poly.size(); b=a++)
+        if((z.poly[a].z>p.z)!=(z.poly[b].z>p.z) && p.x<(z.poly[b].x-z.poly[a].x)*(p.z-z.poly[a].z)/(z.poly[b].z-z.poly[a].z)+z.poly[a].x) inside = !inside;
+      if(inside) e.insert(e.end(),z.ends.begin(),z.ends.end());
+      }
+    std::vector<std::pair<float,int>> near;
+    for(size_t i=0; i<roads.pts.size(); ++i) {
+      const float d = flat(roads.pts[i],p);
+      if(d<4000.f && std::fabs(roads.pts[i].y-p.y)<800.f) near.push_back({d,int(i)});
+      }
+    std::sort(near.begin(),near.end());
+    for(size_t i=0; i<near.size() && i<6; ++i) e.push_back(near[i].second);
+    return e;
+    };
+  const auto src = entries(from), dst = entries(to);
+  if(src.empty()) return fail("no road near the start (" + std::to_string(int(from.x)) + "," + std::to_string(int(from.z)) + ")");
+  if(dst.empty()) return fail("no road near the goal (" + std::to_string(int(to.x)) + "," + std::to_string(int(to.z)) + ")");
+std::vector<float> dng(roads.pts.size(),0.f);
+  for(size_t i=0; i<roads.pts.size(); ++i)
+    for(auto& b:beasts) { const float dx = b.x-roads.pts[i].x, dz = b.z-roads.pts[i].z; if(dx*dx+dz*dz<1500.f*1500.f) { dng[i] = 4000.f; break; } }
   std::vector<float> dist(roads.pts.size(),1e30f);
   std::vector<int> prev(roads.pts.size(),-1);
   using QN = std::pair<float,int>;
   std::priority_queue<QN,std::vector<QN>,std::greater<QN>> q;
-  dist[size_t(a)] = 0; q.push({0,a});
+  for(int k:src) {
+    const float d = flat(from,roads.pts[size_t(k)])+dng[size_t(k)];
+    if(d<dist[size_t(k)]) { dist[size_t(k)] = d; prev[size_t(k)] = -1; q.push({d,k}); }
+    }
+  std::vector<char> isDst(roads.pts.size(),0);
+  for(int k:dst) isDst[size_t(k)] = 1;
+  int best = -1; float bestCost = 1e30f;
   while(!q.empty()) {
     auto [d,k] = q.top(); q.pop();
     if(d>dist[size_t(k)]) continue;
-    if(k==b) break;
+    if(d>=bestCost) break;
+    if(isDst[size_t(k)]) {
+      const float c = d+flat(roads.pts[size_t(k)],to);
+      if(c<bestCost) { bestCost = c; best = k; }
+      }
     for(int x:roads.next[size_t(k)]) {
-      const Float3 e = roads.pts[size_t(x)]-roads.pts[size_t(k)];
-      const float nd = d+std::sqrt(e.x*e.x+e.z*e.z);
+      const float nd = d+flat(roads.pts[size_t(x)],roads.pts[size_t(k)])+dng[size_t(x)];
       if(nd<dist[size_t(x)]) { dist[size_t(x)] = nd; prev[size_t(x)] = k; q.push({nd,x}); }
       }
     }
-  if(prev[size_t(b)]<0) return out;
-  for(int k=b; k>=0; k=prev[size_t(k)]) out.push_back(roads.pts[size_t(k)]);
+  if(best<0) return fail("the roads of the start and of the goal do not meet (" + std::to_string(src.size()) + " / " +
+                         std::to_string(dst.size()) + " ways in)");
+  for(int k=best; k>=0; k=prev[size_t(k)]) out.push_back(roads.pts[size_t(k)]);
   std::reverse(out.begin(),out.end());
-  // a road much longer than the straight way (a detour round half the land): not worth it
-  const float straight = std::sqrt((to.x-from.x)*(to.x-from.x)+(to.z-from.z)*(to.z-from.z));
-  if(dist[size_t(b)]>straight*2.5f+3000.f) { out.clear(); return out; }
+  const float straight = flat(from,to);
+  if(onLog) onLog("roads: way of " + std::to_string(out.size()) + " points, " + std::to_string(int(bestCost/100.f)) +
+                  " m (straight " + std::to_string(int(straight/100.f)) + " m, " + std::to_string(beasts.size()) + " beasts)");
+  if(bestCost>straight*3.f+5000.f) return fail("the way is too long");
   return out;
   }
 

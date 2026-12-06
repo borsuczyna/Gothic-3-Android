@@ -1009,6 +1009,8 @@ class World {
     struct Roads {
       std::vector<Float3>              pts;
       std::vector<std::vector<int>>    next;
+      struct Zone { std::vector<Float3> poly; float minX, maxX, minZ, maxZ, y; std::vector<int> ends; };
+      std::vector<Zone>                zones;
       bool                             loaded = false;
       };
     Roads                             roads;
