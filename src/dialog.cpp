@@ -192,6 +192,22 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
       }
     case 10:                    // Success: after the quest succeeded
       return itemsOk && q==Success;
+    case 17:                    // Trade (AreConditionsFulfilled 0x101c4936): TradeEnabled of the owner's gCDialog_PS
+                                // (from the start or SetTradeEnabled - G3A_Trade_<owner>)
+      return itemsOk && st.known.count("G3A_Trade_"+lower(in.owner))>0;
+    case 16: {                  // Teach (AreConditionsFulfilled 0x101c47cf): the owner teaches (TeachEnabled of its
+                                // gCDialog_PS: from the start or SetTeachEnabled - G3A_Teach_<owner>), the attribute
+                                // is in its TeachAttribs or the perk / spell in its TeachSkills, and the perk is not
+                                // learned yet (HasLearnedSkill / HasLearnedSpell). The price is not part of it: it is
+                                // asked when chosen (Viewer::teach)
+      if(!itemsOk || lower(in.owner)!=lower(st.teachOwner) || !st.known.count("G3A_Teach_"+lower(in.owner))) return false;
+      if(!in.teachAttrib.empty()) {
+        for(auto& a:st.teachAttribs) if(lower(a)==lower(in.teachAttrib)) return true;
+        return false;
+        }
+      if(in.teachSkill.empty() || !st.teachSkills.count(in.teachSkill)) return false;
+      return st.known.count("G3A_Learned_"+in.teachSkill)==0;
+      }
     default:
       return false;             // conditions not known yet (teaching, arena, trading, ...)
     }
@@ -304,7 +320,7 @@ std::vector<std::string> Dialogs::census(const std::function<bool(const std::str
     for(auto& l:in.lines) ++cmds[lower(l.command)];
     }
   // the conditions open() knows (the others never open)
-  static const std::set<int> condKnown = {2,3,5,6,7,8,9,10,11,12,13,14,15,19,20,21,22,24,25,52};
+  static const std::set<int> condKnown = {2,3,5,6,7,8,9,10,11,12,13,14,15,16,17,19,20,21,22,24,25,52};
   {
     std::string a = "story: infos " + std::to_string(infos.size()) + " by condition:", b;
     for(auto& [c,n]:conds) {

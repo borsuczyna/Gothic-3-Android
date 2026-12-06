@@ -1704,6 +1704,62 @@ std::string World::itemTitle(const g3::ItemTemplate& t) const {
   return s.empty() ? t.name : s;
   }
 
+void World::loadSkills(bool all) const {
+  const int want = all ? 2 : 1;
+  if(skillsLoaded>=want) return;
+  const auto t0 = std::chrono::steady_clock::now();
+  size_t files = 0;
+  for(auto& f:vfs.find(".tple")) {
+    if(!f.ends_with(".tple")) continue;
+    const std::string l = g3::lowerName(f);
+    const bool likely = l.find("perk")!=std::string::npos || l.find("spell")!=std::string::npos || l.find("skill")!=std::string::npos ||
+                        l.find("magic")!=std::string::npos;
+    if(likely ? skillsLoaded>=1 : !all) continue;
+    ++files;
+    g3::SkillTemplate t;
+    if(!g3::loadSkillTemplate(vfs.read(f),f,t)) continue;
+    const size_t k = skillTemplates.size();
+    for(auto& g:t.guids) skillGuid.emplace(g,k);
+    skillTemplates.push_back(std::move(t));
+    }
+  skillsLoaded = want;
+  if(onLog) onLog("skills: " + std::to_string(skillTemplates.size()) + " perks and spells to learn (" + std::to_string(files) +
+                  " templates read" + (all ? ", all" : "") + ", " +
+                  std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-t0).count()) + " ms)");
+  }
+
+const g3::SkillTemplate* World::skillByGuid(const std::string& guid) const {
+  if(guid.empty()) return nullptr;
+  loadSkills(false);
+  auto it = skillGuid.find(guid);
+  if(it==skillGuid.end() && skillsLoaded<2) { loadSkills(true); it = skillGuid.find(guid); }
+  return it==skillGuid.end() ? nullptr : &skillTemplates[it->second];
+  }
+
+const g3::SkillTemplate* World::skillByName(const std::string& name) const {
+  loadSkills(false);
+  for(auto& t:skillTemplates) if(g3::lowerName(t.name)==g3::lowerName(name)) return &t;
+  return nullptr;
+  }
+
+bool World::teacher(size_t i, bool& enabled, std::vector<std::string>& attribs, std::vector<std::string>& skills) const {
+  if(i>=npcs.size()) return false;
+  auto& n = npcs[i];
+  enabled = n.e.teach; attribs = n.e.teachAttribs; skills = n.e.teachSkills;
+  if(attribs.empty() && skills.empty()) {
+    // (its template: <folder>_<name>.tple, as armNpc finds it)
+    const std::string me = "_" + g3::lowerName(n.e.name) + ".tple";
+    for(auto& f:vfs.find(me)) {
+      if(!f.ends_with(me) || f.find("_ts_")!=std::string::npos) continue;
+      auto d = vfs.read(f);
+      if(g3::npcTemplateLevel(d)<0) continue;
+      g3::templateTeach(d,enabled,attribs,skills);
+      break;
+      }
+    }
+  return enabled || !attribs.empty() || !skills.empty();
+  }
+
 bool World::entityPos(const std::string& name, const std::string& town, Float3& out) const {
   const std::string ck = g3::lowerName(name);
   if(auto it = entityPosCache.find(ck); it!=entityPosCache.end()) { out = it->second.second; return it->second.first; }

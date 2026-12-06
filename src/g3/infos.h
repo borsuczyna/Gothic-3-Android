@@ -32,6 +32,10 @@ struct Info {
   std::string nearEntity;   // ConditionOwnerNearEntity: the owner must be near it (a place of the story)
   std::string secondNpc;    // CondSecondaryNPC: another person who must be there
   std::string folder;       // Folder: where it belongs (Myrtana/Ardea_City/)
+  // Teach (condition 16): the perk or spell it teaches (TeachSkill: GUID of the template) or the attribute
+  // (TeachAttrib STR, HP ...) and by how much (TeachAttribValue: also its price in learning points)
+  std::string teachSkill, teachAttrib;
+  int         teachAttribValue = 0;
   std::vector<std::string> items;                    // items the player must have
   std::vector<uint32_t>    itemAmounts;
   std::vector<InfoLine>    lines;

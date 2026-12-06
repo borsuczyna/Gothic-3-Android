@@ -27,6 +27,9 @@ class Dialogs {
       std::vector<std::string>                                            order;   // quests by the time they began
       std::string                                                         place;   // where the talk is (ardea): the
                                                                                    // Folder of an info must be there
+      // the teacher of this talk (Viewer fills it in at its beginning): its TeachAttribs and TeachSkills (GUIDs)
+      std::string                                                         teachOwner;
+      std::set<std::string>                                               teachAttribs, teachSkills;
       int quest(const std::string& q) const { auto i = quests.find(q); return i==quests.end() ? NotStarted : i->second; }
       };
     using ItemCount = std::function<int(const std::string&)>;   // how many of an item the player has (It_Gold: gold)

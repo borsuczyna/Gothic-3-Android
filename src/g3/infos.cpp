@@ -121,6 +121,12 @@ std::vector<g3::Info> g3::loadInfos(const std::vector<uint8_t>& d) {
       else if(p.name=="CondSecondaryNPC" && p.size==2)         in.secondNpc  = rd.str(o);
       else if(p.name=="Folder" && p.size==2)                   in.folder     = rd.str(o);
       else if(p.name=="CondItemAmounts")            in.itemAmounts = rd.values(p);
+      else if(p.name=="TeachAttrib" && p.size==2)   in.teachAttrib = rd.str(o);
+      else if(p.name=="TeachAttribValue" && p.size==4) in.teachAttribValue = rd.at<int32_t>(o);
+      else if(p.name=="TeachSkill" && p.size==0x17) {
+        static const char* hx = "0123456789abcdef";
+        for(int k=0; k<16; ++k) { const uint8_t v = p.data[3+k]; in.teachSkill += hx[v>>4]; in.teachSkill += hx[v&15]; }
+        }
       }
     if(script && !in.name.empty())
       out.push_back(std::move(in));

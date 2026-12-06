@@ -653,6 +653,35 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
           }
         }
     }
+    // a teacher: TeachEnabled (bool), TeachAttribs (u8 1, u32 count, count string indices), TeachSkills (u8 1,
+    // u32 count, count proxies of 23 bytes: 01 00 01, the GUID of the template, 4 more)
+    {
+      const size_t own0 = i+1<nx ? ents[i+1].first : s1;
+      static const char* hx = "0123456789abcdef";
+      auto idOf = [&](const char* nm) { auto it = std::find(S.begin(),S.end(),std::string(nm)); return it==S.end() ? -1 : int(it-S.begin()); };
+      const int te = idOf("TeachEnabled"), ta = idOf("TeachAttribs"), ts = idOf("TeachSkills"), tr = idOf("TradeEnabled");
+      for(size_t q=s0; q+10<=own0; ++q) {
+        uint16_t x = 0; uint32_t size = 0, cnt = 0;
+        std::memcpy(&x,d.data()+q,2);
+        if(int(x)!=te && int(x)!=ta && int(x)!=ts && int(x)!=tr) continue;
+        std::memcpy(&size,d.data()+q+6,4);
+        if(q+10+size>own0) continue;
+        if(int(x)==te && size==1) { e.teach = d[q+10]!=0; continue; }
+        if(int(x)==tr && size==1) { e.trade = d[q+10]!=0; continue; }
+        if(size<5) continue;
+        std::memcpy(&cnt,d.data()+q+11,4);
+        if(int(x)==ta && 5+cnt*2==size) {
+          for(uint32_t c=0; c<cnt; ++c) { uint16_t v = 0; std::memcpy(&v,d.data()+q+15+c*2,2); if(v<S.size()) e.teachAttribs.push_back(S[v]); }
+          }
+        else if(int(x)==ts && 5+cnt*23==size) {
+          for(uint32_t c=0; c<cnt; ++c) {
+            std::string g;
+            for(int b=0; b<16; ++b) { const uint8_t v = d[q+15+c*23+3+size_t(b)]; g += hx[v>>4]; g += hx[v&15]; }
+            e.teachSkills.push_back(g);
+            }
+          }
+        }
+    }
     // gCScriptRoutine_PS CurrentTask: a bCString, a string index (u16) after the name of the property, its type,
     // u16, u32 size 2
     {

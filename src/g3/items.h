@@ -72,6 +72,20 @@ struct TreasureSet {
   int minStacks = 0, maxStacks = 0;
   };
 TreasureSet loadTreasureSet(const std::vector<uint8_t>& data);
+// A perk or a spell to learn (the template a TeachSkill of an info points to: gCSkill_PS / gCMagic_PS): its name
+// (Perk_1H_1: "FO_It_" + name is its title), the learning points it costs (LearnPoints), the perk it needs first
+// (ReqSkill1: GUID) and the attributes it needs (ReqAttrib1..4Tag / Value: STR 100)
+struct SkillTemplate {
+  std::string name;
+  int         learnPoints = 0;
+  bool        hasLearnPoints = false;
+  std::string reqSkill;
+  std::vector<std::pair<std::string,int>> reqAttribs;
+  std::vector<std::string> guids;
+  };
+bool loadSkillTemplate(const std::vector<uint8_t>& data, const std::string& fileName, SkillTemplate& out);
+// a teacher in its template: TeachAttribs and TeachSkills (GUIDs), TeachEnabled
+void templateTeach(const std::vector<uint8_t>& data, bool& teach, std::vector<std::string>& attribs, std::vector<std::string>& skills);
 // the items of a treasure set: GUIDs after the bytes 17 00 00 00 01 00 01
 std::vector<std::string> treasureGuids(const std::vector<uint8_t>& data);
 

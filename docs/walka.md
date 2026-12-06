@@ -648,3 +648,18 @@ Fix 330: komórki na ścieżkach gry ×0,5, krok ≤ 120 cm. Fix 331: kwestie w�
 SetRoutine towarzyszy po raporcie Ardei, SetSectorStatus Ardei robi kwestia Javiera FILLER938) wykonywane bez
 rozmowy, gdy się otworzą (tylko te z warunkiem). Fix 328: zbiórka przy ognisku powtarzana po wczytaniu (bez towarzyszy w drużynie, prowadzących i dalszych
 niż 60 m).
+
+
+## Nauka i handel (Fix 334–337)
+
+- `gCInfo_PS::AreConditionsFulfilled` (Game 0x101c3370, skok po `ConditionType`):
+  - 16 Teach (0x101c47cf): `gCDialog_PS` właściciela +0x28 `TeachEnabled`; atrybut kwestii (`TeachAttrib`, +0x88) na
+    liście `TeachAttribs` nauczyciela (+0x14c) albo szablon `TeachSkill` (+0x7c) na liście `TeachSkills` (+0x158/0x15c,
+    porównanie nazw szablonów); umiejętność: `!HasLearnedSkill && !HasLearnedSpell` (0x100b5fc0, 0x100b68f0);
+  - 17 Trade (0x101c4936): `gCDialog_PS` +0x1c `TradeEnabled`.
+- `OnEndInfo` przypadek 16 (0x101c16f8):
+  - umiejętność: `LearnSkill` albo `LearnSpell`, punkty nauki −= `gCSkill_PS`+0x18 (LearnPoints) albo `gCMagic_PS`+0x8c
+    (`SetLPAttribs`), komunikat `GO_Learned` + `FO_It_<nazwa>`, `GO_LearningPointsLeft` z `$(value)`;
+  - atrybut: wartość + `TeachAttribValue` × (4 dla HP/MP/SP, inaczej 1), punkty nauki −= `TeachAttribValue`, przy
+    fladze silnika +0x1ea (balans alternatywny) STR/DEX/INT ≥ 250 drugi raz.
+- U nas: wymagania szablonu (`ReqSkill1`, `ReqAttrib*`), brak punktów i złota sprawdzane przy wyborze (zgadywane).

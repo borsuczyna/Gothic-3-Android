@@ -178,6 +178,12 @@ class Viewer final : public Tempest::Window {
     Float3                   talkPos() const;   // where the one talked to stands (a person or an object)
     void                     talkStart(const g3::Info* in);
     bool                     scriptCommand(const g3::InfoLine& l);
+    // a Teach info chosen (gCInfo_PS::OnEndInfo case 16, Game 0x101c16f8): the perk or spell learned (LP - its
+    // LearnPoints) or the attribute raised (TeachAttribValue, x4 for HP/MP/SP; LP - TeachAttribValue); false when
+    // the hero cannot pay for it or lacks what it needs (then it is not told)
+    bool                     teach(const g3::Info& in);
+    std::string              teachPrice(const g3::Info& in) const;     // " (5 PN)" for the choice
+    int*                     attribByTag(const std::string& tag);
     // the functions of the game's scripts by name (gamescript.h): the dialogues, the console and the AI call them
     GameScript               script;
     void                     bindScript();

@@ -329,3 +329,74 @@ g3::TreasureSet g3::loadTreasureSet(const std::vector<uint8_t>& d) {
     });
   return out;
   }
+
+bool g3::loadSkillTemplate(const std::vector<uint8_t>& d, const std::string& fileName, SkillTemplate& out) {
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return false;
+  static const char* hx = "0123456789abcdef";
+  std::string tags[4]; int vals[4] = {-1,-1,-1,-1};
+  scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
+    for(auto& pr:props) {
+      if(pr.name=="LearnPoints" && pr.size==4) { int32_t v = 0; std::memcpy(&v,pr.data,4); out.learnPoints = v; out.hasLearnPoints = true; }
+      else if(pr.name=="ReqSkill1" && pr.size==0x17) {
+        std::string g;
+        for(int k=0; k<16; ++k) { const uint8_t v = pr.data[3+k]; g += hx[v>>4]; g += hx[v&15]; }
+        out.reqSkill = g;
+        }
+      else if(pr.name.size()==12 && pr.name.rfind("ReqAttrib",0)==0 && pr.name.substr(10)=="Tag") {
+        uint16_t id = 0;
+        const int k = pr.name[9]-'1';
+        if(k>=0 && k<4 && pr.u16(id) && id<S.size()) tags[k] = S[id];
+        }
+      else if(pr.name.size()==14 && pr.name.rfind("ReqAttrib",0)==0 && pr.name.substr(10)=="Value" && pr.size==4) {
+        const int k = pr.name[9]-'1';
+        int32_t v = 0; std::memcpy(&v,pr.data,4);
+        if(k>=0 && k<4) vals[k] = v;
+        }
+      }
+    });
+  if(!out.hasLearnPoints)
+    return false;
+  for(int k=0; k<4; ++k) if(!tags[k].empty() && vals[k]>0) out.reqAttribs.emplace_back(tags[k],vals[k]);
+  // the name: the file is <folder>_<name>.tple; the name of the template begins with Perk_ / Spell_ ... (the part
+  // from the last of those)
+  std::string base = fileName;
+  if(auto sl = base.find_last_of("/\\"); sl!=std::string::npos) base = base.substr(sl+1);
+  if(base.size()>5 && base.ends_with(".tple")) base.resize(base.size()-5);
+  std::string low = base;
+  for(auto& c:low) c = char(std::tolower(static_cast<unsigned char>(c)));
+  size_t at = std::string::npos;
+  for(const char* p : {"perk_","spell_","it_"}) { const size_t f = low.find(p); if(f!=std::string::npos) { at = f; break; } }
+  out.name = at==std::string::npos ? base : base.substr(at);
+  if(out.name.rfind("It_",0)==0 || out.name.rfind("it_",0)==0) out.name = out.name.substr(3);
+  out.guids = templateGuids(d,0,std::min<size_t>(d.size(),400));
+  return true;
+  }
+
+void g3::templateTeach(const std::vector<uint8_t>& d, bool& teach, std::vector<std::string>& attribs, std::vector<std::string>& skills) {
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return;
+  static const char* hx = "0123456789abcdef";
+  scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
+    for(auto& pr:props) {
+      if(pr.name=="TeachEnabled" && pr.size==1) teach = teach || pr.data[0]!=0;
+      else if(pr.name=="TeachAttribs" && pr.size>=5 && attribs.empty()) {
+        uint32_t n = 0; std::memcpy(&n,pr.data+1,4);
+        for(uint32_t i=0; i<n && 5+2*i+2<=pr.size; ++i) { uint16_t v = 0; std::memcpy(&v,pr.data+5+2*i,2); if(v<S.size()) attribs.push_back(S[v]); }
+        }
+      else if(pr.name=="TeachSkills" && pr.size>=5 && skills.empty()) {
+        uint32_t n = 0; std::memcpy(&n,pr.data+1,4);
+        if(5+n*23!=pr.size) continue;
+        for(uint32_t i=0; i<n; ++i) {
+          std::string g;
+          for(int k=0; k<16; ++k) { const uint8_t v = pr.data[5+i*23+3+k]; g += hx[v>>4]; g += hx[v&15]; }
+          skills.push_back(g);
+          }
+        }
+      }
+    });
+  }

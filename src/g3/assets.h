@@ -89,6 +89,11 @@ struct NpcEntry {
   // gCNavigation_PS RoutineNames: the names of its routines (Start, Reddock, Gotha_Prison ...); the arrays of the
   // points above are by the same index (SetRoutine of the infos chooses one)
   std::vector<std::string> routines;
+  // a teacher: gCDialog_PS TeachEnabled (teaches from the start), gCNPC_PS TeachAttribs (STR, DEX, HP ...) and
+  // TeachSkills (the GUIDs of the templates of the perks and spells it teaches)
+  bool teach = false;
+  bool trade = false;        // gCDialog_PS TradeEnabled: trades from the start
+  std::vector<std::string> teachAttribs, teachSkills;
   // what it carries itself (gCInventory_PS of the entity: Ardea_Orkboss has It_Map_World): template GUID, amount
   std::vector<std::pair<std::string,int>> inventory;
   };

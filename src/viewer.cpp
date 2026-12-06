@@ -2665,7 +2665,8 @@ int Viewer::heroProtection(int type) const {
     return 0;
   for(auto& e:inventory)
     if(e.tmpl.name==armour)
-      return g3::rules::heroProtection(e.tmpl.prot[type],e.tmpl.robe,false,false,settings.altBalance!=0);
+      return g3::rules::heroProtection(e.tmpl.prot[type],e.tmpl.robe,itemCount("Perk_LightArmor")>0,itemCount("Perk_HeavyArmor")>0,
+                                       settings.altBalance!=0);
   return 0;
   }
 
@@ -3204,6 +3205,12 @@ void Viewer::paintHud(Painter& p) {
 int Viewer::itemCount(const std::string& name) const {
   if(g3::lowerName(name)=="it_gold")
     return gold;
+  {
+    // the perks learned (Perk_LockPick_1 / It_Perk_LockPick_1): as one item each
+    std::string l = g3::lowerName(name);
+    if(l.rfind("it_",0)==0) l = l.substr(3);
+    if((l.rfind("perk_",0)==0 || l.rfind("spell_",0)==0) && talkState.known.count("G3A_Skill_"+l)) return 1;
+  }
   for(auto& e:inventory)
     if(g3::lowerName(e.tmpl.name)==g3::lowerName(name))
       return e.count;
@@ -3588,6 +3595,23 @@ void Viewer::talkBegin(size_t npc, const std::string& title, const std::string& 
   auto items = [this](const std::string& n) { return itemCount(n); };
   const auto& D = world->dialogs();
   talkState.place = world->cityAt(talkPos());
+  // the teacher of this talk: what it teaches (its TeachAttribs / TeachSkills) and whether from the start
+  talkState.teachOwner = talk.owner;
+  talkState.teachAttribs.clear(); talkState.teachSkills.clear();
+  if(npc!=SIZE_MAX && world->npcTradesFromStart(npc) && !talkState.known.count("G3A_TradeOff_"+g3::lowerName(talk.owner)))
+    talkState.known.insert("G3A_Trade_"+g3::lowerName(talk.owner));     // TradeEnabled of its gCDialog_PS
+  if(npc!=SIZE_MAX) {
+    bool enabled = false;
+    std::vector<std::string> ta, tsk;
+    if(world->teacher(npc,enabled,ta,tsk)) {
+      talkState.teachAttribs.insert(ta.begin(),ta.end());
+      talkState.teachSkills.insert(tsk.begin(),tsk.end());
+      const std::string lo = g3::lowerName(talk.owner);
+      if(enabled && !talkState.known.count("G3A_TeachOff_"+lo)) talkState.known.insert("G3A_Teach_"+lo);
+      if(world->onLog) world->onLog("teacher " + talk.owner + ": " + (talkState.known.count("G3A_Teach_"+lo) ? "teaches" : "not yet") +
+                                    ", " + std::to_string(ta.size()) + " attributes, " + std::to_string(tsk.size()) + " skills");
+      }
+    }
   // with the hero or not (the conditions Join and Dismiss)
   if(npc!=SIZE_MAX) {
     if(world->followMode(npc)==1) talkState.known.insert("G3A_Party_" + g3::lowerName(talk.owner));
@@ -3640,7 +3664,11 @@ void Viewer::talkBegin(size_t npc, const std::string& title, const std::string& 
   }
 
 void Viewer::talkStart(const g3::Info* in) {
-  tradeAfter    = world!=nullptr && in!=nullptr && in==world->dialogs().tradeChoice();
+  // learning: paid for here; when the hero cannot, the choices stay
+  if(in!=nullptr && in->cond==16 && !teach(*in))
+    return;
+  // trading: the choice of the hero ("Pokaż mi swoje towary") or the owner's own Trade info (condition 17)
+  tradeAfter    = world!=nullptr && in!=nullptr && (in==world->dialogs().tradeChoice() || in->cond==17);
   talk.info     = in;
   talk.line     = 0;
   talk.endAfter = false;
@@ -3660,6 +3688,97 @@ void Viewer::talkStart(const g3::Info* in) {
                  (in->quest.empty() ? "" : " quest " + in->quest) + ", commands:" + (c.empty() ? std::string(" none") : c));
     }
   talkNext();
+  }
+
+static std::string upperTag(std::string v) { for(auto& c:v) c = char(std::toupper(static_cast<unsigned char>(c))); return v; }
+
+int* Viewer::attribByTag(const std::string& tag) {
+  const std::string t = g3::lowerName(tag);
+  if(t=="str") return &attr.str;
+  if(t=="dex") return &attr.dex;
+  if(t=="int") return &attr.intel;
+  if(t=="smt") return &attr.smith;
+  if(t=="thf") return &attr.thief;
+  if(t=="alc") return &attr.alchemy;
+  return nullptr;
+  }
+
+std::string Viewer::teachPrice(const g3::Info& in) const {
+  int lp = 0;
+  if(!in.teachAttrib.empty()) lp = in.teachAttribValue;
+  else if(const auto* sk = world!=nullptr ? world->skillByGuid(in.teachSkill) : nullptr) lp = sk->learnPoints;
+  std::string r;
+  if(lp>0)     r += std::to_string(lp) + " " + text("G3A_LP","PN");
+  if(in.gold>0) r += (r.empty() ? "" : ", ") + std::to_string(in.gold) + " " + text("G3A_Gold","zł");
+  return r.empty() ? r : " (" + r + ")";
+  }
+
+bool Viewer::teach(const g3::Info& in) {
+  if(world==nullptr) return false;
+  auto refuse = [&](const std::string& why, const std::string& msg) {
+    toast = msg; toastUntil = Application::tickCount()+3000;
+    if(world->onLog) world->onLog("teach " + in.owner + "/" + in.name + ": not learned (" + why + ")");
+    return false;
+    };
+  const auto lpLeft = [&]() {
+    // GO_LearningPointsLeft with $(value) (as OnEndInfo puts the points into it)
+    std::string t = text("GO_LearningPointsLeft","Pozostałe punkty nauki: $(value)");
+    if(auto at = t.find("$(value)"); at!=std::string::npos) t.replace(at,8,std::to_string(attr.lp));
+    else t += " " + std::to_string(attr.lp);
+    return t;
+    };
+  if(!in.teachAttrib.empty()) {
+    const std::string tag = g3::lowerName(in.teachAttrib);
+    const bool pool = tag=="hp" || tag=="mp" || tag=="sp";
+    int cost = std::max(0,in.teachAttribValue);
+    int* a = attribByTag(in.teachAttrib);
+    // (alternative balance: STR, DEX and INT from 250 on cost twice - the flag of the engine setup at 0x1ea)
+    if(settings.altBalance!=0 && a!=nullptr && (tag=="str" || tag=="dex" || tag=="int") && *a>=250) cost *= 2;
+    if(attr.lp<cost) return refuse("needs " + std::to_string(cost) + " LP, has " + std::to_string(attr.lp),
+                                   text("G3A_NotEnoughLP","Za mało punktów nauki"));
+    attr.lp -= cost;
+    const int add = in.teachAttribValue*(pool ? 4 : 1);
+    std::string name;
+    if(pool) {
+      float* mx = tag=="hp" ? &stats.hpMax : tag=="mp" ? &stats.manaMax : &stats.staMax;
+      float* v  = tag=="hp" ? &stats.hp    : tag=="mp" ? &stats.mana    : &stats.sta;
+      *mx += float(add); *v += float(add);
+      name = "ATTRIB_" + upperTag(in.teachAttrib);
+      }
+    else if(a!=nullptr) { *a += add; name = "ATTRIB_" + upperTag(in.teachAttrib); }
+    toast = text(name,in.teachAttrib.c_str()) + " +" + std::to_string(add) + "  " + lpLeft();
+    toastUntil = Application::tickCount()+3500;
+    if(world->onLog) world->onLog("teach " + in.owner + ": " + in.teachAttrib + " +" + std::to_string(add) + " for " +
+                                  std::to_string(cost) + " LP, " + std::to_string(attr.lp) + " left");
+    return true;
+    }
+  const auto* sk = world->skillByGuid(in.teachSkill);
+  if(sk==nullptr) return refuse("skill " + in.teachSkill + " not found in the templates", text("G3A_CannotLearn","Nie można się tego nauczyć"));
+  // what it needs first (ReqSkill1, ReqAttrib*: as the game asks before learning - the check itself not read)
+  if(!sk->reqSkill.empty() && !talkState.known.count("G3A_Learned_"+sk->reqSkill)) {
+    const auto* rq = world->skillByGuid(sk->reqSkill);
+    return refuse("needs " + (rq ? rq->name : sk->reqSkill),
+                  text("G3A_NeedsSkill","Najpierw:") + " " + (rq ? text("FO_It_"+rq->name,rq->name.c_str()) : sk->reqSkill));
+    }
+  for(auto& [tag,val]:sk->reqAttribs) {
+    int* a = attribByTag(tag);
+    if(a!=nullptr && *a<val)
+      return refuse("needs " + tag + " " + std::to_string(val),
+                    text("ATTRIB_"+upperTag(tag),tag.c_str()) + " " + std::to_string(val) + " " + text("G3A_Needed","potrzebne"));
+    }
+  if(attr.lp<sk->learnPoints) return refuse("needs " + std::to_string(sk->learnPoints) + " LP, has " + std::to_string(attr.lp),
+                                            text("G3A_NotEnoughLP","Za mało punktów nauki"));
+  if(in.gold>0 && gold<in.gold) return refuse("needs " + std::to_string(in.gold) + " gold", text("G3A_NotEnoughGold","Za mało złota"));
+  attr.lp -= sk->learnPoints;
+  talkState.known.insert("G3A_Learned_"+in.teachSkill);
+  talkState.known.insert("G3A_Skill_"+g3::lowerName(sk->name));
+  for(auto& g:sk->guids) talkState.known.insert("G3A_Learned_"+g);
+  // "GO_Learned" + FO_It_<name> (OnEndInfo)
+  toast = text("GO_Learned","Nauczono się:") + " " + text("FO_It_"+sk->name,sk->name.c_str()) + "  " + lpLeft();
+  toastUntil = Application::tickCount()+3500;
+  if(world->onLog) world->onLog("teach " + in.owner + ": learned " + sk->name + " for " + std::to_string(sk->learnPoints) + " LP" +
+                                (in.gold>0 ? " and " + std::to_string(in.gold) + " gold" : "") + ", " + std::to_string(attr.lp) + " left");
+  return true;
   }
 
 // A command of the script of an info (InfoScriptLines) that does not belong to a talk: items, experience, game
@@ -3693,8 +3812,8 @@ bool Viewer::scriptCommand(const g3::InfoLine& l) {
   else if(c=="setteachenabled") {
     // like trading: the one it is about teaches from now on (or no more: false)
     const std::string who = l.entity1.empty() || lowerEq(l.entity1,"npc") ? talk.owner : l.entity1;
-    if(lowerEq(l.id1,"false")) talkState.known.erase("G3A_Teach_" + g3::lowerName(who));
-    else                       talkState.known.insert("G3A_Teach_" + g3::lowerName(who));
+    if(lowerEq(l.id1,"false")) { talkState.known.erase("G3A_Teach_" + g3::lowerName(who)); talkState.known.insert("G3A_TeachOff_" + g3::lowerName(who)); }
+    else                       { talkState.known.insert("G3A_Teach_" + g3::lowerName(who)); talkState.known.erase("G3A_TeachOff_" + g3::lowerName(who)); }
     }
   else if(c=="heal") {
     stats.hp = stats.hpMax;      // the one it is said to: the hero (the only one with stats here)
@@ -3841,8 +3960,8 @@ void Viewer::talkNext() {
       // the one it is about (npc, or a name) trades from now on (or no more: false)
       const bool off = lowerEq(l.id1,"false") || lowerEq(l.id2,"false") || lowerEq(l.text,"false");
       const std::string who = l.entity1.empty() || lowerEq(l.entity1,"npc") ? talk.owner : l.entity1;
-      if(off) talkState.known.erase("G3A_Trade_" + g3::lowerName(who));
-      else    talkState.known.insert("G3A_Trade_" + g3::lowerName(who));
+      if(off) { talkState.known.erase("G3A_Trade_" + g3::lowerName(who)); talkState.known.insert("G3A_TradeOff_" + g3::lowerName(who)); }
+      else    { talkState.known.insert("G3A_Trade_" + g3::lowerName(who)); talkState.known.erase("G3A_TradeOff_" + g3::lowerName(who)); }
       }
     else if(c=="setroutine") {
       // SetRoutine <name>: its routine of that name (RoutineNames), its points there (Reddock, Gotha ...); a name it
@@ -4079,6 +4198,8 @@ void Viewer::paintDialog(Painter& p) {
     std::string s;
     if(in!=nullptr && world!=nullptr)
       s = world->gameText(Dialogs::label(*in));
+    if(in!=nullptr && in->cond==16 && !s.empty())
+      s += teachPrice(*in);
     if(s.empty())
       s = "Koniec";
     const int action = 2600+int(k);

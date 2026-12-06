@@ -157,11 +157,22 @@ class World {
     // the dialogues of the game (compiledinfos_g3_world_01.bin) and the entity name of a person (Hamlar)
     const Dialogs& dialogs() const { return talks; }
     std::string    npcEntity(size_t i) const;
-    std::string    npcRoutines(size_t i) const;
+    std::string    npcRoutines(size_t i) const;      // its RoutineNames, the current one marked
+    // teaching: what a person teaches (gCNPC_PS TeachAttribs / TeachSkills of its entity, else of its template) and
+    // whether it teaches from the start (TeachEnabled); the perk or spell a GUID names (LearnPoints, ReqSkill1,
+    // ReqAttrib*), looked for once in the templates
+    bool           npcTradesFromStart(size_t i) const { return i<npcs.size() && npcs[i].e.trade; }
+    bool           teacher(size_t i, bool& enabled, std::vector<std::string>& attribs, std::vector<std::string>& skills) const;
+    const g3::SkillTemplate* skillByGuid(const std::string& guid) const;
+    const g3::SkillTemplate* skillByName(const std::string& name) const;
     // where an entity of that name stands (FP_Reddock: the destination of a guide), looked for in the files of a town
     bool           entityPos(const std::string& name, const std::string& town, Float3& out) const;
     mutable std::unordered_map<std::string,std::pair<bool,Float3>> entityPosCache;
-    bool           entityPosFind(const std::string& name, const std::string& town, Float3& out) const;      // its RoutineNames, the current one marked
+    mutable std::vector<g3::SkillTemplate>                         skillTemplates;
+    mutable std::unordered_map<std::string,size_t>                 skillGuid;     // GUID -> skillTemplates
+    mutable int                                                    skillsLoaded = 0;   // 1: perks and spells, 2: all templates
+    void                                                           loadSkills(bool all) const;
+    bool           entityPosFind(const std::string& name, const std::string& town, Float3& out) const;
     std::string    npcTitle(size_t i) const;
     Float3         npcPos(size_t i) const;
     void           npcFace(size_t i, const Float3& at);   // the person turns to it (smoothly)
