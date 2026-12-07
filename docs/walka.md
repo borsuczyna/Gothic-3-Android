@@ -494,9 +494,10 @@ ich nazwy po odczycie alignmentu z instancji lub szablonu. W grze rozstrzyga to 
 Każdy aktywny towarzysz/obrońca dostaje jednego aktywnego orka, z przypisaniami równoważonymi między celami.
 Po 3 s bez postępu w podejściu cel jest zwalniany i wybierany jest inny dostępny ork; poprzedni jest pomijany
 przez 8 s, jeśli są alternatywy.
-Ork zadaje bohaterowi, towarzyszowi i pokojowej osobie obrażenia nieśmiertelne i wymusza powalenie; cel leży
-przez 5 s przed próbą wstania. Ochrona ta nie obejmuje walczących rebeliantów/niewolników, których oryginalny
-raj podatny jest na śmierć.
+Ork zadaje bohaterowi, towarzyszowi i pokojowej osobie obrażenia, ale nie może obniżyć ich zdrowia poniżej 25%
+maksimum. Zwykłe trafienia powyżej progu nie przewracają; gdy zdrowie osiąga 25% lub mniej, cel pada na ziemię
+na 5 s przed próbą wstania. Ochrona ta nie obejmuje walczących rebeliantów/niewolników, których oryginalny raj
+podatny jest na śmierć.
 
 ## Rutyna dnia (`Game.dll`, `Script_Game.dll`)
 

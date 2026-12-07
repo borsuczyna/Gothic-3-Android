@@ -274,13 +274,20 @@ int main() {
     FighterData hero; hero.name = "PC_Hero"; hero.hero = true;
     hero.nonlethalFromOrcs = true; hero.hpMax = 200; hero.spMax = 100;
     d.cs.setData(d.hero,hero);
-    d.cs.setResources(d.hero,20.f,200.f,100.f,100.f);
+    d.cs.setResources(d.hero,150.f,200.f,100.f,100.f);
+    d.cs.input(d.orc,Action::Attack);
+    for(int i=0; i<120 && d.ev.outcomes.empty(); ++i)
+      d.cs.update(1.f/60.f);
+    expect(d.cs.resources(d.hero)->hp()>50.f && d.cs.view(d.hero).state!=State::KnockDown,
+           "orc hits above 25% health cause ordinary damage without a knockdown");
+    d.run(1.f);
+    d.cs.setResources(d.hero,60.f,200.f,100.f,100.f);
     d.cs.input(d.orc,Action::Attack);
     for(int i=0; i<120 && d.cs.view(d.hero).state!=State::KnockDown; ++i)
       d.cs.update(1.f/60.f);
     expect(d.saw(Outcome::Hit) && d.cs.resources(d.hero)->hp()>=1.f && d.ev.deaths==0 &&
-           d.cs.view(d.hero).state==State::KnockDown,
-           "an orc blow leaves the hero alive and knocks them down");
+           d.cs.resources(d.hero)->hp()==50.f && d.cs.view(d.hero).state==State::KnockDown,
+           "crossing the 25% threshold leaves the hero at 25% and knocks them down");
     d.run(4.8f);
     expect(d.cs.view(d.hero).state==State::KnockDown,"the orc knockdown lasts five seconds");
     d.run(0.5f);

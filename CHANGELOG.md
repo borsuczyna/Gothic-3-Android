@@ -13,7 +13,7 @@
 
 ## Historia
 
-- Fix 450: towarzysze i pokojowi mieszkańcy Ardei nie walczą ze sobą; obrońcy oraz towarzysze dostają przypisane cele wśród orków rajdu, a po 3 s bez postępu wybierają inny cel. Orkowie nie mogą zabić bohatera, towarzyszy ani pokojowych ludzi — trafienie sprowadza ich na ziemię na 5 s.
+- Fix 450: towarzysze i pokojowi mieszkańcy Ardei nie walczą ze sobą; obrońcy oraz towarzysze dostają przypisane cele wśród orków rajdu, a po 3 s bez postępu wybierają inny cel. Orkowie nie mogą zabić bohatera, towarzyszy ani pokojowych ludzi; przy 25% zdrowia przewracają ich na 5 s.
 - Fix 449: towarzysz nie kontratakuje po trafieniu przez innego towarzysza. Ork wykryty bez podparcia w pobliżu bohatera jest przenoszony w bezpieczne miejsce 7 m od niego; zwykłe zablokowanie trasy nie powoduje teleportu. Podczas klipu uderzenia miecz wykonuje wokół dłoni ukośny obrót do 30°; widok i tor kolizji korzystają z tego samego transformu.
 - Fix 448: towarzysze nie są wybierani przez focus przy wyciągniętej broni ani ranieni ciosami bohatera; pozostają podatni na ataki przeciwników i można z nimi rozmawiać po schowaniu broni.
 - Fix 447: pokojowi orkowie w pobliżu korzystają z punktów rutyny dnia, a pierwsze trafienie pokojowego człowieka zgłasza przybliżone przestępstwo ataku. Skrypty mogą przypisać lub usunąć bohatera jako przywódcę drużyny; oczekujący towarzysze zachowują członkostwo po zapisie i wczytaniu.

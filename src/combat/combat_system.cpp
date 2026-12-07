@@ -615,10 +615,18 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   if(att.tired) dmg = std::max(1,int(float(dmg)*tuning_.tiredDamage+0.5f));
   const bool orcProtectedHit = (att.data.kind=="orc" || att.data.species==5) && vic.data.nonlethalFromOrcs;
   const bool nonlethalHit = (att.data.hero && vic.data.nonlethal) || orcProtectedHit;
+  const float orcHealthFloor = std::min(vic.res.hpMax(),std::max(1.f,vic.res.hpMax()*0.25f));
+  bool orcThresholdKnockdown = false;
   auto takeDamage = [&](float amount) {
     if(vic.data.invulnerable) amount = 0.f;
-    if(nonlethalHit) amount = std::min(amount,std::max(0.f,vic.res.hp()-1.f));
-    return vic.res.damage(amount);
+    if(nonlethalHit) {
+      const float floor = orcProtectedHit ? orcHealthFloor : 1.f;
+      amount = std::min(amount,std::max(0.f,vic.res.hp()-floor));
+      }
+    const int dealt = vic.res.damage(amount);
+    if(orcProtectedHit && vic.res.hp()<=orcHealthFloor+1e-3f)
+      orcThresholdKnockdown = true;
+    return dealt;
     };
   bool broken = false;
 
@@ -646,6 +654,8 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
       pushVictim(Outcome::Blocked);
       events_.onBlocked(e);
       hitstop(att,vic,tuning_.hitstopBlock);
+      if(orcThresholdKnockdown)
+        stagger(vic,Reel::SitDown,e.dir,att.move ? att.move->side : 0);
       // pushed back holding the parade (ParadeStumble: as far as its motion carries)
       const auto& ps = vic.moves.paradeStumble;
       vic.carryDir = e.dir; vic.carryEase = true;
@@ -682,7 +692,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
     return e.outcome;
     }
   Reel r = reelOfBlow(di);
-  if(nonlethalHit || orcProtectedHit) r = Reel::SitDown;
+  if((att.data.hero && vic.data.nonlethal) || orcThresholdKnockdown) r = Reel::SitDown;
   if(broken && (r==Reel::None || r==Reel::Quick)) r = Reel::Stumble;
   // a blow interrupts a raising always (at least a quick stumble); one in its harmful part goes on through a light
   // hit (poise), a power attack breaks it anyway
