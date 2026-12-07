@@ -42,6 +42,7 @@ struct FighterData {
   int   species    = 0;          // gESpecies: 0 Human, 5 Orc (reelOf: only these sit down / quick-stumble)
   bool  hero       = false;
   bool  targetable = true;     // excluded from the hero's automatic focus, e.g. a companion
+  bool  protectedFromPlayer = false;
   bool  invulnerable = false;    // console god mode: hits still react, but do not reduce life
   bool  nonlethal  = false;    // the hero may knock this peaceful person down, but cannot kill them by combat
   int   level      = 1, levelMax = 1;   // the template (NPC); the hero: his level

@@ -13,6 +13,10 @@ int main(int argc, char** argv) {
     }
   ScriptDll d;
   ScriptDll::Host h;
+  bool member = false;
+  h.followsHero   = [&member](size_t) { return member; };
+  h.joinParty     = [&member](size_t) { member = true; };
+  h.leaveParty    = [&member](size_t) { member = false; };
   h.log           = [](const std::string& s) { std::printf("%s\n",s.c_str()); };
   h.guardStatus   = [](size_t n) { return int(n%5); };
   h.hasGuardPoint = [](size_t n) { return (n/5)%2==0; };
@@ -20,6 +24,35 @@ int main(int argc, char** argv) {
   if(!d.load(argv[1],h))
     return 1;
   int bad = 0;
+  uint32_t getLeader = 0, setLeader = 0;
+  for(const auto& i:d.m.importList()) {
+    if(i.name=="?GetPartyLeader@PSParty@@QBE?AVEntity@@XZ") getLeader = i.thunk;
+    if(i.name=="?SetPartyLeader@PSParty@@QAE_NVEntity@@@Z") setLeader = i.thunk;
+    }
+  if(getLeader && setLeader) {
+    const uint32_t party = d.m.alloc(4), result = d.m.alloc(0xa8);
+    d.m.mem.w32(party,ScriptDll::npcHandle(0));
+    auto leader = [&]() {
+      d.m.call(getLeader,{result},party);
+      return d.m.mem.r32(result);
+      };
+    auto set = [&](uint32_t h) { return d.m.call(setLeader,{h},party); };
+    auto check = [&](bool ok, const char* what) {
+      if(!ok) ++bad;
+      std::printf("party: %s%s\n",what,ok ? "" : " (failed)");
+      };
+    check(leader()==ScriptDll::kNone,"initially no leader");
+    check(set(ScriptDll::kHero)==1 && member && leader()==ScriptDll::kHero,"join hero");
+    check(set(ScriptDll::npcHandle(1))==0 && member && leader()==ScriptDll::kHero,"reject unsupported NPC leader");
+    d.dry = true;
+    check(set(ScriptDll::kNone)==1 && member,"dry run does not leave");
+    d.dry = false;
+    check(set(ScriptDll::kNone)==1 && !member && leader()==ScriptDll::kNone,"leave hero");
+    }
+  else {
+    ++bad;
+    std::printf("party: required imports not found\n");
+    }
   for(size_t n=0; n<10; ++n) {
     int gate = -1, crime = -1;
     d.callFunction("IsGateGuard",ScriptDll::npcHandle(n),ScriptDll::kHero,0,gate);

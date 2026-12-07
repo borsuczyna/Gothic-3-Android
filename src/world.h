@@ -205,7 +205,7 @@ class World {
     void           npcAttackHero(size_t i) {
       if(i<npcs.size() && !npcs[i].down()) {
         auto& n = npcs[i];
-        n.hostile = true; n.ally = false; n.militia = false; n.follow = 0;
+        n.hostile = true; n.ally = false; n.militia = false; n.follow = 0; n.partyWaiting = false;
         }
       }
     // The fight (src/combat, Fix 403): what the viewer gives of the hero each frame and gets back (hp, stamina)
@@ -231,7 +231,8 @@ class World {
     // HandleMusicSituation of the scripts (fight or explore; revolution and victory: the viewer by the battles)
     enum class MusicSituation { Explore, Fight, Showdown, Dead };
     MusicSituation musicSituation(const Float3& hero) const;
-    bool           npcCompanion(size_t i) const { return i<npcs.size() && (npcs[i].follow==1 || (npcs[i].ally && !npcs[i].militia && !freed)); }
+    bool           npcPartyMember(size_t i) const { return i<npcs.size() && (npcs[i].follow==1 || npcs[i].partyWaiting); }
+    bool           npcCompanion(size_t i) const { return i<npcs.size() && (npcPartyMember(i) || (npcs[i].ally && !npcs[i].militia && !freed)); }
     int            takeKillXp() { const int x = killXpPending; killXpPending = 0; return x; }
     void           fightReset();                   // a game loaded, a new game: no one fights
     struct FightSound { std::string name; Float3 pos; };
@@ -278,8 +279,9 @@ class World {
     std::string    npcTask(size_t i) const { return i<npcs.size() ? npcs[i].task + (npcs[i].taskSub.empty() ? "" : "_" + npcs[i].taskSub) : std::string(); }
     bool           guideArrived(size_t i) const { return i<npcs.size() && npcs[i].arrived; }
     void           stayHere(size_t i);       // SetRoutine: its places become where it stands now
+    void           waitForHero(size_t i);
     void           stayAt(size_t i, const Float3& p);
-    std::vector<std::pair<size_t,int>> storyNpcs() const;   // following (1) or staying (-1): for saving
+    std::vector<std::pair<size_t,int>> storyNpcs() const;   // following (1), party waiting (2), staying (-1)
     bool           npcAlive(size_t i) const { return i<npcs.size() && !npcs[i].off && !npcs[i].down(); }
     // beaten or killed (an enemy: dead; a friend: down for a while)
     bool           npcDefeated(size_t i) const { return i<npcs.size() && (npcs[i].down() || (npcs[i].hpMax>0 && npcs[i].hp<=0)); }
@@ -317,9 +319,11 @@ class World {
       fightReset();
       freed = false;
       freedKnown = false;
+      crimes.clear();
       for(auto& n:npcs) {
         n.hostile = n.startHostile; n.ally = n.startAlly; n.militia = n.startMilitia;
         n.fight = 0; n.hp = n.hpMax = 0; n.looted = false; n.armed = false; n.lootMade = false; n.loot.clear();
+        n.partyWaiting = false;
         if(n.follow!=0 || n.stayed) { n.follow = 0; n.arrived = false; n.stayed = false; n.pos = n.home = n.start; n.phase = -1; n.walk = 0; placeNpc(n); }
         }
       }
@@ -685,6 +689,7 @@ class World {
       // the story: 1 goes with the hero (JoinPlayer), 2 comes to the hero to speak, 3 leads him to guideTo, 4 goes to
       // guideTo and stays there (_AI_Goto_Ext)
       int                                   follow = 0;
+      bool                                  partyWaiting = false;
       Float3                                guideTo;
       bool                                  arrived = false;    // led him there
       bool                                  roadFixed = false;  // its way given (setGuideWay): not planned again
@@ -892,7 +897,7 @@ class World {
       size_t                                   idleEnd = 0;
       std::unordered_map<std::string,int>      task;
       // running (the hostile ones), dying: the fall from standing, the dying on the ground, lying dead
-      int run = -1, fall = -1, die = -1, dead = -1;
+      int walk = -1, run = -1, fall = -1, die = -1, dead = -1;
       int stand2 = -1;                       // standing with the weapon ready (fighting)
       combat::MoveSet moves;                 // its motions of the fight (src/combat)
       };

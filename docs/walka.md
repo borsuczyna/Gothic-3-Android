@@ -455,14 +455,14 @@ wirtualnej, a tutaj każde wywołanie po nazwie przechodzi przez `GameScript::ca
 
 ### Atak na pokojową postać
 
-Port (Fix 441) pozwala bohaterowi wybrać i trafić także postać ze swojej drużyny, pokojową lub prowadzącą go
-do celu. Nadal wymagany jest kontakt ostrza, jeśli jest znane; w przeciwnym razie używany jest dotychczasowy
-zasięg zastępczy. Trafiona postać zrywa towarzyszenie i odpowiada na atak. Ta reakcja i skutki dla drużyny są
-przybliżeniem, nie pełnym odwzorowaniem stosunków i reakcji oryginału; nowa wrogość nie jest zapisywana.
+Port pozwala bohaterowi trafić pokojową postać lub prowadzącego, ale nie towarzysza. Trafiona postać odpowiada
+na atak; ta reakcja jest przybliżeniem, a nowa wrogość nie jest zapisywana. Wymagany jest kontakt ostrza, jeśli
+jest znane; w przeciwnym razie używany jest zasięg zastępczy.
 
-Focus gracza nie utrzymuje poprzedniego celu po zmianie kierunku kamery. Towarzysze są pomijani przy automatycznym
-wyborze celu; fizyczny kontakt miecza nadal może ich trafić. Cel wybierany jest w stożku przed bohaterem, a podczas
-ciosu obrót i zmiana celu zależą od aktualnego kierunku celowania.
+Towarzysze, także czekający członkowie drużyny, nie są wybierani jako cel walki i nie otrzymują obrażeń od ciosów
+bohatera; przeciwnicy nadal mogą ich zranić. Z wyciągniętą bronią pomijani są również przy wyborze focusu
+interakcji, bez zasłaniania pozostałych kandydatów; z bronią schowaną można z nimi rozmawiać. Focus walki
+zmienia się z kierunkiem celowania. To ochrona na życzenie gracza, nie potwierdzona zasada oryginału.
 
 ## Rutyna dnia (`Game.dll`, `Script_Game.dll`)
 
@@ -501,13 +501,14 @@ cel po walce → `ZS_Attack`. W pozostałych przypadkach idzie do bieżącego ce
 `RoutineNames` (np. `Start`, a po `SetRoutine` kolejne nazwy); pojedyncze `WorkingPoint` itd. to punkt bieżącej
 rutyny.
 
-Port (Fix 304, `World::planDay`): godziny dla ludzi według tabeli (0–6 sen, 6–20 praca, 20–24 odpoczynek). Gdy nie
+Port (`World::planDay`): godziny dla ludzi i orków według tabeli (0–6 sen, 6–20 praca, 20–24 odpoczynek). Orkowie
+wykonują tę rutynę tylko w zasięgu ROI, poza walką i bitwą fabularną. Gdy nie
 ma punktu danej pory, NPC idzie do punktu pracy. Rutynę dostaje tylko ten, kto ma co najmniej dwa punkty. Po dojściu
 na miejsce czeka co najmniej 0,6 h czasu gry, zanim ruszy dalej: 2160 przyjęte jako sekundy czasu gry, a ta jednostka
 jest zgadywana. Jeszcze nie przeniesione:
 - losowy wolny punkt kotwicy;
-- wybór punktu według `RoutineNames` po `SetRoutine`;
-- godziny zwierząt i orków (te nie mają u nas rutyny dnia).
+- pełne wiązanie punktów według `RoutineNames` (początkowe rozwiązywanie może użyć innej rutyny);
+- godziny i rutyny zwierząt.
 
 Po wyzwoleniu Ardei jej mieszkańcy tracą flagę milicji (Fix 442), aby nie wracali samoczynnie do walki zamiast
 rutyny; nowa gra przywraca początkową przynależność. Osoby z mniej niż dwoma punktami zachowują nazwę `CurrentTask`,
@@ -811,6 +812,8 @@ U nas (zgadywane, opisane w kodzie):
 - `HasBossNews` jak `HasGuardNews` dla typu 2;
 - bloku SVM nie sprawdzamy;
 - świadkami są żywe, spokojne osoby do 15 m;
+- pierwsze trafienie pokojowego człowieka przez bohatera zgłasza `Attack`; brak sprawdzania zasłonięcia i pełnych
+  reguł prowokacji, morderstwa oraz własności przedmiotów i kradzieży;
 - `ResetCrime` czyści liczniki miasta;
 - `SayGuardNews` / `SayBossNews` oznaczają wieści jako powiedziane.
 

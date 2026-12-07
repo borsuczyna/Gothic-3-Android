@@ -515,6 +515,8 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
       if(auto* s = slotOf(e.victim)) {
         auto& n = w.npcs[s->npc];
         if(!n.hostile) {
+          if(n.e.kind.empty() && !n.undead)
+            w.addCrime(s->npc,2);
           if(n.e.kind.empty() && !n.militia && !n.ally && !companion(n)) n.nonlethal = true;
           w.npcAttackHero(s->npc);
           cs->setTarget(s->id,hero);
@@ -572,6 +574,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     d.spMax = 100;
     d.canParade = kindParades(n.e.kind);
     d.targetable = !companion(n);
+    d.protectedFromPlayer = companion(n);
     d.radius = w.personRadius(n);
     d.height = n.e.kind.empty() ? 180.f : 160.f*n.scale;
     d.team = n.ally || n.militia ? 0 : n.hostile ? 1 : combat::kBystanders;

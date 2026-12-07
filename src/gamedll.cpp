@@ -449,10 +449,20 @@ void ScriptDll::bindEngine() {
   M.bind("?SetPartyLeader@PSParty@@QAE_NVEntity@@@Z", [this](Machine& c) {
     size_t n;
     const uint32_t leader = c.arg(0);
-    if(isNpc(entityOf(c.self()),n) && leader==kNone) {
-      change("leaves the party: " + (host.name ? host.name(n) : std::to_string(n)));
-      if(!dry && host.leaveParty) host.leaveParty(n);
+    if(!isNpc(entityOf(c.self()),n) || (leader!=kNone && leader!=kHero)) {
+      if(host.log) host.log("scriptdll: SetPartyLeader: unsupported member or leader " + hex(leader));
+      c.ret(0);
+      return;
       }
+    const auto& set = leader==kHero ? host.joinParty : host.leaveParty;
+    if(!dry && !set) {
+      if(host.log) host.log("scriptdll: SetPartyLeader: party operation unavailable");
+      c.ret(0);
+      return;
+      }
+    change(std::string(leader==kHero ? "joins the party: " : "leaves the party: ") +
+           (host.name ? host.name(n) : std::to_string(n)));
+    if(!dry) set(n);
     c.ret(1);
     });
   M.bind("??4PropertyPartyMemberType@PSParty@@QAEAAV01@ABW4gEPartyMemberType@@@Z", [](Machine& c) { c.ret(c.self()); });

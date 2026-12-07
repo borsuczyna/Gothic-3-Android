@@ -93,8 +93,19 @@ void CombatSystem::remove(FighterId id) {
 
 void CombatSystem::setWeapon(FighterId id, const WeaponData& w) { if(auto* f = find(id)) f->weapon = w; }
 void CombatSystem::setMoves(FighterId id, const MoveSet& m)     { if(auto* f = find(id)) f->moves = m; }
-void CombatSystem::setTarget(FighterId id, FighterId target)    { if(auto* f = find(id)) f->target = target; }
-void CombatSystem::setData(FighterId id, const FighterData& d)  { if(auto* f = find(id)) f->data = d; }
+void CombatSystem::setTarget(FighterId id, FighterId target) {
+  if(auto* f = find(id)) {
+    const auto* t = find(target);
+    f->target = f->data.hero && t && t->data.protectedFromPlayer ? kNone : target;
+    }
+  }
+void CombatSystem::setData(FighterId id, const FighterData& d) {
+  if(auto* f = find(id)) {
+    f->data = d;
+    if(d.protectedFromPlayer)
+      if(auto* p = find(player_); p && p->target==id) setTargetOf(*p,kNone);
+    }
+  }
 void CombatSystem::setResources(FighterId id, float hp, float hpMax, float sp, float spMax) {
   if(auto* f = find(id)) f->res.set(hp,hpMax,sp,spMax);
   }
@@ -405,7 +416,7 @@ void CombatSystem::softLock(Fighter& f) {
   for(auto& vp:fighters_) {
     const Fighter& v = *vp;
     if(&v==&f || !v.body || v.state==State::Dead) continue;
-    if(f.data.hero && !v.data.targetable) continue;
+    if(f.data.hero && (!v.data.targetable || v.data.protectedFromPlayer)) continue;
     if(!f.data.hero && v.data.team==f.data.team && v.target!=f.id) continue;
     TargetCandidate c;
     c.id = v.id; c.pos = v.body->position(); c.radius = v.data.radius;
@@ -497,7 +508,8 @@ void CombatSystem::strikes(Fighter& f) {
     const bool single = f.id==player_ && !tuning_.cleave;
     bool targetInReach = false;
     if(single)
-      if(const Fighter* t = find(f.target); t && t->body && t->state!=State::Dead && !f.struck.count(t->id)) {
+      if(const Fighter* t = find(f.target); t && t->body && t->state!=State::Dead &&
+         !t->data.protectedFromPlayer && !f.struck.count(t->id)) {
         const Capsule cap{t->body->position(),t->data.radius,t->data.height};
         targetInReach = inReachAndArc(pos,yaw,r+f.data.radius,tuning_.hitArc,cap);
         if(targetInReach && !blade) targetInReach = bodiesOverlapVertically(pos,f.data.height,cap);
@@ -508,6 +520,7 @@ void CombatSystem::strikes(Fighter& f) {
     for(auto& vp:fighters_) {
       Fighter& v = *vp;
       if(&v==&f || !v.body || v.state==State::Dead || f.struck.count(v.id)) continue;
+      if(f.data.hero && v.data.protectedFromPlayer) continue;
       // NPCs avoid allies; the hero can strike the body actually in the way.
       if(!f.data.hero && v.data.team==f.data.team && v.id!=f.target) continue;
       // bystanders (team kBystanders) are struck only by the hero or by the one going for them
@@ -805,13 +818,13 @@ HudCombatState CombatSystem::hud() const {
   // the soft lock's target (the one his blows go to) while alive and within 9 m - the same one the damage goes to
   const Fighter* t = find(p->target);
   // (a bystander only once the fight has touched it: no bar over a peaceful one he merely looks at)
-  if(t && (t->state==State::Dead || !t->body || !p->body ||
+  if(t && (t->data.protectedFromPlayer || t->state==State::Dead || !t->body || !p->body ||
            length(flat(t->body->position()-p->body->position()))>900.f ||
            (t->data.team==kBystanders && t->target!=player_ && t->sinceFought>8.f))) t = nullptr;
   if(!t && p->body) {
     float best = 900.f;
     for(auto& f:fighters_) {
-      if(f->id==player_ || f->state==State::Dead || f->target!=player_ || f->sinceFought>8.f || !f->body) continue;
+      if(f->id==player_ || f->data.protectedFromPlayer || f->state==State::Dead || f->target!=player_ || f->sinceFought>8.f || !f->body) continue;
       const float d = length(flat(f->body->position()-p->body->position()));
       if(d<best) { best = d; t = f.get(); }
       }

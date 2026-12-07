@@ -448,8 +448,7 @@ void Viewer::bindScript() {
   script.bind("ZS_WaitForPlayer",[this,person,ok,fail](const C& c) {
     const int i = person(c,0);
     if(i<0) return fail("ZS_WaitForPlayer: nie ma takiej postaci");
-    world->setFollow(size_t(i),0);
-    world->stayHere(size_t(i));
+    world->waitForHero(size_t(i));
     return ok(world->npcEntity(size_t(i)) + " czeka na bohatera");
     },"[postać] - zostaje na miejscu");
   script.bind("ZS_TravelToDestination",[this,who,ok,fail](const C& c) {

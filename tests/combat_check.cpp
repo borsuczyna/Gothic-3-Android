@@ -78,12 +78,15 @@ struct Duel {
   Floor  floor;
   Events ev;
   CombatSystem cs;
-  static Tuning tune(bool impulse) { Tuning t; t.hitImpulse = impulse; t.livingHitImpulse = impulse; return t; }
+  static Tuning tune(bool impulse, bool cleave) {
+    Tuning t; t.hitImpulse = impulse; t.livingHitImpulse = impulse; t.cleave = cleave; return t;
+    }
   Body   hb, ob;
   Anim   ha, oa;
   FighterId hero = kNone, orc = kNone;
 
-  explicit Duel(int orcHp = 200, float orcMass = 80.f, bool impulse = true, MoveSet orcMoves = {}) : cs(floor,ev,tune(impulse)) {
+  explicit Duel(int orcHp = 200, float orcMass = 80.f, bool impulse = true, MoveSet orcMoves = {}, bool cleave = false)
+      : cs(floor,ev,tune(impulse,cleave)) {
     FighterData h; h.name = "PC_Hero"; h.hero = true; h.level = 5; h.strength = 40; h.hpMax = 200; h.spMax = 100;
     FighterData o; o.name = "Orc"; o.kind = "orc"; o.species = 5; o.level = 10; o.strength = 60;
     o.hpMax = orcHp; o.spMax = 100; o.team = 1; o.phys.mass = orcMass;
@@ -137,7 +140,8 @@ int main() {
   std::printf("-- player focus follows aim and excludes companions\n");
   {
     Duel d(200,80.f,false);
-    FighterData companion; companion.name = "Companion"; companion.team = 0; companion.targetable = false;
+    FighterData companion; companion.name = "Companion"; companion.team = 0;
+    companion.protectedFromPlayer = true;
     companion.hpMax = 200; companion.spMax = 100;
     d.cs.setData(d.orc,companion);
     Body firstBody, secondBody;
@@ -153,6 +157,65 @@ int main() {
     d.hb.a = float(M_PI)*0.5f;
     d.cs.update(1.f/60.f);
     expect(d.cs.target(d.hero)==secondId,"moving aim changes target immediately without target stickiness");
+  }
+  std::printf("-- companions are protected from the player\n");
+  for(bool blade:{false,true}) for(bool cleave:{false,true}) {
+    Duel d(200,80.f,false,{},cleave);
+    d.cs.setAutoTarget(false);
+    FighterData companion; companion.name = "Companion"; companion.team = 0; companion.hpMax = 200;
+    companion.spMax = 100; companion.protectedFromPlayer = true;
+    d.cs.setData(d.orc,companion);
+    expect(d.cs.target(d.hero)==kNone,"becoming a companion clears an existing player target");
+    expect(!d.cs.hud().target.valid,"a protected companion is not shown as the combat target");
+    d.cs.setTarget(d.hero,d.orc);
+    expect(d.cs.target(d.hero)==kNone,"the player cannot explicitly target a companion");
+    d.cs.setTarget(d.orc,kNone);
+    WeaponData weapon; weapon.fist = !blade; weapon.damage = 30; weapon.bladeKnown = blade;
+    d.cs.setWeapon(d.hero,weapon);
+    d.ha.blade = blade;
+    d.ha.bladeA = {0,100,90}; d.ha.bladeB = {0,100,140};
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    expect(d.ev.outcomes.empty() && d.cs.resources(d.orc)->hp()==200.f,
+           blade ? "a blade cannot hit a companion" : "a fist cannot hit a companion");
+    d.run(0.5f);
+    companion.protectedFromPlayer = false;
+    d.cs.setData(d.orc,companion);
+    d.cs.setTarget(d.hero,d.orc);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    expect(d.cs.resources(d.orc)->hp()<200.f,"a former companion can be hit again");
+  }
+  {
+    Duel d(200,80.f,false);
+    FighterData companion; companion.name = "Companion"; companion.team = 0; companion.hpMax = 200;
+    companion.spMax = 100; companion.protectedFromPlayer = true;
+    d.cs.setData(d.orc,companion);
+    Body enemyBody; enemyBody.p = {0,0,180}; Anim enemyAnim;
+    FighterData enemy; enemy.name = "Enemy"; enemy.team = 1; enemy.hpMax = 200; enemy.spMax = 100;
+    WeaponData sword; sword.fist = false; sword.damage = 30; sword.bladeKnown = true;
+    const FighterId enemyId = d.cs.add(enemy,sword,MoveSet{},&enemyBody,&enemyAnim);
+    d.cs.setWeapon(d.hero,sword);
+    d.ha.blade = true;
+    d.ha.bladeA = {0,100,90}; d.ha.bladeB = {0,100,220};
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    expect(d.cs.resources(d.orc)->hp()==200.f && d.cs.resources(enemyId)->hp()<200.f,
+           "a companion in front does not block a hit on an enemy behind");
+  }
+  {
+    Duel d(200,80.f,false);
+    d.cs.setAutoTarget(false);
+    FighterData attacker; attacker.name = "Enemy"; attacker.team = 1; attacker.hpMax = 200; attacker.spMax = 100;
+    FighterData companion; companion.name = "Companion"; companion.team = 0; companion.hpMax = 200;
+    companion.spMax = 100; companion.protectedFromPlayer = true;
+    d.cs.setData(d.hero,attacker);
+    d.cs.setData(d.orc,companion);
+    d.cs.setTarget(d.hero,d.orc);
+    d.cs.setTarget(d.orc,kNone);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    expect(d.cs.resources(d.orc)->hp()<200.f,"enemies can still damage companions");
   }
   std::printf("-- SelectCombatMove available actions\n");
   {

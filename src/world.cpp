@@ -1676,7 +1676,7 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
         }
       continue;
       }
-    if(!n.ch || n.title.empty() || n.down() || n.undead)      // (the undead do not talk)
+    if(!n.ch || n.title.empty() || n.down() || n.undead || (heroArmed() && npcCompanion(i)))
       continue;
     Float3 d = n.pos-feet;
     if(std::fabs(d.y)>200.f)
@@ -2751,11 +2751,13 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
     };
   if(!set.list.empty()) {
     const std::string k = kind;
-    set.run        = role({pre+"move_run_n_fwd_",pre+"move_walk_n_fwd_"});
     if(k=="orc") {
+      set.walk = role({pre+"move_walk_n_fwd_"});
       set.task["orcdance"] = role({pre+"orcdance_loop_n_fwd_"});
       set.task["orcdrum"] = role({k+"_stand_tool_tool_p0_orcdrum_loop_n_fwd_"});
       }
+    set.run = role({pre+"move_run_n_fwd_"});
+    if(set.run<0) set.run = set.walk>=0 ? set.walk : role({pre+"move_walk_n_fwd_"});
     // dying (ZS_Dead of the scripts, the motions of the game): first the fall from standing to the ground
     // (LieKnockDown/LieKnockOut/LieDead _Begin from _Stand_), then, where the kind has it, the dying on the ground
     // (_LieKnockDown_..._Die_Begin). Before, a kind without the first of the names of the fall got the dying on the
@@ -3295,6 +3297,8 @@ void World::planDay(Npc& n, float dt, bool near) {
   // at least two of the three points (or roaming/patrol points): the others stay where the world file put them,
   // at their task (ZS_Guard, ZS_Smith ...)
   const int points = int(n.place[0].ok)+int(n.place[1].ok)+int(n.place[2].ok);
+  if(n.e.kind=="orc" && points<2)
+    return;
   // OnProcessRoutine (0x100afa70) picks a new destination only after the person has been on its destination
   // 2160 s (120 s in the test mode of the scripts) - read as seconds of the game: 36 minutes of the day (a guess
   // of the unit: Entity::GetTimeStampInSeconds)
@@ -3317,7 +3321,7 @@ void World::planDay(Npc& n, float dt, bool near) {
       const char* act = nullptr;
       n.task = routineTask(n.e.kind,p->use,n.taskSub,act);
       n.action = taskMotion(n,act);
-      if(p->use<0) {
+      if(p->use<0 && n.e.kind.empty()) {
         // the use of the point not read: by its name, as before
         std::string nm = g3::lowerName(p->name);
         if(nm.find("bench")!=std::string::npos || nm.find("stool")!=std::string::npos) n.action = npcSitBench;
@@ -3589,7 +3593,7 @@ int World::taskMotion(const char* act) const {
 int World::taskMotion(const Npc& n, const char* act) const {
   if(act==nullptr) return 0;
   const std::string key = act;
-  if(n.e.kind=="orc" && (key=="orcdance" || key=="orcdrum")) {
+  if(n.e.kind=="orc") {
     auto kind = kindMotions.find("orc");
     if(kind==kindMotions.end()) return 0;
     auto motion = kind->second.task.find(key);
@@ -3793,7 +3797,7 @@ bool World::setRoutine(size_t i, const std::string& name, std::string& why, bool
     if(n.place[k].ok) { n.home = n.place[k].pos; n.homeYaw = n.place[k].yaw; homeSet = true; break; }
   if(!homeSet) { n.home = n.pos; n.homeYaw = n.yaw; n.placesLooked = true; }
   leaveSeat(n);
-  n.follow = 0; n.stayed = false; n.chatWith = -1;
+  n.follow = 0; n.partyWaiting = false; n.stayed = false; n.chatWith = -1;
   n.task.clear(); n.taskSub.clear(); n.action = 0;
   n.phase = -1; n.walk = 0;
   if(now) { n.pos = n.home; n.yaw = n.yawTarget = n.homeYaw; n.fileYSet = false; placeNpc(n); }   // (a loaded game)
@@ -4881,6 +4885,7 @@ void World::setFollow(size_t i, int mode, const Float3& to) {
     return;
   auto& n = npcs[i];
   n.follow  = mode;
+  n.partyWaiting = false;
   n.guideTo = to;
   n.road.clear(); n.roadAt = 0; n.viaT = 0; n.roadT = 0;      // a new way along the roads
   if(mode!=3) n.arrived = false;
@@ -4895,11 +4900,19 @@ void World::stayHere(size_t i) {
     return;
   auto& n = npcs[i];
   n.follow = 0;
+  n.partyWaiting = false;
   n.home = n.pos; n.homeYaw = n.yaw;
   for(auto& p:n.place) p.ok = false;
   n.placesLooked = true;
   n.phase = -1;
   n.stayed = true;
+  }
+
+void World::waitForHero(size_t i) {
+  if(i>=npcs.size()) return;
+  const bool member = npcPartyMember(i);
+  stayHere(i);
+  npcs[i].partyWaiting = member;
   }
 
 void World::stayAt(size_t i, const Float3& p) {
@@ -4914,6 +4927,7 @@ std::vector<std::pair<size_t,int>> World::storyNpcs() const {
   std::vector<std::pair<size_t,int>> out;
   for(size_t i=0; i<npcs.size(); ++i) {
     if(npcs[i].follow==1) out.push_back({i,1});
+    else if(npcs[i].partyWaiting) out.push_back({i,2});
     else if(npcs[i].stayed) out.push_back({i,-1});
     }
   return out;
@@ -5302,6 +5316,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       else if(n.follow!=0) followHero(n,hero,dt,n.ch && d<=roi);
       else            planDay(n,dt,n.ch && d<=roi);
       }
+    else if(n.e.kind=="orc" && n.ch && d<=roi && !inRaid(n) && n.fight==0 &&
+            int(&n-npcs.data())!=talkNpc && dt>0 && n.follow==0)
+      planDay(n,dt,true);
     if(!n.ch || d>near)
       continue;            // far: the last pose stays
     auto& c = *n.ch;
@@ -5367,6 +5384,13 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       int m = n.walk==3 && run>=0 ? run : n.walk!=2 ? (npcWalk>=0 ? npcWalk : 0) : n.action;
       // walking but not getting on (a crate, a wall, others in the way): it stands, no walking on the spot
       if(n.walk!=2 && !(c.cur==m ? n.moveSpd>20.f : n.moveSpd>40.f)) m = 0;
+      if(c.cur!=m) { c.cur = m; c.t = 0; }
+      c.t = std::fmod(c.t,std::max(motions[size_t(m)]->duration,0.05f));
+      }
+    else if(!c.person && n.e.kind=="orc" && fs &&
+            (n.walk==1 || n.walk==3 || (n.walk==2 && n.action>0))) {
+      int m = n.walk==2 ? n.action : (fs->walk>=0 ? fs->walk : fs->run);
+      if(m<0 || (n.walk!=2 && !(c.cur==m ? n.moveSpd>20.f : n.moveSpd>40.f))) m = 0;
       if(c.cur!=m) { c.cur = m; c.t = 0; }
       c.t = std::fmod(c.t,std::max(motions[size_t(m)]->duration,0.05f));
       }

@@ -13,6 +13,8 @@
 
 ## Historia
 
+- Fix 448: towarzysze nie są wybierani przez focus przy wyciągniętej broni ani ranieni ciosami bohatera; pozostają podatni na ataki przeciwników i można z nimi rozmawiać po schowaniu broni.
+- Fix 447: pokojowi orkowie w pobliżu korzystają z punktów rutyny dnia, a pierwsze trafienie pokojowego człowieka zgłasza przybliżone przestępstwo ataku. Skrypty mogą przypisać lub usunąć bohatera jako przywódcę drużyny; oczekujący towarzysze zachowują członkostwo po zapisie i wczytaniu.
 - Fix 446: odczyt encji zachowuje pola NPC, rutyny i drużyny także u orków i innych stworów; gatunek i przynależność instancji mają pierwszeństwo przed wartościami szablonu. Pola drużyny i dodatkowe pola rutyny nie sterują jeszcze zachowaniem.
 - Fix 445: atak bohatera na pokojowego człowieka powala go bez zabijania, a postać wstaje po pięciu sekundach leżenia; skryptowe `Kill` nadal powoduje śmierć.
 - Fix 444: bohater i NPC używają klipów upadku, leżenia i wstawania jako zapasowej pary reakcji na powalenie; postać pozostaje chwilę na ziemi, a log oznacza użycie przybliżenia.

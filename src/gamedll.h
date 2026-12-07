@@ -65,6 +65,7 @@ class ScriptDll {
       std::function<bool(size_t, const std::string&)> setRoutine;
       std::function<void(size_t, V3, float)>  moveTo;          // out of sight of the hero (the script makes sure)
       std::function<void(const std::string&)> closeQuest;
+      std::function<void(size_t)>             joinParty;
       std::function<void(size_t)>             leaveParty;
       std::function<void(const std::string&, bool)> setSector;
       std::function<void(size_t, const std::string&, int)> giveItem;

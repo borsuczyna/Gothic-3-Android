@@ -479,9 +479,6 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     focus = World::Focus{};
   else
     focus = placed ? world->focusItem(heroPos,Float3{std::sin(heroYaw),0,std::cos(heroYaw)}) : World::Focus{};
-    // with the weapon drawn no focus on his companions (they are not fought; the focus of the fight: GetFocusNameAttitude)
-    if(focus.valid && focus.talk && world->heroArmed() && world->npcCompanion(focus.npc))
-      focus = World::Focus{};
   }
 
 void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
@@ -2322,6 +2319,7 @@ void Viewer::resetGame() {
   gameDay = 1;
   attr = Attributes{};
   talkState = Dialogs::State{};
+  crimeSeen.clear();
   gathered = false;
   if(world!=nullptr) { world->resetSectors(); world->resetBattles(); world->reviveAll(); world->setChestStates({}); }
   inventory.clear();
@@ -2507,6 +2505,7 @@ bool Viewer::loadGame(int i) {
     return false;   // cut short: not used
   gold = g; inventory = std::move(inv); quick = q; invSel = -1; stats = st; gameDay = day;
   attr = at; talkState = std::move(ts);
+  crimeSeen.clear();
   world->resetSectors();
   for(auto& [sec,on]:secs)
     world->setSector(sec,on);
@@ -2529,7 +2528,11 @@ bool Viewer::loadGame(int i) {
     if(int i = world->npcByEntity(e); i>=0) { std::string why; world->setRoutine(size_t(i),r,why,true); }
   for(auto& [m,p,e]:story)
     if(int i = world->npcByEntity(e); i>=0) {
-      if(m==1) { world->stayAt(size_t(i),p); world->setFollow(size_t(i),1); }
+      if(m==1 || m==2) {
+        world->stayAt(size_t(i),p);
+        world->setFollow(size_t(i),1);
+        if(m==2) world->waitForHero(size_t(i));
+        }
       else       world->stayAt(size_t(i),p);
       }
   storyAt = 0;
@@ -3439,7 +3442,7 @@ void Viewer::scriptSelfTest() {
   host.npcPos        = [this,v3](size_t n) { return v3(world->npcPos(n)); };
   host.npcYaw        = [this](size_t n) { return world->npcYaw(n); };
   host.npcHome       = [this,v3](size_t n) { return v3(world->npcHome(n)); };
-  host.followsHero   = [this](size_t n) { return world->followMode(n)!=0; };
+  host.followsHero   = [this](size_t n) { return world->npcPartyMember(n); };
   host.npcType       = [this](size_t n) { return world->npcType(n); };
   host.npcAlignment  = [this](size_t n) { return world->npcAlignment(n); };
   host.npcSpecies    = [this](size_t n) { return world->npcSpecies(n); };
@@ -3475,7 +3478,8 @@ void Viewer::scriptSelfTest() {
   host.closeQuest    = [this](const std::string& q) {
     if(talkState.quest(q)==Dialogs::Running) { talkState.quests[q] = Dialogs::Closed; questChanged(q,Dialogs::Closed); }
     };
-  host.leaveParty    = [this](size_t n) { if(world->followMode(n)!=0) world->setFollow(n,0); };
+  host.joinParty     = [this](size_t n) { world->setFollow(n,1); };
+  host.leaveParty    = [this](size_t n) { if(world->npcPartyMember(n)) world->setFollow(n,0); };
   host.setSector     = [this](const std::string& sct, bool on) { world->setSector(sct,on); };
   host.giveItem      = [log](size_t, const std::string& item, int amount) {
     log("scriptdll: AssureItems " + item + " x" + std::to_string(amount) + " (the inventories of people are not kept yet)");
@@ -4041,8 +4045,8 @@ void Viewer::talkBegin(size_t npc, const std::string& title, const std::string& 
     }
   // with the hero or not (the conditions Join and Dismiss)
   if(npc!=SIZE_MAX) {
-    if(world->followMode(npc)==1) talkState.known.insert("G3A_Party_" + g3::lowerName(talk.owner));
-    else                          talkState.known.erase("G3A_Party_" + g3::lowerName(talk.owner));
+    if(world->npcPartyMember(npc)) talkState.known.insert("G3A_Party_" + g3::lowerName(talk.owner));
+    else                           talkState.known.erase("G3A_Party_" + g3::lowerName(talk.owner));
     }
   guardContext(npc,talk.owner);
   const g3::Info* first = D.important(talk.owner,talkState,items);
