@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 465: zastosowano pogrubioną odmianę Liberation Serif do zwykłych i małych tekstów interfejsu, aby poprawić ich czytelność.
 - Fix 464: osadź cztery odmiany Liberation Serif na licencji OFL 1.1 i użyj ich dla tekstów interfejsu bez zależności od fontów zainstalowanych w systemie.
 - Fix 463: odtwórz efekt `sfx_event_lockpick_01.ogg` przy otwieraniu zamka wytrychem. Ponowne otwarcie skrzyni ani użycie klucza nie uruchamia efektu; `sfx_event_jingle_01.ogg` pozostaje bez przypisania, bo próbki nie wskazują odpowiadającego mu zdarzenia.
 - Fix 462: przy awansie odtwarzany jest efekt `sfx_event_levelup_01.ogg` z archiwum gry, niezależnie od ustawienia muzyki; dekodowanie odbywa się w tle.

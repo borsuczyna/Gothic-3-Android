@@ -66,7 +66,9 @@ Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw
   fontBig = makeSerif();
   fontBig.setBold(true);
   fontItem = makeSerif();
+  fontItem.setBold(true);
   fontSmall = makeSerif();
+  fontSmall.setBold(true);
   fontTitle = makeSerif();
   fontTitle.setBold(true);
   fontTitle.setItalic(true);
