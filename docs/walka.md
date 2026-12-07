@@ -381,13 +381,17 @@ rzucania i efektu. Log: `teleport: <przedmiot> (spell <szablon>) -> <cel>`.
 13 Murder, 19 Revolution, 20 Kill zawsze; 10 GateGuard i 11 Intruder – gdy cel to gracz i nastawienie strefy do
 gracza (`GetZoneAttitudeToPlayer`) ≠ 1; reszta (m.in. 9 ReactToDamage, 6 ReactToWeapon) – nie dobija.
 
-**Port:** skryptowe `Kill`, `_AI_Die` i stany `ZS_Dead`, `ZS_RagDollDead`, `ZS_PiercedDead` idą bezpośrednio
+**Port:** skryptowe `Kill`, `_AI_Die`, callback `OnCheatKill` i stany `ZS_Dead`, `ZS_RagDollDead`, `ZS_PiercedDead` idą bezpośrednio
 ścieżką śmierci (`World::killNpc`); nie są zastępowane przez powalenie ani późniejsze wstawanie. `knocked` oraz
 `_AI_LieKnockDown`, `ZS_SitKnockDown`, `ZS_PiercedKO`, `ZS_LieKnockDown`, `ZS_Unconscious` używają odrębnego,
 czasowego powalenia (`World::knockNpc`). Dla powiązanych stanów KO port zachowuje skutek (nie zabija, postać
 może wstać), ale nie odtwarza każdej odmiennej animacji ani całej sekwencji odzyskiwania broni.
 `World::killNpc` nie odwzorowuje jeszcze wszystkich dodatkowych skutków oryginalnego `Kill`, m.in. jawnego
 `OnNPCKilled`, ustawienia `DefeatedByPlayer`, korekty lidera drużyny i wyjątku Talchefa.
+`ZS_Dead_Loop` i `ZS_RagDollDead_Loop` odpowiadają pętli leżącego ciała w `updateNpcs`. `CleanUpPlunderInv`
+tworzy łup z zestawów skarbów (i usuwa ekwipunek nieumarłym); port obsługuje łup własną ścieżką `armNpc`/`loot`,
+bez bezpośredniego wywołania tej funkcji. `Defeat` po stanie nieprzytomności resetuje cel i uruchamia odzyskiwanie
+broni; ta sekwencja nie jest jeszcze w całości odwzorowana.
 
 Nie jest jeszcze odwzorowany wybór śmierci z `IsDeadlyDamage`/`CanBeKilled` ani dobijanie z
 `HasAttackReasonToKill` i `_AI_FinishingAttack`. `World::blowIsDeadly` pozostaje deklaracją bez implementacji;

@@ -400,6 +400,12 @@ void Viewer::bindScript() {
     world->killNpc(size_t(i));
     return ok(world->npcEntity(size_t(i)) + " ginie");
     },"[postać]");
+  script.bind("OnCheatKill",[this,person,ok,fail](const C& c) {
+    const int i = person(c,0);
+    if(i<0) return fail("OnCheatKill: nie ma takiej postaci");
+    world->killNpc(size_t(i));
+    return ok(world->npcEntity(size_t(i)) + " ginie");
+    },"[postać] - bezpośrednia śmierć z callbacku gry");
   script.bind("knocked",[this,person,ok,fail](const C& c) {
     const int i = person(c,0);
     if(i==-2) return world->knockHero() ? ok("bohater powalony") : fail("knocked: brak animacji powalenia bohatera");
