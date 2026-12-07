@@ -189,6 +189,16 @@ Viewer::Light Viewer::lighting() const {
   return L;
   }
 
+// colours of the original message types (gCScreenOutputCtrl table at 0x103f25d0, filled in the static initialiser)
+static Tempest::Color messageColor(int tone, float a) {
+  switch(tone) {
+    case 1:  return Tempest::Color(1.f,1.f,0.5f,a);
+    case 2:  return Tempest::Color(1.f,0.f,0.f,a);
+    case 3:  return Tempest::Color(0.f,1.f,0.f,a);
+    default: return Tempest::Color(1.f,0.82f,0.28f,a);
+    }
+  }
+
 void Viewer::drawSky(Encoder<CommandBuffer>& enc, float aspect) {
   struct { float right[4], up[4], fwd[4], sun[4], horizon[4], zenith[4], sunColor[4]; } push = {};
   static_assert(sizeof(push)<=128, "push constants");
@@ -3128,7 +3138,7 @@ void Viewer::paintHud(Painter& p) {
       const float y = H*0.60f-age*H*0.03f;
       p.setBrush(Brush(Color(0,0,0,0.7f*a)));
       p.drawText(int((W-tw)*0.5f)+1,int(y)+1,xpPopup);
-      p.setBrush(Brush(Color(1.f,0.82f,0.28f,a)));     // gold, as on the PC
+      p.setBrush(Brush(messageColor(1,a)));
       p.drawText(int((W-tw)*0.5f),int(y),xpPopup);
       }
     else xpPopup.clear();
@@ -3219,7 +3229,7 @@ void Viewer::paintHud(Painter& p) {
     p.setFont(fontSmall);
     p.setBrush(Brush(Color(0,0,0,0.7f*a)));
     p.drawText(int(W*0.5f-tw*0.5f)+1,int(y)+1,toast);
-    p.setBrush(Brush(Color(1.f,0.82f,0.28f,a)));
+    p.setBrush(Brush(messageColor(toast==toastToneText ? toastTone : 0,a)));
     p.drawText(int(W*0.5f-tw*0.5f),int(y),toast);
     }
   }
@@ -3268,6 +3278,12 @@ void Viewer::giveItem(const std::string& name, int n) {
       inventory.push_back({*t,world->itemTitle(*t),n});
   }
 
+void Viewer::setToast(const std::string& line, int tone) {
+  toast = line;
+  toastToneText = line;
+  toastTone = tone;
+  }
+
 void Viewer::giveXp(int amount) {
   const int levels = g3::rules::awardXp(attr.level,attr.xp,attr.lp,amount,itemCount("Perk_Learn")>0);
   if(amount>0) {
@@ -3276,7 +3292,7 @@ void Viewer::giveXp(int amount) {
     xpPopupAt = Application::tickCount();
     }
   if(levels>0) {
-    toast = text("GO_LevelUp","AWANS NA NASTĘPNY POZIOM");
+    setToast(text("GO_LevelUp","AWANS NA NASTĘPNY POZIOM"),2);
     toastUntil = Application::tickCount()+3000;
     if(world!=nullptr && world->onLog)
       world->onLog("experience: +" + std::to_string(amount) + ", level " + std::to_string(attr.level) +
@@ -3299,7 +3315,7 @@ void Viewer::questChanged(const std::string& quest, int state) {
       talkState.began[quest] = {gameDay,hour};
       talkState.order.push_back(quest);
       }
-    toast = text("GO_QuestRunning","Nowe zadanie") + ": " + questTitle(quest);
+    setToast(text("GO_QuestRunning","Nowe zadanie") + ": " + questTitle(quest),1);
     if(d!=nullptr && world->onLog) {
       if(d->type==12 || d->type==13)
         world->onLog("quest " + quest + ": automatic objective type " + std::to_string(d->type) + " not implemented");
@@ -3313,14 +3329,15 @@ void Viewer::questChanged(const std::string& quest, int state) {
     if(d!=nullptr && d->type==7)
       for(auto& e:d->delivery)
         if(int i = world->npcByEntity(e); i>=0 && world->followMode(size_t(i))==3) world->setFollow(size_t(i),0);
-    toast = text("GO_QuestSuccess","Zadanie wypełnione") + ": " + questTitle(quest);
+    std::string done = text("GO_QuestSuccess","Zadanie wypełnione") + ": " + questTitle(quest);
     if(d!=nullptr && d->xp>0) {
       giveXp(d->xp);
-      toast += "  (" + text("GO_QuestXP","Doświadczenie") + " +" + std::to_string(d->xp) + ")";
+      done += "  (" + text("GO_QuestXP","Doświadczenie") + " +" + std::to_string(d->xp) + ")";
       }
+    setToast(done,3);
     }
   else if(state==Dialogs::Closed)
-    toast = text("GO_QuestFailure","Zadanie nieudane") + ": " + questTitle(quest);
+    setToast(text("GO_QuestFailure","Zadanie nieudane") + ": " + questTitle(quest),2);
   toastUntil = Application::tickCount()+3500;
   if(world->onLog) {
     world->onLog("quest " + quest + ": " + std::to_string(state));

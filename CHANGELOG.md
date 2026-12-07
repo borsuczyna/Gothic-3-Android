@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 458: komunikaty gry mają kolory jak typy komunikatów oryginału: żółty (doświadczenie, nowe zadanie), czerwony (awans, zadanie nieudane), zielony (zadanie wypełnione). Tablicę kolorów odczytano z inicjalizatora `gCScreenOutputCtrl`.
 - Fix 456: dodano skaner wybranych napisów interfejsu dotyczących zadań, doświadczenia i punktów nauki z `stringtable.ini`.
 - Fix 455: obsłużono warunek przeterminowania z limitów zadania i naliczanie dodatkowego punktu nauki z `Perk_Learn`; poprawiono przekazywanie zmian zadań przez story helper oraz sprawdzanie pojedynczych celów zadań. Cele wymagające większej liczby postaci nie są jeszcze śledzone.
 - Fix 454: wyłączono callback JNI temperatury baterii w `GameActivity`, aby odizolować możliwy problem startu; stan termiczny nadal jest opcjonalnie odczytywany przez NDK.

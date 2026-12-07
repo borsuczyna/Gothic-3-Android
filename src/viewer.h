@@ -371,6 +371,9 @@ class Viewer final : public Tempest::Window {
     int                      gold = 0;
     std::string              toast;
     uint64_t                 toastUntil = 0;
+    std::string              toastToneText;          // the colour applies only while toast still holds this text
+    int                      toastTone = 0;          // gEGameMessageType colour: 0 gold, 1 yellow, 2 red, 3 green
+    void                     setToast(const std::string& line, int tone);
     std::string              xpPopup;              // "Doświadczenie + 50" in the middle of the screen after a kill
     uint64_t                 xpPopupAt = 0;
     void                     takeFocused();
