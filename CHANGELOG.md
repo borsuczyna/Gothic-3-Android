@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 461: komunikaty gry (doświadczenie, awans, nowe zadanie, zadanie wypełnione/nieudane) jak `gCGUIManager::PrintGameMessage`: lista linii wycentrowanych w oknie „Game Messages” (87,308–937,524 z 1024×768), po 6 s każda, wygaszana, dryf 20 px/s w górę, do 10 linii; paleta z Game.dll: złoty (199,166,72), zielony (12,151,112), czerwony (159,24,19), pomarańczowy (209,114,16). Zastępuje błędną tablicę z Fix 458.
 - Fix 460: bohater dostaje doświadczenie także za przeciwników i zwierzęta zabitych przez jego towarzyszy.
 - Fix 459: reguła powalenia przy 25% życia dotyczy tylko ludzi; ścierwojady i inne stworzenia walczą z bohaterem do końca (wcześniej ścierwojad był powalany i nie atakował).
 - Fix 458: komunikaty gry mają kolory jak typy komunikatów oryginału: żółty (doświadczenie, nowe zadanie), czerwony (awans, zadanie nieudane), zielony (zadanie wypełnione). Tablicę kolorów odczytano z inicjalizatora `gCScreenOutputCtrl`.

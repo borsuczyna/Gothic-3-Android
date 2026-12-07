@@ -189,13 +189,13 @@ Viewer::Light Viewer::lighting() const {
   return L;
   }
 
-// colours of the original message types (gCScreenOutputCtrl table at 0x103f25d0, filled in the static initialiser)
+// colours of gCGUIManager::PrintGameMessage (records at 0x10406f48, palette 0x103f2a88..): gold, green, red, orange
 static Tempest::Color messageColor(int tone, float a) {
   switch(tone) {
-    case 1:  return Tempest::Color(1.f,1.f,0.5f,a);
-    case 2:  return Tempest::Color(1.f,0.f,0.f,a);
-    case 3:  return Tempest::Color(0.f,1.f,0.f,a);
-    default: return Tempest::Color(1.f,0.82f,0.28f,a);
+    case 1:  return Tempest::Color(12/255.f,151/255.f,112/255.f,a);
+    case 2:  return Tempest::Color(159/255.f,24/255.f,19/255.f,a);
+    case 3:  return Tempest::Color(209/255.f,114/255.f,16/255.f,a);
+    default: return Tempest::Color(199/255.f,166/255.f,72/255.f,a);
     }
   }
 
@@ -3128,21 +3128,6 @@ void Viewer::paintHud(Painter& p) {
     p.setBrush(Brush(takePressed ? goldC : light));
     p.drawText(int(W*0.5f-tw*0.5f),int(y+th*0.72f),s);
     }
-  // the experience of a kill: small, white, a little under the middle, up and out in two seconds
-  if(walk && !xpPopup.empty()) {
-    const float age = float(Application::tickCount()-xpPopupAt)/1000.f;
-    if(age<2.f) {
-      const float a = age<1.4f ? 1.f : 1.f-(age-1.4f)/0.6f;
-      p.setFont(fontSmall);
-      const float tw = textW(fontSmall,xpPopup);
-      const float y = H*0.60f-age*H*0.03f;
-      p.setBrush(Brush(Color(0,0,0,0.7f*a)));
-      p.drawText(int((W-tw)*0.5f)+1,int(y)+1,xpPopup);
-      p.setBrush(Brush(messageColor(1,a)));
-      p.drawText(int((W-tw)*0.5f),int(y),xpPopup);
-      }
-    else xpPopup.clear();
-    }
   // the pictures of the buttons over their rings (drawControls), the gold under the bag
   for(int b=0; b<BtnCount; ++b) {
     static const char* names[BtnCount] = {"jump","walk",nullptr,"fast_forward","pause","interact","sprint","inventory",
@@ -3220,17 +3205,36 @@ void Viewer::paintHud(Painter& p) {
     p.drawText(int(bp.x-textW(fontSmall,g)*0.5f),int(bp.y+bp.z+H*0.04f),g);
     }
   if(!toast.empty() && Application::tickCount()<toastUntil) {
-    // the messages of the game as the line of the experience: gold with a dark shadow, fading out at the end
-    // (under the experience while that one shows)
     const float left = float(toastUntil-Application::tickCount())/1000.f;
     const float a = std::clamp(left/0.6f,0.f,1.f);
     const float tw = textW(fontSmall,toast);
-    const float y = H*(xpPopup.empty() ? 0.60f : 0.65f);
+    const float y = H*0.60f;
     p.setFont(fontSmall);
     p.setBrush(Brush(Color(0,0,0,0.7f*a)));
     p.drawText(int(W*0.5f-tw*0.5f)+1,int(y)+1,toast);
-    p.setBrush(Brush(messageColor(toast==toastToneText ? toastTone : 0,a)));
+    p.setBrush(Brush(Color(0.78f,0.65f,0.28f,a)));
     p.drawText(int(W*0.5f-tw*0.5f),int(y),toast);
+    }
+  // the messages of the game (gCGUIManager::PrintGameMessage): the area "Game Messages" 87,308,937,524 of 1024 x 768,
+  // centred lines, the newest at the bottom and the older above; 6 s each, fading in and out, drifting up 20 px/s
+  if(walk && !gameMessages.empty()) {
+    const uint64_t now = Application::tickCount();
+    gameMessages.erase(std::remove_if(gameMessages.begin(),gameMessages.end(),
+                       [now](const GameMessage& m) { return now>=m.at+6000; }),gameMessages.end());
+    p.setFont(fontSmall);
+    const float k = H/768.f, lineH = 20.f*k;
+    const int shown = int(std::min<size_t>(gameMessages.size(),10));
+    for(int n=0; n<shown; ++n) {
+      const GameMessage& m = gameMessages[gameMessages.size()-1-size_t(n)];
+      const float age = float(now-m.at)/1000.f;
+      const float a = std::min({1.f,age/0.3f,(6.f-age)/1.f});
+      const float tw = textW(fontSmall,m.text);
+      const float y = 524.f*k-lineH*float(n)-20.f*k*age;
+      p.setBrush(Brush(Color(0,0,0,0.7f*a)));
+      p.drawText(int(W*0.5f-tw*0.5f)+1,int(y)+1,m.text);
+      p.setBrush(Brush(messageColor(m.tone,a)));
+      p.drawText(int(W*0.5f-tw*0.5f),int(y),m.text);
+      }
     }
   }
 
@@ -3278,22 +3282,18 @@ void Viewer::giveItem(const std::string& name, int n) {
       inventory.push_back({*t,world->itemTitle(*t),n});
   }
 
-void Viewer::setToast(const std::string& line, int tone) {
-  toast = line;
-  toastToneText = line;
-  toastTone = tone;
+void Viewer::printGameMessage(const std::string& line, int tone) {
+  gameMessages.push_back({line,tone,Application::tickCount()});
+  if(gameMessages.size()>10) gameMessages.erase(gameMessages.begin());
   }
 
 void Viewer::giveXp(int amount) {
   const int levels = g3::rules::awardXp(attr.level,attr.xp,attr.lp,amount,itemCount("Perk_Learn")>0);
   if(amount>0) {
-    // as the game: a small line in the middle of the screen, rising and fading
-    xpPopup   = text("GO_XP","Doświadczenie") + " + " + std::to_string(amount);
-    xpPopupAt = Application::tickCount();
+    printGameMessage(text("GO_XP","Doświadczenie") + " + " + std::to_string(amount),0);
     }
   if(levels>0) {
-    setToast(text("GO_LevelUp","AWANS NA NASTĘPNY POZIOM"),2);
-    toastUntil = Application::tickCount()+3000;
+    printGameMessage(text("GO_LevelUp","AWANS NA NASTĘPNY POZIOM"),0);
     if(world!=nullptr && world->onLog)
       world->onLog("experience: +" + std::to_string(amount) + ", level " + std::to_string(attr.level) +
                    ", learning points " + std::to_string(attr.lp));
@@ -3315,7 +3315,7 @@ void Viewer::questChanged(const std::string& quest, int state) {
       talkState.began[quest] = {gameDay,hour};
       talkState.order.push_back(quest);
       }
-    setToast(text("GO_QuestRunning","Nowe zadanie") + ": " + questTitle(quest),1);
+    printGameMessage(text("GO_QuestRunning","Nowe zadanie") + ": " + questTitle(quest),0);
     if(d!=nullptr && world->onLog) {
       if(d->type==12 || d->type==13)
         world->onLog("quest " + quest + ": automatic objective type " + std::to_string(d->type) + " not implemented");
@@ -3334,10 +3334,10 @@ void Viewer::questChanged(const std::string& quest, int state) {
       giveXp(d->xp);
       done += "  (" + text("GO_QuestXP","Doświadczenie") + " +" + std::to_string(d->xp) + ")";
       }
-    setToast(done,3);
+    printGameMessage(done,1);
     }
   else if(state==Dialogs::Closed)
-    setToast(text("GO_QuestFailure","Zadanie nieudane") + ": " + questTitle(quest),2);
+    printGameMessage(text("GO_QuestFailure","Zadanie nieudane") + ": " + questTitle(quest),2);
   toastUntil = Application::tickCount()+3500;
   if(world->onLog) {
     world->onLog("quest " + quest + ": " + std::to_string(state));
