@@ -27,6 +27,7 @@
 #include <Tempest/Pixmap>
 
 #include "appicons.h"
+#include "appfonts.h"
 
 #include "shader.h"
 
@@ -56,28 +57,20 @@ Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw
   startYaw0 = startYaw;
   bindScript();
   // the start goes straight to the menu: the world loads behind it, cell by cell
-  // text of the menus: a serif font of the system (Android), else one of the desktop
-  for(const char* f:{"/system/fonts/NotoSerif-Bold.ttf","/system/fonts/NotoSerif-Regular.ttf",
-                     "/system/fonts/Roboto-Regular.ttf","/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
-                     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf","C:/Windows/Fonts/georgiab.ttf"}) {
-    std::error_code ec;
-    if(!std::filesystem::exists(f,ec))
-      continue;
-    try {
-      fontBig = Font(f); fontItem = Font(f); fontSmall = Font(f); fontTitle = Font(f);
-      fontOk  = true;
-      break;
-      }
-    catch(...) {}
-    }
-  // the headers of the game's windows: bold italic serif
-  for(const char* f:{"/system/fonts/NotoSerif-BoldItalic.ttf","/usr/share/fonts/truetype/dejavu/DejaVuSerif-BoldItalic.ttf",
-                     "C:/Windows/Fonts/georgiaz.ttf"}) {
-    std::error_code ec;
-    if(!fontOk || !std::filesystem::exists(f,ec))
-      continue;
-    try { fontTitle = Font(f); break; } catch(...) {}
-    }
+  const auto& serif = AppFonts::liberationSerif();
+  const FontElement regular(serif.regular.data,serif.regular.len);
+  const FontElement bold(serif.bold.data,serif.bold.len);
+  const FontElement italic(serif.italic.data,serif.italic.len);
+  const FontElement boldItalic(serif.boldItalic.data,serif.boldItalic.len);
+  auto makeSerif = [&]() { return Font(regular,bold,italic,boldItalic); };
+  fontBig = makeSerif();
+  fontBig.setBold(true);
+  fontItem = makeSerif();
+  fontSmall = makeSerif();
+  fontTitle = makeSerif();
+  fontTitle.setBold(true);
+  fontTitle.setItalic(true);
+  fontOk = !fontBig.isEmpty() && !fontItem.isEmpty() && !fontSmall.isEmpty() && !fontTitle.isEmpty();
   RenderState st;
   st.setCullFaceMode(RenderState::CullMode::NoCull);
   st.setZTestMode(RenderState::ZTestMode::Greater);   // reversed depth

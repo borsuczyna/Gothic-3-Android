@@ -59,7 +59,7 @@ else()
   add_executable(gothic3 ${APP_SOURCES})
 endif()
 target_include_directories(gothic3 PRIVATE src lib "${G3_TEMPEST_DIR}/Engine/include")
-target_link_libraries(gothic3 PRIVATE g3formats g3combat G3Shaders AppIcons Tempest ${CMAKE_DL_LIBS})
+target_link_libraries(gothic3 PRIVATE g3formats g3combat G3Shaders AppIcons AppFonts Tempest ${CMAKE_DL_LIBS})
 # the decoder of the game's music (minivorbis of Tempest): a piece is decoded to cut the silence at its beginning
 if(TARGET minivorbis)
   target_link_libraries(gothic3 PRIVATE minivorbis)
