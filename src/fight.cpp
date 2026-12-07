@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <unordered_set>
 
 namespace {
@@ -462,6 +463,10 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
   // a companion of the hero: one going with him (JoinPlayer), or one of his friends (Gorn, Diego, Milten, Lester)
   // while the raid on Ardea goes on (later they go their ways: Gorn in the prison of Gotha is no companion)
   bool companion(const Npc& n) const { return w.npcCompanion(size_t(&n-w.npcs.data())); }
+  bool raidDefender(const Npc& n) const { return n.ally || n.militia; }
+  bool peacefulPerson(const Npc& n) const {
+    return n.e.kind.empty() && !n.hostile && !n.ally && !n.militia;
+    }
   // an orc: the creature kind orc or the political alignment Orc (gEPoliticalAlignment 1)
   static bool isOrc(const Npc& n) { return n.e.kind=="orc" || n.alignment==1; }
   Slot* slotOf(combat::FighterId id) { for(auto& s:slots) if(s.id==id) return &s; return nullptr; }
@@ -578,6 +583,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     d.canParade = kindParades(n.e.kind);
     d.targetable = !companion(n);
     d.protectedFromPlayer = companion(n);
+    d.nonlethalFromOrcs = companion(n) || peacefulPerson(n);
     d.radius = w.personRadius(n);
     d.height = n.e.kind.empty() ? 180.f : 160.f*n.scale;
     d.team = n.ally || n.militia ? 0 : n.hostile ? 1 : combat::kBystanders;
@@ -741,6 +747,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   hd.strength = hf.strength;
   for(int k=0; k<3; ++k) hd.protection[k] = hf.protection[k];
   hd.hpMax = int(hf.hpMax); hd.spMax = int(hf.spMax);
+  hd.nonlethalFromOrcs = true;
   hd.canParade = hf.armed; hd.shield = hf.shield; hd.radius = 40.f; hd.height = 180.f; hd.team = 0;
   if(F.heroMass<0.f) {
     std::string why;
@@ -787,7 +794,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     const float dx = n.pos.x-heroPos.x, dz = n.pos.z-heroPos.z, d2 = dx*dx+dz*dz;
     const bool fighter = n.hostile || n.ally || n.militia || (companionNear && F.isOrc(n));
     const float range = inRaid(n) ? 9000.f : 2500.f;
-    const bool storyMoving = n.follow>=2 && n.follow<=4 && !n.hostile;
+    const bool storyMoving = n.follow>=2 && n.follow<=4 && !n.hostile && !(raid && F.raidDefender(n));
     const bool want = !n.off && n.ch && !n.down() &&
                       ((fighter && !storyMoving && d2<range*range) || (hf.armed && d2<900.f*900.f));
     if(want && n.fid==combat::kNone) F.enlist(i);
@@ -799,6 +806,59 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     const bool keep = !n.off && n.ch && !n.down() && dx*dx+dz*dz<range*range &&
                       (n.hostile || n.ally || n.militia || hf.armed || n.fight==1 || (companionNear && F.isOrc(n)));
     if(!keep) F.dismiss(k);
+    }
+
+  if(!raid) {
+    for(auto& n:npcs) {
+      n.raidTarget = -1;
+      n.raidBlockedT = 0.f;
+      }
+    }
+  else {
+    std::unordered_map<int,int> assigned;
+    for(auto& s:F.slots) {
+      auto& n = npcs[s.npc];
+      if(!F.raidDefender(n)) continue;
+      auto* target = n.raidTarget>=0 && size_t(n.raidTarget)<npcs.size()
+          ? F.slotOf(npcs[size_t(n.raidTarget)].fid) : nullptr;
+      if(!target ||
+         !npcs[size_t(n.raidTarget)].raider || npcs[size_t(n.raidTarget)].down() ||
+         !combat::sameCombatArea(cv(n.pos),cv(npcs[size_t(n.raidTarget)].pos))) {
+        n.raidTarget = -1;
+        n.raidBlockedT = 0.f;
+        }
+      else
+        ++assigned[n.raidTarget];
+      if(n.avoidT>0.f) {
+        n.avoidT = std::max(0.f,n.avoidT-dt);
+        if(n.avoidT==0.f) n.avoidFoe = -2;
+        }
+      }
+    for(auto& s:F.slots) {
+      auto& n = npcs[s.npc];
+      if(!F.raidDefender(n) || n.raidTarget>=0) continue;
+      size_t pick = npcs.size();
+      float bestDistance = 1e30f;
+      int fewestAssigned = std::numeric_limits<int>::max();
+      for(auto& o:F.slots) {
+        const auto& orc = npcs[o.npc];
+        if(!orc.raider || orc.down() || (n.avoidT>0.f && n.avoidFoe==int(o.npc)) ||
+           !combat::sameCombatArea(cv(n.pos),cv(orc.pos)))
+          continue;
+        const int count = assigned[int(o.npc)];
+        const float dd = combat::length(combat::flat(cv(orc.pos)-cv(n.pos)));
+        if(count<fewestAssigned || (count==fewestAssigned && dd<bestDistance)) {
+          pick = o.npc;
+          fewestAssigned = count;
+          bestDistance = dd;
+          }
+        }
+      if(pick<npcs.size()) {
+        n.raidTarget = int(pick);
+        ++assigned[int(pick)];
+        if(onLog) onLog("fight: " + n.e.name + " assigned to Ardea raider " + npcs[pick].e.name);
+        }
+      }
     }
 
   // whom each fights: the enemies the hero (when they see him near: 15 m, kept up to 30 m) or the nearest friend of
@@ -832,10 +892,16 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
       };
     // (in the raid on Ardea the two sides find each other over the village: 30 m)
     const float seek = inRaid(n) ? 3000.f : 1500.f;
-    const bool storyMoving = n.follow>=2 && n.follow<=4 && !n.hostile;
+    const bool storyMoving = n.follow>=2 && n.follow<=4 && !n.hostile && !(raid && F.raidDefender(n));
     if(!storyMoving && d.team==1) {
       if(heroUp) consider(F.hero,heroV.pos,seek);
       for(auto& o:F.slots) if(&o!=&s && cs.view(o.id).team==0) consider(o.id,cs.view(o.id).pos,seek);
+      }
+    else if(!storyMoving && d.team==0 && raid && F.raidDefender(n)) {
+      if(n.raidTarget>=0 && size_t(n.raidTarget)<npcs.size()) {
+        const auto* target = F.slotOf(npcs[size_t(n.raidTarget)].fid);
+        if(target) consider(target->id,cs.view(target->id).pos,seek);
+        }
       }
     else if(!storyMoving && d.team==0) {
       for(auto& o:F.slots) if(&o!=&s && cs.view(o.id).team==1) consider(o.id,cs.view(o.id).pos,std::max(seek,2000.f));
@@ -915,6 +981,20 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
       // never a jump
       const float moved = std::hypot(n.pos.x-before.x,n.pos.z-before.z);
       if(wantStep>1.f && moved<wantStep*0.25f && n.detourT<=0.f) n.fStuckT += dt; else n.fStuckT = 0;
+      if(raid && F.raidDefender(n) && n.raidTarget>=0) {
+        if(dist>ring && wantStep>1.f && moved<wantStep*0.25f)
+          n.raidBlockedT += dt;
+        else
+          n.raidBlockedT = 0.f;
+        if(n.raidBlockedT>=3.f) {
+          n.avoidFoe = n.raidTarget;
+          n.avoidT = 8.f;
+          n.raidTarget = -1;
+          n.raidBlockedT = 0.f;
+          cs.setTarget(s.id,combat::kNone);
+          if(onLog) onLog("fight: " + n.e.name + " could not reach its Ardea raider for 3 seconds; selecting another");
+          }
+        }
       if(n.fStuckT>0.5f) {
         n.fStuckT = 0;
         startDetour(n,tp);

@@ -720,6 +720,8 @@ class World {
       bool                                  deepLogged = false; // deep under a surface but left there: written once
       bool                                  embedLogged = false;
       bool                                  embedRecovered = false;
+      int                                   raidTarget = -1;     // NPC index of its assigned Ardea raider
+      float                                 raidBlockedT = 0;    // no movement towards its assigned raider
       float                                 detourT = 0;        // going round what stopped it (s left)
       float                                 strafeT = 0;        // stepping aside round the one it fights (s left)
       int                                   strafeDir = 0;      // -1 left, 1 right, 0 standing

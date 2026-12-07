@@ -36,6 +36,11 @@ const char* combat::outcomeName(Outcome o) {
   }
 
 namespace {
+bool companionPeacefulConflict(const FighterData& a, const FighterData& b) {
+  return !a.hero && ((a.protectedFromPlayer && b.team==kBystanders) ||
+                     (a.team==kBystanders && b.protectedFromPlayer));
+  }
+
 // how long a state lasts when its motion is missing (s) - ours, so that a kind without one still fights
 float defaultTime(State s) {
   switch(s) {
@@ -96,12 +101,15 @@ void CombatSystem::setMoves(FighterId id, const MoveSet& m)     { if(auto* f = f
 void CombatSystem::setTarget(FighterId id, FighterId target) {
   if(auto* f = find(id)) {
     const auto* t = find(target);
-    f->target = f->data.hero && t && t->data.protectedFromPlayer ? kNone : target;
+    f->target = t && ((f->data.hero && t->data.protectedFromPlayer) ||
+                      companionPeacefulConflict(f->data,t->data)) ? kNone : target;
     }
   }
 void CombatSystem::setData(FighterId id, const FighterData& d) {
   if(auto* f = find(id)) {
     f->data = d;
+    if(const Fighter* t=find(f->target); t && companionPeacefulConflict(f->data,t->data))
+      setTargetOf(*f,kNone);
     if(d.protectedFromPlayer)
       if(auto* p = find(player_); p && p->target==id) setTargetOf(*p,kNone);
     }
@@ -402,6 +410,8 @@ void CombatSystem::turn(Fighter& f, float dt) {
   }
 
 void CombatSystem::setTargetOf(Fighter& f, FighterId t) {
+  if(const Fighter* target=find(t); target && companionPeacefulConflict(f.data,target->data))
+    t = kNone;
   if(f.target==t) return;
   f.target = t;
   if(f.id==player_) {
@@ -417,6 +427,7 @@ void CombatSystem::softLock(Fighter& f) {
     const Fighter& v = *vp;
     if(&v==&f || !v.body || v.state==State::Dead) continue;
     if(f.data.hero && (!v.data.targetable || v.data.protectedFromPlayer)) continue;
+    if(companionPeacefulConflict(f.data,v.data)) continue;
     if(!f.data.hero && v.data.team==f.data.team && v.target!=f.id) continue;
     TargetCandidate c;
     c.id = v.id; c.pos = v.body->position(); c.radius = v.data.radius;
@@ -521,6 +532,7 @@ void CombatSystem::strikes(Fighter& f) {
       Fighter& v = *vp;
       if(&v==&f || !v.body || v.state==State::Dead || f.struck.count(v.id)) continue;
       if(f.data.hero && v.data.protectedFromPlayer) continue;
+      if(companionPeacefulConflict(f.data,v.data)) continue;
       // NPCs avoid allies; the hero can strike the body actually in the way.
       if(!f.data.hero && v.data.team==f.data.team && v.id!=f.target) continue;
       // bystanders (team kBystanders) are struck only by the hero or by the one going for them
@@ -601,7 +613,8 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   di.phase = att.dur>0 && att.t/att.dur>0.5f ? 2 : 1;
   int dmg = blowDamage(di,tuning_.altBalance);
   if(att.tired) dmg = std::max(1,int(float(dmg)*tuning_.tiredDamage+0.5f));
-  const bool nonlethalHit = att.data.hero && vic.data.nonlethal;
+  const bool orcProtectedHit = (att.data.kind=="orc" || att.data.species==5) && vic.data.nonlethalFromOrcs;
+  const bool nonlethalHit = (att.data.hero && vic.data.nonlethal) || orcProtectedHit;
   auto takeDamage = [&](float amount) {
     if(vic.data.invulnerable) amount = 0.f;
     if(nonlethalHit) amount = std::min(amount,std::max(0.f,vic.res.hp()-1.f));
@@ -669,7 +682,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
     return e.outcome;
     }
   Reel r = reelOfBlow(di);
-  if(nonlethalHit) r = Reel::SitDown;
+  if(nonlethalHit || orcProtectedHit) r = Reel::SitDown;
   if(broken && (r==Reel::None || r==Reel::Quick)) r = Reel::Stumble;
   // a blow interrupts a raising always (at least a quick stumble); one in its harmful part goes on through a light
   // hit (poise), a power attack breaks it anyway

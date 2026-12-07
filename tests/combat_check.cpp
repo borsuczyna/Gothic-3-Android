@@ -100,7 +100,8 @@ struct Duel {
   Anim   ha, oa;
   FighterId hero = kNone, orc = kNone;
 
-  explicit Duel(int orcHp = 200, float orcMass = 80.f, bool impulse = true, MoveSet orcMoves = {}, bool cleave = false)
+  explicit Duel(int orcHp = 200, float orcMass = 80.f, bool impulse = true, MoveSet orcMoves = {},
+                bool cleave = false, MoveSet heroMoves = {})
       : cs(floor,ev,tune(impulse,cleave)) {
     FighterData h; h.name = "PC_Hero"; h.hero = true; h.level = 5; h.strength = 40; h.hpMax = 200; h.spMax = 100;
     FighterData o; o.name = "Orc"; o.kind = "orc"; o.species = 5; o.level = 10; o.strength = 60;
@@ -108,7 +109,7 @@ struct Duel {
     WeaponData sword; sword.fist = false; sword.damage = 30; sword.damageType = 2;
     hb.p = {0,0,0};   hb.a = 0;                    // looking along +z
     ob.p = {0,0,120}; ob.a = float(M_PI);          // facing him
-    hero = cs.add(h,sword,MoveSet{},&hb,&ha);
+    hero = cs.add(h,sword,heroMoves,&hb,&ha);
     orc  = cs.add(o,sword,orcMoves,&ob,&oa);
     cs.setPlayer(hero);
     cs.setTarget(hero,orc);
@@ -235,6 +236,56 @@ int main() {
     d.cs.input(d.hero,Action::Attack);
     d.run(1.f);
     expect(d.cs.resources(d.orc)->hp()<200.f,"enemies can still damage companions");
+  }
+  std::printf("-- companions and peaceful people do not fight each other\n");
+  {
+    Floor floor;
+    Events ev;
+    CombatSystem cs(floor,ev);
+    Body companionBody, personBody;
+    Anim companionAnim, personAnim;
+    companionBody.p = {0,0,0};
+    personBody.p = {0,0,120};
+    FighterData companion; companion.name = "Companion"; companion.team = 0;
+    companion.protectedFromPlayer = true; companion.targetable = false;
+    companion.hpMax = 200; companion.spMax = 100;
+    FighterData person; person.name = "Peaceful person"; person.team = kBystanders;
+    person.hpMax = 200; person.spMax = 100;
+    WeaponData sword; sword.fist = false; sword.damage = 30;
+    const FighterId companionId = cs.add(companion,sword,MoveSet{},&companionBody,&companionAnim);
+    const FighterId personId = cs.add(person,sword,MoveSet{},&personBody,&personAnim);
+    cs.setTarget(companionId,personId);
+    cs.setTarget(personId,companionId);
+    expect(cs.target(companionId)==kNone && cs.target(personId)==kNone,
+           "target assignment blocks both companion/peaceful directions");
+    cs.input(companionId,Action::Attack);
+    cs.input(personId,Action::Attack);
+    for(int i=0; i<90; ++i) cs.update(1.f/60.f);
+    expect(cs.resources(companionId)->hp()==200.f && cs.resources(personId)->hp()==200.f,
+           "stale or forced attacks cannot damage a peaceful person or companion");
+  }
+  std::printf("-- orcs knock protected people down instead of killing\n");
+  {
+    MoveSet heroMoves;
+    heroMoves.sitDown.valid = heroMoves.sitUp.valid = true;
+    heroMoves.sitDown.clip = 30; heroMoves.sitDown.duration = 0.2f;
+    heroMoves.sitUp.clip = 31; heroMoves.sitUp.duration = 0.2f;
+    Duel d(200,80.f,false,{},false,heroMoves);
+    FighterData hero; hero.name = "PC_Hero"; hero.hero = true;
+    hero.nonlethalFromOrcs = true; hero.hpMax = 200; hero.spMax = 100;
+    d.cs.setData(d.hero,hero);
+    d.cs.setResources(d.hero,20.f,200.f,100.f,100.f);
+    d.cs.input(d.orc,Action::Attack);
+    for(int i=0; i<120 && d.cs.view(d.hero).state!=State::KnockDown; ++i)
+      d.cs.update(1.f/60.f);
+    expect(d.saw(Outcome::Hit) && d.cs.resources(d.hero)->hp()>=1.f && d.ev.deaths==0 &&
+           d.cs.view(d.hero).state==State::KnockDown,
+           "an orc blow leaves the hero alive and knocks them down");
+    d.run(4.8f);
+    expect(d.cs.view(d.hero).state==State::KnockDown,"the orc knockdown lasts five seconds");
+    d.run(0.5f);
+    expect(std::find(d.ha.clips.begin(),d.ha.clips.end(),31)!=d.ha.clips.end(),
+           "the protected target starts getting up after the hold");
   }
   std::printf("-- SelectCombatMove available actions\n");
   {

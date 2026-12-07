@@ -4735,15 +4735,36 @@ bool World::ardeaFreed() {
       const std::string nm = g3::lowerName(npcs[i].e.name);
       if(nm.rfind("orc_gamestartraider",0)==0 || nm.rfind("ardea_orkboss",0)==0) { raiders.push_back(i); npcs[i].raider = true; }
       }
+    for(auto& n:npcs) {
+      if(n.town!="ardea" || !n.e.kind.empty() || !n.militia || n.defender)
+        continue;
+      if(n.alignment<0) {
+        const std::string suffix = "_" + g3::lowerName(n.e.name) + ".tple";
+        for(const auto& file:vfs.find(suffix)) {
+          if(!file.ends_with(suffix) || file.find("_ts_")!=std::string::npos) continue;
+          const auto data = vfs.read(file);
+          if(g3::npcTemplateLevel(data)<0) continue;
+          n.alignment = g3::npcTemplateEnum(data,"PoliticalAlignment");
+          break;
+          }
+        }
+      if(n.alignment>=0 && n.alignment!=3 && n.alignment!=8) {
+        n.militia = false;
+        n.ally = false;
+        }
+      }
     if(onLog) {
-      std::string attackers, defenders, companions;
-      int activeAttackers = 0, activeDefenders = 0, activeCompanions = 0;
+      std::string attackers, defenders, companions, peaceful;
+      int activeAttackers = 0, activeDefenders = 0, activeCompanions = 0, activePeaceful = 0;
       for(const auto& n:npcs) {
         std::string* list = nullptr;
         int* active = nullptr;
         if(n.raider) { list = &attackers; active = &activeAttackers; }
         else if(n.militia) { list = &defenders; active = &activeDefenders; }
         else if(n.ally && n.e.kind.empty()) { list = &companions; active = &activeCompanions; }
+        else if(n.town=="ardea" && n.e.kind.empty() && !n.hostile) {
+          list = &peaceful; active = &activePeaceful;
+          }
         if(!list) continue;
         *list += " " + n.e.name + "@" + std::to_string(int(n.pos.x)) + "," +
                  std::to_string(int(n.pos.y)) + "," + std::to_string(int(n.pos.z)) + (n.off ? "(off)" : "");
@@ -4752,6 +4773,7 @@ bool World::ardeaFreed() {
       onLog("raid roster: attackers " + std::to_string(activeAttackers) + attackers);
       onLog("raid roster: defenders " + std::to_string(activeDefenders) + defenders);
       onLog("raid roster: companions " + std::to_string(activeCompanions) + companions);
+      onLog("raid roster: peaceful Ardea persons " + std::to_string(activePeaceful) + peaceful);
       }
     }
   int all = 0, dead = 0;

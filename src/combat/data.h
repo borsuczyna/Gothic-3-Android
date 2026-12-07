@@ -45,6 +45,7 @@ struct FighterData {
   bool  protectedFromPlayer = false;
   bool  invulnerable = false;    // console god mode: hits still react, but do not reduce life
   bool  nonlethal  = false;    // the hero may knock this peaceful person down, but cannot kill them by combat
+  bool  nonlethalFromOrcs = false; // orcs can knock this fighter down but cannot kill them
   int   level      = 1, levelMax = 1;   // the template (NPC); the hero: his level
   int   fightLevel = 0;          // rules::fightLevelOfNpc(level) for NPCs; the hero: his talent (Perk_1H_2 1, _3 2)
   int   strength   = 10;         // the hero: STR; NPC: rules::npcStrength(current level) - also its blow

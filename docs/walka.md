@@ -465,6 +465,8 @@ interakcji, bez zasłaniania pozostałych kandydatów; z bronią schowaną możn
 zmienia się z kierunkiem celowania. To ochrona na życzenie gracza, nie potwierdzona zasada oryginału.
 Gdy jeden towarzysz trafi drugiego, trafiony nie ustawia napastnika jako celu i nie kontratakuje; sam cios nadal
 może zadać obrażenia i wywołać reakcję trafienia.
+Towarzysz nie wybiera pokojowego człowieka jako celu, a pokojowy człowiek nie wybiera towarzysza. Ograniczenie
+obowiązuje również przy bezpośrednim ustawieniu celu i przy rozstrzyganiu kolizji ciosu, nie tylko w wyborze celu AI.
 
 Jeśli ork w zasięgu 15 m bohatera nie ma podparcia, a powierzchnia znajduje się 40–300 cm nad nim, silnik szuka
 wolnego, widocznego miejsca 7 m od bohatera na tej samej wysokości i przenosi tam orka. Działa tylko dla tak
@@ -472,6 +474,29 @@ wykrytego braku podłoża, nie dla zwykłego zablokowania trasy. Gdy nie ma bezp
 bez zmian, a log podaje przyczynę.
 Podczas klipu uderzenia transform miecza obraca się wokół dłoni do 30° w płaszczyźnie postaci. Ruch ręki nadal
 pochodzi z klipu gry; renderer i wykrywanie trafień używają tego samego obróconego transformu.
+
+### Powstanie w Ardei
+
+Z dostarczonego `Gothic3-log.txt` (migawka z uruchomienia) wynika 16 najeźdźców: `Ardea_Orkboss`,
+`Orc_GameStartRaider_Warrior_01`–`05` oraz `Orc_GameStartRaider_Scout_01`–`10`.
+Lista kandydatów na obrońców z tej migawki (35 unikalnych nazw, w tym postacie w wyłączonych sektorach):
+`Slave_01`–`08`, `FreeSlave_02`, `FreeSlave_05`, `FreeSlave_Normal_01`–`05`, `RebElite_01`, `RebElite_03`–`04`,
+`RebNovice_04`–`06`, `RebNovice_08`, `RebWarrior_01`, `RebWarrior_03`–`05`, `RebWarrior_07`–`10`,
+`Reb_Babe_Peasant_01`–`02`, `RebTrader_02`, `RebSmith_01` oraz `Hamlar`. W chwili migawki aktywnych było
+9 obrońców; pozostali byli oznaczeni jako nieobecni/wyłączeni w sektorze. Towarzysze w rosterze: `Diego`,
+`Milten`, `Gorn`, `Lester` (Lester był poza obszarem aktywnej walki).
+
+Nazwy nie wystarczają do uznania każdego kandydata za walczącego: rozstrzyga `PoliticalAlignment` z `.tple`
+lub instancji (`3` Rebel, `8` Slave); inni mieszkańcy, kupcy i nomadzi pozostają pokojowi. `Hamlar` jest
+wyjątkiem wymuszonym przez rolę obrońcy. Dostępny log nie zapisuje alignmentu każdego kandydata, więc nie
+pozwala rzetelnie nazwać konkretnych pokojowych osób; nowy log `raid roster: peaceful Ardea persons` wypisuje
+ich nazwy po odczycie alignmentu z instancji lub szablonu. W grze rozstrzyga to odczyt danych, nie prefiks nazwy.
+Każdy aktywny towarzysz/obrońca dostaje jednego aktywnego orka, z przypisaniami równoważonymi między celami.
+Po 3 s bez postępu w podejściu cel jest zwalniany i wybierany jest inny dostępny ork; poprzedni jest pomijany
+przez 8 s, jeśli są alternatywy.
+Ork zadaje bohaterowi, towarzyszowi i pokojowej osobie obrażenia nieśmiertelne i wymusza powalenie; cel leży
+przez 5 s przed próbą wstania. Ochrona ta nie obejmuje walczących rebeliantów/niewolników, których oryginalny
+raj podatny jest na śmierć.
 
 ## Rutyna dnia (`Game.dll`, `Script_Game.dll`)
 
