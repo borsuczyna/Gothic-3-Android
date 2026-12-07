@@ -637,10 +637,11 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     d.spMax = 100;
     d.canParade = kindParades(n.e.kind);
     d.targetable = !companion(n);
+    d.partyMember = companion(n);
     d.protectedFromPlayer = companion(n);
     d.raidDefenderProtected = protectedRaidDefender(n);
     d.noKnockdown = n.raider && ardeaBattleAtHero;
-    d.nonlethalWithHero = !ardeaBattleAtHero;
+    d.nonlethalWithHero = !ardeaBattleAtHero && n.e.kind.empty();   // people only: creatures fight the hero to the death
     d.nonlethalFromOrcs = combat::protectedFromOrcs(companion(n),n.e.kind.empty(),n.hostile);
     d.radius = w.personRadius(n);
     d.height = n.e.kind.empty() ? 180.f : 160.f*n.scale;
