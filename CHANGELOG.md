@@ -13,6 +13,8 @@
 
 ## Historia
 
+- Fix 432: przed zakończeniem fazy ciosu sprawdzana jest ostatnia dostępna poza broni, aby trafienie nie znikało na granicy przejścia do powrotu.
+- Fix 431: trafienie animowanym ostrzem czeka na pozę rozpoczętego ciosu, zamiast używać jeszcze pozy poprzedniego ruchu; log wskazuje takie oczekiwanie.
 - Fix 430: walcząca postać kontynuuje rozpoczęty objazd także podczas krążenia wokół przeciwnika; log zapisuje początkowy skład najazdu Ardei i położenie uczestników.
 - Fix 429: wybór przeciwników i zastępcze trafienia uwzględniają wysokość, aby nie walczyć przez podłogę ze stworami z jaskiń; dopuszczona różnica wysokości przy wyborze celu jest przybliżeniem.
 - Fix 428: postacie nie są automatycznie przenoszone na najwyższą powierzchnię, która może być dachem lub terenem nad jaskinią; przy znanym podłożu krok i rozpychanie nie prowadzą na duży spadek.

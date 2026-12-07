@@ -197,6 +197,9 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
       a.fightClip = clip; a.fightRate = rate; a.fightLoop = loop; ++a.fightSeq;
       }
     void hold(float s) override { if(w.heroAnim) w.heroAnim->fightHold = std::max(w.heroAnim->fightHold,s); }
+    bool poseCurrent() const override {
+      return w.heroAnim && w.heroAnim->fightShown==w.heroAnim->fightSeq;
+      }
     bool weaponSegment(const combat::Vec3& localA, const combat::Vec3& localB,
                        combat::Vec3& a, combat::Vec3& b) const override {
       if(!w.heroAnim || !w.heroWeapon || !w.heroAnim->inHand || w.heroAnim->handSlot<0 || w.heroAnim->drawFrame<0)
@@ -238,6 +241,10 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
       n.fClip = clip; n.fRate = rate; n.fLoop = loop; ++n.fSeq;
       }
     void hold(float s) override { auto& n = w.npcs[i]; n.fHold = std::max(n.fHold,s); }
+    bool poseCurrent() const override {
+      const auto& n = w.npcs[i];
+      return n.fShown==n.fSeq;
+      }
     bool weaponSegment(const combat::Vec3& localA, const combat::Vec3& localB,
                        combat::Vec3& a, combat::Vec3& b) const override {
       const auto& n = w.npcs[i];

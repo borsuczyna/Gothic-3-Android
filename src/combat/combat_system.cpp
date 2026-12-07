@@ -165,6 +165,7 @@ bool CombatSystem::startAction(Fighter& f, Action a) {
     f.action = a;
     f.struck.clear();
     f.bladePrev = false;
+    f.poseWaitLogged = false;
     // the soft lock: the player's target chosen anew in the cone of his aim; the turning goes on while raising
     if(f.id==player_ && autoTarget_) softLock(f);
     if(counter)
@@ -245,14 +246,6 @@ void CombatSystem::advance(Fighter& f, float dt) {
       break;
       }
     case State::Strike: {
-      if(f.t>=f.dur) {
-        // the next blow of the combination when tapped (three at most), else the recovery
-        const Action a = f.combo<2 ? f.in.take(now(),keep,[](Action x) { return isAttack(x); }) : Action::None;
-        if(a!=Action::None) { ++f.combo; if(startAction(f,a)) break; }
-        const auto& b = f.moves.blow(f.action,f.combo);
-        if(b.recover.valid) enter(f,State::Recover,&b.recover);
-        else { f.combo = 0; f.action = Action::None; enter(f,State::Idle,nullptr); }
-        }
       break;
       }
     case State::Recover: {
@@ -294,6 +287,14 @@ void CombatSystem::advance(Fighter& f, float dt) {
         }
       break;
     }
+  }
+
+void CombatSystem::finishStrike(Fighter& f) {
+  const Action a = f.combo<2 ? f.in.take(now(),tuning_.inputBuffer,[](Action x) { return isAttack(x); }) : Action::None;
+  if(a!=Action::None) { ++f.combo; if(startAction(f,a)) return; }
+  const auto& b = f.moves.blow(f.action,f.combo);
+  if(b.recover.valid) enter(f,State::Recover,&b.recover);
+  else { f.combo = 0; f.action = Action::None; enter(f,State::Idle,nullptr); }
   }
 
 void CombatSystem::carry(Fighter& f, float dt) {
@@ -473,6 +474,14 @@ void CombatSystem::strikes(Fighter& f) {
   Vec3 a, b;
   const bool blade = f.anim && f.weapon.bladeKnown && !f.weapon.fist &&
                      f.anim->weaponSegment(f.weapon.bladeFrom,f.weapon.bladeTo,a,b);
+  if(blade && f.move && !f.anim->poseCurrent()) {
+    f.bladePrev = false;
+    if(!f.poseWaitLogged) {
+      log("fight: " + f.data.name + " waits for strike pose before blade contact");
+      f.poseWaitLogged = true;
+      }
+    return;
+    }
   const MoveData* m = f.move;
   const float frac = f.dur>0 ? f.t/f.dur : 1.f;
   const bool harmful = blade || (frac>=(m ? m->hitFrom : 0.f) && frac<=(m ? m->hitTo : 1.f));
@@ -731,6 +740,8 @@ void CombatSystem::update(float dt) {
   while(physAcc_>=tuning_.fixedStep) { physicsStep(tuning_.fixedStep); physAcc_ -= tuning_.fixedStep; }
   for(auto& f:fighters_)
     if(f->state==State::Strike && f->freeze<=0.f) strikes(*f);
+  for(auto& f:fighters_)
+    if(f->state==State::Strike && f->freeze<=0.f && f->t>=f->dur) finishStrike(*f);
   for(auto& f:fighters_) {
     // stamina back: slower holding the parade, faster standing in the stance (the action stopped)
     if(f->state!=State::Dead) f->res.update(dt,tuning_,f->state==State::Block,f->state==State::Idle);

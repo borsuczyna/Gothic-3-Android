@@ -35,10 +35,12 @@ struct Body : IPhysicsBody {
 struct Anim : IAnimationDriver {
   float lastRate = 1.f; int holds = 0;
   bool blade = false;
+  bool poseReady = true;
   Vec3 bladeA, bladeB;
   std::vector<int> clips;
   void play(int clip, float r, bool) override { lastRate = r; clips.push_back(clip); }
   void hold(float) override { ++holds; }
+  bool poseCurrent() const override { return poseReady; }
   bool weaponSegment(const Vec3&, const Vec3&, Vec3& a, Vec3& b) const override {
     if(!blade) return false;
     a = bladeA; b = bladeB;
@@ -164,6 +166,38 @@ int main() {
            "a quick stumble interrupts a strike already in progress");
   }
   std::printf("-- animated blade contact\n");
+  {
+    Duel d(200,80.f,false);
+    WeaponData sword; sword.fist = false; sword.damage = 30; sword.bladeKnown = true;
+    d.cs.setWeapon(d.hero,sword);
+    MoveSet moves; moves.blows[0][0].hit.valid = true; moves.blows[0][0].hit.duration = 0.5f;
+    d.cs.setMoves(d.hero,moves);
+    d.ha.blade = true; d.ha.poseReady = false;
+    d.ha.bladeA = {0,100,90}; d.ha.bladeB = {0,100,140};
+    d.cs.input(d.hero,Action::Attack);
+    d.run(0.45f);
+    expect(d.ev.outcomes.empty(),"a previous motion's weapon pose cannot cause an early hit");
+    d.ha.poseReady = true;
+    d.cs.update(1.f/60.f);
+    expect(d.saw(Outcome::Hit) && d.ev.last.bladeContact,"contact is checked when the strike pose is ready");
+  }
+  {
+    Duel d(200,80.f,false);
+    WeaponData sword; sword.fist = false; sword.damage = 30; sword.bladeKnown = true;
+    d.cs.setWeapon(d.hero,sword);
+    MoveSet moves;
+    moves.blows[0][0].raise.valid = true; moves.blows[0][0].raise.duration = 0.05f;
+    moves.blows[0][0].hit.valid = true; moves.blows[0][0].hit.duration = 0.05f;
+    d.cs.setMoves(d.hero,moves);
+    d.ha.blade = true;
+    d.ha.bladeA = {1000,100,90}; d.ha.bladeB = {1000,100,140};
+    d.cs.input(d.hero,Action::Attack);
+    d.cs.update(0.05f);
+    d.cs.update(0.05f);
+    d.ha.bladeA.x = 0; d.ha.bladeB.x = 0;
+    d.cs.update(0.05f);
+    expect(d.saw(Outcome::Hit),"the last visible strike pose is checked before recovery");
+  }
   {
     Duel d(200,80.f,true);
     WeaponData sword; sword.fist = false; sword.damage = 30; sword.bladeKnown = true;

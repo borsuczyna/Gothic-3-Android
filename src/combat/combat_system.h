@@ -98,6 +98,7 @@ class CombatSystem {
       std::unordered_set<FighterId> struck; // the bodies this blow met already
       Vec3             bladeA, bladeB;     // the blade the frame before
       bool             bladePrev = false;
+      bool             poseWaitLogged = false;
       // the step of the motion: total distance along carryDir over dur, eased (a reel: hardest at its start)
       Vec3             carryDir;
       float            carryTotal = 0, carryDone = 0;
@@ -120,6 +121,7 @@ class CombatSystem {
     void  enter(Fighter& f, State s, const MoveData* m, bool loop = false);
     void  think(Fighter& f, float dt);
     void  advance(Fighter& f, float dt);
+    void  finishStrike(Fighter& f);
     bool  startAction(Fighter& f, Action a);
     void  carry(Fighter& f, float dt);
     void  turn(Fighter& f, float dt);              // the soft lock: turned to its target in the cone

@@ -1177,3 +1177,11 @@ wszystkich tych wyjątków ani fizyki PhysX.
   Hitstop zatrzymuje również mieszanie animacji. Nie gwarantuje to braku przenikania siatek przy każdej pozie.
 - Log `fight: blade of …` podaje źródło ostrza lub zasięg zastępczy, a `fight: contact … animated blade` /
   `reach fallback` rozróżnia sposób wykrycia trafienia, bloku i parowania.
+- **Synchronizacja portu (Fix 431–432):** przy znanym ostrzu i ruchu ciosu kolizja czeka, aż obliczona poza
+  pochodzi z nowo wybranego ruchu; nie używa jeszcze pozy zamachu. Ostatnia dostępna poza ciosu jest sprawdzana
+  przed przejściem do powrotu lub następnego ciosu. Log `fight: … waits for strike pose before blade contact`
+  oznacza oczekiwanie na tę pozę. Nie zmienia to przybliżeń kształtu broni, reakcji ani sposobu zakończenia ciosu.
+- **Game.dll:** `gCTouchDamage_PS::CanBeActivatedNow` (`0x100692f0`) sprawdza m.in. wyłączenie obrażeń,
+  warunki bazowego wyzwalacza i obecność właściwości obrażeń. `TriggerTarget` (`0x100693b0`) wywołuje funkcję
+  skryptową po kontakcie, a `OnUntouch` (`0x10069390`) może usuwać cel z listy wyzwolonych, zależnie od
+  `ResetOnUntouch`. Same te funkcje nie ustalają kształtu kolizji broni ani momentu zakończenia animacji.

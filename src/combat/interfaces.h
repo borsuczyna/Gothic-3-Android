@@ -48,6 +48,8 @@ class IAnimationDriver {
     virtual bool weaponSegment(const Vec3& localA, const Vec3& localB, Vec3& a, Vec3& b) const = 0;
     // hitstop: the motion stands still this long (s), then goes on where it was (default: ignored)
     virtual void hold(float /*seconds*/) {}
+    // Whether the pose used by weaponSegment has caught up with the most recently requested motion.
+    virtual bool poseCurrent() const { return true; }
   };
 
 // One blow that came to something (all the events carry the same)
