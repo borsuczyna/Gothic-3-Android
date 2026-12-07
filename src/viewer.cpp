@@ -6057,6 +6057,10 @@ void Viewer::paintTrade(Painter& p) {
   panel(hud::tradeTrader,traderX,panelY,sideW,panelH);
   panel(hud::tradeHero,heroX,panelY,sideW,panelH);
   panel(hud::item,detailX,panelY,detailW,panelH);
+  const float detailFrame = std::max(12.f,14.f*scale);
+  p.setBrush(Brush(Color(0.79f,0.70f,0.51f,0.97f)));
+  p.drawRect(int(detailX+detailFrame),int(panelY+detailFrame),
+             int(std::max(0.f,detailW-2.f*detailFrame)),int(std::max(0.f,panelH-2.f*detailFrame)));
 
   const float pad = std::max(14.f,sideW*0.045f);
   centred(fontTitle,25,talk.title.empty() ? std::string("Kupiec") : talk.title,
@@ -6161,7 +6165,7 @@ void Viewer::paintTrade(Painter& p) {
     auto stat = [&](const std::string& label, const std::string& number) {
       if(sy>panelY+panelH*0.64f) return;
       put(fontItem,17,label,detailX+detailPad,sy,Color(0.12f,0.10f,0.08f,1.f));
-      put(fontItem,17,number,detailX+detailW*0.58f,sy,goldC);
+      put(fontItem,17,number,detailX+detailW*0.58f,sy,Color(0.30f,0.22f,0.08f,1.f));
       sy += 25.f*scale;
       };
     if(selectedItem->damage>0) stat("Obrażenia",std::to_string(selectedItem->damage));
