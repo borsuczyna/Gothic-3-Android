@@ -5,6 +5,7 @@
 #include "combat/targeting.h"
 #include "grounding.h"
 #include "g3/rules.h"
+#include "mat.h"
 
 #include <cstdio>
 #include <string>
@@ -15,6 +16,20 @@
 using namespace combat;
 
 namespace {
+bool checkSlashRotation() {
+  Mat4 weapon;
+  weapon.m[12] = 2.f;
+  weapon.m[13] = 3.f;
+  weapon.m[14] = 4.f;
+  const Float3 pivot{2.f,3.f,4.f};
+  const Mat4 slash = rotateAroundPointZ(weapon,pivot,0.5235987756f);
+  const Float3 hilt = slash.transformPoint({});
+  const Float3 tip = slash.transformPoint({1.f,0.f,0.f});
+  return std::fabs(hilt.x-pivot.x)<0.001f && std::fabs(hilt.y-pivot.y)<0.001f &&
+         std::fabs(tip.x-(pivot.x+0.8660254f))<0.001f &&
+         std::fabs(tip.y-(pivot.y+0.5f))<0.001f;
+  }
+
 struct Floor : ICombatWorldQuery {
   bool raycast(const Vec3&, const Vec3&, float, float&, Vec3*) const override { return false; }
   bool groundHeight(float, float, float, float& y) const override { y = 0; return true; }
@@ -105,6 +120,10 @@ struct Duel {
 }
 
 int main() {
+  if(!checkSlashRotation()) {
+    std::fprintf(stderr,"diagonal slash rotation failed\n");
+    return 1;
+    }
   std::printf("-- player attacks peaceful characters\n");
   for(int team:{0,kBystanders}) {
     Duel d(200,80.f,false);
@@ -269,6 +288,13 @@ int main() {
     expect(movement::canStepFromFloor(false,false,0.f,0.f),"unloaded collision does not trap distant NPCs");
     expect(movement::canAlignRaidSpawn(0.f,250.f,false,true,250.f),
            "an unrendered raid fighter below the hero's floor can be aligned");
+    const auto recovery = movement::embeddedOrcRecoveryOffset(0.7f);
+    expect(movement::shouldRecoverEmbeddedOrc(true,true,true,false,1200.f,true,0.f,95.f) &&
+           !movement::shouldRecoverEmbeddedOrc(false,true,true,false,1200.f,true,0.f,95.f) &&
+           !movement::shouldRecoverEmbeddedOrc(true,true,true,true,1200.f,true,0.f,95.f) &&
+           !movement::shouldRecoverEmbeddedOrc(true,true,true,false,1500.f,true,0.f,95.f) &&
+           std::fabs(recovery.first*recovery.first+recovery.second*recovery.second-700.f*700.f)<1.f,
+           "only an embedded nearby orc recovers, exactly 7 m from the hero");
     expect(!movement::canAlignRaidSpawn(0.f,250.f,true,true,250.f) &&
            !movement::canAlignRaidSpawn(0.f,5500.f,false,true,250.f) &&
            !movement::canAlignRaidSpawn(0.f,5500.f,false,true,5500.f),

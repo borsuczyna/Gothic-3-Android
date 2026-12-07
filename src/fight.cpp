@@ -510,6 +510,9 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     logContact(e,"hit");
     if(e.outcome!=combat::Outcome::Killed && e.reel!=combat::Reel::None)
       shout(e.victim,e.reel==combat::Reel::SitDown ? "down" : "aargh");
+    if(auto* attacker = slotOf(e.attacker); attacker && companion(w.npcs[attacker->npc]))
+      if(auto* victim = slotOf(e.victim); victim && companion(w.npcs[victim->npc]))
+        cs->setTarget(e.victim,combat::kNone);
     // the hero struck someone who was not his enemy: it fights him now (AssessHit)
     if(e.attacker==hero)
       if(auto* s = slotOf(e.victim)) {

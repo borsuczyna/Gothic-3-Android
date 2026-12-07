@@ -324,6 +324,7 @@ class World {
         n.hostile = n.startHostile; n.ally = n.startAlly; n.militia = n.startMilitia;
         n.fight = 0; n.hp = n.hpMax = 0; n.looted = false; n.armed = false; n.lootMade = false; n.loot.clear();
         n.partyWaiting = false;
+        n.embedLogged = n.embedRecovered = false;
         if(n.follow!=0 || n.stayed) { n.follow = 0; n.arrived = false; n.stayed = false; n.pos = n.home = n.start; n.phase = -1; n.walk = 0; placeNpc(n); }
         }
       }
@@ -718,6 +719,7 @@ class World {
       bool                                  fileYSet = false;
       bool                                  deepLogged = false; // deep under a surface but left there: written once
       bool                                  embedLogged = false;
+      bool                                  embedRecovered = false;
       float                                 detourT = 0;        // going round what stopped it (s left)
       float                                 strafeT = 0;        // stepping aside round the one it fights (s left)
       int                                   strafeDir = 0;      // -1 left, 1 right, 0 standing

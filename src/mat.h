@@ -75,3 +75,14 @@ struct Mat4 {
     return p;
     }
   };
+
+inline Mat4 rotateAroundPointZ(const Mat4& transform, const Float3& pivot, float angle) {
+  const float c = std::cos(angle), s = std::sin(angle);
+  Mat4 rotation;
+  rotation.m[0] = c;  rotation.m[1] = s;
+  rotation.m[4] = -s; rotation.m[5] = c;
+  Mat4 toOrigin, toPivot;
+  toOrigin.m[12] = -pivot.x; toOrigin.m[13] = -pivot.y; toOrigin.m[14] = -pivot.z;
+  toPivot.m[12] = pivot.x; toPivot.m[13] = pivot.y; toPivot.m[14] = pivot.z;
+  return transform*toOrigin*rotation*toPivot;
+  }

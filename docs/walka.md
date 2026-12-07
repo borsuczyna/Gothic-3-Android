@@ -463,6 +463,15 @@ Towarzysze, także czekający członkowie drużyny, nie są wybierani jako cel w
 bohatera; przeciwnicy nadal mogą ich zranić. Z wyciągniętą bronią pomijani są również przy wyborze focusu
 interakcji, bez zasłaniania pozostałych kandydatów; z bronią schowaną można z nimi rozmawiać. Focus walki
 zmienia się z kierunkiem celowania. To ochrona na życzenie gracza, nie potwierdzona zasada oryginału.
+Gdy jeden towarzysz trafi drugiego, trafiony nie ustawia napastnika jako celu i nie kontratakuje; sam cios nadal
+może zadać obrażenia i wywołać reakcję trafienia.
+
+Jeśli ork w zasięgu 15 m bohatera nie ma podparcia, a powierzchnia znajduje się 40–300 cm nad nim, silnik szuka
+wolnego, widocznego miejsca 7 m od bohatera na tej samej wysokości i przenosi tam orka. Działa tylko dla tak
+wykrytego braku podłoża, nie dla zwykłego zablokowania trasy. Gdy nie ma bezpiecznego miejsca, pozycja pozostaje
+bez zmian, a log podaje przyczynę.
+Podczas klipu uderzenia transform miecza obraca się wokół dłoni do 30° w płaszczyźnie postaci. Ruch ręki nadal
+pochodzi z klipu gry; renderer i wykrywanie trafień używają tego samego obróconego transformu.
 
 ## Rutyna dnia (`Game.dll`, `Script_Game.dll`)
 

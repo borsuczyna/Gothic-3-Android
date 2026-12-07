@@ -38,6 +38,23 @@ namespace {
 // waits for the player)
 constexpr float kBookstandRead = 4.f;
 constexpr float kVegetationRange = 6000.f;  // grass and other small plants (the game: ViewRange 5000)
+constexpr float kSlashAngle = 0.5235987756f;
+
+bool isHitMotion(const combat::MoveSet* moves, int clip) {
+  if(!moves || clip<0)
+    return false;
+  for(const auto& kind:moves->blows)
+    for(const auto& blow:kind)
+      if(blow.hit.valid && blow.hit.clip==clip)
+        return true;
+  return false;
+  }
+
+Mat4 diagonalSlashPose(const Mat4& weapon, const combat::MoveSet* moves, int clip, float progress) {
+  if(!isHitMotion(moves,clip))
+    return weapon;
+  return rotateAroundPointZ(weapon,weapon.transformPoint({}),kSlashAngle*std::clamp(progress,0.f,1.f));
+  }
 
 struct Push {
   float mvp[16];
@@ -1139,6 +1156,8 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
         for(int c=0; c<3; ++c)
           m.m[r*4+c] = g.r[c][r];
       m.m[12] = g.t[0]; m.m[13] = g.t[1]; m.m[14] = g.t[2];
+      if(a.inHand)
+        m = diagonalSlashPose(m,&heroMoves,a.cur,tc/std::max(dur(a.cur),0.05f));
       a.weaponLocal = m;
       }
     // the shield changes over with the sword: on the forearm while the weapon is in the hand
@@ -5283,11 +5302,52 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       const bool onTop = groundHeight(n.pos.x,n.pos.z,n.pos.y+100000.f,top);
       const bool lost = std::fabs(n.fileY-top)+500.f<std::fabs(n.fileY-n.pos.y);
       float nearby = 0.f;
-      if(heroVisible && !n.down() && !floor && !n.embedLogged && d<1500.f &&
-         groundHeight(n.pos.x,n.pos.z,n.pos.y+300.f,nearby) && nearby>n.pos.y+40.f && onLog) {
-        n.embedLogged = true;
-        onLog("ground check: " + n.e.name + " has no nearby floor below and a surface " +
-              std::to_string(int(nearby-n.pos.y)) + " cm above; visible position unchanged");
+      const bool nearbySurface = groundHeight(n.pos.x,n.pos.z,n.pos.y+300.f,nearby);
+      if(!n.embedRecovered && nearbySurface &&
+         movement::shouldRecoverEmbeddedOrc(n.e.kind=="orc",heroVisible,!n.down(),floor,d,true,n.pos.y,nearby)) {
+        bool recovered = false;
+        const float ox = n.pos.x-hero.x, oz = n.pos.z-hero.z;
+        const float side = std::atan2(ox,oz)+1.570796327f;
+        for(float offset : {0.f,3.141592654f,0.785398163f,-0.785398163f,2.35619449f,-2.35619449f,1.570796327f,-1.570796327f}) {
+          const float angle = side+offset;
+          const auto [rx,rz] = movement::embeddedOrcRecoveryOffset(angle);
+          Float3 destination{hero.x+rx,hero.y,hero.z+rz};
+          float ground = 0.f;
+          if(!groundHeight(destination.x,destination.z,hero.y+220.f,ground) || std::fabs(ground-hero.y)>180.f)
+            continue;
+          destination.y = ground;
+          if(!clearLine(hero+Float3{0,80.f,0},destination+Float3{0,80.f,0}))
+            continue;
+          bool occupied = false;
+          for(const auto& other:npcs) {
+            if(&other==&n || other.off || other.down()) continue;
+            const float dx = other.pos.x-destination.x, dz = other.pos.z-destination.z;
+            const float r = personRadius(n)+personRadius(other);
+            if(dx*dx+dz*dz<r*r && std::fabs(other.pos.y-destination.y)<180.f) { occupied = true; break; }
+            }
+          if(occupied) continue;
+          n.pos = destination;
+          n.fileY = destination.y;
+          n.prevSet = false;
+          n.dayStuck = 0.f;
+          n.dayStuckN = 0;
+          n.deepLogged = false;
+          n.path.clear();
+          n.route.clear();
+          n.routeAt = 0;
+          n.pathT = n.detourT = 0.f;
+          placeNpc(n);
+          recovered = n.embedRecovered = true;
+          break;
+          }
+        if(!n.embedLogged || recovered) {
+          n.embedLogged = true;
+          if(onLog)
+            onLog("ground check: " + n.e.name + (recovered
+              ? " embedded; moved 7 m beside the hero to " + std::to_string(int(n.pos.x)) + "," +
+                std::to_string(int(n.pos.y)) + "," + std::to_string(int(n.pos.z))
+              : " embedded but no safe point 7 m beside the hero was found; position unchanged"));
+          }
         }
       if(onTop && top-n.pos.y>600.f && (!floor || top-n.pos.y>2000.f) && !n.deepLogged && onLog) {
         n.deepLogged = true;
@@ -5481,6 +5541,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         for(int k=0; k<3; ++k)
           m.m[r*4+k] = g.r[k][r];
       m.m[12] = g.t[0]; m.m[13] = g.t[1]; m.m[14] = g.t[2];
+      if(n.fight==1 && n.weaponInHand())
+        m = diagonalSlashPose(m,c.person ? &personFight.moves : (fs ? &fs->moves : nullptr),c.cur,
+                              c.tShown/std::max(dur,0.05f));
       n.weaponLocal = m;
       }
     auto& fr = c.frames[frame%c.frames.size()];

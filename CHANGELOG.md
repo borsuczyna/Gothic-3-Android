@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 449: towarzysz nie kontratakuje po trafieniu przez innego towarzysza. Ork wykryty bez podparcia w pobliżu bohatera jest przenoszony w bezpieczne miejsce 7 m od niego; zwykłe zablokowanie trasy nie powoduje teleportu. Podczas klipu uderzenia miecz wykonuje wokół dłoni ukośny obrót do 30°; widok i tor kolizji korzystają z tego samego transformu.
 - Fix 448: towarzysze nie są wybierani przez focus przy wyciągniętej broni ani ranieni ciosami bohatera; pozostają podatni na ataki przeciwników i można z nimi rozmawiać po schowaniu broni.
 - Fix 447: pokojowi orkowie w pobliżu korzystają z punktów rutyny dnia, a pierwsze trafienie pokojowego człowieka zgłasza przybliżone przestępstwo ataku. Skrypty mogą przypisać lub usunąć bohatera jako przywódcę drużyny; oczekujący towarzysze zachowują członkostwo po zapisie i wczytaniu.
 - Fix 446: odczyt encji zachowuje pola NPC, rutyny i drużyny także u orków i innych stworów; gatunek i przynależność instancji mają pierwszeństwo przed wartościami szablonu. Pola drużyny i dodatkowe pola rutyny nie sterują jeszcze zachowaniem.
