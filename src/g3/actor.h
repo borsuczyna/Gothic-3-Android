@@ -20,5 +20,6 @@ struct ActorMesh {
   };
 
 std::vector<ActorMesh> loadActor(const std::vector<uint8_t>& data);
+bool isActorEyeMesh(const ActorMesh& mesh);
 
 }

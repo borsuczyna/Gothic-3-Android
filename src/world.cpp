@@ -235,12 +235,6 @@ std::string centerEyes(std::vector<g3::Vertex>& v, const g3::Image& img) {
   return "iris at " + std::to_string(iu) + "," + std::to_string(iv) + log;
   }
 
-// The eyes of a head: their own mesh (G3_Animation_Head_Eyes_01 of the people, ..._B of the hero)
-bool isEyeMaterial(const std::string& material) {
-  const auto l = g3::lowerName(material);
-  return l.ends_with("_b") || l.find("_eyes")!=std::string::npos;
-  }
-
 // Heads without their own eye mesh (Gorn, Diego...: only face and hair): the eyeballs are two small balls inside
 // the face mesh, mirrored left and right, mapping the same rectangle of the face picture. Their vertices, else empty.
 std::vector<uint32_t> eyeBalls(const g3::ActorMesh& m) {
@@ -2311,10 +2305,10 @@ const Tempest::Texture2d* World::actorTexture(const g3::ActorMesh& m, const std:
   if(!m.material.empty()) {
     bool eyes = false;
     for(auto& o:all)
-      if(&o!=&m && !o.material.empty() && isEyeMaterial(o.material))
+      if(&o!=&m && g3::isActorEyeMesh(o))
         eyes = true;
     auto md = vfs.read(g3::lowerName(m.material)+".xshmat");
-    if(eyes && !isEyeMaterial(m.material) && !md.empty()) {
+    if(eyes && !g3::isActorEyeMesh(m) && !md.empty()) {
       const float c = g3::loadMaterial(md).alphaCutoff;
       cutoff = c>0 ? 2.f+c : 0.f;    // the eye openings of the face: own mode of cutting (mesh.frag)
       }
@@ -2985,7 +2979,7 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
     const bool head = f.find("_head_")!=std::string::npos;
     bool hasEyeMesh = false;
     for(auto& m:meshes)
-      if(isEyeMaterial(m.material)) hasEyeMesh = true;
+      if(g3::isActorEyeMesh(m)) hasEyeMesh = true;
     for(auto& m:meshes) {
       if(m.influences.size()!=m.vertices.size())
         return nullptr;
@@ -3000,7 +2994,7 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
       part.count = uint32_t(m.indices.size());
       const uint32_t base = uint32_t(vbo.size());
       // the eyes of the people look ahead in the bind pose already (the front of the ball on the iris)
-      const bool eyes = isEyeMaterial(m.material);
+      const bool eyes = g3::isActorEyeMesh(m);
       // a head without an eye mesh (Gorn): the eyeballs inside the face get a part of their own
       std::vector<uint32_t> balls;
       if(head && !eyes && !hasEyeMesh)

@@ -1,4 +1,5 @@
 #include "g3/assets.h"
+#include "g3/actor.h"
 
 #include <cstdio>
 #include <cstring>
@@ -49,6 +50,25 @@ std::vector<uint8_t> material(const std::vector<std::string>& images, bool index
 }
 
 int main() {
+  g3::ActorMesh mesh;
+  mesh.material = "G3_Head_Hero_Special_Diego_01_B";
+  mesh.texture = "G3_Human_Diego_Hair_Diffuse_01";
+  if(g3::isActorEyeMesh(mesh)) {
+    std::fprintf(stderr,"hair was classified as eyes\n");
+    return 1;
+    }
+  mesh.material = "G3_Animation_Head_Eyes_01";
+  mesh.texture = "G3_Animation_Head_Eyes_01_S1";
+  if(!g3::isActorEyeMesh(mesh)) {
+    std::fprintf(stderr,"dedicated eye mesh was not classified as eyes\n");
+    return 1;
+    }
+  mesh.material = "G3_Head_Hero_Hero_01_B";
+  mesh.texture = "G3_Human_Hero_Face_Diffuse_01";
+  if(!g3::isActorEyeMesh(mesh)) {
+    std::fprintf(stderr,"hero eye material was not classified as eyes\n");
+    return 1;
+    }
   for(bool indexed:{false,true}) {
     const auto one = g3::loadMaterial(material({"Head_Main_S1.tga","Head_Fat_Normal_S1.tga"},indexed));
     if(one.diffuse!="Head_Main_S1" || one.normal!="Head_Fat_Normal_S1" || one.normalAmbiguous) {

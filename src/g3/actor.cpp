@@ -44,6 +44,16 @@ std::string lastName(const uint8_t* b, size_t n) {
 
 }
 
+bool g3::isActorEyeMesh(const ActorMesh& mesh) {
+  std::string material = mesh.material, texture = mesh.texture;
+  for(auto& c:material) c = char(std::tolower(static_cast<unsigned char>(c)));
+  for(auto& c:texture)  c = char(std::tolower(static_cast<unsigned char>(c)));
+  for(const char* part:{"hair","beard","eyelash"})
+    if(material.find(part)!=std::string::npos || texture.find(part)!=std::string::npos)
+      return false;
+  return material.ends_with("_b") || material.find("_eyes")!=std::string::npos;
+  }
+
 std::vector<g3::ActorMesh> g3::loadActor(const std::vector<uint8_t>& d) {
   std::vector<ActorMesh> out;
   struct Material { std::string name, texture; };
