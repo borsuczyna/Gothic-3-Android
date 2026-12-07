@@ -117,6 +117,14 @@ void CombatSystem::setData(FighterId id, const FighterData& d) {
 void CombatSystem::setResources(FighterId id, float hp, float hpMax, float sp, float spMax) {
   if(auto* f = find(id)) f->res.set(hp,hpMax,sp,spMax);
   }
+bool CombatSystem::knockDown(FighterId id) {
+  auto* f = find(id);
+  if(!f || f->state==State::Dead) return false;
+  if(f->state==State::KnockDown) return true;
+  if(!f->moves.sitDown.valid || !f->moves.sitUp.valid) return false;
+  stagger(*f,Reel::SitDown,{},0);
+  return f->state==State::KnockDown;
+  }
 FighterId CombatSystem::target(FighterId id) const { const auto* f = find(id); return f ? f->target : kNone; }
 
 void CombatSystem::input(FighterId id, Action a) {

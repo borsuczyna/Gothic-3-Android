@@ -5326,7 +5326,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       float nearby = 0.f;
       const bool nearbySurface = groundHeight(n.pos.x,n.pos.z,n.pos.y+300.f,nearby);
       if(!n.embedRecovered && nearbySurface &&
-         movement::shouldRecoverEmbeddedOrc(n.e.kind=="orc",heroVisible,!n.down(),floor,d,true,n.pos.y,nearby)) {
+         movement::shouldRecoverEmbeddedOrc(n.e.kind=="orc",heroVisible,!n.down() && !n.knocked,floor,d,true,n.pos.y,nearby)) {
         bool recovered = false;
         const float ox = n.pos.x-hero.x, oz = n.pos.z-hero.z;
         const float side = std::atan2(ox,oz)+1.570796327f;
@@ -5381,7 +5381,7 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       }
     // the one the hero talks to looks at him the whole talk (its day turned it away again: the hero spoke to its back);
     // sitting or lying it stays as it is (at a work, the anvil, the field: it leaves the work and looks at him)
-    if(int(&n-npcs.data())==talkNpc && !n.down() && !(n.walk==2 && seatedMotion(n.action))) {
+    if(int(&n-npcs.data())==talkNpc && !n.down() && !n.knocked && !(n.walk==2 && seatedMotion(n.action))) {
       const float y = std::atan2(hero.x-n.pos.x,hero.z-n.pos.z);
       if(std::fabs(std::remainder(y-n.yaw,6.2831853f))>0.05f) { n.yawTarget = y; n.turning = true; }
       }
@@ -5393,12 +5393,12 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       else n.yaw += diff>0 ? step : -step;
       placeNpc(n);
       }
-    if(n.e.kind.empty() && n.fight==0 && int(&n-npcs.data())!=talkNpc && dt>0) {
+    if(!n.knocked && n.e.kind.empty() && n.fight==0 && int(&n-npcs.data())!=talkNpc && dt>0) {
       if(ransackStep(n,dt,n.ch && d<=roi)) {}
       else if(n.follow!=0) followHero(n,hero,dt,n.ch && d<=roi);
       else            planDay(n,dt,n.ch && d<=roi);
       }
-    else if(n.e.kind=="orc" && n.ch && d<=roi && !inRaid(n) && n.fight==0 &&
+    else if(!n.knocked && n.e.kind=="orc" && n.ch && d<=roi && !inRaid(n) && n.fight==0 &&
             int(&n-npcs.data())!=talkNpc && dt>0 && n.follow==0)
       planDay(n,dt,true);
     if(!n.ch || d>near)
@@ -5426,7 +5426,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     // killed by the scripts of the game (Kill, killNpc: hitReq 2) or lying dead from a save: the fall from
     // standing, the dying on the ground (each where the kind has it), then lying dead. (The fight itself is out:
     // a new sword fight is being made.)
-    if(n.hitReq==2 && !n.down()) { n.hitReq = 0; n.fight = 5; n.fightT = 0; }
+    if(n.hitReq==2 && !n.down()) {
+      n.hitReq = 0; n.knocked = n.knockedInCombat = false; n.knockPhase = 0; n.knockTimer = 0;
+      n.fight = 5; n.fightT = 0;
+      }
     if(n.fight!=0 && n.fight!=1 && !n.down()) { n.fight = 0; c.cur = 0; c.t = 0; }
     if(fs && n.down() && dt>0) {
       n.fightT += dt;
@@ -5450,7 +5453,61 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         }
       }
     const float dur = motions[size_t(c.cur)]->duration;
-    if(n.fight==1)
+    if(n.knocked && !n.knockedInCombat && dt>0) {
+      const combat::MoveSet* knockMoves = c.person ? &personFight.moves : (fs ? &fs->moves : nullptr);
+      const int down = knockMoves && knockMoves->sitDown.valid ? knockMoves->sitDown.clip :
+                       (c.person ? personFight.fall : fs ? fs->fall : -1);
+      const int hold = knockMoves && knockMoves->sitHold.valid ? knockMoves->sitHold.clip : -1;
+      const int rise = knockMoves && knockMoves->sitUp.valid ? knockMoves->sitUp.clip : 0;
+      auto setMotion = [&](int m) {
+        if(m>=0 && size_t(m)<motions.size() && c.cur!=m) { c.cur = m; c.t = 0; }
+        };
+      auto motionDuration = [&](int m) {
+        return m>=0 && size_t(m)<motions.size() ? std::max(motions[size_t(m)]->duration,0.05f) : 0.5f;
+        };
+      if(n.knockPhase==0) {
+        if(down>=0) setMotion(down);
+        else setMotion(0);
+        const int active = down>=0 ? down : 0;
+        if(c.t>=motionDuration(active)) {
+          n.knockPhase = 1;
+          n.knockTimer = 0;
+          if(hold>=0) setMotion(hold);
+          else c.t = motionDuration(active);
+          }
+        }
+      else if(n.knockPhase==1) {
+        n.knockTimer += dt;
+        if(hold>=0) {
+          setMotion(hold);
+          c.t = std::fmod(c.t,motionDuration(hold));
+          }
+        else if(down>=0) {
+          setMotion(down);
+          c.t = motionDuration(down);
+          }
+        else {
+          setMotion(0);
+          c.t = motionDuration(0);
+          }
+        if(n.knockTimer>=5.f) {
+          n.knockPhase = 2;
+          c.cur = rise;
+          c.t = 0;
+          }
+        }
+      else {
+        setMotion(rise);
+        if(c.t>=motionDuration(rise)) {
+          n.knocked = false;
+          n.knockPhase = 0;
+          n.knockTimer = 0;
+          c.cur = 0;
+          c.t = 0;
+          }
+        }
+      }
+    else if(n.fight==1)
       fightNpcMotion(n,c,dt);       // fighting (src/combat): the motion the fight plays
     else if(n.fight>=1) {
       // dying: the fall and the dying held at their end, lying dead looped
@@ -6362,10 +6419,12 @@ std::vector<std::string> World::cityNames() const {
 void World::killNpc(size_t i) {
   if(i>=npcs.size() || npcs[i].down()) return;
   auto& n = npcs[i];
+  n.knocked = n.knockedInCombat = false; n.knockPhase = 0; n.knockTimer = 0;
+  n.walk = n.action = 0;
   n.hp = 0;
   if(n.hpMax<=0) n.hpMax = 1;
   if(n.ch) n.hitReq = 2;      // it falls (and dies) where it stands
-  else     n.fight  = 6;      // not built (far): lying dead
+  else { n.hitReq = 0; n.fight = 6; } // not built (far): lying dead
   }
 
 const Texture2d* World::textureIfAny(const std::string& name) {

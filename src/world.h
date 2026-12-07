@@ -200,6 +200,10 @@ class World {
     std::vector<std::string> itemNames() const;
     std::vector<std::string> cityNames() const;
     void           killNpc(size_t i);
+    bool           knockNpc(size_t i);
+    void           killHero();
+    bool           knockHero();
+    bool           heroKilledByScript() const;
     // the person turns against the hero (Attack of the infos, _AI_Attack, ZS_Attack, a guard past its warnings):
     // only marked hostile - there is no fight yet (the new one of src/combat is not wired in)
     void           npcAttackHero(size_t i) {
@@ -301,7 +305,7 @@ class World {
     bool           setHeroBody(const std::string& body, int materialSwitch);
     // the fallen (indices of npcs, the same order on every load): kept in saves
     std::vector<size_t> deadNpcs() const { std::vector<size_t> v; for(size_t i=0; i<npcs.size(); ++i) if(npcs[i].down()) v.push_back(i); return v; }
-    void           setNpcDead(size_t i) { if(i<npcs.size()) { npcs[i].fight = 6; npcs[i].hp = 0; npcs[i].hpMax = 1; } }
+    void           setNpcDead(size_t i) { if(i<npcs.size()) { npcs[i].fight = 6; npcs[i].hp = 0; npcs[i].hpMax = 1; npcs[i].knocked = npcs[i].knockedInCombat = false; npcs[i].knockPhase = 0; npcs[i].knockTimer = 0; } }
     bool           npcLooted(size_t i) const { return i<npcs.size() && npcs[i].looted; }
     void           setNpcLooted(size_t i) { if(i<npcs.size()) { npcs[i].looted = true; npcs[i].weapon = nullptr; } }
     // where a body lies and what is still on it (once searched): kept in saves, so a body is where it fell and
@@ -323,6 +327,7 @@ class World {
       for(auto& n:npcs) {
         n.hostile = n.startHostile; n.ally = n.startAlly; n.militia = n.startMilitia;
         n.fight = 0; n.hp = n.hpMax = 0; n.looted = false; n.armed = false; n.lootMade = false; n.loot.clear();
+        n.knocked = n.knockedInCombat = false; n.knockPhase = 0; n.knockTimer = 0; n.hitReq = 0;
         n.partyWaiting = false;
         n.embedLogged = n.embedRecovered = false;
         if(n.follow!=0 || n.stayed) { n.follow = 0; n.arrived = false; n.stayed = false; n.pos = n.home = n.start; n.phase = -1; n.walk = 0; placeNpc(n); }
@@ -621,6 +626,10 @@ class World {
       // 0 alive, 5 dying (falling), 6 dead (killed by the scripts of the game: Kill; the fight itself is out)
       bool                                  hostile = false;
       bool                                  nonlethal = false;    // first hit on a peaceful person keeps hero combat nonlethal
+      bool                                  knocked = false;      // separate from Kill: down, hold, then get up
+      bool                                  knockedInCombat = false;
+      int                                   knockPhase = 0;        // 0 down clip, 1 held, 2 get-up clip
+      float                                 knockTimer = 0;
       int                                   level = -1;
       int                                   levelMax = -1;      // LevelMax of its template (it grows up to it)
       float                                 hp = 0, hpMax = 0;
@@ -932,6 +941,7 @@ class World {
     std::unordered_set<std::string> pointsNowhere;   // GUIDs of places of routines found in no world file (not searched again)
     std::map<std::string,std::pair<Float3,int>> cityCentres;   // the middle of the people of each city (ardea)
     bool                              freed = false;
+    bool                              heroKillPending = false, heroKnockPending = false;
     std::string                       backSlotName = "Slot_MeleeBackRight";   // the one the hero uses
   public:
     int                               heroLevel = 1;        // the characters grow with him (GetCurrentLevel)

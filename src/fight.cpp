@@ -33,11 +33,13 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
                                   const std::function<int(const std::string&)>& addFile, std::string& log) {
   combat::MoveSet ms;
   std::unordered_map<std::string,int> got;     // a file loaded once even when several roles take it
+  std::unordered_map<int,std::string> filesByClip;
   auto load = [&](const std::string& f) {
     auto it = got.find(f);
     if(it!=got.end()) return it->second;
     const int i = addFile(f);
     got[f] = i;
+    if(i>=0) filesByClip[i] = f;
     return i;
     };
   auto first = [&](const std::vector<std::string>& prefixes, std::string* name = nullptr) -> int {
@@ -105,7 +107,7 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
   ms.stumbleR      = data(first(stand("stumbler_hit_n_fwd_")));
   // the jump back: by a word in the name (which motion the game plays for it is not read - GUESSED)
   std::string dodgeName = "-";
-  for(const char* word:{"jumpback","_dodge","_evade","jumpb_"}) {
+  for(const char* word:{"jumpback","jump_back","backstep","sidestep","_dodge","_evade","jumpb_"}) {
     if(ms.dodge.valid) break;
     for(auto& f:vfs.find(word))
       if(f.starts_with(k+"_") && f.ends_with(".xmot")) { const int i = load(f); if(i>=0) { ms.dodge = data(i); dodgeName = f; break; } }
@@ -161,12 +163,25 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
     ms.dead = data(first({k+"_lieknockdown_none_"+w+"_p0_ambient_loop_n_fwd_",k+"_lieknockdown_none_none_p0_ambient_loop_n_fwd_"}));
     }
   auto has = [](const combat::MoveData& m) { return m.valid ? "+" : "-"; };
+  auto fileOf = [&](const combat::MoveData& m) {
+    if(!m.valid) return std::string("-");
+    const auto it = filesByClip.find(m.clip);
+    if(it==filesByClip.end()) return std::string("clip#")+std::to_string(m.clip);
+    const auto slash = it->second.find_last_of("/\\");
+    return slash==std::string::npos ? it->second : it->second.substr(slash+1);
+    };
   log += " weapon " + ws[0] + ", blows " + std::to_string(blows) + "/3, power " + has(ms.blows[1][0].hit) +
          ", quick " + has(ms.blows[2][0].hit) + has(ms.blows[2][1].hit) + ", recover " + has(ms.blows[0][0].recover) +
          ", parade " + has(ms.paradeBegin) + has(ms.paradeHold) + has(ms.paradeStumble) + ", reel " + has(ms.quickStumble) +
          has(ms.stumbleL) + has(ms.stumbleR) + ", sit " + sitDownName + " / " + sitUpName +
          (sitUsesFall ? " (lie-knockdown fallback)" : "") + ", hold " + has(ms.sitHold) + ", down " + has(ms.fall) +
-         has(ms.dead) + ", jump back " + dodgeName;
+         has(ms.dead) + ", jump back " + dodgeName +
+         ", mapped attack " + fileOf(ms.blows[0][0].hit) + " / " + fileOf(ms.blows[0][1].hit) +
+         " / " + fileOf(ms.blows[0][2].hit) + ", power " + fileOf(ms.blows[1][0].hit) +
+         ", quick " + fileOf(ms.blows[2][0].hit) + " / " + fileOf(ms.blows[2][1].hit) +
+         ", parry " + fileOf(ms.paradeBegin) + " / " + fileOf(ms.paradeHold) + " / " +
+         fileOf(ms.paradeStumble) + ", hit reaction " + fileOf(ms.quickStumble) + " / " +
+         fileOf(ms.stumbleL) + " / " + fileOf(ms.stumbleR) + ", dodge " + fileOf(ms.dodge);
   return ms;
   }
 
@@ -393,6 +408,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
   HeroDrv                   heroDrv;
   combat::FighterId         hero = combat::kNone;
   bool                      heroDead = false;
+  bool                      heroKilledByScript = false;
   std::vector<Slot>         slots;
   std::vector<combat::FighterId> gone;     // died this frame: taken out after the update
   float                     logT = 0;
@@ -532,6 +548,16 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
           }
         }
     }
+  void onStagger(combat::FighterId id, combat::Reel r, const combat::Vec3&) override {
+    if(r!=combat::Reel::SitDown) return;
+    if(auto* s = slotOf(id)) {
+      auto& n = w.npcs[s->npc];
+      n.knocked = true;
+      n.knockedInCombat = true;
+      n.knockPhase = 0;
+      n.knockTimer = 0;
+      }
+    }
   void onBlocked(const combat::HitEvent& e) override { sound("sfx_col_fight_wh_me_me_",e.point); logContact(e,"block"); }
   void onParried(const combat::HitEvent& e) override { sound("sfx_col_fight_wh_me_me_",e.point); logContact(e,"parry"); }
   void onKill(const combat::HitEvent& e) override {
@@ -556,6 +582,9 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
       }
     if(auto* s = slotOf(victim)) {
       auto& n = w.npcs[s->npc];
+      n.knocked = n.knockedInCombat = false;
+      n.knockPhase = 0;
+      n.knockTimer = 0;
       n.hp = 0; n.fight = 5; n.fightT = 0; n.fClip = -1;      // the dying of World: fall, dying on the ground, lying
       gone.push_back(victim);
       }
@@ -660,6 +689,11 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     cs->remove(slots[k].id);
     n.fid = combat::kNone;
     n.fClip = -1;
+    if(n.knockedInCombat) {
+      n.knockedInCombat = false;
+      n.knockPhase = 0;
+      n.knockTimer = 0;
+      }
     if(n.fight==1) { n.fight = 0; if(n.ch) { n.ch->cur = 0; n.ch->t = 0; } }
     slots.erase(slots.begin()+long(k));
     }
@@ -669,6 +703,12 @@ World::~World() = default;
 void World::FightDel::operator()(FightImpl* p) const { delete p; }
 
 void World::fightReset() {
+  heroKillPending = heroKnockPending = false;
+  for(auto& n:npcs) {
+    n.knocked = n.knockedInCombat = false;
+    n.knockPhase = 0;
+    n.knockTimer = 0;
+    }
   if(!fightImpl) return;
   for(auto& s:fightImpl->slots) {
     auto& n = npcs[s.npc];
@@ -695,6 +735,52 @@ bool World::heroFightBlocking() const {
   }
 
 bool World::heroFightDead() const { return fightImpl && fightImpl->heroDead; }
+bool World::heroKilledByScript() const { return fightImpl && fightImpl->heroKilledByScript; }
+
+void World::killHero() {
+  if(!fightImpl || fightImpl->hero==combat::kNone) {
+    heroKillPending = true;
+    return;
+    }
+  fightImpl->heroKilledByScript = true;
+  fightImpl->cs->kill(fightImpl->hero);
+  }
+
+bool World::knockHero() {
+  if(!fightImpl || fightImpl->hero==combat::kNone) {
+    heroKnockPending = true;
+    return true;
+    }
+  return fightImpl->cs->knockDown(fightImpl->hero);
+  }
+
+bool World::knockNpc(size_t i) {
+  if(i>=npcs.size() || npcs[i].down() || npcs[i].hitReq==2) return false;
+  auto& n = npcs[i];
+  if(n.knocked) return true;
+  n.knocked = true;
+  n.knockedInCombat = false;
+  n.knockPhase = 0;
+  n.knockTimer = 0;
+  n.walk = n.action = 0;
+  n.turning = false;
+  n.path.clear();
+  n.route.clear();
+  n.routeAt = 0;
+  if(fightImpl && n.fid!=combat::kNone) {
+    for(size_t k=0; k<fightImpl->slots.size(); ++k)
+      if(fightImpl->slots[k].npc==i) {
+        if(fightImpl->cs->knockDown(n.fid)) {
+          n.knockedInCombat = true;
+          return true;
+          }
+        fightImpl->dismiss(k);
+        break;
+        }
+    }
+  n.fight = 0;
+  return true;
+  }
 
 bool World::enemyBar(std::string& name, float& life, Float3& head) const {
   if(!fightImpl) return false;
@@ -769,10 +855,19 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     cs.setPlayer(F.hero);
     }
   else { cs.setData(F.hero,hd); cs.setWeapon(F.hero,hw); }
-  if(F.heroDead && hf.hp>0.f) { cs.revive(F.hero); F.heroDead = false; if(onLog) onLog("fight: the hero up again"); }
+  if(F.heroDead && !F.heroKilledByScript && hf.hp>0.f) { cs.revive(F.hero); F.heroDead = false; if(onLog) onLog("fight: the hero up again"); }
   if(const auto* r = cs.resources(F.hero))
     if(std::fabs(r->hp()-hf.hp)>0.5f || std::fabs(r->sp()-hf.sp)>0.5f || r->hpMax()!=hf.hpMax || r->spMax()!=hf.spMax)
       cs.setResources(F.hero,hf.hp,hf.hpMax,hf.sp,hf.spMax);
+  if(heroKillPending) {
+    F.heroKilledByScript = true;
+    cs.kill(F.hero);
+    heroKillPending = false;
+    }
+  if(heroKnockPending) {
+    if(!cs.knockDown(F.hero) && onLog) onLog("fight: hero has no paired knockdown motions in its .pak set");
+    heroKnockPending = false;
+    }
   // the weapon put away: no blow, no parade hanging on
   if(!hf.armed && heroFightBlocking()) cs.input(F.hero,combat::Action::BlockRelease);
 
@@ -789,13 +884,26 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
       const float dx = n.pos.x-heroPos.x, dz = n.pos.z-heroPos.z;
       if(dx*dx+dz*dz<2500.f*2500.f) { companionNear = true; break; }
       }
+  for(auto& n:npcs)
+    if(n.hitReq==2 && !n.down()) {
+      if(n.fid!=combat::kNone) {
+        cs.kill(n.fid);
+        n.hitReq = 0;
+        }
+      else if(n.ch) {
+        n.hitReq = 0;
+        n.knocked = n.knockedInCombat = false;
+        n.fight = 5;
+        n.fightT = 0;
+        }
+      }
   for(size_t i=0; i<npcs.size(); ++i) {
     auto& n = npcs[i];
     const float dx = n.pos.x-heroPos.x, dz = n.pos.z-heroPos.z, d2 = dx*dx+dz*dz;
     const bool fighter = n.hostile || n.ally || n.militia || (companionNear && F.isOrc(n));
     const float range = inRaid(n) ? 9000.f : 2500.f;
     const bool storyMoving = n.follow>=2 && n.follow<=4 && !n.hostile && !(raid && F.raidDefender(n));
-    const bool want = !n.off && n.ch && !n.down() &&
+    const bool want = !n.off && n.ch && !n.down() && !n.knocked && n.hitReq!=2 &&
                       ((fighter && !storyMoving && d2<range*range) || (hf.armed && d2<900.f*900.f));
     if(want && n.fid==combat::kNone) F.enlist(i);
     }
@@ -803,7 +911,8 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     auto& n = npcs[F.slots[k].npc];
     const float dx = n.pos.x-heroPos.x, dz = n.pos.z-heroPos.z;
     const float range = inRaid(n) ? 9500.f : 3000.f;
-    const bool keep = !n.off && n.ch && !n.down() && dx*dx+dz*dz<range*range &&
+    const bool keep = !n.off && n.ch && !n.down() && (!n.knocked || n.knockedInCombat) &&
+                      (dx*dx+dz*dz<range*range || n.knockedInCombat) &&
                       (n.hostile || n.ally || n.militia || hf.armed || n.fight==1 || (companionNear && F.isOrc(n)));
     if(!keep) F.dismiss(k);
     }
@@ -1013,6 +1122,15 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   // the hero's foe: chosen by the fight itself (the soft lock, CombatSystem::softLock - in the cone of his aim, the
   // one fighting him kept), so the bar at the top is always the one his blows go to
   cs.update(dt);
+
+  for(auto& s:F.slots) {
+    auto& n = npcs[s.npc];
+    if(n.knockedInCombat && cs.view(s.id).state!=combat::State::KnockDown) {
+      n.knocked = n.knockedInCombat = false;
+      n.knockPhase = 0;
+      n.knockTimer = 0;
+      }
+    }
 
   for(auto id:F.gone)
     for(size_t k=0; k<F.slots.size(); ++k)

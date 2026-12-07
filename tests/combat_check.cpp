@@ -535,6 +535,28 @@ int main() {
   {
     MoveSet moves;
     moves.sitDown.valid = moves.sitUp.valid = true;
+    moves.sitDown.clip = 40; moves.sitDown.duration = 0.2f;
+    moves.sitHold.valid = true; moves.sitHold.clip = 41; moves.sitHold.duration = 0.2f;
+    moves.sitUp.clip = 42; moves.sitUp.duration = 0.2f;
+    Duel d(1000,80.f,false,moves);
+    expect(d.cs.knockDown(d.orc) && d.cs.view(d.orc).state==State::KnockDown,
+           "the explicit knocked action enters the distinct knockdown state");
+    d.run(4.9f);
+    expect(d.cs.view(d.orc).state==State::KnockDown,"explicit knockdown holds for five seconds");
+    d.run(0.5f);
+    expect(d.cs.view(d.orc).state==State::Idle,"explicit knockdown uses its get-up motion");
+    expect(std::find(d.oa.clips.begin(),d.oa.clips.end(),40)!=d.oa.clips.end() &&
+           std::find(d.oa.clips.begin(),d.oa.clips.end(),41)!=d.oa.clips.end() &&
+           std::find(d.oa.clips.begin(),d.oa.clips.end(),42)!=d.oa.clips.end(),
+           "explicit knocked plays down, hold and rise motions");
+  }
+  {
+    Duel d;
+    expect(!d.cs.knockDown(d.orc),"knockdown is rejected when the .pak has no down/get-up pair");
+  }
+  {
+    MoveSet moves;
+    moves.sitDown.valid = moves.sitUp.valid = true;
     moves.sitDown.clip = 10; moves.sitDown.duration = 0.5f;
     moves.sitHold.valid = true; moves.sitHold.clip = 12; moves.sitHold.duration = 0.3f;
     moves.sitUp.clip = 11; moves.sitUp.duration = 0.5f;

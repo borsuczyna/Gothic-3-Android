@@ -389,9 +389,17 @@ void Viewer::bindScript() {
   script.bind("GetCurrentLevel",[this,ok](const C&) { return ok("poziom " + std::to_string(attr.level),attr.level); },"bohatera");
   script.bind("Kill",[this,person,ok,fail](const C& c) {
     const int i = person(c,0);
+    if(i==-2) { world->killHero(); return ok("bohater ginie"); }
     if(i<0) return fail("Kill: nie ma takiej postaci");
     world->killNpc(size_t(i));
     return ok(world->npcEntity(size_t(i)) + " ginie");
+    },"[postać]");
+  script.bind("knocked",[this,person,ok,fail](const C& c) {
+    const int i = person(c,0);
+    if(i==-2) return world->knockHero() ? ok("bohater powalony") : fail("knocked: brak animacji powalenia bohatera");
+    if(i<0) return fail("knocked: nie ma takiej postaci");
+    if(!world->knockNpc(size_t(i))) return fail("knocked: postać nie może zostać powalona");
+    return ok(world->npcEntity(size_t(i)) + " powalony");
     },"[postać]");
   script.bind("JoinPlayerParty",[this,person,ok,fail](const C& c) {
     const int i = person(c,0);
