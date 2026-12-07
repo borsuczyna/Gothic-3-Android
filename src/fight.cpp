@@ -768,6 +768,7 @@ bool World::heroFightDead() const { return fightImpl && fightImpl->heroDead; }
 bool World::heroKilledByScript() const { return fightImpl && fightImpl->heroKilledByScript; }
 
 void World::killHero() {
+  heroKnockPending = false;
   if(!fightImpl || fightImpl->hero==combat::kNone) {
     heroKillPending = true;
     return;
@@ -777,6 +778,7 @@ void World::killHero() {
   }
 
 bool World::knockHero() {
+  if(heroKillPending) return false;
   if(!fightImpl || fightImpl->hero==combat::kNone) {
     heroKnockPending = true;
     return true;
@@ -887,9 +889,10 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     }
   else { cs.setData(F.hero,hd); cs.setWeapon(F.hero,hw); }
   if(F.heroDead && !F.heroKilledByScript && hf.hp>0.f) { cs.revive(F.hero); F.heroDead = false; if(onLog) onLog("fight: the hero up again"); }
+  const float heroHp = F.heroDead && F.heroKilledByScript ? 0.f : hf.hp;
   if(const auto* r = cs.resources(F.hero))
-    if(std::fabs(r->hp()-hf.hp)>0.5f || std::fabs(r->sp()-hf.sp)>0.5f || r->hpMax()!=hf.hpMax || r->spMax()!=hf.spMax)
-      cs.setResources(F.hero,hf.hp,hf.hpMax,hf.sp,hf.spMax);
+    if(std::fabs(r->hp()-heroHp)>0.5f || std::fabs(r->sp()-hf.sp)>0.5f || r->hpMax()!=hf.hpMax || r->spMax()!=hf.spMax)
+      cs.setResources(F.hero,heroHp,hf.hpMax,hf.sp,hf.spMax);
   if(heroKillPending) {
     F.heroKilledByScript = true;
     cs.kill(F.hero);

@@ -890,6 +890,18 @@ int main() {
            "explicit knocked plays down, hold and rise motions");
   }
   {
+    MoveSet moves;
+    moves.sitDown.valid = moves.sitUp.valid = true;
+    moves.sitDown.duration = moves.sitUp.duration = 0.2f;
+    Duel d(1000,80.f,false,moves);
+    expect(d.cs.knockDown(d.orc), "the target can be knocked down before Kill");
+    d.cs.kill(d.orc);
+    expect(!d.cs.knockDown(d.orc), "knocked cannot replace Kill");
+    d.run(7.f);
+    expect(d.cs.view(d.orc).state==State::Dead && d.cs.resources(d.orc)->hp()==0.f && d.ev.deaths==1,
+           "Kill interrupts knockdown and remains dead after the get-up time");
+  }
+  {
     Duel d;
     expect(!d.cs.knockDown(d.orc),"knockdown is rejected when the .pak has no down/get-up pair");
   }

@@ -3700,7 +3700,7 @@ void Viewer::fightTick(float dt) {
     playSfx(fs.name,fs.pos);
   if(const int xp = world->takeKillXp(); xp>0)
     giveXp(xp);
-  // killed: the game ends there (its menu of loading); ours for now: he lies 6 s, then gets up with half his life
+  // Combat death temporarily revives the hero; a script Kill remains final until a game is loaded.
   if(world->heroFightDead()) {
     if(heroDiedAt==0) {
       heroDiedAt = Application::tickCount();
@@ -3709,7 +3709,7 @@ void Viewer::fightTick(float dt) {
       toast = "Nie żyjesz";
       toastUntil = heroDiedAt+5000;
       }
-    else if(Application::tickCount()-heroDiedAt>6000) {
+    else if(!world->heroKilledByScript() && Application::tickCount()-heroDiedAt>6000) {
       stats.hp = std::max(1.f,stats.hpMax*0.5f);
       heroDiedAt = 0;
       if(world->onLog) world->onLog("fight: the hero gets up again with half his life (ours: the game would end)");

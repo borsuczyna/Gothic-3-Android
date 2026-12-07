@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 470: skryptowe `Kill` ma pierwszeństwo przed powaleniem i nie przywraca bohaterowi życia po sześciu sekundach.
 - Fix 469: modele NPC są rysowane bez reliefu map normalnych, aby uniknąć artefaktów; ustawienie reliefu nadal działa dla świata, bohatera i wyposażenia.
 - Fix 468: części włosów i zarostu NPC nie są traktowane jak oczy tylko dlatego, że materiał kończy się na `_B`; przywraca to wycinanie przezroczystości włosów Diega.
 - Fix 467: materiały części postaci wybierają własne mapy normalne z `.xshmat`, również gdy głowy współdzielą atlas koloru; brakujące i niejednoznaczne mapy są zgłaszane w logu.
