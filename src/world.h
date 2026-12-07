@@ -92,6 +92,7 @@ class World {
     bool  heroStartFound = false;
     Float3 heroStart;
     float heroStartYaw = 0;
+    std::vector<std::pair<std::string,int>> heroStartInventory;
     // the work of the first frames of a game, behind the loading screen: one piece a call, how many are left
     size_t warmUp(const Float3& at);
     // First hit of the segment o + d*t, t in [0,maxT] (d normalized); false: nothing hit

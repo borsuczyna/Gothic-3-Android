@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 481: przywrócono opcję handlu również kupcom bez pozostałych dialogów i z brakującym lub inaczej zapisanym ogólnym dialogiem handlu. Sprzedaż dopisuje złoto graczowi. Nowa gra wczytuje przedmioty encji `PC_Hero` z pliku świata i rozwiązuje ich szablony z archiwów; gdy nie uda się odczytać żadnego przedmiotu, zachowuje dotychczasowy miecz zapasowy. Wczytywanie zapisów nie dodaje ekwipunku ponownie.
 - Fix 480: handel umożliwia sprzedaż jednej sztuki lub całego stosu z ekwipunku, zachowując zakup, ramki i powrót; przedmiot trafia do zapasu kupca, a sprzedaż respektuje dostępne u niego złoto. Przytrzymanie ataku automatycznie kolejkuje serię trzech istniejących ciosów; finisher mocniej rani i powoduje co najmniej ogłuszenie, a odskok anuluje serię w oknie odzyskiwania.
 - Fix 479: uproszczono handel do przycisków „Kup”, „Kup wszystko” i „Wyjdź”. „Kup” pobiera jedną sztukę wybranego towaru, „Kup wszystko” cały pozostały stos (np. 4 sztuki); oba sprawdzają złoto i aktualizują zapas kupca.
 - Fix 478: panel szczegółów handlu ma jasne tło i kontrastowy tekst, a jego ramka z `.pak` pozostaje widoczna; poprawia czytelność parametrów przedmiotu na ekranie telefonu.

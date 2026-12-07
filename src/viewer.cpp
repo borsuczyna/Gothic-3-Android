@@ -2445,7 +2445,6 @@ void Viewer::resetGame() {
   sprintOn = fastTime = false;
   if(world!=nullptr && !world->takenItems().empty())
     world->setTakenItems({});
-  // the hero begins with a plain one-handed sword (until the beginning of the story is played)
   weapon.clear();
   shield.clear();
   jewels = {};
@@ -2453,8 +2452,12 @@ void Viewer::resetGame() {
   if(world!=nullptr) {
     world->setHeroWeapon("");
     world->setHeroShield("");
-    if(auto* t = world->itemByName("It_1H_Sword_01"))
-      inventory.push_back({*t,world->itemTitle(*t),1});
+    for(const auto& [name,amount]:world->heroStartInventory)
+      giveItem(name,amount);
+    if(world->heroStartInventory.empty()) {
+      if(world->onLog) world->onLog("hero start inventory: no resolved instance items; using the previous sword fallback");
+      giveItem("It_1H_Sword_01",1);
+      }
     if(settings.test)
       testKit();
     }
@@ -4186,7 +4189,8 @@ void Viewer::talkBegin(size_t npc, const std::string& title, const std::string& 
     }
   guardContext(npc,talk.owner);
   const g3::Info* first = D.important(talk.owner,talkState,items);
-  if(first==nullptr && D.choices(talk.owner,talkState,items).empty()) {
+  const bool testTrade = npc!=SIZE_MAX && settings.test && !world->tradeGoods(npc).empty();
+  if(first==nullptr && D.choices(talk.owner,talkState,items,testTrade).empty()) {
     if(world->onLog && D.has(talk.owner) && (!pester.count(npc) || Application::tickCount()-pester[npc].first>60000)) {
       // (once until it is bothered no more: the brush offs one after another wrote it again and again)
       world->onLog("talk with " + talk.owner + ": nothing open; closed:" + D.closedReport(talk.owner,talkState,items));
@@ -4616,16 +4620,11 @@ void Viewer::talkChoices() {
     talkStart(in);
     return;
     }
-  talk.choices = D.choices(talk.owner,talkState,items);
-  // trading with one who trades (SetTradeEnabled in a talk before): "Pokaż mi swoje towary"
-  // (in the test mode: with everyone who has goods, to try it before the story allows it)
-  // (only one of each, as RemoveDuplicatedInfos of Game.dll: not when the person has its own trade or end info)
+  const bool testTrade = talk.npc!=SIZE_MAX && settings.test && !world->tradeGoods(talk.npc).empty();
+  talk.choices = D.choices(talk.owner,talkState,items,testTrade);
   auto hasCond = [&](int c) {
     return std::any_of(talk.choices.begin(),talk.choices.end(),[c](const g3::Info* in){ return in!=nullptr && in->cond==c; });
     };
-  if(D.tradeChoice()!=nullptr && !hasCond(17) && (talkState.known.count("G3A_Trade_" + g3::lowerName(talk.owner)) ||
-                                  (settings.test && !world->tradeGoods(talk.npc).empty())))
-    talk.choices.push_back(D.tradeChoice());
   if(!hasCond(51))
     talk.choices.push_back(D.endChoice());   // nullptr: our own "Koniec"
   talk.scroll  = 0;
@@ -4788,6 +4787,8 @@ void Viewer::paintDialog(Painter& p) {
     std::string s;
     if(in!=nullptr && world!=nullptr)
       s = world->gameText(Dialogs::label(*in));
+    if(s.empty() && in!=nullptr && in->cond==17)
+      s = "Pokaż mi swoje towary";
     if(in!=nullptr && in->cond==16 && !s.empty())
       s += teachPrice(*in);
     if(s.empty())
@@ -5862,7 +5863,7 @@ void Viewer::tradeAction(int a) {
     if(d>0) v.emplace_back(n,d);
     };
   int traderGold = -1;
-  for(auto& g:goods) if(g3::lowerName(g.first)=="it_gold") traderGold = g.second;
+  for(auto& g:goods) if(g3::lowerName(g.first)=="it_gold") { traderGold = g.second; break; }
   auto sum = [&](int side) { int v = 0; for(auto& o:tradeOffer[side]) v += value(o.first)*o.second; return v; };
   if(a==5400) {                     // close: the offers back, to the talk
     tradeOffer[0].clear(); tradeOffer[1].clear(); tradeGold = 0;
@@ -5943,7 +5944,9 @@ void Viewer::tradeAction(int a) {
     const int price = value(tradeSelected);
     const int quantity = a==5452 ? 1 : stock;
     const int64_t total = int64_t(price)*quantity;
-    if(quantity<=0 || total<=0 || total>std::numeric_limits<int>::max()) {
+    auto existing = std::find_if(goods.begin(),goods.end(),[&](const auto& g) { return g.first==tradeSelected; });
+    if(quantity<=0 || total<=0 || total>int64_t(std::numeric_limits<int>::max())-gold ||
+       (existing!=goods.end() && int64_t(existing->second)+quantity>std::numeric_limits<int>::max())) {
       toast = "Nie można sprzedać tego przedmiotu";
       toastUntil = Application::tickCount()+2500;
       return;
@@ -5954,20 +5957,12 @@ void Viewer::tradeAction(int a) {
       return;
       }
     giveItem(tradeSelected,-quantity);
-    bool foundStock = false;
-    for(auto& g:goods)
-      if(g.first==tradeSelected) { g.second += quantity; foundStock = true; }
-    if(!foundStock) goods.emplace_back(tradeSelected,quantity);
+    if(existing!=goods.end()) existing->second += quantity;
+    else goods.emplace_back(tradeSelected,quantity);
     if(traderGold>=0) {
-      for(auto& g:goods) if(g3::lowerName(g.first)=="it_gold") g.second -= int(total);
+      for(auto& g:goods) if(g3::lowerName(g.first)=="it_gold") { g.second -= int(total); break; }
       }
-    else {
-      auto goldStock = std::find_if(goods.begin(),goods.end(),[](const auto& g) {
-        return g3::lowerName(g.first)=="it_gold";
-        });
-      if(goldStock==goods.end()) goods.emplace_back("It_Gold",int(total));
-      else goldStock->second += int(total);
-      }
+    giveItem("It_Gold",int(total));
     toast = "Sprzedano za " + std::to_string(total) + " złota";
     toastUntil = Application::tickCount()+2500;
     return;
@@ -6075,7 +6070,7 @@ void Viewer::paintTrade(Painter& p) {
   int inventoryTotal = 0;
   for(auto& e:inventory) inventoryTotal += e.count;
   for(auto& g:goods) {
-    if(g3::lowerName(g.first)=="it_gold") { traderGold = g.second; continue; }
+    if(g3::lowerName(g.first)=="it_gold") { if(traderGold<0) traderGold = g.second; continue; }
     const int c = g.second-offered(0,g.first);
     if(c>0) theirs.emplace_back(g.first,c);
     }

@@ -80,7 +80,8 @@ class Dialogs {
     // an info the person begins by itself (type 1 or 2), or nullptr
     const g3::Info*              important(const std::string& owner, const State& st, const ItemCount& items) const;
     // the choices of the player (type 3 and 4) in their order
-    std::vector<const g3::Info*> choices(const std::string& owner, const State& st, const ItemCount& items) const;
+    std::vector<const g3::Info*> choices(const std::string& owner, const State& st, const ItemCount& items,
+                                        bool testTrade = false) const;
     // the choice that ends a talk (PC_Hero, "Koniec")
     const g3::Info*              endChoice() const { return end; }
     bool                         open(const g3::Info& in, const State& st, const ItemCount& items) const;
@@ -103,7 +104,7 @@ class Dialogs {
     // the label of a choice: the first line of the player (its text key)
     static std::string           label(const g3::Info& in);
     // "Pokaż mi swoje towary": the info of the hero for trading (ConditionType Trade), with one who trades
-    const g3::Info*              tradeChoice() const { return trade; }
+    const g3::Info*              tradeChoice() const { return trade ? trade : &fallbackTrade; }
 
   private:
     std::vector<g3::Info>                               infos;
@@ -111,6 +112,7 @@ class Dialogs {
     std::unordered_map<std::string,std::vector<size_t>> byOwner;   // lower case owner -> infos, by SortID
     const g3::Info*                                     end = nullptr;
     const g3::Info* trade = nullptr;
+    g3::Info fallbackTrade;
     std::set<std::string>                               towns;
     std::set<std::string>                               finished;  // lower case quests with a finishing info
   };

@@ -18,10 +18,15 @@ void Dialogs::load(std::vector<g3::Info> all) {
   finished.clear();
   end = nullptr;
   trade = nullptr;
+  fallbackTrade = {};
+  fallbackTrade.owner = "PC_Hero";
+  fallbackTrade.name = "G3A_TradeChoice";
+  fallbackTrade.cond = 17;
+  fallbackTrade.type = 3;
+  fallbackTrade.permanent = true;
   for(size_t i=0; i<infos.size(); ++i) {
     // trading (gEInfoCondType_Trade, 17 from the order of Game.dll): the line of the hero before the goods are shown
-    if(trade==nullptr && lower(infos[i].owner)=="pc_hero" && infos[i].cond==17 && !infos[i].lines.empty() &&
-       infos[i].lines[0].command=="Say")
+    if(trade==nullptr && lower(infos[i].owner)=="pc_hero" && infos[i].cond==17 && !label(infos[i]).empty())
       trade = &infos[i];
     byOwner[lower(infos[i].owner)].push_back(i);
     // the generic end of a talk: an info of the hero whose only line is the description "Koniec" (ConditionType 51)
@@ -260,16 +265,21 @@ const g3::Info* Dialogs::important(const std::string& owner, const State& st, co
   return nullptr;
   }
 
-std::vector<const g3::Info*> Dialogs::choices(const std::string& owner, const State& st, const ItemCount& items) const {
+std::vector<const g3::Info*> Dialogs::choices(const std::string& owner, const State& st, const ItemCount& items,
+                                              bool testTrade) const {
   std::vector<const g3::Info*> out;
   auto it = byOwner.find(lower(owner));
-  if(it==byOwner.end())
-    return out;
-  for(auto i:it->second) {
-    const auto& in = infos[i];
-    if((in.type==3 || in.type==4) && open(in,st,items) && !label(in).empty())
-      out.push_back(&in);
+  if(it!=byOwner.end()) {
+    for(auto i:it->second) {
+      const auto& in = infos[i];
+      if((in.type==3 || in.type==4) && open(in,st,items) && !label(in).empty())
+        out.push_back(&in);
+      }
     }
+  const std::string key = lower(owner);
+  if(!key.empty() && (st.known.count("G3A_Trade_"+key) || testTrade) &&
+     !std::any_of(out.begin(),out.end(),[](const g3::Info* in) { return in->cond==17; }))
+    out.push_back(tradeChoice());
   // gCInfoManager_PS::GetInfoList (Game.dll 0x101ce2f0) sorts the choices with SortInfosCbk (0x101cde00): by the
   // ConditionType first (General 3 before Open 5, Running 7, Delivery 8, ..., Trade 17, End 51 last), then the infos
   // of the player himself after the person's, then by SortID

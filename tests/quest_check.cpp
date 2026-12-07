@@ -31,6 +31,40 @@ int main() {
     }
 
   Dialogs::State state;
+  {
+    Dialogs merchant;
+    g3::Info end;
+    end.name = "end"; end.owner = "Trader"; end.cond = 3; end.type = 3;
+    end.lines.push_back({"Description","player","","","","end"});
+    merchant.load({end});
+    state.known.insert("G3A_Trade_trader");
+    auto choices = merchant.choices("Trader",state,{});
+    check(choices.size()==2 && choices[0]->cond==3 && choices[1]->cond==17,
+          "enabled merchant without a generic trade info lost the trade choice");
+    state.known.erase("G3A_Trade_trader");
+    choices = merchant.choices("Trader",state,{});
+    check(choices.size()==1 && choices[0]->cond==3,"disabled trader gained a trade choice");
+    choices = merchant.choices("Trader",state,{},true);
+    check(choices.size()==2 && choices[1]->cond==17,"test-mode trader lost the trade choice");
+    g3::Info trade;
+    trade.owner = "PC_Hero"; trade.cond = 17; trade.type = 3;
+    trade.lines.push_back({"Description","player","","","","trade_label"});
+    merchant.load({end,trade});
+    state.known.insert("G3A_Trade_trader");
+    choices = merchant.choices("Trader",state,{});
+    check(choices.size()==2 && Dialogs::label(*choices[1])=="trade_label",
+          "generic trade description was not selected");
+    auto alone = merchant.choices("Other",state,{},true);
+    check(alone.size()==1 && alone[0]->cond==17,"merchant with no dialogue lost trade");
+    g3::Info ownTrade;
+    ownTrade.owner = "Trader"; ownTrade.name = "own trade"; ownTrade.cond = 17; ownTrade.type = 3;
+    ownTrade.lines.push_back({"Description","player","","","","own_trade"});
+    merchant.load({end,trade,ownTrade});
+    choices = merchant.choices("Trader",state,{});
+    check(choices.size()==2 && Dialogs::label(*choices[1])=="own_trade",
+          "merchant's own trade choice was duplicated or replaced");
+    state.known.erase("G3A_Trade_trader");
+  }
   g3::Info info;
   info.name = "start";
   info.quest = "TestQuest";

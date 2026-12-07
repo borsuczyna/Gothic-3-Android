@@ -818,6 +818,11 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
         q += 22;
         }
     }
+    if(lower(e.name)=="pc_hero") {
+      std::memcpy(e.m,m.data(),64);
+      out.push_back(std::move(e));
+      continue;
+      }
     std::vector<std::string> variants;
     auto nameOf = [&](size_t at) {
       uint16_t x = 0;
@@ -935,14 +940,6 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
     if(e.body.empty() || e.head.empty())
       continue;      // neither a person nor a creature
     if(e.body=="G3_Hero_Body_Player.fxa") {
-      // the hero himself, kept among the entities of the world: given out only for where he stands (PC_Hero, the
-      // beginning of the game), the caller does not make a person of him
-      if(e.name=="PC_Hero") {
-        NpcEntry h;
-        h.name = e.name;
-        std::memcpy(h.m,m.data(),64);
-        out.push_back(std::move(h));
-        }
       continue;
       }
     // G3_Head_<type>_<group>_<nr>.fxa: the face picture of the same type and number (Head_Fat_02_S14 for

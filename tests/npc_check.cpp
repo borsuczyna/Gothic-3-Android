@@ -126,9 +126,38 @@ std::vector<uint8_t> interaction(bool hasUseFunc, uint16_t useFunc, bool used) {
     }
   return data;
   }
+
+std::vector<uint8_t> hero() {
+  const std::vector<std::string> strings = {"", "", "", "PC_Hero", "Amount", "long"};
+  std::vector<uint8_t> data(14);
+  std::memcpy(data.data(),"GENOMFLE",8);
+  append(data,uint16_t(3));
+  float matrix[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 1000,0,1000,1};
+  for(int i=0;i<2;++i)
+    for(float f:matrix) append(data,f);
+  std::vector<uint8_t> amount;
+  append(amount,int32_t(4));
+  property(data,4,5,amount);
+  for(uint8_t v:{0x17,0,0,0,1,0,1}) append(data,v);
+  for(int i=0;i<16;++i) append(data,uint8_t(i+1));
+  const uint32_t offset = uint32_t(data.size());
+  std::memcpy(data.data()+10,&offset,sizeof(offset));
+  append(data,uint32_t(0xdeadbeef)); append(data,uint8_t(1)); append(data,uint32_t(strings.size()));
+  for(const auto& s:strings) {
+    append(data,uint16_t(s.size()));
+    data.insert(data.end(),s.begin(),s.end());
+    }
+  return data;
+  }
 }
 
 int main() {
+  const auto player = g3::loadNpcEntities(hero(),false);
+  if(player.size()!=1 || player[0].name!="PC_Hero" ||
+     player[0].inventory!=std::vector<std::pair<std::string,int>>{{"0102030405060708090a0b0c0d0e0f10",4}}) {
+    std::fprintf(stderr,"hero starting inventory was not preserved\n");
+    return 1;
+    }
   const auto npcs = g3::loadNpcEntities(creature(1));
   if(npcs.size()!=1 || npcs[0].kind!="orc" || npcs[0].task!="ZS_Guard" ||
      npcs[0].routines!=std::vector<std::string>{"Start","Town"} ||

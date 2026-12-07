@@ -2439,6 +2439,16 @@ void World::loadNpcs() {
           heroStartFound = true;
           heroStart      = Float3{e.m[12],e.m[13],e.m[14]};
           heroStartYaw   = std::atan2(e.m[8],e.m[10]);
+          heroStartInventory.clear();
+          for(const auto& [guid,amount]:e.inventory) {
+            const auto it = itemsByGuid.find(guid);
+            if(it==itemsByGuid.end()) {
+              if(onLog) onLog("hero start inventory: unknown item GUID " + guid);
+              continue;
+              }
+            heroStartInventory.emplace_back(it->second.name,amount);
+            if(onLog) onLog("hero start inventory: " + it->second.name + " x" + std::to_string(amount));
+            }
           }
         continue;
         }
