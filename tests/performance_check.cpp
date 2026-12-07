@@ -1,15 +1,7 @@
 #include "performance.h"
 
 #include <cstdio>
-#include <limits>
 #include <string>
-
-#if defined(__ANDROID__)
-#include <jni.h>
-namespace performance {
-extern "C" JNIEXPORT void JNICALL Java_org_gothic3_android_GameActivity_onBatteryTemperature(JNIEnv*, jclass, jint);
-}
-#endif
 
 int main() {
   performance::Frames f;
@@ -43,15 +35,6 @@ int main() {
     std::fprintf(stderr,"process memory is unavailable or invalid\n");
     return 1;
     }
-#endif
-#if defined(__ANDROID__)
-  performance::Java_org_gothic3_android_GameActivity_onBatteryTemperature(nullptr,nullptr,382);
-  if(performance::deviceReport().find("battery_temp_c=38.2")==std::string::npos) {
-    std::fprintf(stderr,"battery temperature conversion is incorrect\n");
-    return 1;
-    }
-  performance::Java_org_gothic3_android_GameActivity_onBatteryTemperature(nullptr,nullptr,std::numeric_limits<int>::min());
-  if(performance::deviceReport().find("battery_temp_c=unavailable")==std::string::npos) return 1;
 #endif
   std::puts("performance checks passed");
   }

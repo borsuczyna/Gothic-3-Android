@@ -1,7 +1,6 @@
 #include "performance.h"
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <fstream>
 #include <limits>
@@ -9,7 +8,6 @@
 
 #if defined(__ANDROID__)
 #include <dlfcn.h>
-#include <jni.h>
 #endif
 
 namespace performance {
@@ -74,13 +72,6 @@ Memory readMemory() {
 
 #if defined(__ANDROID__)
 namespace {
-std::atomic<int> batteryTenths{std::numeric_limits<int>::min()};
-std::atomic<int64_t> batteryAtMs{0};
-int64_t monotonicMs() {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(
-      std::chrono::steady_clock::now().time_since_epoch()).count();
-  }
-
 struct Thermal {
   using Acquire = void* (*)();
   using Release = void (*)(void*);
@@ -103,12 +94,6 @@ struct Thermal {
     }
   };
 }
-
-extern "C" JNIEXPORT void JNICALL
-Java_org_gothic3_android_GameActivity_onBatteryTemperature(JNIEnv*, jclass, jint tenths) {
-  batteryAtMs.store(monotonicMs());
-  batteryTenths.store(tenths);
-  }
 #endif
 
 std::string deviceReport() {
@@ -123,14 +108,7 @@ std::string deviceReport() {
   s << " android_thermal_status=";
   const int status = thermal.manager ? thermal.status(thermal.manager) : -1;
   if(status>=0 && status<=6) s << status; else s << "unavailable";
-  s << " battery_temp_c=";
-  const int temp = batteryTenths.load();
-  if(temp!=std::numeric_limits<int>::min()) {
-    s.precision(1);
-    s << std::fixed << double(temp)/10.0 << " battery_sample_age_s="
-      << std::max<int64_t>(0,monotonicMs()-batteryAtMs.load())/1000;
-    }
-  else s << "unavailable";
+  s << " battery_temp_c=unavailable";
 #else
   s << " android_thermal_status=unavailable battery_temp_c=unavailable";
 #endif

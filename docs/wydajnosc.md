@@ -15,9 +15,8 @@ limitu kroku symulacji. Odstęp ponad 5 s jest liczony, ale oznaczany jako możl
   całkowitą pamięcią urządzenia ani pełnym pomiarem pamięci GPU.
 - `android_thermal_status` to stan systemu Android: 0 brak ograniczeń, 1 lekkie, 2 umiarkowane, 3 poważne,
   4 krytyczne, 5 awaryjne, 6 wyłączenie. API jest odpytywane dynamicznie; na starszych lub nieobsługujących
-  urządzeniach wynik to `unavailable`. `battery_temp_c` to temperatura **baterii**, nie CPU/GPU.
-  `battery_sample_age_s` wskazuje wiek ostatniego powiadomienia systemu, które nie musi przychodzić co 10 s.
-  Gdy odczyt nie jest dostępny, zapisujemy `unavailable`.
+  urządzeniach wynik to `unavailable`. `battery_temp_c` jest obecnie oznaczane jako `unavailable`; callback JNI
+  temperatury baterii został wyłączony, aby odizolować możliwy problem startu aplikacji.
 
 Przy uruchamianiu `npc_lrentdat` i `location_node` podają liczbę plików, rozpakowanych bajtów i encji oraz sumę
 czasu odczytu (`read_us`, razem z dekompresją i oczekiwaniem na archiwum) i parsowania (`parse_us`). Region wynika
@@ -34,5 +33,4 @@ rozróżnia czasu GPU ani oczekiwania na wyświetlacz.
 Do porównania przejdź w tych samych ustawieniach kolejno przez Myrtanę, Varant i Nordmar; zbierz też log po dłuższej
 sesji. Zapisz miejsce i przybliżony czas zacięcia, a przy ostrzeżeniu telefonu o temperaturze przerwij test.
 Zmniejszenie odległości widzenia lub wyłączenie cieni to istniejące opcje do osobnego porównania; nie są zmieniane
-automatycznie. Bez pomiarów z telefonu nie można stwierdzić, czy i kiedy występuje throttling ani czy zmiana
-ustawień ograniczy nagrzewanie.
+automatycznie. Bez pomiarów z telefonu nie można stwierdzić, czy i kiedy występuje throttling ani czy zmiana ustawień ograniczy nagrzewanie.
