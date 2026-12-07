@@ -17,6 +17,11 @@ struct Capsule {
   Vec3  b() const { return feet+Vec3{0.f,std::max<float>(radius,height-radius),0.f}; }
   };
 
+// The reach-only fallback has no weapon pose: it cannot hit a body on a different floor.
+inline bool bodiesOverlapVertically(const Vec3& from, float height, const Capsule& target) {
+  return from.y<=target.feet.y+target.height && target.feet.y<=from.y+height;
+  }
+
 // the least distance between two segments and the points on them
 float segmentDistance(const Vec3& p1, const Vec3& q1, const Vec3& p2, const Vec3& q2, Vec3* c1 = nullptr, Vec3* c2 = nullptr);
 

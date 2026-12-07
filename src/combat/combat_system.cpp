@@ -345,6 +345,7 @@ void CombatSystem::physicsStep(float dt) {
 
 bool CombatSystem::inCone(const Fighter& f, const Fighter& t) const {
   if(!f.body || !t.body) return false;
+  if(!sameCombatArea(f.body->position(),t.body->position())) return false;
   const Vec3 d = flat(t.body->position()-f.body->position());
   const float dist = length(d);
   if(dist<1.f) return true;
@@ -393,7 +394,10 @@ void CombatSystem::softLock(Fighter& f) {
     // the top shows the one his blows go to)
     const Fighter* cur = find(f.target);
     const Vec3 me = f.body->position();
-    auto near = [&](const Fighter& v, float r) { return v.body && length(flat(v.body->position()-me))-v.data.radius<r; };
+    auto near = [&](const Fighter& v, float r) {
+      return v.body && sameCombatArea(me,v.body->position()) &&
+             length(flat(v.body->position()-me))-v.data.radius<r;
+      };
     if(cur && cur->state!=State::Dead && near(*cur,tuning_.softLockRange*2.f)) t = cur->id;
     else {
       float best = 1e30f;
@@ -482,6 +486,7 @@ void CombatSystem::strikes(Fighter& f) {
       if(const Fighter* t = find(f.target); t && t->body && t->state!=State::Dead && !f.struck.count(t->id)) {
         const Capsule cap{t->body->position(),t->data.radius,t->data.height};
         targetInReach = inReachAndArc(pos,yaw,r+f.data.radius,tuning_.hitArc,cap);
+        if(targetInReach && !blade) targetInReach = bodiesOverlapVertically(pos,f.data.height,cap);
         Vec3 contact;
         if(targetInReach && blade)
           targetInReach = bladeMeets(f.bladePrev ? f.bladeA : a,f.bladePrev ? f.bladeB : b,a,b,f.weapon.bladeRadius,cap,contact);
@@ -499,6 +504,7 @@ void CombatSystem::strikes(Fighter& f) {
       if(single && !f.struck.empty()) break;
       const Capsule cap{v.body->position(),v.data.radius,v.data.height};
       if(!inReachAndArc(pos,yaw,r+f.data.radius,tuning_.hitArc,cap)) continue;
+      if(!blade && !bodiesOverlapVertically(pos,f.data.height,cap)) continue;
       Vec3 point = cap.feet+Vec3{0,cap.height*0.6f,0};
       bool met = true;
       if(blade)

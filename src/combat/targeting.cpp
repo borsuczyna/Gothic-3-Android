@@ -10,6 +10,7 @@ FighterId combat::pickTarget(const Vec3& from, float yaw, const std::vector<Targ
   float     bestScore = 1e30f;
   const Vec3 fwd = forwardOf(yaw);
   for(auto& c:cands) {
+    if(!sameCombatArea(from,c.pos)) continue;
     const Vec3  d    = flat(c.pos-from);
     const float dist = length(d);
     const float surf = std::max(0.f,dist-c.radius);

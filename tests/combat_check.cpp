@@ -2,6 +2,8 @@
 // (parry, block, broken parade, jump back, hit with a reel, kill with XP). Prints what happened; exit 1 on failure.
 #include "combat/combat_system.h"
 #include "combat/hit_detection.h"
+#include "combat/targeting.h"
+#include "grounding.h"
 
 #include <cstdio>
 #include <string>
@@ -97,6 +99,43 @@ struct Duel {
 }
 
 int main() {
+  std::printf("-- separate floors and footing\n");
+  {
+    Duel d;
+    d.ob.p.y = -5500.f;
+    d.cs.update(1.f/60.f);
+    expect(d.cs.target(d.hero)==kNone,"soft lock drops a target in a cave below");
+    d.cs.setAutoTarget(false);
+    d.cs.setTarget(d.hero,d.orc);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    expect(d.ev.outcomes.empty() && d.cs.resources(d.orc)->hp()==200.f,
+           "reach-only attacks cannot hit through the floor");
+  }
+  {
+    Duel d;
+    d.ob.p.y = 120.f;
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    expect(d.saw(Outcome::Hit),"fighters on a nearby slope can still hit");
+  }
+  {
+    Duel d;
+    d.ob.p.y = -5500.f;
+    d.cs.input(d.orc,Action::Attack);
+    d.run(1.f);
+    expect(d.ev.outcomes.empty() && d.cs.resources(d.hero)->hp()==200.f,
+           "a creature below cannot hit the hero through the floor");
+  }
+  {
+    const Vec3 origin{0,0,0};
+    expect(!sameCombatArea(origin,{100, -5500, 0}),"a cave far below is not a combat target");
+    expect(sameCombatArea(origin,{1000, 300, 0}),"a distant uphill target can still be approached");
+    expect(movement::canStepFromFloor(true,true,0.f,-40.f),"a supported small step down is allowed");
+    expect(!movement::canStepFromFloor(true,true,0.f,-200.f) &&
+           !movement::canStepFromFloor(true,false,0.f,0.f),"a supported body does not walk off a floor");
+    expect(movement::canStepFromFloor(false,false,0.f,0.f),"unloaded collision does not trap distant NPCs");
+  }
   std::printf("-- animation-driven reactions\n");
   {
     Duel d;

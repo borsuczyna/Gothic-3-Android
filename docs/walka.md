@@ -1039,6 +1039,21 @@ W porcie:
 
 Najazd na Ardeę to `raiders` i `militia`. Walczy cała wioska do 90 m od bohatera, a strony szukają się na 30 m (nasze odległości). Towarzysz (idzie z bohaterem albo jest przyjacielem z Ardei do końca najazdu) atakuje orków do 15 m. To życzenie gracza, nie zasada gry, w której tak dzieje się tylko w rewolucji lub najeździe.
 
+Log z telefonu: 16 orków najazdu, 8 niewolników, Hamlar, Gorn, Diego i Milten dołączyli; po jednym orku
+i niewolniku nie zapisano ciosu. Lester dołączał, lecz nie miał celu w pokazanym fragmencie. Sam log portu
+nie dowodzi, że jest to pełny skład PC. Od Fix 430 `raid roster` podaje początkowe role, pozycje i wyłączone sektory,
+a `fight: ... goes for ...` wskazuje faktycznie wybrany cel. Role i odległości są nadal przybliżeniem.
+
+Od Fix 429 wybór celu ogranicza różnicę wysokości do większej z wartości 180 cm albo 40% odległości poziomej:
+to **przybliżenie** pozwalające szukać celu na zboczu, nie odczyt nawigacji z gry. Zastępczy cios według zasięgu
+wymaga także pionowego przecięcia wysokości ciał; znane ostrze nadal jest sprawdzane względem kapsuły.
+`fight: ... ignores ... target candidates on another level` oznacza odrzucone cele.
+
+Fix 428 usuwa przenoszenie postaci na najwyższe podłoże: może ono być dachem lub gruntem nad jaskinią.
+Przy znanej podłodze ruch i rozpychanie odrzucają kroki bez podłoża lub w dół o ponad 80 cm; brak wczytanej kolizji
+pod bieżącą pozycją nie blokuje ruchu. Wątpliwe pozycje są zapisywane jako `ground check: ...; no relocation`.
+Postaci już utkniętej w zapisie mechanizm nie przenosi na powierzchnię; objazd odbywa się normalnym krokiem.
+
 `HandleMusicSituation` (0x100b4070), tylko dla gracza i przy zamkniętym menu:
 
 1. `AIMode 9` → sytuacja `"dead"`; zadanie `PS_Ghost` → `"soultravel"`.

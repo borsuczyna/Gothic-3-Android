@@ -5,9 +5,16 @@
 
 #include "combat/types.h"
 
+#include <algorithm>
 #include <vector>
 
 namespace combat {
+
+// Approximation until navigation can distinguish floors: permit slopes, but not a distant floor directly above/below.
+inline bool sameCombatArea(const Vec3& a, const Vec3& b) {
+  const Vec3 d = b-a;
+  return std::fabs(d.y)<=std::max(180.f,length(flat(d))*0.4f);
+  }
 
 struct TargetCandidate {
   FighterId id = kNone;

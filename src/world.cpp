@@ -20,6 +20,7 @@
 #include "g3/genome.h"
 #include "g3/actor.h"
 #include "g3/rules.h"
+#include "grounding.h"
 
 // the clock of the mouths: real time, as the voice plays (the time of the frames is cut at 0.1 s a frame: after a
 // frame held long - a voice decoded, a cell loaded - the mouth was behind its voice for the rest of the line)
@@ -3999,6 +4000,8 @@ bool World::stepNpc(Npc& n, float dx, float dz, float step) {
   if(len<1e-3f || step<=0)
     return false;
   const float ux = dx/len, uz = dz/len;
+  float currentGround = 0;
+  const bool onFloor = groundHeight(n.pos.x,n.pos.z,n.pos.y+40.f,currentGround) && n.pos.y-currentGround<80.f;
   for(float a:{0.f,0.7f,-0.7f,1.4f,-1.4f}) {
     const float c = std::cos(a), s = std::sin(a);
     const Float3 dir{ux*c-uz*s,0,ux*s+uz*c};
@@ -4015,7 +4018,8 @@ bool World::stepNpc(Npc& n, float dx, float dz, float step) {
       const float ahead = step+30.f;
       const float nx2 = n.pos.x+dir.x*ahead, nz2 = n.pos.z+dir.z*ahead;
       float gy = 0;
-      if(groundHeight(nx2,nz2,n.pos.y+170.f,gy) && gy-n.pos.y>45.f) shut = true;
+      const bool nextFloor = groundHeight(nx2,nz2,n.pos.y+170.f,gy);
+      if((nextFloor && gy-n.pos.y>45.f) || !movement::canStepFromFloor(onFloor,nextFloor,n.pos.y,gy)) shut = true;
       }
     if(!shut) {
       const float nx2 = n.pos.x+dir.x*step, nz2 = n.pos.z+dir.z*step;
@@ -4584,6 +4588,24 @@ bool World::ardeaFreed() {
       const std::string nm = g3::lowerName(npcs[i].e.name);
       if(nm.rfind("orc_gamestartraider",0)==0 || nm.rfind("ardea_orkboss",0)==0) { raiders.push_back(i); npcs[i].raider = true; }
       }
+    if(onLog) {
+      std::string attackers, defenders, companions;
+      int activeAttackers = 0, activeDefenders = 0, activeCompanions = 0;
+      for(const auto& n:npcs) {
+        std::string* list = nullptr;
+        int* active = nullptr;
+        if(n.raider) { list = &attackers; active = &activeAttackers; }
+        else if(n.militia) { list = &defenders; active = &activeDefenders; }
+        else if(n.ally && n.e.kind.empty()) { list = &companions; active = &activeCompanions; }
+        if(!list) continue;
+        *list += " " + n.e.name + "@" + std::to_string(int(n.pos.x)) + "," +
+                 std::to_string(int(n.pos.y)) + "," + std::to_string(int(n.pos.z)) + (n.off ? "(off)" : "");
+        if(!n.off) ++*active;
+        }
+      onLog("raid roster: attackers " + std::to_string(activeAttackers) + attackers);
+      onLog("raid roster: defenders " + std::to_string(activeDefenders) + defenders);
+      onLog("raid roster: companions " + std::to_string(activeCompanions) + companions);
+      }
     }
   int all = 0, dead = 0;
   for(auto i:raiders) {
@@ -4621,8 +4643,10 @@ bool World::shove(Npc& n, float dx, float dz) {
   // the line a little longer than the push (the body has a radius): the wall stays outside it
   const float k = (len+personRadius(n)*0.6f)/len;
   if(!clearLine(n.pos,Float3{n.pos.x+dx*k,n.pos.y,n.pos.z+dz*k})) return false;
-  float gy = 0;
-  if(groundHeight(to.x,to.z,n.pos.y+120.f,gy) && gy-n.pos.y>75.f) return false;
+  float gy = 0, currentGround = 0;
+  const bool onFloor = groundHeight(n.pos.x,n.pos.z,n.pos.y+40.f,currentGround) && n.pos.y-currentGround<80.f;
+  const bool nextFloor = groundHeight(to.x,to.z,n.pos.y+120.f,gy);
+  if((nextFloor && gy-n.pos.y>75.f) || !movement::canStepFromFloor(onFloor,nextFloor,n.pos.y,gy)) return false;
   n.pos.x = to.x; n.pos.z = to.z;
   return true;
   }
@@ -5081,38 +5105,22 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       }
     else if(n.ch && d>std::max(7000.f,near+2000.f))
       n.ch.reset();
-    // under the ground (Lester came to the raid of Ardea from 90 m away, where there was no collision yet, and
-    // walked on 28 m under the hill: walking only steps 1.6 m up, so it never came out): nothing under it but a
-    // surface above - it is put on that surface. Not seen by the hero either way (it was inside the hill)
+    // The highest surface may be a roof or terrain over a cave. Report an uncertain placement, never move a
+    // character to that surface: the source position can legitimately be underground.
     if(!n.fileYSet) { n.fileY = n.pos.y; n.fileYSet = true; }
     n.groundCheck -= dt;
     if(n.groundCheck<=0 && d<2500.f) {
       n.groundCheck = 1.f;
-      float gy = 0;
-      // (Fix 302: there may be something far below it - Lester walked on a surface 50 m under Ardea, y 130 against
-      // 5400 - so not only "nothing under it": no floor near under its feet and the surface over it high above.
-      // One on a floor (a cave, a cellar, the ground floor of a house) has its floor within 40 cm and stays.)
       float below = 0, top = 0;
       const bool floor = groundHeight(n.pos.x,n.pos.z,n.pos.y+40.f,below) && n.pos.y-below<80.f;
       const bool onTop = groundHeight(n.pos.x,n.pos.z,n.pos.y+100000.f,top);
       const bool lost = std::fabs(n.fileY-top)+500.f<std::fabs(n.fileY-n.pos.y);
-      if(onTop && top-n.pos.y>600.f && (!floor || (top-n.pos.y>2000.f && lost))) {
-        // (a floor under it but 20 m of world over it, and its own place of the world is up there, not down here:
-        // walked onto a mesh under the ground (Lester). The people of a mine or a cave have their place down there
-        // and stay)
-        gy = top;
-        if(onLog) onLog("under the ground: " + n.e.name + " at " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.y)) + "," +
-                        std::to_string(int(n.pos.z)) + ", put on the surface " + std::to_string(int(gy-n.pos.y)) + " cm above" +
-                        (floor ? " (stood on something down there, its height in the file " + std::to_string(int(n.fileY)) + ")" : ""));
-        n.pos.y = gy;
-        if(n.follow==4) n.guideTo.y = gy;
-        placeNpc(n);
-        }
-      else if(onTop && top-n.pos.y>2000.f && !n.deepLogged && onLog) {
-        n.deepLogged = true;   // (a mine, a cave - or not: then the log tells)
-        onLog("deep: " + n.e.name + " at " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.y)) + "," +
-              std::to_string(int(n.pos.z)) + ", surface " + std::to_string(int(top-n.pos.y)) + " cm above, its height in the file " +
-              std::to_string(int(n.fileY)) + ", left there");
+      if(onTop && top-n.pos.y>600.f && (!floor || top-n.pos.y>2000.f) && !n.deepLogged && onLog) {
+        n.deepLogged = true;
+        onLog("ground check: " + n.e.name + " at " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.y)) + "," +
+              std::to_string(int(n.pos.z)) + ", upper surface " + std::to_string(int(top-n.pos.y)) +
+              " cm above, initial y " + std::to_string(int(n.fileY)) + (floor ? ", floor below" : ", no nearby floor") +
+              (lost ? ", possibly displaced" : ", possible cave or roof") + "; no relocation");
         }
       }
     // the one the hero talks to looks at him the whole talk (its day turned it away again: the hero spoke to its back);

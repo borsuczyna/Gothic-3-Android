@@ -13,6 +13,9 @@
 
 ## Historia
 
+- Fix 430: walcząca postać kontynuuje rozpoczęty objazd także podczas krążenia wokół przeciwnika; log zapisuje początkowy skład najazdu Ardei i położenie uczestników.
+- Fix 429: wybór przeciwników i zastępcze trafienia uwzględniają wysokość, aby nie walczyć przez podłogę ze stworami z jaskiń; dopuszczona różnica wysokości przy wyborze celu jest przybliżeniem.
+- Fix 428: postacie nie są automatycznie przenoszone na najwyższą powierzchnię, która może być dachem lub terenem nad jaskinią; przy znanym podłożu krok i rozpychanie nie prowadzą na duży spadek.
 - Fix 427: żywi trafieni cofają się przez animację zachwiania, bez dodatkowego zgadywanego impulsu; słabe trafienie przerywa także cios w toku. Przybliżony impuls zabijającego ciosu pozostaje dla ragdolla.
 - Fix 426: trafienie mieczem jest wyznaczane z ruchu widocznego ostrza i kapsuły przeciwnika, a po kontakcie cios przechodzi w powrót; zatrzymanie pozy i istniejące odepchnięcie podkreślają uderzenie. Gdy brak danych ostrza, zostaje dotychczasowy zasięg. Ostrze z granic modelu i skrócenie ciosu są przybliżeniami.
 - Fix 425: polecenie konsoli `god` chroni bohatera przed obrażeniami w walce; trafienia nadal wywołują reakcje, a ponowne wpisanie wyłącza ochronę.

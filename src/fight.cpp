@@ -7,6 +7,7 @@
 #include "g3/items.h"
 #include "g3/mesh.h"
 #include "combat/game_data.h"
+#include "combat/targeting.h"
 
 #include <algorithm>
 #include <cmath>
@@ -313,6 +314,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     std::unique_ptr<NpcDrv>  anim;
     std::unique_ptr<Brain>   brain;
     bool                     waitingWas = false;   // the log: it began / stopped waiting for its token
+    bool                     otherFloorLogged = false;
     };
 
   std::unique_ptr<combat::CombatSystem> cs;
@@ -725,9 +727,16 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     const combat::FighterId was = cs.target(s.id);
     combat::FighterId best = combat::kNone;
     float bestD = 1e30f;
+    int otherFloor = 0;
+    float floorDifference = 0.f;
     auto consider = [&](combat::FighterId id, const combat::Vec3& p, float range) {
       const float dd = combat::length(combat::flat(p-cv(n.pos)));
       const float r = id==was ? range*2.f : range;
+      if(dd<r && !combat::sameCombatArea(cv(n.pos),p)) {
+        ++otherFloor;
+        floorDifference = std::max(floorDifference,std::fabs(p.y-n.pos.y));
+        return;
+        }
       if(dd<r && dd<bestD) { bestD = dd; best = id; }
       };
     // (in the raid on Ardea the two sides find each other over the village: 30 m)
@@ -748,6 +757,11 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
       for(auto& o:F.slots) if(&o!=&s && cs.target(o.id)==s.id && cs.view(o.id).state!=combat::State::Dead)
         consider(o.id,cs.view(o.id).pos,1500.f);
       }
+    const bool floorBlocked = best==combat::kNone && otherFloor>0;
+    if(floorBlocked && !s.otherFloorLogged && onLog)
+      onLog("fight: " + n.e.name + " ignores " + std::to_string(otherFloor) +
+            " target candidates on another level (height difference up to " + std::to_string(int(floorDifference)) + " cm)");
+    s.otherFloorLogged = floorBlocked;
     cs.setTarget(s.id,best);
     if(was==combat::kNone && best!=combat::kNone && F.isOrc(n))
       F.shout(s.id,"dieenemy");
@@ -785,7 +799,11 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
       const Float3 before = n.pos;
       const float speedFull = n.e.kind.empty() || n.e.kind=="orc" ? 450.f : 500.f;   // run 450, beasts 500 (GUESSED)
       float wantStep = 0;
-      if(dist>ring) {
+      if(n.detourT>0.f && dist<=ring) {
+        wantStep = 150.f*dt;
+        moveTo(n,tp,wantStep);
+        }
+      else if(dist>ring) {
         const float speed = speedFull*(dist<350.f ? 0.5f : 1.f);
         wantStep = std::min(speed*dt,dist-ring);
         moveTo(n,tp,wantStep);
