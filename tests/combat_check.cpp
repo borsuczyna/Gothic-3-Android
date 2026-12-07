@@ -67,6 +67,8 @@ struct Anim : IAnimationDriver {
 struct Events : ICombatEvents {
   std::vector<Outcome> outcomes;
   int xp = 0, staggers = 0, deaths = 0, kills = 0, hitstops = 0, walls = 0;
+  Reel lastReel = Reel::None;
+  std::vector<int> damages;
   HitEvent last;
   std::vector<std::pair<FighterId,int>> attacks;
   void onActionStarted(FighterId id, Action a, int combo) override {
@@ -77,11 +79,11 @@ struct Events : ICombatEvents {
   void onKill(const HitEvent&) override        { ++kills; }
   void onHitstop(FighterId, float) override    { ++hitstops; }
   void onTargetChanged(FighterId, FighterId t) override { lastTarget = t; }
-  void onHit(const HitEvent& e) override       { outcomes.push_back(e.outcome); last = e; }
+  void onHit(const HitEvent& e) override       { outcomes.push_back(e.outcome); last = e; damages.push_back(e.damage); }
   void onBlocked(const HitEvent& e) override   { outcomes.push_back(e.outcome); }
   void onParried(const HitEvent& e) override   { outcomes.push_back(e.outcome); }
   void onDodged(const HitEvent& e) override    { outcomes.push_back(e.outcome); }
-  void onStagger(FighterId, Reel, const Vec3&) override { ++staggers; }
+  void onStagger(FighterId, Reel r, const Vec3&) override { ++staggers; lastReel = r; }
   void onDeath(FighterId, FighterId) override  { ++deaths; }
   void onEnemyKilled(FighterId, int x) override { xp += x; }
   void onLog(const std::string& s) override    { std::printf("  %s\n",s.c_str()); }
@@ -1072,6 +1074,42 @@ int main() {
            std::find(d.ha.clips.begin(),d.ha.clips.end(),21)!=d.ha.clips.end() &&
            std::find(d.ha.clips.begin(),d.ha.clips.end(),22)!=d.ha.clips.end(),
            "each combo step plays its mapped hit animation");
+    expect(d.ev.damages.size()==3 && d.ev.damages[2]>d.ev.damages[0] &&
+           d.ev.lastReel==Reel::Stumble,"the third blow is a stronger stagger finisher");
+  }
+  {
+    MoveSet moves;
+    for(int i=0; i<3; ++i) {
+      auto& blow = moves.blows[0][size_t(i)];
+      blow.raise.valid = blow.hit.valid = blow.recover.valid = true;
+      blow.raise.duration = 0.3f;
+      blow.hit.duration = 0.4f;
+      blow.recover.duration = 0.2f;
+      }
+    Duel d(1000,80.f,false,{},false,moves);
+    d.cs.setAttackHeld(d.hero,true);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(2.f);
+    d.cs.setAttackHeld(d.hero,false);
+    d.run(1.f);
+    expect(d.ev.attacks.size()==3,"holding attack chains exactly three blows without another tap");
+  }
+  {
+    MoveSet moves;
+    for(int i=0; i<3; ++i) {
+      auto& blow = moves.blows[0][size_t(i)];
+      blow.raise.valid = blow.hit.valid = blow.recover.valid = true;
+      blow.raise.duration = 0.3f;
+      blow.hit.duration = 0.4f;
+      blow.recover.duration = 0.2f;
+      }
+    Duel d(1000,80.f,false,{},false,moves);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(0.71f);
+    d.cs.input(d.hero,Action::Dodge);
+    d.run(0.2f);
+    expect(d.ev.attacks.size()==1 && d.cs.view(d.hero).state==State::Dodge,
+           "dodge cancels recovery and discards the queued combo");
   }
   {
     Duel d(1000,80.f,false);

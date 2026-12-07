@@ -1036,6 +1036,20 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
           const size_t k = size_t(a-5000);
           if(k<list.size()) {
             tradeSelected = list[k];
+            tradeSelectedFromHero = false;
+            const auto* item = world->itemByName(tradeSelected);
+            toast = item ? world->itemTitle(*item) : tradeSelected;
+            toastUntil = Application::tickCount()+1800;
+            }
+          }
+        else if(screen==Screen::Trade && a>=5200 && a<5300 && world!=nullptr) {
+          std::vector<std::string> list;
+          for(auto& n:tradeSellable())
+            if(itemCount(n)>0) list.push_back(n);
+          const size_t k = size_t(a-5200);
+          if(k<list.size()) {
+            tradeSelected = list[k];
+            tradeSelectedFromHero = true;
             const auto* item = world->itemByName(tradeSelected);
             toast = item ? world->itemTitle(*item) : tradeSelected;
             toastUntil = Application::tickCount()+1800;
@@ -1078,6 +1092,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         // a blow where the camera looks (the foe before him turns him to it: the focus of the fight)
         heroYaw = yaw;
         world->heroFightInput(combat::Action::Attack);
+        world->heroFightAttackHeld(true);
         }
       } else if(t.button==BtnParry) {
       if(walk && world!=nullptr && world->heroArmed()) {
@@ -1248,6 +1263,8 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
   t.x = e.x;
   t.y = e.y;
   if(up) {
+    if(t.button==BtnAttack && world!=nullptr)
+      world->heroFightAttackHeld(false);
     if(t.button==BtnParry && world!=nullptr)
       world->heroFightInput(combat::Action::BlockRelease);
     t.active = false;
@@ -5826,6 +5843,7 @@ void Viewer::openTrade() {
   tradeOffer[0].clear(); tradeOffer[1].clear();
   tradeGold = 0;
   tradeSelected.clear();
+  tradeSelectedFromHero = false;
   world->tradeGoods(tradeNpc);
   screen = Screen::Trade;
   }
@@ -5898,7 +5916,7 @@ void Viewer::tradeAction(int a) {
     return;
     }
   if(a==5450 || a==5451) {
-    if(tradeSelected.empty())
+    if(tradeSelected.empty() || tradeSelectedFromHero)
       return;
     int stock = 0;
     for(auto& g:goods) if(g.first==tradeSelected) stock += g.second;
@@ -5914,6 +5932,44 @@ void Viewer::tradeAction(int a) {
     tradeOffer[1].clear();
     tradeGold = price*quantity;
     tradeAction(5411);
+    return;
+    }
+  if(a==5452 || a==5453) {
+    const auto sellable = tradeSellable();
+    if(tradeSelected.empty() || !tradeSelectedFromHero ||
+       std::find(sellable.begin(),sellable.end(),tradeSelected)==sellable.end())
+      return;
+    const int stock = itemCount(tradeSelected);
+    const int price = value(tradeSelected);
+    const int quantity = a==5452 ? 1 : stock;
+    const int64_t total = int64_t(price)*quantity;
+    if(quantity<=0 || total<=0 || total>std::numeric_limits<int>::max()) {
+      toast = "Nie można sprzedać tego przedmiotu";
+      toastUntil = Application::tickCount()+2500;
+      return;
+      }
+    if(traderGold>=0 && total>traderGold) {
+      toast = "Kupiec ma za mało złota";
+      toastUntil = Application::tickCount()+2500;
+      return;
+      }
+    giveItem(tradeSelected,-quantity);
+    bool foundStock = false;
+    for(auto& g:goods)
+      if(g.first==tradeSelected) { g.second += quantity; foundStock = true; }
+    if(!foundStock) goods.emplace_back(tradeSelected,quantity);
+    if(traderGold>=0) {
+      for(auto& g:goods) if(g3::lowerName(g.first)=="it_gold") g.second -= int(total);
+      }
+    else {
+      auto goldStock = std::find_if(goods.begin(),goods.end(),[](const auto& g) {
+        return g3::lowerName(g.first)=="it_gold";
+        });
+      if(goldStock==goods.end()) goods.emplace_back("It_Gold",int(total));
+      else goldStock->second += int(total);
+      }
+    toast = "Sprzedano za " + std::to_string(total) + " złota";
+    toastUntil = Application::tickCount()+2500;
     return;
     }
   // the cells: 5000+ the trader's things, 5200+ the hero's, 5300+ the trader's offer, 5350+ the hero's offer
@@ -6070,7 +6126,8 @@ void Viewer::paintTrade(Painter& p) {
         const float x0 = x+float(c)*cellW, y0 = y+float(r)*cellH;
         const float cell = std::min(cellW,cellH)*0.94f;
         const size_t k = size_t((scroll+r)*cols+c);
-        const bool selected = k<list.size() && list[k].first==tradeSelected && side==0;
+        const bool selected = k<list.size() && list[k].first==tradeSelected &&
+                              (side==1)==tradeSelectedFromHero;
         sprite(p,hud::stoneDark,x0,y0,cell,cell,
                selected ? Color(0.48f,0.35f,0.23f,1.f) : Color(0.40f,0.38f,0.34f,1.f));
         sprite(p,hud::frameGold,x0,y0,cell,cell,
@@ -6083,8 +6140,7 @@ void Viewer::paintTrade(Painter& p) {
           put(fontItem,15,std::to_string(list[k].second),x0+cell*0.67f,y0+cell*0.82f,light);
         if(offered(side,list[k].first)>0)
           put(fontSmall,12,"+"+std::to_string(offered(side,list[k].first)),x0+cell*0.06f,y0+cell*0.20f,goldC);
-        if(side==0)
-          menuItems.push_back({x0,y0,cell,cell,cellAct+int(k)});
+        menuItems.push_back({x0,y0,cell,cell,cellAct+int(k)});
         }
     if(maxScroll>0) {
       const float arrowSize = std::max(28.f,cellH*0.28f), ax = x+width-arrowSize;
@@ -6119,6 +6175,8 @@ void Viewer::paintTrade(Painter& p) {
   const auto* selectedItem = tradeSelected.empty() ? nullptr : world->itemByName(tradeSelected);
   int selectedTraderStock = 0;
   for(auto& g:goods) if(g.first==tradeSelected) selectedTraderStock += g.second;
+  const int selectedHeroStock = itemCount(tradeSelected);
+  const auto selectedSellable = tradeSellable();
   const int selectedPrice = selectedItem ? std::max(1,selectedItem->gold) : 0;
   const std::string selectedTitle = selectedItem ? world->itemTitle(*selectedItem) : std::string("Wybierz przedmiot");
   auto titleLines = wrap(fontTitle,25,selectedTitle,detailW-2.f*detailPad);
@@ -6150,32 +6208,39 @@ void Viewer::paintTrade(Painter& p) {
       for(int i=0; i<3; ++i) if(selectedItem->prot[i]>0)
         stat(i==0 ? "Ochrona ostrza" : i==1 ? "Ochrona obuchowa" : "Ochrona pocisków",
              std::to_string(selectedItem->prot[i]));
-  stat("Cena za sztukę",thousands(selectedPrice));
-  stat("Za wszystkie",thousands(int64_t(selectedPrice)*selectedTraderStock));
-  stat("Dostępne",std::to_string(selectedTraderStock));
+  stat(tradeSelectedFromHero ? "Cena sprzedaży" : "Cena za sztukę",thousands(selectedPrice));
+  stat("Za wszystkie",thousands(int64_t(selectedPrice)*(tradeSelectedFromHero ? selectedHeroStock : selectedTraderStock)));
+  stat("Dostępne",std::to_string(tradeSelectedFromHero ? selectedHeroStock : selectedTraderStock));
   }
   else {
   put(fontItem,17,"Wybierz towar kupca,",detailX+detailPad,panelY+panelH*0.22f,Color(0.12f,0.10f,0.08f,1.f));
   put(fontItem,17,"aby zobaczyć jego cenę.",detailX+detailPad,panelY+panelH*0.26f,Color(0.12f,0.10f,0.08f,1.f));
   }
-  const bool canBuy = selectedItem!=nullptr && selectedTraderStock>0;
-  const bool canBuyAll = selectedItem!=nullptr && selectedTraderStock>0;
-  const float buttonW = detailW-2.f*detailPad;
+  const bool canBuy = selectedItem!=nullptr && !tradeSelectedFromHero && selectedTraderStock>0;
+  const bool canBuyAll = canBuy;
+  const bool canSell = selectedItem!=nullptr && tradeSelectedFromHero &&
+    std::find(selectedSellable.begin(),selectedSellable.end(),tradeSelected)!=selectedSellable.end() && selectedHeroStock>0;
+  const bool canSellAll = canSell;
+  const float buttonW = (detailW-2.f*detailPad-detailPad*0.25f)*0.5f;
+  const float buttonGap = detailPad*0.25f;
   const float buttonH = std::max(40.f,panelH*0.055f), buttonX = detailX+detailPad;
-  auto button = [&](float x, float y, const char* label, int action, bool enabled) {
-    sprite(p,menuPressed==action ? hud::buttonDown : hud::button,x,y,buttonW,buttonH,
+  auto button = [&](float x, float y, float width, const char* label, int action, bool enabled) {
+    sprite(p,menuPressed==action ? hud::buttonDown : hud::button,x,y,width,buttonH,
            enabled ? Color(1,1,1,1) : Color(0.63f,0.61f,0.58f,0.75f));
-    centred(fontItem,18,label,x,x+buttonW,y+buttonH*0.67f,enabled ? light : dim);
-    if(enabled) menuItems.push_back({x,y,buttonW,buttonH,action});
+    centred(fontItem,18,label,x,x+width,y+buttonH*0.67f,enabled ? light : dim);
+    if(enabled) menuItems.push_back({x,y,width,buttonH,action});
     };
-  const float row1 = panelY+panelH*0.77f;
-  const float row2 = row1+buttonH+detailPad*0.30f;
-  const float row3 = row2+buttonH+detailPad*0.30f;
-  button(buttonX,row1,"KUP",5450,canBuy);
-  button(buttonX,row2,"KUP WSZYSTKO",5451,canBuyAll);
-  button(buttonX,row3,"WYJDŹ",5400,true);
+  const float row1 = panelY+panelH*0.69f;
+  const float row2 = row1+buttonH+detailPad*0.22f;
+  const float row3 = row2+buttonH+detailPad*0.22f;
+  const float row4 = row3+buttonH+detailPad*0.22f;
+  button(buttonX,row1,buttonW,"KUP",5450,canBuy);
+  button(buttonX+buttonW+buttonGap,row1,buttonW,"SPRZEDAJ",5452,canSell);
+  button(buttonX,row2,2.f*buttonW+buttonGap,"KUP WSZYSTKO",5451,canBuyAll);
+  button(buttonX,row3,2.f*buttonW+buttonGap,"SPRZEDAJ WSZYSTKO",5453,canSellAll);
+  button(buttonX,row4,2.f*buttonW+buttonGap,"WYJDŹ",5400,true);
   if(!toast.empty() && Application::tickCount()<toastUntil)
-    centred(fontItem,17,toast,detailX+detailPad,detailRight,panelY+panelH*0.73f,goldC);
+    centred(fontItem,17,toast,detailX+detailPad,detailRight,panelY+panelH*0.665f,goldC);
   }
 
 // The hint window of the game (gCHUDPageTutorial2): the title, the text in a dark field, "Nie pokazuj wskazówek"

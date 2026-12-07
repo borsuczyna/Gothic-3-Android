@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 480: handel umożliwia sprzedaż jednej sztuki lub całego stosu z ekwipunku, zachowując zakup, ramki i powrót; przedmiot trafia do zapasu kupca, a sprzedaż respektuje dostępne u niego złoto. Przytrzymanie ataku automatycznie kolejkuje serię trzech istniejących ciosów; finisher mocniej rani i powoduje co najmniej ogłuszenie, a odskok anuluje serię w oknie odzyskiwania.
 - Fix 479: uproszczono handel do przycisków „Kup”, „Kup wszystko” i „Wyjdź”. „Kup” pobiera jedną sztukę wybranego towaru, „Kup wszystko” cały pozostały stos (np. 4 sztuki); oba sprawdzają złoto i aktualizują zapas kupca.
 - Fix 478: panel szczegółów handlu ma jasne tło i kontrastowy tekst, a jego ramka z `.pak` pozostaje widoczna; poprawia czytelność parametrów przedmiotu na ekranie telefonu.
 - Fix 477: przeprojektowano handel na trzy panele: towary kupca, ekwipunek bohatera i szczegóły zaznaczonego przedmiotu. Zachowano ramki i przyciski z `gui.pak`, kategorie, przewijanie oraz powrót do rozmowy.

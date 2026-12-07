@@ -137,6 +137,7 @@ struct Tuning {
   // the blows
   float inputBuffer  = 0.35f;         // a tap kept this long for the end of the motion (touch) - ours
   float recoverCancel = 0.40f;        // a recovery cut short past this part by the next blow - ours (the port)
+  float comboFinisherDamage = 1.25f;  // the third player blow hits harder - touch-combat tuning
   float hitArc       = 1.3090f;       // a target within ±75 deg before him (the focus of the port, Fix 169) - ours
   float lungeStopGap = 10.f;          // the step of a blow ends this far from the body it goes for (cm) - ours
   float reelCarryScale = 1.f;         // the reeling carries as far as its motion says (CalcAniVelocity) - Game.dll

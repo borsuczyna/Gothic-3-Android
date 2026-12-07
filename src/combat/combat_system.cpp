@@ -131,6 +131,9 @@ FighterId CombatSystem::target(FighterId id) const { const auto* f = find(id); r
 void CombatSystem::input(FighterId id, Action a) {
   auto* f = find(id);
   if(!f || f->state==State::Dead) return;
+  if(id==player_ && a==Action::Dodge &&
+     (f->state==State::Windup || f->state==State::Strike || f->state==State::Recover))
+    f->comboInput.clear();
   if(id==player_ && isAttack(a) &&
      (f->state==State::Windup || f->state==State::Strike || f->state==State::Recover)) {
     bufferCombo(*f);
@@ -138,6 +141,11 @@ void CombatSystem::input(FighterId id, Action a) {
     return;
     }
   f->in.push(a,clock_);
+  }
+
+void CombatSystem::setAttackHeld(FighterId id, bool held) {
+  if(auto* f=find(id); f && id==player_)
+    f->attackHeld = held;
   }
 
 void CombatSystem::clearInput(FighterId id) {
@@ -277,8 +285,12 @@ void CombatSystem::advance(Fighter& f, float dt) {
   f.t += dt;
   const float keep = tuning_.inputBuffer;
   auto anyAction = [](Action a) { return isAttack(a) || a==Action::Dodge; };
-  if(f.id==player_ && (f.state==State::Windup || f.state==State::Strike || f.state==State::Recover))
+  const bool inBlow = f.state==State::Windup || f.state==State::Strike || f.state==State::Recover;
+  if(f.id==player_ && inBlow)
     bufferCombo(f);
+  if(f.id==player_ && inBlow && f.attackHeld && f.combo<2 && f.comboInput.empty() &&
+     f.dur>0.f && f.t/f.dur>=0.5f)
+    f.comboInput.push_back(Action::Attack);
   switch(f.state) {
     case State::Idle: {
       if(f.in.blockHeld()) {
@@ -309,6 +321,14 @@ void CombatSystem::advance(Fighter& f, float dt) {
       if(f.t>=f.dur*tuning_.recoverCancel) {
         if(f.id==player_ && f.in.blockHeld()) {
           f.combo = 0; f.comboInput.clear(); enter(f,State::Block,&f.moves.paradeBegin); break;
+          }
+        if(f.id==player_) {
+          const Action cancel = f.in.take(now(),keep,[](Action x) { return x==Action::Dodge; });
+          if(cancel==Action::Dodge) {
+            if(startAction(f,cancel)) {
+              f.combo = 0; f.comboInput.clear(); break;
+              }
+            }
           }
         Action a = Action::None;
         if(f.id==player_ && !f.comboInput.empty()) { a = f.comboInput.front(); f.comboInput.pop_front(); }
@@ -665,6 +685,8 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   di.attacker = &att.data; di.weapon = &att.weapon; di.victim = &vic.data; di.action = att.action;
   di.phase = att.dur>0 && att.t/att.dur>0.5f ? 2 : 1;
   int dmg = blowDamage(di,tuning_.altBalance);
+  if(att.id==player_ && att.combo==2)
+    dmg = std::max(1,int(float(dmg)*tuning_.comboFinisherDamage+0.5f));
   if(att.tired) dmg = std::max(1,int(float(dmg)*tuning_.tiredDamage+0.5f));
   const bool orcProtectedHit = (att.data.kind=="orc" || att.data.species==5) && vic.data.nonlethalFromOrcs;
   const bool heroThresholdHit = (att.data.hero && vic.data.nonlethalWithHero) ||
@@ -752,6 +774,8 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   if(thresholdKnockdown || (!thresholdHit && att.data.hero && vic.data.nonlethal)) r = Reel::SitDown;
   else if(thresholdHit && r==Reel::SitDown) r = Reel::Stumble;
   if(vic.data.noKnockdown && r==Reel::SitDown) r = Reel::Stumble;
+  if(att.id==player_ && att.combo==2 && (r==Reel::None || r==Reel::Quick))
+    r = Reel::Stumble;
   if(broken && (r==Reel::None || r==Reel::Quick)) r = Reel::Stumble;
   // a blow interrupts a raising always (at least a quick stumble); one in its harmful part goes on through a light
   // hit (poise), a power attack breaks it anyway

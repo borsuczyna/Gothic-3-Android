@@ -753,6 +753,10 @@ void World::heroFightInput(combat::Action a) {
   if(fightImpl && fightImpl->hero!=combat::kNone) fightImpl->cs->input(fightImpl->hero,a);
   }
 
+void World::heroFightAttackHeld(bool held) {
+  if(fightImpl && fightImpl->hero!=combat::kNone) fightImpl->cs->setAttackHeld(fightImpl->hero,held);
+  }
+
 bool World::heroFightBusy() const {
   if(!fightImpl || fightImpl->hero==combat::kNone) return false;
   using combat::State;
