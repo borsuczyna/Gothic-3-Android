@@ -13,6 +13,11 @@
 
 ## Historia
 
+- Fix 437: trafienie nie skraca już animacji ciosu do natychmiastowego powrotu; bez ataku obszarowego jedno uderzenie nadal trafia tylko jedną postać. Log wskazuje ponowne trafienie bohatera podczas zachwiania.
+- Fix 436: oczekujący NPC dostają kolejność ataku po zakończeniu ciosu poprzednika, nie tracą czasu oczekiwania na odrzucony atak i rzadziej zmieniają podobnie odległe cele; kolejność i próg zmiany celu są przybliżeniami.
+- Fix 435: nieudane wyznaczenie drogi respektuje przerwę przed ponowieniem, aby pierwsze postacie nie zajmowały w każdej klatce całego limitu planowania drogi.
+- Fix 434: ragdoll używa pobliskiego podłoża i nie przyjmuje nagłego przeskoku na inną kondygnację; bez wiarygodnego podłoża odtwarzany jest upadek z animacji.
+- Fix 433: przed pierwszym wyświetleniem uczestnik najazdu zagłębiony w podłożu może zostać ustawiony na pobliskiej powierzchni na wysokości bohatera, jeśli nie ma pod nim pobliskiej podłogi; reguła jest ostrożnym przybliżeniem.
 - Fix 432: przed zakończeniem fazy ciosu sprawdzana jest ostatnia dostępna poza broni, aby trafienie nie znikało na granicy przejścia do powrotu.
 - Fix 431: trafienie animowanym ostrzem czeka na pozę rozpoczętego ciosu, zamiast używać jeszcze pozy poprzedniego ruchu; log wskazuje takie oczekiwanie.
 - Fix 430: walcząca postać kontynuuje rozpoczęty objazd także podczas krążenia wokół przeciwnika; log zapisuje początkowy skład najazdu Ardei i położenie uczestników.

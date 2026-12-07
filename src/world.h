@@ -562,7 +562,7 @@ class World {
       std::vector<g3::Affine>               mats;
       std::array<std::unique_ptr<GpuMesh>,2> frames;
       struct Rag {
-        bool on = false, tried = false, rest = false;
+        bool on = false, tried = false, rest = false, floorLogged = false;
         float t = 0, still = 0, groundT = 0, previousStep = 1.f/60.f;
         std::vector<Float3> p, prev, p0;
         std::vector<float> floor;
@@ -700,6 +700,7 @@ class World {
       float                                 fileY = 0;          // its height in the file of the world (the first update)
       bool                                  fileYSet = false;
       bool                                  deepLogged = false; // deep under a surface but left there: written once
+      bool                                  embedLogged = false;
       float                                 detourT = 0;        // going round what stopped it (s left)
       float                                 strafeT = 0;        // stepping aside round the one it fights (s left)
       int                                   strafeDir = 0;      // -1 left, 1 right, 0 standing

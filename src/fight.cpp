@@ -303,7 +303,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
         if(roll<pParade) { holdT = 0; return Action::BlockPress; }
         if(roll<pParade+pDodge && self.sp>20.f) return Action::Dodge;
         }
-      if(near && wait<=0.f && self.sp>5.f) {
+      if(near && self.token && wait<=0.f && self.sp>5.f) {
         wait = 0.35f+rnd()*(0.9f-0.15f*float(fightLevel));
         const float roll = rnd();
         if(roll<0.15f && has(1)) return Action::PowerAttack;
@@ -734,6 +734,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     const combat::FighterId was = cs.target(s.id);
     combat::FighterId best = combat::kNone;
     float bestD = 1e30f;
+    float bestScore = 1e30f;
     int otherFloor = 0;
     float floorDifference = 0.f;
     auto consider = [&](combat::FighterId id, const combat::Vec3& p, float range) {
@@ -744,7 +745,9 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
         floorDifference = std::max(floorDifference,std::fabs(p.y-n.pos.y));
         return;
         }
-      if(dd<r && dd<bestD) { bestD = dd; best = id; }
+      // Keep a reachable opponent unless another is noticeably closer (port approximation).
+      const float score = dd*(id==was ? 0.8f : 1.f);
+      if(dd<r && score<bestScore) { bestScore = score; bestD = dd; best = id; }
       };
     // (in the raid on Ardea the two sides find each other over the village: 30 m)
     const float seek = inRaid(n) ? 3000.f : 1500.f;

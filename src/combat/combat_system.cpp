@@ -510,7 +510,7 @@ void CombatSystem::strikes(Fighter& f) {
       // and a bystander fighting back strikes only the one it goes for
       if(f.data.team==kBystanders && v.id!=f.target) continue;
       if(single && targetInReach && v.id!=f.target) continue;
-      if(single && !f.struck.empty()) break;
+      if(!tuning_.cleave && !f.struck.empty()) break;
       const Capsule cap{v.body->position(),v.data.radius,v.data.height};
       if(!inReachAndArc(pos,yaw,r+f.data.radius,tuning_.hitArc,cap)) continue;
       if(!blade && !bodiesOverlapVertically(pos,f.data.height,cap)) continue;
@@ -521,14 +521,8 @@ void CombatSystem::strikes(Fighter& f) {
       if(!met) continue;
       f.struck.insert(v.id);
       if(single && v.id!=f.target) setTargetOf(f,v.id);
-      const Outcome outcome = resolve(f,v,point,blade);
-      // On contact, blend into the recovery instead of carrying the swing through the body (our approximation).
-      if(blade && !tuning_.cleave && f.state==State::Strike && outcome!=Outcome::Dodged &&
-         outcome!=Outcome::Parried) {
-        const auto& recovery = f.moves.blow(f.action,f.combo).recover;
-        if(recovery.valid) enter(f,State::Recover,&recovery);
-        }
-      if(f.state!=State::Strike || single) break;
+      resolve(f,v,point,blade);
+      if(f.state!=State::Strike || !tuning_.cleave) break;
       }
     }
   f.bladePrev = blade;
@@ -663,6 +657,9 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   e.reel    = r;
   e.outcome = broken ? Outcome::GuardBroken : Outcome::Hit;
   pushVictim(e.outcome);
+  if(vic.data.hero && (vic.state==State::Stagger || vic.state==State::KnockDown))
+    log("fight: hero hit again by " + att.data.name + " during " + stateName(vic.state) +
+        (vic.data.invulnerable ? " (god mode)" : ""));
   events_.onHit(e);
   log("fight: " + att.data.name + " hits " + vic.data.name + " for " + std::to_string(e.damage) + " (hp " +
       std::to_string(int(vic.res.hp())) + "/" + std::to_string(int(vic.res.hpMax())) + ", " +

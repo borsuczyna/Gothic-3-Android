@@ -137,6 +137,17 @@ int main() {
     expect(!movement::canStepFromFloor(true,true,0.f,-200.f) &&
            !movement::canStepFromFloor(true,false,0.f,0.f),"a supported body does not walk off a floor");
     expect(movement::canStepFromFloor(false,false,0.f,0.f),"unloaded collision does not trap distant NPCs");
+    expect(movement::canAlignRaidSpawn(0.f,250.f,false,true,250.f),
+           "an unrendered raid fighter below the hero's floor can be aligned");
+    expect(!movement::canAlignRaidSpawn(0.f,250.f,true,true,250.f) &&
+           !movement::canAlignRaidSpawn(0.f,5500.f,false,true,250.f) &&
+           !movement::canAlignRaidSpawn(0.f,5500.f,false,true,5500.f),
+           "a nearby lower floor or another level prevents spawn alignment");
+    expect(movement::canUpdateRagdollFloor(0.f,-40.f,1.f) &&
+           !movement::canUpdateRagdollFloor(0.f,-5500.f,1.f) &&
+           !movement::canUpdateRagdollFloor(0.f,200.f,1.f) &&
+           !movement::canUpdateRagdollFloor(0.f,-41.f,2.f),
+           "ragdoll support does not jump levels and respects model scale");
   }
   std::printf("-- animation-driven reactions\n");
   {
@@ -213,9 +224,11 @@ int main() {
     d.cs.update(1.f/60.f);
     expect(d.saw(Outcome::Hit) && d.ev.last.bladeContact,"the swept blade hits on contact");
     expect(d.cs.resources(d.orc)->hp()<200.f,"contact applies damage");
-    expect(d.cs.view(d.hero).state==State::Recover,"contact ends the swing in recovery");
+    expect(d.cs.view(d.hero).state==State::Strike,"contact does not cut the strike animation short");
     expect(length(d.ev.last.impulse)>0.f,"contact gives the victim a push");
+    const float hpAfterHit = d.cs.resources(d.orc)->hp();
     d.run(0.6f);
+    expect(d.cs.resources(d.orc)->hp()==hpAfterHit,"the same strike does not damage the victim again");
     expect(d.ob.p.z>120.f,"the victim moves after the hitstop");
   }
   {
@@ -465,6 +478,22 @@ int main() {
     expect(d.saw(Outcome::Hit),"blows land");
   }
   std::printf("-- tokens: two of three attack, the third waits\n");
+  {
+    AttackTokens tokens;
+    std::vector<AttackTokens::Request> r = {
+      {1,10,100.f,false}, {2,10,120.f,false}, {3,10,140.f,false}
+      };
+    tokens.assign(r,2);
+    r[0].busy = true;
+    tokens.assign(r,2);
+    expect(tokens.has(1) && tokens.has(2),"a fighter keeps its token while attacking");
+    r[0].busy = false;
+    tokens.assign(r,2);
+    expect(!tokens.has(1) && tokens.has(2) && tokens.has(3),
+           "a waiting fighter gets a turn after another finishes");
+    tokens.assign(r,2);
+    expect(tokens.has(2) && tokens.has(3),"idle tokens stay stable until a blow starts");
+  }
   {
     Floor fl; Events ev; Tuning tu; tu.attackTokens = 2;
     CombatSystem cs{fl,ev,tu};

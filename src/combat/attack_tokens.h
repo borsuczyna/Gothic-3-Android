@@ -1,8 +1,8 @@
 #pragma once
 // The tokens of attacking: of those going for one target only a few strike at a time (Tuning::attackTokens); the
 // others keep their distance and circle until a token is free. Those already in a blow keep theirs till it ends,
-// the rest go to the nearest. (Ours: the original lets everyone strike - the crowd round the hero on a phone was a
-// tangle; with it the fight reads as on the PC recordings, one or two at him at a time.)
+// the rest go to those who have waited longest, with distance as a tie-breaker. This scheduling is a port
+// approximation, not the original game's A.I.
 
 #include "combat/types.h"
 
@@ -28,6 +28,9 @@ class AttackTokens {
   private:
     std::unordered_set<FighterId>     holders_;
     std::unordered_map<FighterId,int> perTarget_;
+    std::unordered_set<FighterId>     busy_;
+    std::unordered_map<FighterId,uint64_t> lastTurn_;
+    uint64_t                         nextTurn_ = 0;
   };
 
 }

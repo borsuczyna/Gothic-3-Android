@@ -1101,7 +1101,8 @@ w `Script_Game.dll` / `Game.dll`.
     przez `poiseInStrike`, lecz nie wynika on z odczytanej logiki gry.
 - **Żetony ataku (`attack_tokens.h/.cpp`)**:
   - Na jeden cel uderza naraz najwyżej 2 NPC (`attackTokens`).
-  - Pierwszeństwo: kto jest w trakcie ciosu, potem dotychczasowi posiadacze, potem najbliżsi.
+  - Pierwszeństwo: kto jest w trakcie ciosu, potem ci, którzy najdawniej atakowali; przy równej kolejności
+    dotychczasowi posiadacze i najbliżsi. To przybliżenie portu, bez ustalonego odpowiednika w grze (Fix 436).
   - Bez żetonu NPC nie zadaje ciosu, a blok i unik nadal może. Trzyma się `circleGap` 140 cm dalej niż zasięg i obchodzi cel bokiem (150 cm/s, przy przeszkodzie zmienia kierunek).
 - **Ciasne miejsca**:
   - Kapsuły trzymają odstęp promień+promień+6 cm (`separationMargin`).
@@ -1119,7 +1120,7 @@ w `Script_Game.dll` / `Game.dll`.
 nazwy animacji, `CalcAniVelocity`). Siła działa na zabitego (`ZS_RagDollDead`). Dodatkowe pchnięcie żywych opisane
 poniżej jest **nasze, zgadywane** i od Fix 427 domyślnie wyłączone (`Tuning::livingHitImpulse`); animacja
 zachwiania nadal przesuwa postać. `Tuning::hitImpulse` steruje także przybliżonym impulsem zabijającego ciosu.
-Skala odrzutu orka 0,35, tempo cofania, hitstop i przejście ostrza w powrót nadal są przybliżeniami portu.
+Skala odrzutu orka 0,35, tempo cofania i hitstop nadal są przybliżeniami portu.
 Przesłana wersja `Script_Game.dll`: `AssessHit` (0x1002b580) przerywa ruch i wybiera zachwianie, z wyjątkiem
 trafionego w `SprintAttack`; `ZS_RagDollDead` (0x1001c4a0) wywołuje `AddForceAtPos`. Port nie obsługuje jeszcze
 wszystkich tych wyjątków ani fizyki PhysX.
@@ -1171,9 +1172,9 @@ wszystkich tych wyjątków ani fizyki PhysX.
   osi granic modelu to **zgadywane** ostrze. Promień ostrza 4 cm i kapsuły ciał także są przybliżone.
 - Bez modelu, slotu lub danych ostrza zostaje wcześniejsze trafianie według zasięgu i łuku. Wybrany cel ma
   pierwszeństwo tylko gdy faktycznie dotyka go ostrze; inaczej cios może trafić inną napotkaną postać.
-- Po kontakcie cios przechodzi do animacji powrotu, jeśli istnieje; to **nasze przybliżenie** zatrzymania broni,
-  nie symulacja jej zderzenia z siatką. Działa zachwianie; zgadywane dodatkowe odepchnięcie żywych jest domyślnie
-  wyłączone od Fix 427.
+- Od Fix 437 kontakt nie przerywa już ciosu natychmiastowym powrotem: ruch trwa do końca albo przerwania przez
+  trafienie lub paradę. Nie jest to symulacja zderzenia broni z siatką. Działa zachwianie; zgadywane dodatkowe
+  odepchnięcie żywych jest domyślnie wyłączone od Fix 427.
   Hitstop zatrzymuje również mieszanie animacji. Nie gwarantuje to braku przenikania siatek przy każdej pozie.
 - Log `fight: blade of …` podaje źródło ostrza lub zasięg zastępczy, a `fight: contact … animated blade` /
   `reach fallback` rozróżnia sposób wykrycia trafienia, bloku i parowania.
@@ -1185,3 +1186,16 @@ wszystkich tych wyjątków ani fizyki PhysX.
   warunki bazowego wyzwalacza i obecność właściwości obrażeń. `TriggerTarget` (`0x100693b0`) wywołuje funkcję
   skryptową po kontakcie, a `OnUntouch` (`0x10069390`) może usuwać cel z listy wyzwolonych, zależnie od
   `ResetOnUntouch`. Same te funkcje nie ustalają kształtu kolizji broni ani momentu zakończenia animacji.
+
+### Podłoże i dostępność walki (Fix 433–436)
+
+- Korekta zagłębionego uczestnika najazdu działa tylko przed jego pierwszą pozą, w pobliżu bohatera, bez pobliskiej
+  podłogi pod postacią i gdy powierzchnia nad nią leży blisko wysokości bohatera. To **przybliżenie**; postacie
+  już widoczne nie są przenoszone, a postacie na innych poziomach nie powinny być podnoszone na powierzchnię.
+- Przy braku pobliskiego podłoża ragdoll ustępuje animacji upadku. Przy znanym podłożu nagła zmiana wysokości
+  podparcia o ponad 80 cm jest odrzucana; podparcie może pozostać nad krawędzią, więc nie jest to PhysX.
+  Log `ragdoll: … keeps its supporting floor` podaje różnicę wysokości.
+- Nieudana ścieżka czeka przed ponownym planowaniem; daje to innym postaciom dostęp do ograniczonej liczby obliczeń.
+  Wybór bieżącego celu dostaje premię 20% odległości, aby NPC nie zmieniał go co klatkę. To **przybliżenie**.
+- `fight: hero hit again … during stagger` oznacza kolejne trafienie, nie samoczynną animację. W `god` obrażenia są
+  wyłączone, ale trafienia i reakcje pozostają aktywne.

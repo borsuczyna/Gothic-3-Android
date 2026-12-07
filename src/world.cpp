@@ -4491,7 +4491,7 @@ void World::moveTo(Npc& n, const Float3& goal, float step) {
     }
   const float gdx = goal.x-n.pathGoal.x, gdz = goal.z-n.pathGoal.z;
   const bool moved = gdx*gdx+gdz*gdz>200.f*200.f;
-  if((n.path.empty() || moved || n.pathT<=0) && pathsThisFrame<2) {
+  if((moved || n.pathT<=0) && pathsThisFrame<2) {
     ++pathsThisFrame;
     n.path = findPath(n.pos,goal);
     n.pathAt = 0;
@@ -4870,6 +4870,12 @@ void World::ragdoll(Npc& n, float dt) {
   if(r.rest) { c.mats = r.mats; return; }
   auto simulated = [&](int i) { return i>=0 && size_t(i)<count && c.skeleton.parentOf(i)>=0; };
   if(!r.on) {
+    float support = 0.f;
+    if(!groundHeight(n.pos.x,n.pos.z,n.pos.y+40.f,support) || n.pos.y-support>=80.f) {
+      r.tried = true;
+      if(onLog) onLog("ragdoll: " + n.e.name + " uses fall animation: no nearby supporting floor");
+      return;
+      }
     r.tried = r.on = true;
     r.t = r.still = r.groundT = 0;
     r.skin0.assign(c.mats.begin(),c.mats.begin()+long(count));
@@ -4900,7 +4906,8 @@ void World::ragdoll(Npc& n, float dt) {
           if(simulated(r.kids[i][a]) && simulated(r.kids[i][b]))
             addLink(r.kids[i][a],r.kids[i][b],1.f);
 
-    r.p = r.p0; r.prev = r.p0; r.floor.assign(count,-1e9f);
+    const float initialFloor = point(inverse,Float3{n.pos.x,support,n.pos.z}).y+3.f/std::max(0.01f,n.scale);
+    r.p = r.p0; r.prev = r.p0; r.floor.assign(count,initialFloor);
     Float3 dir = n.deathHitKnown ? n.deathHitDir : Float3{std::sin(n.yaw),0,std::cos(n.yaw)};
     dir.y = 0;
     if(dir.length()<0.01f) dir = Float3{std::sin(n.yaw),0,std::cos(n.yaw)};
@@ -4933,8 +4940,16 @@ void World::ragdoll(Npc& n, float dt) {
       if(!simulated(int(i))) continue;
       const Float3 worldPoint = point(model,r.p[i]);
       float ground = 0;
-      if(groundHeight(worldPoint.x,worldPoint.z,worldPoint.y+80.f,ground))
-        r.floor[i] = point(inverse,Float3{worldPoint.x,ground,worldPoint.z}).y+3.f/std::max(0.01f,n.scale);
+      if(groundHeight(worldPoint.x,worldPoint.z,worldPoint.y+80.f,ground)) {
+        const float candidate = point(inverse,Float3{worldPoint.x,ground,worldPoint.z}).y+3.f/std::max(0.01f,n.scale);
+        if(movement::canUpdateRagdollFloor(r.floor[i],candidate,std::max(0.01f,n.scale)))
+          r.floor[i] = candidate;
+        else if(!r.floorLogged && onLog) {
+          r.floorLogged = true;
+          onLog("ragdoll: " + n.e.name + " keeps its supporting floor; another surface is " +
+                std::to_string(int((candidate-r.floor[i])*n.scale)) + " cm away vertically");
+          }
+        }
       }
     }
   const Float3 gravity = vector(inverse,Float3{0,-981.f,0});
@@ -5098,6 +5113,17 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       // at most two new people a frame: no stutter while walking into a town
       n.ch = buildNpc(n.e);
       n.failed = !n.ch;
+      if(n.ch && heroVisible && inRaid(n) && d<1500.f) {
+        float below = 0.f, above = 0.f;
+        const bool nearBelow = groundHeight(n.pos.x,n.pos.z,n.pos.y+40.f,below) && n.pos.y-below<180.f;
+        const bool foundAbove = groundHeight(n.pos.x,n.pos.z,n.pos.y+300.f,above);
+        if(movement::canAlignRaidSpawn(n.pos.y,hero.y,nearBelow,foundAbove,above)) {
+          if(onLog) onLog("ground: " + n.e.name + " aligned before first pose, " +
+                          std::to_string(int(above-n.pos.y)) + " cm up to hero's level");
+          n.pos.y = above;
+          placeNpc(n);
+          }
+        }
       if(onLog && n.ch)
         onLog("person at " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.z)) + ": " + n.e.body +
               " / " + n.e.head + " " + n.e.headVariant + " " + n.e.hair + " " + n.e.beard);
@@ -5115,6 +5141,13 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       const bool floor = groundHeight(n.pos.x,n.pos.z,n.pos.y+40.f,below) && n.pos.y-below<80.f;
       const bool onTop = groundHeight(n.pos.x,n.pos.z,n.pos.y+100000.f,top);
       const bool lost = std::fabs(n.fileY-top)+500.f<std::fabs(n.fileY-n.pos.y);
+      float nearby = 0.f;
+      if(heroVisible && !n.down() && !floor && !n.embedLogged && d<1500.f &&
+         groundHeight(n.pos.x,n.pos.z,n.pos.y+300.f,nearby) && nearby>n.pos.y+40.f && onLog) {
+        n.embedLogged = true;
+        onLog("ground check: " + n.e.name + " has no nearby floor below and a surface " +
+              std::to_string(int(nearby-n.pos.y)) + " cm above; visible position unchanged");
+        }
       if(onTop && top-n.pos.y>600.f && (!floor || top-n.pos.y>2000.f) && !n.deepLogged && onLog) {
         n.deepLogged = true;
         onLog("ground check: " + n.e.name + " at " + std::to_string(int(n.pos.x)) + "," + std::to_string(int(n.pos.y)) + "," +
