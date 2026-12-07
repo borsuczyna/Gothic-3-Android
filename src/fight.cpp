@@ -411,6 +411,8 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
   combat::FighterId         hero = combat::kNone;
   bool                      heroDead = false;
   bool                      heroKilledByScript = false;
+  bool                      raidActive = false;
+  bool                      ardeaBattleAtHero = false;
   combat::FighterId         knockAttacker = combat::kNone, knockVictim = combat::kNone;
   std::vector<Slot>         slots;
   std::vector<combat::FighterId> gone;     // died this frame: taken out after the update
@@ -483,6 +485,9 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
   // while the raid on Ardea goes on (later they go their ways: Gorn in the prison of Gotha is no companion)
   bool companion(const Npc& n) const { return w.npcCompanion(size_t(&n-w.npcs.data())); }
   bool raidDefender(const Npc& n) const { return n.ally || n.militia; }
+  bool protectedRaidDefender(const Npc& n) const {
+    return combat::protectedArdeaDefender(raidActive,n.startMilitia,n.militia,n.hostile);
+    }
   // an orc: the creature kind orc or the political alignment Orc (gEPoliticalAlignment 1)
   static bool isOrc(const Npc& n) { return n.e.kind=="orc" || n.alignment==1; }
   Slot* slotOf(combat::FighterId id) { for(auto& s:slots) if(s.id==id) return &s; return nullptr; }
@@ -544,7 +549,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     if(e.attacker==hero)
       if(auto* s = slotOf(e.victim)) {
         auto& n = w.npcs[s->npc];
-        if(!n.hostile && !companion(n)) {
+        if(!n.hostile && !companion(n) && !protectedRaidDefender(n)) {
           if(n.e.kind.empty() && !n.undead)
             w.addCrime(s->npc,2);
           if(n.e.kind.empty() && !n.militia && !n.ally && !companion(n)) n.nonlethal = true;
@@ -633,7 +638,9 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     d.canParade = kindParades(n.e.kind);
     d.targetable = !companion(n);
     d.protectedFromPlayer = companion(n);
-    d.noKnockdown = n.raider && !w.ardeaFreed();
+    d.raidDefenderProtected = protectedRaidDefender(n);
+    d.noKnockdown = n.raider && ardeaBattleAtHero;
+    d.nonlethalWithHero = !ardeaBattleAtHero;
     d.nonlethalFromOrcs = combat::protectedFromOrcs(companion(n),n.e.kind.empty(),n.hostile);
     d.radius = w.personRadius(n);
     d.height = n.e.kind.empty() ? 180.f : 160.f*n.scale;
@@ -899,6 +906,20 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   // (the raid on Ardea at the beginning: the whole village fights - the raiders, its people, the friends - within
   // 90 m, as the people of the raid live there: updateNpcs)
   const bool raid = raidGoesOn();
+  F.raidActive = raid;
+  F.ardeaBattleAtHero = false;
+  if(raid) {
+    auto nearHero = [&](const Float3& p) {
+      const float dx = p.x-heroPos.x, dz = p.z-heroPos.z;
+      return dx*dx+dz*dz<9000.f*9000.f;
+      };
+    Float3 centre;
+    if(cityCentre("ardea",centre))
+      F.ardeaBattleAtHero = nearHero(centre);
+    else
+      for(size_t i:raiders)
+        if(nearHero(npcs[i].start)) { F.ardeaBattleAtHero = true; break; }
+    }
   auto inRaid = [&](const Npc& n) { return raid && (n.raider || n.militia || (n.ally && n.follow!=0) || F.companion(n)); };
   // the companions near: the orcs are their enemies (Fix 406), so the orcs near take part too
   bool companionNear = false;

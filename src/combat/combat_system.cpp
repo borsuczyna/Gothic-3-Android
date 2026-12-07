@@ -37,7 +37,7 @@ const char* combat::outcomeName(Outcome o) {
 
 namespace {
 bool protectedConflict(const FighterData& a, const FighterData& b) {
-  return (a.hero && b.protectedFromPlayer) || (b.hero && a.protectedFromPlayer) ||
+  return (a.hero && protectedFromHero(b)) || (b.hero && protectedFromHero(a)) ||
          (!a.hero && !b.hero && ((a.protectedFromPlayer && b.team==kBystanders) ||
                                  (a.team==kBystanders && b.protectedFromPlayer)));
   }
@@ -442,7 +442,7 @@ void CombatSystem::softLock(Fighter& f) {
   for(auto& vp:fighters_) {
     const Fighter& v = *vp;
     if(&v==&f || !v.body || v.state==State::Dead) continue;
-    if(f.data.hero && (!v.data.targetable || v.data.protectedFromPlayer)) continue;
+    if(f.data.hero && (!v.data.targetable || protectedFromHero(v.data))) continue;
     if(protectedConflict(f.data,v.data)) continue;
     if(!f.data.hero && v.data.team==f.data.team && v.target!=f.id) continue;
     TargetCandidate c;
@@ -536,7 +536,7 @@ void CombatSystem::strikes(Fighter& f) {
     bool targetInReach = false;
     if(single)
       if(const Fighter* t = find(f.target); t && t->body && t->state!=State::Dead &&
-         !t->data.protectedFromPlayer && !f.struck.count(t->id)) {
+         !protectedFromHero(t->data) && !f.struck.count(t->id)) {
         const Capsule cap{t->body->position(),t->data.radius,t->data.height};
         targetInReach = inReachAndArc(pos,yaw,r+f.data.radius,tuning_.hitArc,cap);
         if(targetInReach && !blade) targetInReach = bodiesOverlapVertically(pos,f.data.height,cap);
@@ -547,7 +547,7 @@ void CombatSystem::strikes(Fighter& f) {
     for(auto& vp:fighters_) {
       Fighter& v = *vp;
       if(&v==&f || !v.body || v.state==State::Dead || f.struck.count(v.id)) continue;
-      if(f.data.hero && v.data.protectedFromPlayer) continue;
+      if(f.data.hero && protectedFromHero(v.data)) continue;
       if(protectedConflict(f.data,v.data)) continue;
       // NPCs avoid allies; the hero can strike the body actually in the way.
       if(!f.data.hero && v.data.team==f.data.team && v.id!=f.target) continue;
@@ -630,19 +630,22 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   int dmg = blowDamage(di,tuning_.altBalance);
   if(att.tired) dmg = std::max(1,int(float(dmg)*tuning_.tiredDamage+0.5f));
   const bool orcProtectedHit = (att.data.kind=="orc" || att.data.species==5) && vic.data.nonlethalFromOrcs;
-  const bool nonlethalHit = (att.data.hero && vic.data.nonlethal) || orcProtectedHit;
-  const float orcHealthFloor = std::min(vic.res.hpMax(),std::max(1.f,vic.res.hpMax()*0.25f));
-  bool orcThresholdKnockdown = false;
+  const bool heroThresholdHit = (att.data.hero && vic.data.nonlethalWithHero) ||
+                                (vic.data.hero && att.data.nonlethalWithHero);
+  const bool thresholdHit = orcProtectedHit || heroThresholdHit;
+  const bool nonlethalHit = (att.data.hero && vic.data.nonlethal) || thresholdHit;
+  const float healthFloor = std::min(vic.res.hpMax(),std::max(1.f,vic.res.hpMax()*0.25f));
+  bool thresholdKnockdown = false;
   auto takeDamage = [&](float amount) {
     if(vic.data.invulnerable) amount = 0.f;
     const bool damagingHit = amount>0.f;
     if(nonlethalHit) {
-      const float floor = orcProtectedHit ? orcHealthFloor : 1.f;
+      const float floor = thresholdHit ? healthFloor : 1.f;
       amount = std::min(amount,std::max(0.f,vic.res.hp()-floor));
       }
     const int dealt = vic.res.damage(amount);
-    if(orcProtectedHit && damagingHit && vic.res.hp()<=orcHealthFloor+1e-3f)
-      orcThresholdKnockdown = true;
+    if(thresholdHit && damagingHit && vic.res.hp()<=healthFloor+1e-3f)
+      thresholdKnockdown = true;
     return dealt;
     };
   bool broken = false;
@@ -671,8 +674,6 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
       pushVictim(Outcome::Blocked);
       events_.onBlocked(e);
       hitstop(att,vic,tuning_.hitstopBlock);
-      if(orcThresholdKnockdown)
-        stagger(vic,Reel::SitDown,e.dir,att.move ? att.move->side : 0);
       // pushed back holding the parade (ParadeStumble: as far as its motion carries)
       const auto& ps = vic.moves.paradeStumble;
       vic.carryDir = e.dir; vic.carryEase = true;
@@ -680,6 +681,8 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
       vic.carryTotal = (ps.valid && ps.moveLength>0 ? ps.moveLength : 30.f)*carryScale;
       vic.carryDone = 0; vic.t = std::max(vic.t,tuning_.parryWindow+1e-3f);
       if(vic.dur<=0.f) vic.dur = ps.valid ? ps.time() : 0.4f;
+      if(thresholdKnockdown && !vic.data.noKnockdown)
+        stagger(vic,Reel::SitDown,e.dir,att.move ? att.move->side : 0,heroThresholdHit);
       log("fight: " + vic.data.name + " holds the blow of " + att.data.name + " on its parade (sp " + std::to_string(int(vic.res.sp())) + ")");
       if(!vic.res.alive()) die(vic,att.id);
       return e.outcome;
@@ -709,8 +712,8 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
     return e.outcome;
     }
   Reel r = reelOfBlow(di);
-  if((att.data.hero && vic.data.nonlethal) || orcThresholdKnockdown) r = Reel::SitDown;
-  else if(orcProtectedHit && r==Reel::SitDown) r = Reel::Stumble;
+  if(thresholdKnockdown || (!thresholdHit && att.data.hero && vic.data.nonlethal)) r = Reel::SitDown;
+  else if(thresholdHit && r==Reel::SitDown) r = Reel::Stumble;
   if(vic.data.noKnockdown && r==Reel::SitDown) r = Reel::Stumble;
   if(broken && (r==Reel::None || r==Reel::Quick)) r = Reel::Stumble;
   // a blow interrupts a raising always (at least a quick stumble); one in its harmful part goes on through a light
@@ -732,11 +735,11 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
       std::to_string(int(vic.res.hp())) + "/" + std::to_string(int(vic.res.hpMax())) + ", " +
       (nonlethalHit && r==Reel::SitDown ? "nonlethal knockdown" : r==Reel::Quick ? "quick stumble" : r==Reel::SitDown ? "knocked to sitting" : kept ? "keeps its blow" :
        r==Reel::None ? "no reel" : "stumble") + (att.tired ? ", tired blow" : "") + ")");
-  stagger(vic,r,e.dir,att.move ? att.move->side : 0);
+  stagger(vic,r,e.dir,att.move ? att.move->side : 0,heroThresholdHit && thresholdKnockdown);
   return e.outcome;
   }
 
-void CombatSystem::stagger(Fighter& f, Reel r, const Vec3& dir, char side) {
+void CombatSystem::stagger(Fighter& f, Reel r, const Vec3& dir, char side, bool requiredKnockdown) {
   if(r==Reel::None || f.state==State::Dead || f.state==State::KnockDown) return;
   const MoveData* m = nullptr;
   State s = State::Stagger;
@@ -745,8 +748,12 @@ void CombatSystem::stagger(Fighter& f, Reel r, const Vec3& dir, char side) {
     // _AI_Stumble: StumbleL when the motion of the blow ends _L, else StumbleR
     case Reel::Stumble: m = side=='L' ? &f.moves.stumbleL : &f.moves.stumbleR; break;
     case Reel::SitDown:
-      if(f.moves.sitDown.valid && f.moves.sitUp.valid) {
-        m = &f.moves.sitDown; s = State::KnockDown; f.knockDownPhase = 0; f.knockDownTimer = 0.f;
+      if((f.moves.sitDown.valid && f.moves.sitUp.valid) || requiredKnockdown) {
+        m = f.moves.sitDown.valid ? &f.moves.sitDown : f.moves.fall.valid ? &f.moves.fall : nullptr;
+        s = State::KnockDown; f.knockDownPhase = 0; f.knockDownTimer = 0.f;
+        if(!f.moves.sitDown.valid || !f.moves.sitUp.valid)
+          log("fight: " + f.data.name + " missing paired knockdown motions; keeping knockdown state" +
+              (m ? " with available fall motion" : " without a fall motion"));
         }
       else {
         m = side=='L' ? &f.moves.stumbleL : &f.moves.stumbleR;
@@ -772,7 +779,7 @@ void CombatSystem::stagger(Fighter& f, Reel r, const Vec3& dir, char side) {
       " cm over " + std::to_string(int(f.dur*1000.f)) + " ms (" + (motionDistance ? "animation" : "fallback") + "; scale " +
       std::to_string(carryScale) + ")");
   if(s==State::KnockDown)
-    log("fight: " + f.data.name + " sit-down clip " + std::to_string(f.move->clip) +
+    log("fight: " + f.data.name + " sit-down clip " + std::to_string(f.move ? f.move->clip : -1) +
         (f.moves.sitHold.valid ? ", hold clip " + std::to_string(f.moves.sitHold.clip) : "") +
         ", get-up clip " + std::to_string(f.moves.sitUp.clip));
   events_.onStagger(f.id,r,dir);
@@ -860,13 +867,13 @@ HudCombatState CombatSystem::hud() const {
   // the soft lock's target (the one his blows go to) while alive and within 9 m - the same one the damage goes to
   const Fighter* t = find(p->target);
   // (a bystander only once the fight has touched it: no bar over a peaceful one he merely looks at)
-  if(t && (t->data.protectedFromPlayer || t->state==State::Dead || !t->body || !p->body ||
+  if(t && (protectedFromHero(t->data) || t->state==State::Dead || !t->body || !p->body ||
            length(flat(t->body->position()-p->body->position()))>900.f ||
            (t->data.team==kBystanders && t->target!=player_ && t->sinceFought>8.f))) t = nullptr;
   if(!t && p->body) {
     float best = 900.f;
     for(auto& f:fighters_) {
-      if(f->id==player_ || f->data.protectedFromPlayer || f->state==State::Dead || f->target!=player_ || f->sinceFought>8.f || !f->body) continue;
+      if(f->id==player_ || protectedFromHero(f->data) || f->state==State::Dead || f->target!=player_ || f->sinceFought>8.f || !f->body) continue;
       const float d = length(flat(f->body->position()-p->body->position()));
       if(d<best) { best = d; t = f.get(); }
       }

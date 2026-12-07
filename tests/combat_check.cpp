@@ -158,6 +158,75 @@ int main() {
            "aiming at an ally does not bypass blade contact");
   }
   std::printf("-- player focus follows aim and excludes companions\n");
+  std::printf("-- Ardea defenders are protected during the raid\n");
+  {
+    expect(protectedArdeaDefender(true,true,true,false) &&
+           !protectedArdeaDefender(false,true,true,false) &&
+           !protectedArdeaDefender(true,false,true,false) &&
+           !protectedArdeaDefender(true,true,false,false) &&
+           !protectedArdeaDefender(true,true,true,true),
+           "only active, nonhostile original Ardea militia receive raid protection");
+  }
+  for(bool blade:{false,true}) for(bool cleave:{false,true}) {
+    Duel d(200,80.f,false,{},cleave);
+    FighterData hamlar; hamlar.name = "Hamlar"; hamlar.team = 0; hamlar.hpMax = 200; hamlar.spMax = 100;
+    hamlar.raidDefenderProtected = protectedArdeaDefender(true,true,true,false);
+    d.cs.setData(d.orc,hamlar);
+    expect(d.cs.target(d.hero)==kNone && d.cs.target(d.orc)==kNone,
+           "raid protection clears existing targets in both directions");
+    d.cs.update(1.f/60.f);
+    expect(d.cs.target(d.hero)==kNone && !d.cs.hud().target.valid,
+           "the hero cannot focus a protected raid defender");
+    d.cs.setTarget(d.hero,d.orc);
+    d.cs.setTarget(d.orc,d.hero);
+    expect(d.cs.target(d.hero)==kNone && d.cs.target(d.orc)==kNone,
+           "explicit target assignment cannot start a hero-defender fight");
+    WeaponData weapon; weapon.fist = !blade; weapon.damage = 30; weapon.bladeKnown = blade;
+    d.cs.setWeapon(d.hero,weapon);
+    d.ha.blade = blade; d.ha.bladeA = {0,100,90}; d.ha.bladeB = {0,100,140};
+    d.cs.input(d.hero,Action::Attack);
+    d.cs.input(d.orc,Action::Attack);
+    d.run(1.f);
+    expect(d.ev.outcomes.empty() && d.cs.resources(d.orc)->hp()==200.f && d.cs.resources(d.hero)->hp()==200.f,
+           "forced attacks cannot damage a raid defender or the hero");
+    d.run(0.5f);
+    hamlar.raidDefenderProtected = protectedArdeaDefender(false,true,true,false);
+    d.cs.setData(d.orc,hamlar);
+    d.cs.setTarget(d.hero,d.orc);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    expect(d.cs.resources(d.orc)->hp()<200.f,
+           "a former raid defender is targetable and vulnerable after the raid");
+  }
+  {
+    Duel d(200,80.f,false);
+    FighterData hamlar; hamlar.name = "Hamlar"; hamlar.team = 0; hamlar.hpMax = 200; hamlar.spMax = 100;
+    hamlar.raidDefenderProtected = true;
+    d.cs.setData(d.orc,hamlar);
+    Body enemyBody; enemyBody.p = {0,0,180}; Anim enemyAnim;
+    FighterData enemy; enemy.name = "Orc"; enemy.team = 1; enemy.hpMax = 200; enemy.spMax = 100;
+    WeaponData sword; sword.fist = false; sword.damage = 30; sword.bladeKnown = true;
+    const FighterId enemyId = d.cs.add(enemy,sword,MoveSet{},&enemyBody,&enemyAnim);
+    d.cs.setWeapon(d.hero,sword);
+    d.ha.blade = true; d.ha.bladeA = {0,100,90}; d.ha.bladeB = {0,100,220};
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    expect(d.cs.resources(d.orc)->hp()==200.f && d.cs.resources(enemyId)->hp()<200.f,
+           "a raid defender does not block the hero's strike against an orc");
+  }
+  {
+    Duel d(200,80.f,false);
+    d.cs.setAutoTarget(false);
+    FighterData enemy; enemy.name = "Orc"; enemy.team = 1; enemy.hpMax = 200; enemy.spMax = 100;
+    FighterData hamlar; hamlar.name = "Hamlar"; hamlar.team = 0; hamlar.hpMax = 200; hamlar.spMax = 100;
+    hamlar.raidDefenderProtected = true;
+    d.cs.setData(d.hero,enemy);
+    d.cs.setData(d.orc,hamlar);
+    d.cs.setTarget(d.hero,d.orc);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    expect(d.cs.resources(d.orc)->hp()<200.f,"orcs can still damage protected raid defenders");
+  }
   {
     Duel d(200,80.f,false);
     FighterData companion; companion.name = "Companion"; companion.team = 0;
@@ -311,6 +380,123 @@ int main() {
            "stale or forced attacks cannot damage a peaceful person or companion");
   }
   std::printf("-- orcs knock protected people down instead of killing\n");
+  std::printf("-- hero and NPC knockdowns outside the Ardea battle\n");
+  for(bool heroStrikes:{false,true}) for(bool creature:{false,true}) {
+    MoveSet moves;
+    moves.sitDown.valid = moves.sitUp.valid = true;
+    moves.sitDown.clip = 30; moves.sitDown.duration = 0.2f;
+    moves.sitUp.clip = 31; moves.sitUp.duration = 0.2f;
+    Duel d(200,80.f,false,moves,false,moves);
+    FighterData hero; hero.name = "Hero"; hero.hero = true; hero.hpMax = 200; hero.spMax = 100;
+    FighterData npc; npc.name = creature ? "Wolf" : "NPC"; npc.kind = creature ? "wolf" : "";
+    npc.species = creature ? 2 : 0; npc.team = 1; npc.hpMax = 200; npc.spMax = 100;
+    npc.nonlethalWithHero = true;
+    d.cs.setData(d.hero,hero);
+    d.cs.setData(d.orc,npc);
+    const FighterId attacker = heroStrikes ? d.hero : d.orc;
+    const FighterId victim = heroStrikes ? d.orc : d.hero;
+    d.cs.setResources(victim,60.f,200.f,100.f,100.f);
+    d.cs.input(attacker,Action::Attack);
+    for(int i=0; i<120 && d.ev.outcomes.empty(); ++i) d.cs.update(1.f/60.f);
+    expect(d.saw(Outcome::Hit) && d.cs.resources(victim)->hp()==50.f &&
+           d.cs.view(victim).state==State::KnockDown && d.ev.deaths==0 && d.ev.kills==0,
+           "hero and NPC hits in both directions stop at 25% and knock down instead of killing");
+    d.run(4.8f);
+    expect(d.cs.view(victim).state==State::KnockDown,"the victim stays knocked down for five seconds");
+    d.run(0.7f);
+    const auto& clips = heroStrikes ? d.oa.clips : d.ha.clips;
+    expect(std::find(clips.begin(),clips.end(),31)!=clips.end(),"the victim plays the get-up animation");
+  }
+  {
+    Duel d(200,80.f,false);
+    FighterData npc; npc.name = "NPC"; npc.team = 1; npc.hpMax = 200; npc.spMax = 100;
+    npc.nonlethalWithHero = true;
+    d.cs.setData(d.orc,npc);
+    d.cs.setResources(d.orc,55.f,200.f,100.f,100.f);
+    d.cs.input(d.hero,Action::Attack);
+    for(int i=0; i<120 && d.ev.outcomes.empty(); ++i) d.cs.update(1.f/60.f);
+    expect(d.cs.resources(d.orc)->hp()==50.f && d.cs.view(d.orc).state==State::KnockDown,
+           "missing knockdown animations do not cancel the required knockdown");
+    d.run(6.2f);
+    expect(d.cs.view(d.orc).state==State::Idle,"a victim without get-up animation recovers after the hold");
+  }
+  {
+    MoveSet moves; moves.sitDown.valid = moves.sitUp.valid = true;
+    Duel d(200,80.f,false,moves);
+    FighterData npc; npc.name = "NPC"; npc.team = 1; npc.hpMax = 200; npc.spMax = 100;
+    npc.nonlethal = true; npc.nonlethalWithHero = true;
+    d.cs.setData(d.orc,npc);
+    d.cs.input(d.hero,Action::Attack);
+    for(int i=0; i<120 && d.ev.outcomes.empty(); ++i) d.cs.update(1.f/60.f);
+    expect(d.cs.resources(d.orc)->hp()>50.f && d.cs.view(d.orc).state!=State::KnockDown,
+           "even previously peaceful NPCs are not knocked down above the 25% threshold");
+  }
+  {
+    MoveSet moves; moves.sitDown.valid = moves.sitUp.valid = true;
+    moves.sitDown.duration = 0.2f;
+    Duel d(200,80.f,false,moves);
+    FighterData npc; npc.name = "NPC"; npc.team = 1; npc.hpMax = 200; npc.spMax = 100;
+    npc.nonlethalWithHero = true;
+    d.cs.setData(d.orc,npc);
+    d.cs.setResources(d.orc,55.f,200.f,100.f,100.f);
+    Tuning tuning = d.cs.tuning(); tuning.blockDamageFactor = 1.f;
+    d.cs.setTuning(tuning);
+    d.cs.input(d.orc,Action::BlockPress);
+    d.run(0.3f);
+    d.cs.input(d.hero,Action::Attack);
+    for(int i=0; i<120 && d.ev.outcomes.empty(); ++i) d.cs.update(1.f/60.f);
+    expect(d.saw(Outcome::Blocked) && d.cs.resources(d.orc)->hp()==50.f &&
+           d.cs.view(d.orc).state==State::KnockDown,
+           "damaging a blocking NPC to the threshold triggers knockdown");
+    d.run(4.8f);
+    expect(d.cs.view(d.orc).state==State::KnockDown,"a blocked threshold hit keeps the five-second hold");
+  }
+  {
+    MoveSet moves; moves.sitDown.valid = moves.sitUp.valid = true;
+    Duel d(200,80.f,false,moves);
+    FighterData npc; npc.name = "NPC"; npc.team = 1; npc.hpMax = 200; npc.spMax = 100;
+    npc.invulnerable = true; npc.nonlethalWithHero = true;
+    d.cs.setData(d.orc,npc);
+    d.cs.setResources(d.orc,50.f,200.f,100.f,100.f);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    expect(d.saw(Outcome::Hit) && d.cs.view(d.orc).state!=State::KnockDown,
+           "zero-damage hits do not trigger the threshold knockdown");
+  }
+  {
+    Duel d(200,80.f,false);
+    FighterData attacker; attacker.name = "NPC attacker"; attacker.team = 0; attacker.hpMax = 200; attacker.spMax = 100;
+    FighterData npc; npc.name = "NPC target"; npc.team = 1; npc.hpMax = 200; npc.spMax = 100;
+    npc.nonlethalWithHero = true;
+    d.cs.setData(d.hero,attacker);
+    d.cs.setData(d.orc,npc);
+    d.cs.setResources(d.orc,5.f,200.f,100.f,100.f);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    expect(d.ev.kills==1 && d.cs.view(d.orc).state==State::Dead,
+           "the hero-only rule does not prevent NPCs from killing other NPCs");
+  }
+  {
+    Duel d(200,80.f,false);
+    FighterData npc; npc.name = "Ardea raider"; npc.team = 1; npc.hpMax = 200; npc.spMax = 100;
+    npc.nonlethalWithHero = false;
+    d.cs.setData(d.orc,npc);
+    d.cs.setResources(d.orc,5.f,200.f,100.f,100.f);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    expect(d.ev.kills==1 && d.cs.view(d.orc).state==State::Dead,
+           "Ardea raid combat retains the existing lethal hero attacks");
+  }
+  {
+    Duel d(200,80.f,false);
+    FighterData npc; npc.name = "NPC"; npc.team = 1; npc.hpMax = 200; npc.spMax = 100;
+    npc.nonlethalWithHero = true;
+    d.cs.setData(d.orc,npc);
+    d.cs.kill(d.orc);
+    d.cs.kill(d.hero);
+    expect(d.cs.view(d.orc).state==State::Dead && d.cs.view(d.hero).state==State::Dead,
+           "explicit Kill remains lethal for both the hero and NPC");
+  }
   {
     expect(protectedFromOrcs(false,true,false),
            "peaceful humans remain protected from orcs while defending Ardea");

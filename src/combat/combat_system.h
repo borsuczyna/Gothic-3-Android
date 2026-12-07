@@ -139,7 +139,7 @@ class CombatSystem {
     void  push(Fighter& f, const Vec3& vel, const char* why);
     void  strikes(Fighter& f);
     Outcome resolve(Fighter& att, Fighter& vic, const Vec3& point, bool bladeContact);
-    void  stagger(Fighter& f, Reel r, const Vec3& dir, char side);
+    void  stagger(Fighter& f, Reel r, const Vec3& dir, char side, bool requiredKnockdown = false);
     void  die(Fighter& f, FighterId killer);
     float reach(const Fighter& f) const;
     float costOf(Action a) const;

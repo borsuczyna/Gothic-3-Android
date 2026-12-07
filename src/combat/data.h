@@ -32,6 +32,9 @@ constexpr int kBystanders = 2;    // the team of those who fight no one: struck 
 inline bool protectedFromOrcs(bool companion, bool human, bool hostile) {
   return companion || (human && !hostile);
   }
+inline bool protectedArdeaDefender(bool raid, bool startMilitia, bool militia, bool hostile) {
+  return raid && startMilitia && militia && !hostile;
+  }
 inline bool openingCompanion(bool ally, bool militia, bool startAlly, bool startMilitia, bool freed, bool inArdea) {
   return ally && !militia && (!freed || (startAlly && !startMilitia && inArdea));
   }
@@ -49,10 +52,12 @@ struct FighterData {
   bool  hero       = false;
   bool  targetable = true;     // excluded from the hero's automatic focus, e.g. a companion
   bool  protectedFromPlayer = false;
+  bool  raidDefenderProtected = false;
   bool  invulnerable = false;    // console god mode: hits still react, but do not reduce life
   bool  nonlethal  = false;    // the hero may knock this peaceful person down, but cannot kill them by combat
   bool  noKnockdown = false;   // raid orcs of Ardea: the Knocked rule does not apply to them
   bool  nonlethalFromOrcs = false; // orcs can knock this fighter down but cannot kill them
+  bool  nonlethalWithHero = false; // hero and this NPC knock each other down at 25% health
   int   level      = 1, levelMax = 1;   // the template (NPC); the hero: his level
   int   fightLevel = 0;          // rules::fightLevelOfNpc(level) for NPCs; the hero: his talent (Perk_1H_2 1, _3 2)
   int   strength   = 10;         // the hero: STR; NPC: rules::npcStrength(current level) - also its blow
@@ -68,6 +73,9 @@ struct FighterData {
   int   team       = 0;          // who fights whom (the hero and his friends 0; the A.I. sets the rest)
   BodyPhysics phys;
   };
+inline bool protectedFromHero(const FighterData& fighter) {
+  return fighter.protectedFromPlayer || fighter.raidDefenderProtected;
+  }
 
 // One motion as the fight uses it. From the .xmot read by g3::loadMotion: its duration; how far it carries the
 // body (the number in its name, g3::motionMoveOf - GetCombatMoveLength gives the same for the attacks); its side

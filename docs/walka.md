@@ -467,6 +467,13 @@ Na orków najazdu Ardei reguła Knocked nie działa: nie dostają upadku (cios d
 najazd trwa.
 Początkowi towarzysze zachowują tę ochronę po wyzwoleniu Ardei, dopóki pozostają w jej okolicy; później decyduje
 rzeczywiste członkostwo w drużynie. Obrońcy nie wybierają własnej strony jako celu w odwecie.
+Podczas najazdu obrońcy Ardei (w tym Hamlar) również są wykluczeni z celowania i trafień bohatera;
+po zakończeniu najazdu wracają zwykłe zasady dotyczące pokojowych postaci.
+Poza obszarem trwającego najazdu Ardei ciosy w obie strony między bohaterem a dowolnym NPC nie zabijają:
+obrażenia zatrzymują się na 25% maksymalnego zdrowia, a rzeczywiste trafienie przy progu powoduje powalenie
+na 5 sekund i wstawanie. Ta zasada nie zmienia walk między NPC ani skryptowego `Kill`.
+Jeśli brakuje animacji upadku lub wstawania, log podaje brak, a stan powalenia nadal trwa 5 sekund.
+Obszar najazdu to promień 90 m od centrum Ardei; gdy centrum nie jest znane, używane są pozycje startowe najeźdźców.
 Gdy jeden towarzysz trafi drugiego, trafiony nie ustawia napastnika jako celu i nie kontratakuje; sam cios nadal
 może zadać obrażenia i wywołać reakcję trafienia.
 Towarzysz nie wybiera pokojowego człowieka jako celu, a pokojowy człowiek nie wybiera towarzysza. Ograniczenie
