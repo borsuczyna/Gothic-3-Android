@@ -1046,7 +1046,7 @@ Gdzie podpiąć dane:
 
 Wartości zgadywane (`Tuning`): koszty wytrzymałości (cios 8, silny 16, szybki 5, blok 10, parowanie 4, odskok 12),
 odnawianie (18/s po 0,8 s, przy paradzie 25%), okno parowania 0,2 s, okno kontry 0,6 s, okno odskoku 5–45% ruchu,
-odległość odskoku 150 cm (bez ruchu), bufor wejścia 0,35 s, kolejny cios kombinacji po 55% ciosu, przerwanie
+odległość odskoku 150 cm (bez ruchu), bufor wejścia 0,35 s, przerwanie
 powrotu po 40%, łuk trafienia ±75°, domyślne czasy stanów bez animacji (zamach 0,3 s, cios 0,45 s, powrót 0,3 s).
 Do zastąpienia odczytem z `Script_Game.dll` / `Game.dll` (`gCCombatSystem_PS`, `gCCharacterMovement_PS`).
 
@@ -1055,6 +1055,7 @@ Test na komputerze: `combat_check` (cel CMake poza Androidem).
 ### Podpięcie do gry (`src/fight.cpp`, Fix 403–405)
 
 - **Ruchy:** `World::fightMoves(rodzaj, …)` przypisuje bezpośrednio klipy `.xmot` z `.pak`: ataki mieczem (`attack_*`, `powerattack_*`, `quickattack{r,l}_*`), parowanie (`parade_begin`, `move_stand`, `paradestumblel_hit`), otrzymanie ciosu (`quickstumble_hit`, `stumble{l,r}_hit`) i unik (`jumpback`, `jump_back`, `backstep`, `sidestep`, `dodge`, `evade`, `jumpb`). Ataki są rozróżniane na zamach/trafienie/powrót i kombinację przód/lewo/prawo; zestawy są ładowane dla bohatera, ludzi, orków i stworzeń. Przy uruchomieniu log pokazuje konkretne wybrane nazwy plików albo brak klipu. Broń ruchów to ta, którą ma zwykły cios (ludzie `1h`, orkowie zwykle `2h`). Gdy PAK nie zawiera uniku, zachowuje się ruch ciała (150 cm). Przy zapasowym wykrywaniu zasięgiem okno trafienia to 15–85% ruchu ciosu (zgadywane).
+- **Seria bohatera:** każde dotknięcie ataku zamawia jeden cios, najwyżej trzy w serii; w trakcie ciosu można zapamiętać pozostałe. Kolejny zaczyna się po zakończeniu bieżącego uderzenia albo podczas powrotu, a każde uderzenie ponownie sprawdza kontakt i paradę. Parowanie z zatoczeniem, powalenie lub schowanie broni usuwa zapamiętane ciosy. Log wskazuje numer ciosu i klip, a `fight motions` nazwy znalezionych plików. Buforowanie i przejścia stanowią przybliżenie portu, nie odczyt reguł oryginału.
 - **Ciała:** NPC przesuwa się przez `stepNpc` (ściany, stopnie, bohater), a bohater promieniami na wysokości kolan i piersi z poślizgiem wzdłuż ściany. Wysokość nóg pochodzi z `groundHeight`.
 - **Animacje:** NPC dostaje `fClip`/`fRate`/`fLoop`, a odtwarza je `fightNpcMotion`. Bohater dostaje `HeroAnim::fightClip`, który ma pierwszeństwo w `animateHero`. Gdy walka nie gra ruchu, NPC biegnie (`run`) albo stoi z bronią (`stand2`).
 - **Powalenie i wstawanie:** dobierana jest para `SitKnockDown` i `Stand` dla tej samej broni. Jeśli brakuje jednego z ruchów, zamiast wstawania z nieosiągniętej pozy używane jest zatoczenie. Kolejne trafienia nie przerywają wstawania (przybliżenie portu). Log podaje wybrane nazwy i numery ruchów.

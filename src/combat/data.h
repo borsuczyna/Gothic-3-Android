@@ -135,7 +135,6 @@ struct Tuning {
   float dodgeDistance = 150.f;        // cm when its motion carries none - GUESSED
   // the blows
   float inputBuffer  = 0.35f;         // a tap kept this long for the end of the motion (touch) - ours
-  float comboFrom    = 0.55f;         // from this part of a _Hit_ the next blow may follow - ours (the port's combo)
   float recoverCancel = 0.40f;        // a recovery cut short past this part by the next blow - ours (the port)
   float hitArc       = 1.3090f;       // a target within ±75 deg before him (the focus of the port, Fix 169) - ours
   float lungeStopGap = 10.f;          // the step of a blow ends this far from the body it goes for (cm) - ours

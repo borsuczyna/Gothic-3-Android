@@ -899,7 +899,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     heroKnockPending = false;
     }
   // the weapon put away: no blow, no parade hanging on
-  if(!hf.armed && heroFightBlocking()) cs.input(F.hero,combat::Action::BlockRelease);
+  if(!hf.armed) cs.clearInput(F.hero);
 
   // who takes part: the enemies and friends near the hero, and with his weapon drawn anyone near him (he may strike
   // them); far, gone or down: out

@@ -130,13 +130,21 @@ FighterId CombatSystem::target(FighterId id) const { const auto* f = find(id); r
 
 void CombatSystem::input(FighterId id, Action a) {
   auto* f = find(id);
-  if(f && f->state!=State::Dead) f->in.push(a,clock_);
+  if(!f || f->state==State::Dead) return;
+  if(id==player_ && isAttack(a) &&
+     (f->state==State::Windup || f->state==State::Strike || f->state==State::Recover)) {
+    bufferCombo(*f);
+    if(f->comboInput.size()<size_t(2-f->combo)) f->comboInput.push_back(a);
+    return;
+    }
+  f->in.push(a,clock_);
   }
 
 void CombatSystem::clearInput(FighterId id) {
   if(auto* f = find(id)) {
     f->in.clear();
     f->in.releaseBlock();
+    f->comboInput.clear();
     }
   }
 
@@ -152,6 +160,7 @@ void CombatSystem::revive(FighterId id) {
   if(!f) return;
   f->res.reset(float(f->data.hpMax),float(f->data.spMax));
   f->in.clear();
+  f->comboInput.clear();
   enter(*f,State::Idle,nullptr);
   }
 
@@ -218,6 +227,9 @@ bool CombatSystem::startAction(Fighter& f, Action a) {
       }
     f.counterT = 0;
     f.sinceFought = 0;
+    if(f.id==player_)
+      log("fight: " + f.data.name + " combo blow " + std::to_string(f.combo+1) +
+          " hit clip " + std::to_string(b.hit.valid ? b.hit.clip : -1));
     events_.onActionStarted(f.id,a,f.combo);
     return true;
     }
@@ -253,10 +265,20 @@ void CombatSystem::think(Fighter& f, float dt) {
   if(a!=Action::None) f.in.push(a,clock_);
   }
 
+void CombatSystem::bufferCombo(Fighter& f) {
+  while(true) {
+    const Action queued = f.in.take(now(),tuning_.inputBuffer,[](Action a) { return isAttack(a); });
+    if(queued==Action::None) break;
+    if(f.comboInput.size()<size_t(2-f.combo)) f.comboInput.push_back(queued);
+    }
+  }
+
 void CombatSystem::advance(Fighter& f, float dt) {
   f.t += dt;
   const float keep = tuning_.inputBuffer;
   auto anyAction = [](Action a) { return isAttack(a) || a==Action::Dodge; };
+  if(f.id==player_ && (f.state==State::Windup || f.state==State::Strike || f.state==State::Recover))
+    bufferCombo(f);
   switch(f.state) {
     case State::Idle: {
       if(f.in.blockHeld()) {
@@ -285,11 +307,22 @@ void CombatSystem::advance(Fighter& f, float dt) {
       }
     case State::Recover: {
       if(f.t>=f.dur*tuning_.recoverCancel) {
-        const Action a = f.in.take(now(),keep,[](Action x) { return isAttack(x); });
-        if(a!=Action::None) { f.combo = f.combo<2 ? f.combo+1 : 0; if(startAction(f,a)) break; }
+        if(f.id==player_ && f.in.blockHeld()) {
+          f.combo = 0; f.comboInput.clear(); enter(f,State::Block,&f.moves.paradeBegin); break;
+          }
+        Action a = Action::None;
+        if(f.id==player_ && !f.comboInput.empty()) { a = f.comboInput.front(); f.comboInput.pop_front(); }
+        else if(f.id!=player_) a = f.in.take(now(),keep,[](Action x) { return isAttack(x); });
+        if(a!=Action::None && (f.combo<2 || f.id!=player_)) {
+          const int prev = f.combo;
+          f.combo = f.combo<2 ? f.combo+1 : 0;
+          if(startAction(f,a)) break;
+          f.combo = prev;
+          f.comboInput.clear();
+          }
         if(f.in.blockHeld()) { f.combo = 0; enter(f,State::Block,&f.moves.paradeBegin); break; }
         }
-      if(f.t>=f.dur) { f.combo = 0; f.action = Action::None; enter(f,State::Idle,nullptr); }
+      if(f.t>=f.dur) { f.combo = 0; f.comboInput.clear(); f.action = Action::None; enter(f,State::Idle,nullptr); }
       break;
       }
     case State::Block: {
@@ -349,11 +382,15 @@ void CombatSystem::advance(Fighter& f, float dt) {
   }
 
 void CombatSystem::finishStrike(Fighter& f) {
-  const Action a = f.combo<2 ? f.in.take(now(),tuning_.inputBuffer,[](Action x) { return isAttack(x); }) : Action::None;
-  if(a!=Action::None) { ++f.combo; if(startAction(f,a)) return; }
+  Action a = Action::None;
+  if(f.combo<2 && (f.id!=player_ || !f.in.blockHeld())) {
+    if(f.id==player_ && !f.comboInput.empty()) { a = f.comboInput.front(); f.comboInput.pop_front(); }
+    else if(f.id!=player_) a = f.in.take(now(),tuning_.inputBuffer,[](Action x) { return isAttack(x); });
+    }
+  if(a!=Action::None) { ++f.combo; if(startAction(f,a)) return; --f.combo; f.comboInput.clear(); }
   const auto& b = f.moves.blow(f.action,f.combo);
   if(b.recover.valid) enter(f,State::Recover,&b.recover);
-  else { f.combo = 0; f.action = Action::None; enter(f,State::Idle,nullptr); }
+  else { f.combo = 0; f.comboInput.clear(); f.action = Action::None; enter(f,State::Idle,nullptr); }
   }
 
 void CombatSystem::carry(Fighter& f, float dt) {
@@ -767,6 +804,8 @@ void CombatSystem::stagger(Fighter& f, Reel r, const Vec3& dir, char side, bool 
   if(m && !m->valid) m = f.moves.stumbleR.valid ? &f.moves.stumbleR : &f.moves.quickStumble;
   f.action = Action::None;
   f.combo  = 0;
+  f.comboInput.clear();
+  if(f.id==player_) f.in.clear();
   enter(f,s,m);
   // carried back along the blow as far as the motion says (gCCharacterMovement_PS::CalcAniVelocity), hardest at
   // its start
@@ -788,6 +827,7 @@ void CombatSystem::stagger(Fighter& f, Reel r, const Vec3& dir, char side, bool 
 void CombatSystem::die(Fighter& f, FighterId killer) {
   f.action = Action::None;
   f.in.clear();
+  f.comboInput.clear();
   f.in.releaseBlock();
   enter(f,State::Dead,&f.moves.fall);
   events_.onDeath(f.id,killer);

@@ -68,6 +68,10 @@ struct Events : ICombatEvents {
   std::vector<Outcome> outcomes;
   int xp = 0, staggers = 0, deaths = 0, kills = 0, hitstops = 0, walls = 0;
   HitEvent last;
+  std::vector<std::pair<FighterId,int>> attacks;
+  void onActionStarted(FighterId id, Action a, int combo) override {
+    if(isAttack(a)) attacks.emplace_back(id,combo);
+    }
   void onWallImpact(FighterId, const Vec3&, const Vec3&, float) override { ++walls; }
   FighterId lastTarget = kNone;
   void onKill(const HitEvent&) override        { ++kills; }
@@ -1024,6 +1028,92 @@ int main() {
     expect(length(d.ev.last.impulse)>0.f,"the killing blow still supplies the ragdoll impulse");
   }
   std::printf("-- a combination\n");
+  {
+    MoveSet moves;
+    for(int i=0; i<3; ++i) {
+      auto& blow = moves.blows[0][size_t(i)];
+      blow.raise.valid = blow.hit.valid = blow.recover.valid = true;
+      blow.raise.clip = 10+i; blow.raise.duration = 0.3f;
+      blow.hit.clip = 20+i; blow.hit.duration = 0.4f;
+      blow.recover.clip = 30+i; blow.recover.duration = 0.2f;
+      }
+    Duel d(1000,80.f,false,{},false,moves);
+    d.cs.input(d.hero,Action::Attack);
+    d.cs.input(d.hero,Action::Attack);
+    d.cs.input(d.hero,Action::Attack);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(4.f);
+    expect(d.ev.attacks.size()==3 && d.ev.attacks[0].second==0 && d.ev.attacks[1].second==1 &&
+           d.ev.attacks[2].second==2,"early taps produce at most three distinct combo blows");
+    expect(std::count(d.ev.outcomes.begin(),d.ev.outcomes.end(),Outcome::Hit)==3,
+           "each combo blow can damage the same orc once");
+    expect(std::find(d.ha.clips.begin(),d.ha.clips.end(),20)!=d.ha.clips.end() &&
+           std::find(d.ha.clips.begin(),d.ha.clips.end(),21)!=d.ha.clips.end() &&
+           std::find(d.ha.clips.begin(),d.ha.clips.end(),22)!=d.ha.clips.end(),
+           "each combo step plays its mapped hit animation");
+  }
+  {
+    Duel d(1000,80.f,false);
+    Tuning t = d.cs.tuning(); t.regenPerSec = 0.f;
+    d.cs.setTuning(t);
+    d.cs.setResources(d.hero,200.f,200.f,8.f,100.f);
+    d.cs.input(d.hero,Action::Attack);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(2.f);
+    expect(d.ev.attacks.size()==1 && d.cs.view(d.hero).state==State::Idle,
+           "insufficient stamina stops a queued combo without starting a phantom blow");
+  }
+  {
+    Duel d(1000,80.f,false);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(0.1f);
+    d.cs.input(d.hero,Action::Attack);
+    d.cs.clearInput(d.hero);
+    d.run(2.f);
+    expect(d.ev.attacks.size()==1,"clearing input discards a pending combo");
+  }
+  {
+    Duel d(1000,80.f,false);
+    Tuning t = d.cs.tuning(); t.costBlockHit = 0.f;
+    d.cs.setTuning(t);
+    d.cs.input(d.orc,Action::BlockPress);
+    d.run(0.5f);
+    for(int i=0; i<3; ++i) d.cs.input(d.hero,Action::Attack);
+    d.run(4.f);
+    expect(std::count(d.ev.outcomes.begin(),d.ev.outcomes.end(),Outcome::Blocked)==3 &&
+           d.cs.resources(d.orc)->hp()==1000.f,
+           "an orc's held parade blocks every blow of the combo");
+  }
+  {
+    Duel d(1000,80.f,false);
+    d.cs.input(d.orc,Action::BlockPress);
+    d.run(0.5f);
+    for(int i=0; i<3; ++i) d.cs.input(d.hero,Action::Attack);
+    for(int i=0; i<240 && d.ev.attacks.size()<2; ++i) d.run(1.f/60.f);
+    d.cs.input(d.orc,Action::BlockRelease);
+    d.run(0.1f);
+    d.cs.input(d.orc,Action::BlockPress);
+    d.run(2.f);
+    expect(d.saw(Outcome::Blocked) && d.saw(Outcome::Parried) && d.ev.attacks.size()==2 &&
+           d.cs.resources(d.orc)->hp()==1000.f,
+           "an orc can parry the second combo blow and interrupt the third");
+  }
+  {
+    Duel d(1000,80.f,false);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(0.25f);
+    d.cs.input(d.hero,Action::Attack);
+    d.cs.input(d.hero,Action::Attack);
+    d.cs.input(d.orc,Action::BlockPress);
+    d.run(2.f);
+    expect(d.saw(Outcome::Parried) && d.ev.attacks.size()==1 && d.cs.resources(d.orc)->hp()==1000.f,
+           "a parry interrupts the combo and discards queued blows");
+    d.cs.input(d.orc,Action::BlockRelease);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.5f);
+    expect(d.ev.attacks.size()==2 && d.ev.attacks.back().second==0,
+           "a new tap starts a fresh combo after the parry");
+  }
   {
     Duel d(1000);
     for(int i=0; i<3; ++i) { d.cs.input(d.hero,Action::Attack); d.run(0.35f); }

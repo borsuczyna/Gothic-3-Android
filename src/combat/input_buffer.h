@@ -1,7 +1,5 @@
 #pragma once
-// The taps of the touch buttons, kept a moment: a blow tapped during the end of the one before follows it (the
-// combination of the game), a tap a little too early is not lost. The parade is held: its press and release are
-// kept as the state of the button, not queued.
+// Short-lived taps outside an ongoing player combo. The parade is held, not queued.
 
 #include "combat/types.h"
 

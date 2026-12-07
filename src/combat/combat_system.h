@@ -16,6 +16,7 @@
 #include "combat/interfaces.h"
 #include "combat/resources.h"
 
+#include <deque>
 #include <memory>
 #include <unordered_set>
 #include <vector>
@@ -96,6 +97,7 @@ class CombatSystem {
       float            dur = 0;            // of the motion of the state (s; 0: open, the parade)
       Action           action = Action::None;
       int              combo = 0;
+      std::deque<Action> comboInput;
       const MoveData*  move = nullptr;     // the motion playing
       FighterId        target = kNone;
       std::unordered_set<FighterId> struck; // the bodies this blow met already
@@ -124,6 +126,7 @@ class CombatSystem {
 
     void  enter(Fighter& f, State s, const MoveData* m, bool loop = false);
     void  think(Fighter& f, float dt);
+    void  bufferCombo(Fighter& f);
     void  advance(Fighter& f, float dt);
     void  finishStrike(Fighter& f);
     bool  startAction(Fighter& f, Action a);
