@@ -116,6 +116,8 @@ W częściach postaci port używa mapy nazwanej `_Normal` z materiału, gdy jest
 mapa jest przypisana do części, a nie do tekstury koloru, ponieważ kilka głów może używać tego samego atlasu.
 Przy wielu różnych mapach normalnych graf połączeń nie jest jeszcze rozstrzygany: port zapisuje ostrzeżenie
 i korzysta z dotychczasowego doboru według nazwy tekstury koloru.
+Renderowanie modeli NPC tymczasowo nie używa map normalnych, także przy włączonym reliefie, ponieważ obecny shader
+powoduje na nich widoczne artefakty; relief świata, bohatera i wyposażenia nadal zależy od ustawienia gracza.
 
 Z 1150 materiałów 651 to GENOMFLE (tablica napisów), 499 ma właściwości zapisane wprost (`u16` długość + nazwa,
 `u16` długość + typ, `u16 0x1E`, `u32` rozmiar, dane) – nagłówek `01 00 01 01`. Tryb mieszania `BlendMode`

@@ -7413,10 +7413,11 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
       if(part.water!=waterPass || (part.blend==3 ? 1 : part.blend)!=blendPass)
         continue;
       push.model[3]  = part.cutoff;
-      const Texture2d& normal = reliefOn && part.normal!=nullptr ? *part.normal : normalOf(part.tex);
+      const Texture2d& normal = in.noRelief ? flatNormal :
+                                (reliefOn && part.normal!=nullptr ? *part.normal : normalOf(part.tex));
       push.model[15] = part.water ? 1.f : part.blend ? (part.blend==3 ? 7.f : 4.f+float(part.blend)) :
                        (part.tex2!=nullptr ? 2.f : (part.sway ? 2.f+float(part.sway) :
-                       (reliefOn && part.normal!=nullptr && dxt5Textures.count(&normal)>0 ? -1.f : 0.f)));
+                       (!in.noRelief && reliefOn && part.normal!=nullptr && dxt5Textures.count(&normal)>0 ? -1.f : 0.f)));
       push.model[7] = drawDistance;
       push.model[11] = part.uvScale;
       enc.setBinding(0,*part.tex);
@@ -7461,6 +7462,7 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
           in.model  = n.model;
           in.center = n.model.transformPoint(in.mesh->center);
           in.radius = in.mesh->radius;
+          in.noRelief = true;
           people.push_back(in);
           if(n.weapon && (n.weaponInHand() ? n.ch->handSlot : n.ch->backSlot)>=0) {
             Instance w;

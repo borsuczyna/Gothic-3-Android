@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 469: modele NPC są rysowane bez reliefu map normalnych, aby uniknąć artefaktów; ustawienie reliefu nadal działa dla świata, bohatera i wyposażenia.
 - Fix 468: części włosów i zarostu NPC nie są traktowane jak oczy tylko dlatego, że materiał kończy się na `_B`; przywraca to wycinanie przezroczystości włosów Diega.
 - Fix 467: materiały części postaci wybierają własne mapy normalne z `.xshmat`, również gdy głowy współdzielą atlas koloru; brakujące i niejednoznaczne mapy są zgłaszane w logu.
 - Fix 466: wariant skóry twarzy NPC jest wybierany z rodziny tekstur przypisanej do materiału głowy, z sufiksem wariantu instancji (`_Sxx`); wcześniej kod szukał nieistniejącej nazwy i pozostawiał domyślną twarz.

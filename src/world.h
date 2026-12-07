@@ -467,6 +467,7 @@ class World {
       Float3         center;    // bounding sphere in the world
       float          radius = 0;
       float          maxDist = 0;  // > 0: drawn only closer than that (vegetation)
+      bool           noRelief = false;
       };
 
     const GpuMesh*            mesh(const std::string& name);
