@@ -638,6 +638,10 @@ class World {
       std::string                           voice;              // Voice of its template (shouts)
       std::vector<std::string>              treasure;           // its treasure sets (TS_Plunder_..., TS_Trophy_...)
       bool                                  looted = false;
+      // ZS_RansackBody: ransacked by an NPC (PSNpc::PropertyRansacked); the body it goes to, its timers
+      bool                                  ransacked = false;
+      int                                   ransack = -1;
+      float                                 ransackT = 0, ransackLookT = 0;
       bool                                  lootMade = false;
       std::vector<std::pair<std::string,int>> loot;            // what it carries (made at the first search)
       // the plan of the day: its places (work, rest, sleep: World::Place), home (where it stood in the file),
@@ -963,6 +967,7 @@ class World {
     bool                              raidersLooked = false;
     void                              separateNpcs(const Float3& hero);
     float                             freedCheck = 0;
+    bool                              ransackStep(Npc& n, float dt, bool near);
     void                              followHero(Npc& n, const Float3& hero, float dt, bool near);
     float                             worldMapArea[4] = {};
     bool                              hasWorldMap = false;
