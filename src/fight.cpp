@@ -941,14 +941,37 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
         n.fightT = 0;
         }
       }
+  // Only loaded creatures inside the normal combat simulation can interrupt a companion's story movement.
+  std::vector<size_t> monsters;
+  for(size_t i=0; i<npcs.size(); ++i) {
+    const auto& n = npcs[i];
+    const float dx = n.pos.x-heroPos.x, dz = n.pos.z-heroPos.z;
+    if(n.hostile && !n.ally && !n.militia && !F.companion(n) &&
+       (!n.e.kind.empty() || n.undead) && !F.isOrc(n) && !n.off && n.ch &&
+       !n.down() && !n.knocked && n.hitReq!=2 && dx*dx+dz*dz<2500.f*2500.f)
+      monsters.push_back(i);
+    }
+  std::vector<bool> monsterNear(npcs.size(),false);
+  for(size_t i=0; i<npcs.size(); ++i) {
+    const auto& n = npcs[i];
+    if(!F.companion(n) || n.off || !n.ch || n.down() || n.knocked || n.hitReq==2) continue;
+    for(size_t m:monsters)
+      if(combat::companionMonsterThreat(cv(n.pos),cv(npcs[m].pos),true,true,false,true)) {
+        monsterNear[i] = true;
+        break;
+        }
+    }
+  auto storyMoving = [&](size_t i) {
+    const auto& n = npcs[i];
+    return n.follow>=2 && n.follow<=4 && !n.hostile && !(raid && F.raidDefender(n)) && !monsterNear[i];
+    };
   for(size_t i=0; i<npcs.size(); ++i) {
     auto& n = npcs[i];
     const float dx = n.pos.x-heroPos.x, dz = n.pos.z-heroPos.z, d2 = dx*dx+dz*dz;
     const bool fighter = n.hostile || n.ally || n.militia || F.companion(n) || (companionNear && F.isOrc(n));
     const float range = inRaid(n) ? 9000.f : 2500.f;
-    const bool storyMoving = n.follow>=2 && n.follow<=4 && !n.hostile && !(raid && F.raidDefender(n));
     const bool want = !n.off && n.ch && !n.down() && !n.knocked && n.hitReq!=2 &&
-                      ((fighter && !storyMoving && d2<range*range) || (hf.armed && d2<900.f*900.f));
+                      ((fighter && !storyMoving(i) && d2<range*range) || (hf.armed && d2<900.f*900.f));
     if(want && n.fid==combat::kNone) F.enlist(i);
     }
   for(size_t k=F.slots.size(); k-->0;) {
@@ -1086,6 +1109,8 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     float floorDifference = 0.f;
     auto consider = [&](combat::FighterId id, const combat::Vec3& p, float range) {
       if(id==s.guarded) return;
+      const auto target = cs.view(id);
+      if(target.hp<=0.f || target.state==combat::State::Dead || target.state==combat::State::KnockDown) return;
       const float dd = combat::length(combat::flat(p-cv(n.pos)));
       const float r = id==was ? range*2.f : range;
       if(dd<r && !combat::sameCombatArea(cv(n.pos),p)) {
@@ -1099,29 +1124,43 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
       };
     // (in the raid on Ardea the two sides find each other over the village: 30 m)
     const float seek = inRaid(n) ? 3000.f : 1500.f;
-    const bool storyMoving = n.follow>=2 && n.follow<=4 && !n.hostile && !(raid && F.raidDefender(n));
+    const bool moving = storyMoving(s.npc);
     if(guardNext!=combat::kNone) {
       best = guardNext;
       bestD = combat::length(combat::flat(cs.view(guardNext).pos-cv(n.pos)));
       }
-    else if(!storyMoving && d.team==1) {
+    else if(!moving && d.team==1) {
       if(heroUp) consider(F.hero,heroV.pos,seek);
       for(auto& o:F.slots) if(&o!=&s && cs.view(o.id).team==0) consider(o.id,cs.view(o.id).pos,seek);
       }
-    else if(!storyMoving && d.team==0 && raid && F.raidDefender(n)) {
+    else if(!moving && d.team==0 && raid && F.raidDefender(n)) {
       if(n.raidTarget>=0 && size_t(n.raidTarget)<npcs.size()) {
         const auto* target = F.slotOf(npcs[size_t(n.raidTarget)].fid);
         if(target) consider(target->id,cs.view(target->id).pos,seek);
         }
       }
-    else if(!storyMoving && d.team==0) {
+    else if(!moving && d.team==0) {
       for(auto& o:F.slots) if(&o!=&s && cs.view(o.id).team==1) consider(o.id,cs.view(o.id).pos,std::max(seek,2000.f));
       // the companions of the hero: the orcs are their enemies (asked by the player; the game makes rebels and orcs
       // enemies only in a revolution or a raid of their enclave: GetRevolutionAttitude 0x1000ea50)
       if(F.companion(n))
         for(auto& o:F.slots) if(&o!=&s && F.isOrc(npcs[o.npc])) consider(o.id,cs.view(o.id).pos,1500.f);
       }
-    if(guardNext==combat::kNone && !storyMoving && (best==combat::kNone || d.team==combat::kBystanders)) {
+    // During the raid, keep the assigned orc as priority; otherwise a companion may defend against monsters.
+    if(guardNext==combat::kNone && !moving && F.companion(n) && best==combat::kNone) {
+      for(auto& o:F.slots) {
+        if(&o==&s) continue;
+        const auto& enemy = npcs[o.npc];
+        const auto v = cs.view(o.id);
+        if(combat::companionMonsterThreat(cv(n.pos),v.pos,enemy.hostile && !enemy.ally && !enemy.militia &&
+                                          !F.companion(enemy),
+                                          !enemy.e.kind.empty() || enemy.undead,F.isOrc(enemy),
+                                          !enemy.off && !enemy.down() && !enemy.knocked && v.hp>0.f &&
+                                          v.state!=combat::State::Dead && v.state!=combat::State::KnockDown))
+          consider(o.id,v.pos,2000.f);
+        }
+      }
+    if(guardNext==combat::kNone && !moving && (best==combat::kNone || d.team==combat::kBystanders)) {
       // struck: it fights back the one who attacks it (a bystander, an orc going for a companion's blow)
       for(auto& o:F.slots) {
         const auto v = cs.view(o.id);
@@ -1197,7 +1236,8 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
       // never a jump
       const float moved = std::hypot(n.pos.x-before.x,n.pos.z-before.z);
       if(wantStep>1.f && moved<wantStep*0.25f && n.detourT<=0.f) n.fStuckT += dt; else n.fStuckT = 0;
-      if(raid && F.raidDefender(n) && n.raidTarget>=0) {
+      if(raid && F.raidDefender(n) && n.raidTarget>=0 && size_t(n.raidTarget)<npcs.size() &&
+         npcs[size_t(n.raidTarget)].fid==best) {
         if(dist>ring && wantStep>1.f && moved<wantStep*0.25f)
           n.raidBlockedT += dt;
         else

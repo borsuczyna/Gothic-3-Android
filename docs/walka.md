@@ -1107,6 +1107,8 @@ W porcie:
 
 Najazd na Ardeę to `raiders` i `militia`. Walczy cała wioska do 90 m od bohatera, a strony szukają się na 30 m (nasze odległości). Towarzysz (idzie z bohaterem albo jest przyjacielem z Ardei do końca najazdu) atakuje orków do 15 m. To życzenie gracza, nie zasada gry, w której tak dzieje się tylko w rewolucji lub najeździe.
 
+Towarzysze atakują też wrogie stworzenia i nieumarłych do 20 m, również przerywając podróż fabularną; po walce wracają do wykonywanego ruchu. W czasie najazdu pierwszeństwo ma przypisany ork, a potwór jest wybierany, gdy brak dostępnego celu z rajdu. Spokojne zwierzęta, powaleni i martwi nie są wybierani; osobne piętra są pomijane. Zasięg i wykrywanie według aktualnej wrogości są przybliżeniem portu, bez potwierdzenia identycznego zachowania oryginału. Działa to w obszarze aktywnej symulacji walki wokół bohatera.
+
 Log z telefonu: 16 orków najazdu, 8 niewolników, Hamlar, Gorn, Diego i Milten dołączyli; po jednym orku
 i niewolniku nie zapisano ciosu. Lester dołączał, lecz nie miał celu w pokazanym fragmencie. Sam log portu
 nie dowodzi, że jest to pełny skład PC. Od Fix 430 `raid roster` podaje początkowe role, pozycje i wyłączone sektory,

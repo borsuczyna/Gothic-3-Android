@@ -16,6 +16,13 @@ inline bool sameCombatArea(const Vec3& a, const Vec3& b) {
   return std::fabs(d.y)<=std::max(180.f,length(flat(d))*0.4f);
   }
 
+// Port approximation: companions react to hostile creatures within 20 m, not peaceful wildlife or orcs.
+inline bool companionMonsterThreat(const Vec3& from, const Vec3& to, bool hostile, bool creature,
+                                   bool orc, bool available) {
+  const Vec3 d = to-from;
+  return hostile && creature && !orc && available && length(flat(d))<2000.f && sameCombatArea(from,to);
+  }
+
 inline bool canRetaliate(int team, int otherTeam, bool companion, bool otherCompanion) {
   return (team==kBystanders || team!=otherTeam) &&
          !(companion && otherTeam==kBystanders) &&

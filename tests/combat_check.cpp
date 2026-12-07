@@ -341,6 +341,33 @@ int main() {
   }
   std::printf("-- companions and peaceful people do not fight each other\n");
   {
+    const Vec3 from{0,0,0};
+    expect(companionMonsterThreat(from,{0,0,1999},true,true,false,true),
+           "a nearby hostile creature is a companion threat");
+    expect(!companionMonsterThreat(from,{0,0,2000},true,true,false,true) &&
+           !companionMonsterThreat(from,{0,300,100},true,true,false,true),
+           "distant creatures and creatures on another level are not threats");
+    expect(!companionMonsterThreat(from,{0,0,100},false,true,false,true) &&
+           !companionMonsterThreat(from,{0,0,100},true,false,false,true) &&
+           !companionMonsterThreat(from,{0,0,100},true,true,true,true) &&
+           !companionMonsterThreat(from,{0,0,100},true,true,false,false),
+           "peaceful animals, people, orcs and unavailable creatures are not monster threats");
+  }
+  {
+    Duel d(200,80.f,false);
+    FighterData companion; companion.name = "Companion"; companion.team = 0;
+    companion.protectedFromPlayer = true; companion.hpMax = 200; companion.spMax = 100;
+    FighterData monster; monster.name = "Scavenger"; monster.kind = "scavenger";
+    monster.team = 1; monster.hpMax = 200; monster.spMax = 100;
+    d.cs.setData(d.hero,companion);
+    d.cs.setData(d.orc,monster);
+    d.cs.setTarget(d.hero,d.orc);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    expect(d.cs.target(d.hero)==d.orc && d.cs.resources(d.orc)->hp()<200.f,
+           "a companion can target and damage a hostile creature");
+  }
+  {
     expect(!canRetaliate(0,0,true,false) && !canRetaliate(0,kBystanders,true,false) &&
            !canRetaliate(kBystanders,0,false,true),
            "allies and peaceful people are not selected as retaliation targets");
