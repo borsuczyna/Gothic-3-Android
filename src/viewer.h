@@ -323,6 +323,8 @@ class Viewer final : public Tempest::Window {
     int                      tradeTab = 0;                 // the tab of the hero's things (as in the bag)
     std::vector<std::pair<std::string,int>> tradeOffer[2]; // what the trader gives, what the hero gives
     int                      tradeGold = 0;                // gold the hero puts in
+    std::string              tradeSelected;                // item shown in the trade detail panel
+    int                      tradeSelectedSide = -1;        // 0: trader, 1: hero
     int                      tradeTapAction = -1;
     uint64_t                 tradeTapAt = 0;
     bool                     tradeAfter = false;   // the line "show me your goods" told: the goods then

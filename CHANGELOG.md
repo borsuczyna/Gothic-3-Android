@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 477: przeprojektowano handel na trzy panele: towary kupca, ekwipunek bohatera i szczegóły zaznaczonego przedmiotu. Zachowano ramki i przyciski z `gui.pak`, kategorie, przewijanie, podwójne stuknięcie dodające do oferty, dokładanie złota, cofanie oferty i powrót do rozmowy.
 - Fix 476: pulpity odczytują `UseFunc` i `UsedByPlayer` z instancji; obsługiwane stany kowalstwa i alchemii przyznają jednorazową premię zapisywaną wraz z grą. Kowadła są wykrywane i zgłaszają wymagany młot, ale wytwarzanie i pozostałe działania pulpitów nie są jeszcze dostępne.
 - Fix 475: callback `OnCheatKill` z DLL korzysta z tej samej bezpośredniej ścieżki śmierci NPC co `Kill`; rozdzielenie od powalenia pozostaje zachowane.
 - Fix 474: podłączono rozkazy i stany powalenia z DLL (`_AI_LieKnockDown`, `ZS_SitKnockDown`, `ZS_PiercedKO`, `ZS_LieKnockDown`, `ZS_Unconscious`) do istniejącej, nieśmiercionośnej ścieżki `knocked`; `Kill`/`_AI_Die` i stany śmierci pozostają osobną ścieżką. Udokumentowano brakujące dane potrzebne do bezpiecznego odwzorowania `IsDeadlyDamage` i dobijania.
