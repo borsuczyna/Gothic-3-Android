@@ -314,8 +314,7 @@ class Viewer final : public Tempest::Window {
     bool                     hintNoMore  = false;
     std::string              hintText;
     void                     paintHint(Tempest::Painter& p);
-    // trading: the goods of the trader on the left (a touch buys one), the bag of the hero on the right (a touch
-    // sells one); both at the value in gold of the item
+    // trading: one touch previews a name, a double touch adds one; the offers can be taken back
     void                     paintTrade(Tempest::Painter& p);
     void                     openTrade();
     void                     tradeAction(int a);
@@ -324,6 +323,8 @@ class Viewer final : public Tempest::Window {
     int                      tradeTab = 0;                 // the tab of the hero's things (as in the bag)
     std::vector<std::pair<std::string,int>> tradeOffer[2]; // what the trader gives, what the hero gives
     int                      tradeGold = 0;                // gold the hero puts in
+    int                      tradeTapAction = -1;
+    uint64_t                 tradeTapAt = 0;
     bool                     tradeAfter = false;   // the line "show me your goods" told: the goods then
     std::vector<std::string> tradeSellable() const;
     // beaten (1: knocked down, gets up) or killed (2: then the saved games); how long so far
