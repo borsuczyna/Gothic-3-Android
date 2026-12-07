@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 #include <array>
@@ -86,6 +87,12 @@ struct NpcEntry {
   // gCScriptRoutine_PS CurrentTask: the state it is at when the world loads (ZS_Guard, ZS_HangAround, ZS_Sleep,
   // ZS_Smith ...; empty for most: their routine gives it)
   std::string task;
+  // An absent property is nullopt; an empty GUID is a present, unset reference.
+  std::optional<std::string> state, lastTask;
+  std::optional<int> aiMode, alignment, species, attitude, lastPlayerCrime;
+  std::optional<std::string> enclave, partyLeader;
+  std::optional<int> partyMemberType;
+  std::optional<bool> partyWaiting;
   // gCNavigation_PS RoutineNames: the names of its routines (Start, Reddock, Gotha_Prison ...); the arrays of the
   // points above are by the same index (SetRoutine of the infos chooses one)
   std::vector<std::string> routines;

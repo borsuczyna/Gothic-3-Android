@@ -2340,6 +2340,8 @@ void World::loadNpcs() {
       n.home   = n.pos;
       n.start  = n.pos;
       n.task   = e.task;     // CurrentTask of the world file (until its routine gives another)
+      n.alignment = e.alignment.value_or(-1);
+      n.species = e.species.value_or(-1);
       {
         const auto a = sector.find("_01_"), b = sector.find("_npc");
         if(a!=std::string::npos && b!=std::string::npos && b>a+4) {
@@ -2448,6 +2450,20 @@ void World::loadNpcs() {
       n.startHostile = n.hostile; n.startAlly = n.ally; n.startMilitia = n.militia;
       npcs.push_back(std::move(n));
       }
+    }
+  if(onLog) {
+    size_t alignment = 0, species = 0, routines = 0, parties = 0, leaders = 0;
+    for(const auto& n:npcs) {
+      alignment += n.e.alignment.has_value();
+      species += n.e.species.has_value();
+      routines += n.e.aiMode.has_value();
+      parties += n.e.partyLeader.has_value();
+      leaders += n.e.partyLeader && !n.e.partyLeader->empty();
+      }
+    onLog("NPC properties: " + std::to_string(npcs.size()) + " entities, alignment " +
+          std::to_string(alignment) + ", species " + std::to_string(species) + ", AI mode " +
+          std::to_string(routines) + ", party " + std::to_string(parties) +
+          ", leader references " + std::to_string(leaders) + " (not yet resolved)");
     }
   // the towns held by the orcs: each a battle of its orcs (Ardea has its raid, played on its own)
   {
@@ -2996,8 +3012,8 @@ void World::armNpc(Npc& n) {
   if(n.level<0) n.level = g3::npcTemplateLevel(tdata);
   if(n.levelMax<0) n.levelMax = g3::templateLong(tdata,"LevelMax");
   n.voice = g3::templateText(tdata,"Voice");
-  n.alignment = g3::npcTemplateEnum(tdata,"PoliticalAlignment");
-  n.species   = g3::npcTemplateEnum(tdata,"Species");
+  if(n.alignment<0) n.alignment = g3::npcTemplateEnum(tdata,"PoliticalAlignment");
+  if(n.species<0) n.species = g3::npcTemplateEnum(tdata,"Species");
   // the revolution of a town (gEAttackReason_Revolution of the game): its slaves and rebels rise against the orcs;
   // the others of the town (orc friends, merchants, nomads...) stay out of it
   if(n.militia && !n.defender && n.alignment>=0 && n.alignment!=3 && n.alignment!=8) { n.militia = false; n.ally = false; }

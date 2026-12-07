@@ -77,6 +77,8 @@ if(NOT ANDROID)
   # the fight module against stand-in bodies: combat_check
   add_executable(combat_check tests/combat_check.cpp)
   target_link_libraries(combat_check PRIVATE g3combat)
+  add_executable(npc_check tests/npc_check.cpp)
+  target_link_libraries(npc_check PRIVATE g3formats)
 endif()
 
 if(ANDROID)

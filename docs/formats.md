@@ -297,6 +297,12 @@ Zadanie zaczyna się rozmową z warunkiem 6 (albo poleceniem `RunQuest`), kończ
 
 ## Postacie: wyliczenia gCNPC_PS
 
+Czytnik encji zachowuje także `PoliticalAlignment`, `Species`, `AttitudeToPlayer2`, `LastPlayerCrime` i `Enclave`
+z `gCNPC_PS`, `AIMode`, `CurrentState`, `LastTask` z `gCScriptRoutine_PS` oraz `PartyLeaderEntity`,
+`PartyMemberType`, `Waiting` z `gCParty_PS`. Brak właściwości różni się od obecnej wartości zerowej lub pustej
+referencji. Gatunek i przynależność instancji mają pierwszeństwo przed szablonem; pozostałe nowe pola są na razie
+tylko odczytywane, nie implementują jeszcze zachowania drużyny ani pełnej SI.
+
 Kolejność wartości wyliczeń jest taka, jak kolejność ich nazw w napisach `Game.dll` (sprawdzone na szablonie
 Hamlara: `PoliticalAlignment = 8` to niewolnik, `Species = 0` to człowiek).
 

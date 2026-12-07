@@ -723,6 +723,48 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
           }
         }
     }
+    {
+      const size_t own0 = i+1<nx ? ents[i+1].first : s1;
+      auto guid = [](const uint8_t* p) {
+        static const char* hex = "0123456789abcdef";
+        std::string result;
+        result.reserve(32);
+        for(int i=0;i<16;++i) {
+          result += hex[p[i]>>4];
+          result += hex[p[i]&15];
+          }
+        return result==std::string(32,'0') ? std::string() : result;
+        };
+      scanPropertyBlocks(d,S,s0,own0,[&](size_t, const std::vector<Property>& properties) {
+        for(const auto& prop:properties) {
+          auto readEnum = [&](const char* type, std::optional<int>& value) {
+            if(prop.type==type && prop.size==6) value = int(prop.enumValue());
+            };
+          if(prop.name=="PoliticalAlignment") readEnum("bTPropertyContainer<enum gEPoliticalAlignment>",e.alignment);
+          else if(prop.name=="Species") readEnum("bTPropertyContainer<enum gESpecies>",e.species);
+          else if(prop.name=="AttitudeToPlayer2") readEnum("bTPropertyContainer<enum gEAttitude>",e.attitude);
+          else if(prop.name=="LastPlayerCrime") readEnum("bTPropertyContainer<enum gEPlayerCrime>",e.lastPlayerCrime);
+          else if(prop.name=="AIMode") readEnum("bTPropertyContainer<enum gEAIMode>",e.aiMode);
+          else if(prop.name=="PartyMemberType") readEnum("bTPropertyContainer<enum gEPartyMemberType>",e.partyMemberType);
+          else if(prop.name=="Waiting" && prop.type=="bool" && prop.size==1)
+            e.partyWaiting = prop.data[0]!=0;
+          else if(prop.name=="Enclave" && prop.type=="bCPropertyID" && prop.size==20)
+            e.enclave = guid(prop.data);
+          else if(prop.name=="PartyLeaderEntity" && prop.type=="eCEntityProxy" &&
+                  (prop.size==3 || prop.size==23) && prop.data[0]==1 && prop.data[1]==0) {
+            if(prop.size==3 && prop.data[2]==0) e.partyLeader = std::string();
+            else if(prop.size==23 && prop.data[2]==1) e.partyLeader = guid(prop.data+3);
+            }
+          else if((prop.name=="CurrentState" || prop.name=="LastTask") && prop.type=="bCString") {
+            uint16_t id = 0;
+            if(prop.u16(id) && id<S.size()) {
+              if(prop.name=="CurrentState") e.state = S[id];
+              else                          e.lastTask = S[id];
+              }
+            }
+          }
+        });
+    }
     // its own things: eCTemplateEntityProxy (17 00 00 00 01 00 01 GUID) of its inventory stacks, the Amount before
     {
       static const char* hx = "0123456789abcdef";
@@ -796,8 +838,7 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
       // a creature: G3_Orc_Body_Warrior.fxa (with G3_Orc_Head_Head01.fxa), G3_Wolf_Body_01.fxa, G3_Lurker_Body_01.fxa
       // A character only (gCNPC_PS), its files after its animation block (eCVisualAnimation_PS): the indices of strings
       // are looked for in raw bytes, and the items of the world (chests, cups) gave false bodies otherwise
-      NpcEntry c;
-      c.name = e.name;
+      NpcEntry c = e;
       std::string heroBody, heroHead;
       bool isNpc = false;
       size_t visAt = 0;
@@ -841,7 +882,6 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
         }
       if(c.body.empty())
         return false;
-      c.inventory = e.inventory;
       std::transform(c.kind.begin(),c.kind.end(),c.kind.begin(),[](unsigned char ch){ return char(std::tolower(ch)); });
       if(c.head.empty()) c.headAnim.clear();
       std::memcpy(c.m,m.data(),64);
