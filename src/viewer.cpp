@@ -1106,7 +1106,10 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
         std::string msg;
         uint64_t    id = 0;
-        if(world->openChest(focus,[this](const std::string& n){ return itemCount(n); },lootList,msg,id)) {
+        bool        lockpicked = false;
+        if(world->openChest(focus,[this](const std::string& n){ return itemCount(n); },lootList,msg,id,&lockpicked)) {
+          if(lockpicked)
+            playSfx("sfx_event_lockpick_",heroPos);
           lootChest   = true;
           lootChestId = id;
           chestPending = Application::tickCount();   // the window after he knelt and the lid opened (updateChest)

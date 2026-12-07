@@ -1742,9 +1742,12 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
   }
 
 bool World::openChest(const Focus& f, const std::function<int(const std::string&)>& count,
-                      std::vector<std::pair<std::string,int>>& out, std::string& msg, uint64_t& id) {
+                      std::vector<std::pair<std::string,int>>& out, std::string& msg, uint64_t& id,
+                      bool* lockpicked) {
   out.clear();
   msg.clear();
+  if(lockpicked!=nullptr)
+    *lockpicked = false;
   auto ci = cells.find(f.cell);
   if(!f.valid || !f.chest || ci==cells.end() || !ci->second.loaded || f.item>=ci->second.chests.size())
     return false;
@@ -1797,6 +1800,8 @@ bool World::openChest(const Focus& f, const std::function<int(const std::string&
       // the game plays its lockpicking (the lockpick breaks when it fails: PickBroke); here it opens at once
       canOpen = true;
       how = "lockpick";
+      if(lockpicked!=nullptr)
+        *lockpicked = true;
       }
     }
   if(onLog)

@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 463: odtwórz efekt `sfx_event_lockpick_01.ogg` przy otwieraniu zamka wytrychem. Ponowne otwarcie skrzyni ani użycie klucza nie uruchamia efektu; `sfx_event_jingle_01.ogg` pozostaje bez przypisania, bo próbki nie wskazują odpowiadającego mu zdarzenia.
 - Fix 462: przy awansie odtwarzany jest efekt `sfx_event_levelup_01.ogg` z archiwum gry, niezależnie od ustawienia muzyki; dekodowanie odbywa się w tle.
 - Fix 461: komunikaty gry (doświadczenie, awans, nowe zadanie, zadanie wypełnione/nieudane) jak `gCGUIManager::PrintGameMessage`: lista linii wycentrowanych w oknie „Game Messages” (87,308–937,524 z 1024×768), po 6 s każda, wygaszana, dryf 20 px/s w górę, do 10 linii; paleta z Game.dll: złoty (199,166,72), zielony (12,151,112), czerwony (159,24,19), pomarańczowy (209,114,16). Zastępuje błędną tablicę z Fix 458.
 - Fix 460: bohater dostaje doświadczenie także za przeciwników i zwierzęta zabitych przez jego towarzyszy.

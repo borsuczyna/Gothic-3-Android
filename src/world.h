@@ -123,9 +123,10 @@ class World {
     // hero has its key (KeyAmount of it, at least 1); otherwise Difficulty above 3 cannot be picked, a lockpick
     // (It_Key_Lockpick) and the skill Perk_LockPick_1 are needed, for Difficulty 2 and 3 also Perk_LockPick_2 / _3.
     // count: how many of a template (by name) the hero carries. Opened: true and its things in out; not: the
-    // message of the game in msg
+    // message of the game in msg; lockpicked: this opening used a lockpick, not a key
     bool  openChest(const Focus& f, const std::function<int(const std::string&)>& count,
-                    std::vector<std::pair<std::string,int>>& out, std::string& msg, uint64_t& id);
+                    std::vector<std::pair<std::string,int>>& out, std::string& msg, uint64_t& id,
+                    bool* lockpicked = nullptr);
     void  takeChestLoot(uint64_t id, std::vector<std::pair<std::string,int>> left);   // what stays in it
     // the lid of the chest opened last: Hero_Kneel_None_None_P0_OpenChest_Begin/Loop/End _I_ (the motions of the
     // item in the use of a chest), Begin then Loop while its window is open, End when it is closed
