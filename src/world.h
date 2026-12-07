@@ -288,7 +288,8 @@ class World {
     std::vector<std::pair<size_t,int>> storyNpcs() const;   // following (1), party waiting (2), staying (-1)
     bool           npcAlive(size_t i) const { return i<npcs.size() && !npcs[i].off && !npcs[i].down(); }
     // beaten or killed (an enemy: dead; a friend: down for a while)
-    bool           npcDefeated(size_t i) const { return i<npcs.size() && (npcs[i].down() || (npcs[i].hpMax>0 && npcs[i].hp<=0)); }
+    bool           npcDefeated(size_t i) const { return i<npcs.size() && (npcs[i].down() || npcs[i].knocked); }
+    bool           npcKilled(size_t i) const { return i<npcs.size() && npcs[i].down(); }
     // the middle of a town by its name in any spelling (KapDun, Kap_Dun); key: how we name it (kap_dun)
     bool           townCentre(const std::string& name, Float3& p, std::string* key = nullptr) const {
       auto norm = [](const std::string& s) { std::string o; for(char c:s) if(c!='_') o += char(std::tolower(static_cast<unsigned char>(c))); return o; };

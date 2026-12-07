@@ -81,6 +81,8 @@ if(NOT ANDROID)
   target_link_libraries(npc_check PRIVATE g3formats)
   add_executable(performance_check tests/performance_check.cpp src/performance.cpp)
   target_include_directories(performance_check PRIVATE src)
+  add_executable(quest_check tests/quest_check.cpp src/dialog.cpp)
+  target_include_directories(quest_check PRIVATE src)
 endif()
 
 if(ANDROID)

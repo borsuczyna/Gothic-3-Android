@@ -4,6 +4,8 @@
 #include <utility>
 
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 
 // Rules of the game as its scripts compute them (Script_Game.dll, read with tools/dis.py; docs/formats.md).
 // alt: the "alternative balancing" of the game's options.
@@ -58,6 +60,24 @@ inline int killXp(int level, bool creature, bool alt) {
   if(alt && creature) xp = 10;
   else                xp = std::max(xp,creature ? 25 : 50);
   return 5*int(float(xp)*100.f/500.f+0.5f);
+  }
+
+inline int64_t nextLevelXp(int level) {
+  const int64_t l = std::max(1,level);
+  if(l>4000000) return std::numeric_limits<int64_t>::max();
+  return 500*(l+1)*(l+2)/2;
+  }
+
+inline int awardXp(int& level, int& xp, int& lp, int amount, bool perkLearn) {
+  if(amount<=0) return 0;
+  xp = int(std::min<int64_t>(std::numeric_limits<int>::max(),int64_t(xp)+amount));
+  int gained = 0;
+  while(int64_t(xp)>=nextLevelXp(level)) {
+    ++level;
+    lp = int(std::min<int64_t>(std::numeric_limits<int>::max(),int64_t(lp)+10+(perkLearn ? 1 : 0)));
+    ++gained;
+    }
+  return gained;
   }
 
 

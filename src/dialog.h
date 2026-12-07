@@ -27,6 +27,8 @@ class Dialogs {
       std::vector<std::string>                                            order;   // quests by the time they began
       std::string                                                         place;   // where the talk is (ardea): the
                                                                                    // Folder of an info must be there
+      int                                                                 day = 1;
+      float                                                               hour = 0;
       // the teacher of this talk (Viewer fills it in at its beginning): its TeachAttribs and TeachSkills (GUIDs)
       std::string                                                         teachOwner;
       std::set<std::string>                                               teachAttribs, teachSkills;
@@ -49,6 +51,7 @@ class Dialogs {
       int                      type = 0;     // 0 bring items, 1 report, 2 kill, 3 defeat, 4 drive away, 6 bring a person,
                                              // 7 follow a person, 8 reach a place, 10 free a town
       int                      xp = 0;
+      int                      timeYears = 0, timeDays = 0, timeHours = 0;
       std::vector<std::string> delivery;     // DeliveryEntities (items, persons, the place)
       std::vector<int>         amounts;      // DeliveryAmounts
       std::vector<std::string> finished;     // FinishedQuests: begun only when these are over (not open, running, lost)
@@ -66,6 +69,8 @@ class Dialogs {
     bool   hasFinisher(const std::string& quest) const;
     // FinishedQuests of a quest all over (gCQuest_PS::AreFinishedQuestsFinished: none of them Open, Running or Lost)
     bool   prerequisitesDone(const std::string& quest, const State& st) const;
+    bool   overtime(const std::string& quest, const State& st) const;
+    static bool allSingleDeliveries(const QuestDef& quest, const std::function<bool(const std::string&)>& matches);
     size_t size() const { return infos.size(); }
     bool   has(const std::string& owner) const;
     // all the infos of an owner, open or not

@@ -15,6 +15,7 @@ std::string lower(std::string s) {
 void Dialogs::load(std::vector<g3::Info> all) {
   infos = std::move(all);
   byOwner.clear();
+  finished.clear();
   end = nullptr;
   trade = nullptr;
   for(size_t i=0; i<infos.size(); ++i) {
@@ -27,15 +28,14 @@ void Dialogs::load(std::vector<g3::Info> all) {
     if(end==nullptr && lower(infos[i].owner)=="pc_hero" && infos[i].cond==51 && infos[i].lines.size()==1 &&
        infos[i].lines[0].command=="Description")
       end = &infos[i];
+    if(infos[i].cond==8 && !infos[i].quest.empty())
+      finished.insert(lower(infos[i].quest));
     }
   for(auto& [o,v]:byOwner)
     std::stable_sort(v.begin(),v.end(),[&](size_t a, size_t b){ return infos[a].sort<infos[b].sort; });
   }
 
 bool Dialogs::hasFinisher(const std::string& q) const {
-  if(finished.empty())
-    for(auto& in:infos)
-      if(in.cond==8 && !in.quest.empty()) const_cast<std::set<std::string>&>(finished).insert(lower(in.quest));
   return finished.count(lower(q))>0;
   }
 
@@ -47,6 +47,23 @@ bool Dialogs::prerequisitesDone(const std::string& q, const State& st) const {
     const int s = st.quest(f);
     if(s==NotStarted || s==Running) return false;      // (Lost: arena fights, not kept here)
     }
+  return true;
+  }
+
+bool Dialogs::overtime(const std::string& q, const State& st) const {
+  const QuestDef* d = quest(q);
+  const auto start = st.began.find(q);
+  if(d==nullptr || st.quest(q)!=Running || start==st.began.end()) return false;
+  const double limit = (double(d->timeYears)*365.0 + d->timeDays)*24.0 + d->timeHours;
+  const double elapsed = (double(st.day)-start->second.first)*24.0 +
+                         int(st.hour)-int(start->second.second);
+  return limit>0.0 && elapsed>limit;
+  }
+
+bool Dialogs::allSingleDeliveries(const QuestDef& q, const std::function<bool(const std::string&)>& matches) {
+  if(q.delivery.empty() || !matches) return false;
+  for(size_t i=0; i<q.delivery.size(); ++i)
+    if((i<q.amounts.size() && q.amounts[i]>1) || !matches(q.delivery[i])) return false;
   return true;
   }
 
@@ -119,6 +136,8 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
   // 52 Back, 53 StepBack (the names in the order of the strings of Game.dll)
   const bool ctx = lower(in.owner)==lower(st.ctxOwner);   // the person asked about (Viewer: guardContext)
   switch(in.cond) {
+    case 4:                     // Overtime: running, and strictly past the quest's time limit
+      return itemsOk && !in.quest.empty() && overtime(in.quest,st);
     case 3:                     // General: no condition of a quest
       return itemsOk;
     case 0:                     // Crime: the LastPlayerCrime of the person (gCNPC_PS +0x70) is None (as the check at
@@ -336,7 +355,7 @@ std::vector<std::string> Dialogs::census(const std::function<bool(const std::str
     for(auto& l:in.lines) ++cmds[lower(l.command)];
     }
   // the conditions open() knows (the others never open)
-  static const std::set<int> condKnown = {0,2,3,5,6,7,8,9,10,11,12,13,14,15,16,17,19,20,21,22,24,25,26,27,31,32,52};
+  static const std::set<int> condKnown = {0,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,19,20,21,22,24,25,26,27,31,32,52};
   {
     std::string a = "story: infos " + std::to_string(infos.size()) + " by condition:", b;
     for(auto& [c,n]:conds) {
@@ -409,7 +428,7 @@ std::vector<std::string> Dialogs::census(const std::function<bool(const std::str
           case 5: case 6: case 21:
             if(d) for(auto& f:d->finished) if(!qok.count(lower(f)) && w.empty()) w = "quest before it not over";
             break;
-          case 7: case 11: case 12: if(!qs.count(q)) w = "quest not begun"; break;
+          case 4: case 7: case 11: case 12: if(!qs.count(q)) w = "quest not begun"; break;
           case 8: case 9:
             if(!qs.count(q)) w = "quest not begun";
             else if(d && !typeKnown.count(d->type)) w = "goal of quest type " + std::to_string(d->type) + " not watched";
@@ -569,6 +588,9 @@ void Dialogs::loadQuest(const std::string& ini) {
     else if(k=="Type")              d.type = std::atoi(v.c_str());
     else if(k=="LogTopic")          d.logTopic = v;
     else if(k=="ExperiencePoints")  d.xp = std::atoi(v.c_str());
+    else if(k=="RunningTimeYears")  d.timeYears = std::max(0,std::atoi(v.c_str()));
+    else if(k=="RunningTimeDays")   d.timeDays = std::max(0,std::atoi(v.c_str()));
+    else if(k=="RunningTimeHours")  d.timeHours = std::max(0,std::atoi(v.c_str()));
     else if(k=="Folder")            d.folder = v;
     else if(k=="DestinationEntity") d.destination = v;
     else if(k=="DeliveryEntities")  d.delivery = list(v);

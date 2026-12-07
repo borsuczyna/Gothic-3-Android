@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 455: obsłużono warunek przeterminowania z limitów zadania i naliczanie dodatkowego punktu nauki z `Perk_Learn`; poprawiono przekazywanie zmian zadań przez story helper oraz sprawdzanie pojedynczych celów zadań. Cele wymagające większej liczby postaci nie są jeszcze śledzone.
 - Fix 454: wyłączono callback JNI temperatury baterii w `GameActivity`, aby odizolować możliwy problem startu; stan termiczny nadal jest opcjonalnie odczytywany przez NDK.
 - Fix 453: profilowanie rzeczywistego czasu klatek i strumieniowania komórek, odczytu `.node` i `.lrentdat` według regionu i archiwum, pamięci procesu, stanu termicznego Androida oraz temperatury baterii. Licznik FPS korzysta z czasu rzeczywistego zamiast czasu symulacji; pomiary nie zmieniają automatycznie jakości ani limitu klatek.
 - Fix 452: kolejne dotknięcia ataku tworzą serię do trzech ciosów z animacjami gry; każdy cios osobno sprawdza trafienie i paradę. Wczesne dotknięcia nie przepadają, parowanie przerywa serię, a brak wytrzymałości nie uruchamia następnego ciosu. Buforowanie serii jest przybliżeniem portu.

@@ -583,6 +583,8 @@ void Viewer::render() {
         gameDay += int(nh/24.f);
       hour = std::fmod(nh, 24.f);
       }
+    talkState.day = gameDay;
+    talkState.hour = hour;
     if(hadLastTick) {
       ++fpsFrames;
       fpsTime += float(frameMs)/1000.f;
@@ -2000,7 +2002,7 @@ void Viewer::paintInventory(Painter& p) {
     centred(fontTitle,22,text("HL_Experience","Doświadczenie"),X(vx+24),X(vx+284),Y(vy+29),head);
     row(44, text("GO_Level","Poziom"),std::to_string(level));
     row(68, text("GO_XP","Doświadczenie"),thousands(xp));
-    row(92, text("GO_XPNext","Kolejny poziom"),thousands(500*(level+1)*(level+2)/2));
+    row(92, text("GO_XPNext","Kolejny poziom"),thousands(int(std::min<int64_t>(g3::rules::nextLevelXp(level),std::numeric_limits<int>::max()))));
     row(116,text("GO_LearningPoints","Punkty nauki"),std::to_string(attr.lp));
     centred(fontTitle,22,text("HL_Attributes","Atrybuty"),X(vx+24),X(vx+284),Y(vy+185),head);
     auto pair = [](float a, float b) { return std::to_string(int(std::lround(a))) + " / " + std::to_string(int(std::lround(b))); };
@@ -2536,6 +2538,8 @@ bool Viewer::loadGame(int i) {
     return false;   // cut short: not used
   gold = g; inventory = std::move(inv); quick = q; invSel = -1; stats = st; gameDay = day;
   attr = at; talkState = std::move(ts);
+  talkState.day = day;
+  talkState.hour = hr;
   crimeSeen.clear();
   world->resetSectors();
   for(auto& [sec,on]:secs)
@@ -3265,18 +3269,18 @@ void Viewer::giveItem(const std::string& name, int n) {
   }
 
 void Viewer::giveXp(int amount) {
-  attr.xp += std::max(0,amount);
+  const int levels = g3::rules::awardXp(attr.level,attr.xp,attr.lp,amount,itemCount("Perk_Learn")>0);
   if(amount>0) {
     // as the game: a small line in the middle of the screen, rising and fading
     xpPopup   = text("GO_XP","Doświadczenie") + " + " + std::to_string(amount);
     xpPopupAt = Application::tickCount();
     }
-  // the threshold of the next level: 500 (L+1)(L+2)/2; ten learning points a level
-  while(attr.xp>=500*(attr.level+1)*(attr.level+2)/2) {
-    ++attr.level;
-    attr.lp += 10;
+  if(levels>0) {
     toast = text("GO_LevelUp","AWANS NA NASTĘPNY POZIOM");
     toastUntil = Application::tickCount()+3000;
+    if(world!=nullptr && world->onLog)
+      world->onLog("experience: +" + std::to_string(amount) + ", level " + std::to_string(attr.level) +
+                   ", learning points " + std::to_string(attr.lp));
     }
   }
 
@@ -3296,6 +3300,13 @@ void Viewer::questChanged(const std::string& quest, int state) {
       talkState.order.push_back(quest);
       }
     toast = text("GO_QuestRunning","Nowe zadanie") + ": " + questTitle(quest);
+    if(d!=nullptr && world->onLog) {
+      if(d->type==12 || d->type==13)
+        world->onLog("quest " + quest + ": automatic objective type " + std::to_string(d->type) + " not implemented");
+      if((d->type==2 || d->type==3 || d->type==4 || d->type==5 || d->type==6 || d->type==11) &&
+         std::any_of(d->amounts.begin(),d->amounts.end(),[](int n) { return n>1; }))
+        world->onLog("quest " + quest + ": multiple named target counts not tracked");
+      }
     }
   else if(state==Dialogs::Success) {
     // a guide stops leading
@@ -3786,7 +3797,8 @@ void Viewer::storyUpdate() {
         scriptCommand(l);
         done += " " + l.command + " " + l.entity1 + " " + l.id1;
         }
-      Dialogs::told(*in,talkState);
+      const int qs = Dialogs::told(*in,talkState);
+      if(qs>=0) questChanged(in->quest,qs);
       if(world->onLog) world->onLog("story: info of sh " + in->name + " carried out:" + (done.empty() ? std::string(" nothing") : done));
       }
     if(waiting!=shWaiting) {
@@ -3843,21 +3855,23 @@ void Viewer::storyUpdate() {
         };
       switch(d->type) {
         case 2: case 3: case 4: case 5: case 11: {
-                                         // kill, defeat, drive away, an arena fight, sparring: all its people down
-                                         // (Arena and Sparring as Defeat: the fight of the arena not read yet)
-          int n = 0, down = 0;
-          for(auto& e:d->delivery)
-            if(int i = world->npcByEntity(e); i>=0) { ++n; if(world->npcDefeated(size_t(i))) ++down; }
-          reached = n>0 && down==n;
+          reached = Dialogs::allSingleDeliveries(*d,[&](const std::string& e) {
+            const int i = world->npcByEntity(e);
+            return i>=0 && (d->type==2 ? world->npcKilled(size_t(i)) : world->npcDefeated(size_t(i)));
+            });
           break;
           }
         case 6: {                        // bring a person: it is with the one it is brought to
           if(d->delivery.empty() || d->destination.empty()) break;
-          const int i = world->npcByEntity(d->delivery[0]), j = world->npcByEntity(d->destination);
-          if(i>=0 && j>=0) {
-            const Float3 a = world->npcPos(size_t(i)), b = world->npcPos(size_t(j));
-            reached = (a.x-b.x)*(a.x-b.x)+(a.z-b.z)*(a.z-b.z)<800.f*800.f;
-            }
+          const int j = world->npcByEntity(d->destination);
+          if(j<0 || !world->npcAlive(size_t(j)) || world->npcDefeated(size_t(j))) break;
+          const Float3 b = world->npcPos(size_t(j));
+          reached = Dialogs::allSingleDeliveries(*d,[&](const std::string& e) {
+            const int i = world->npcByEntity(e);
+            if(i<0 || !world->npcAlive(size_t(i)) || world->npcDefeated(size_t(i))) return false;
+            const Float3 a = world->npcPos(size_t(i));
+            return (a.x-b.x)*(a.x-b.x)+(a.z-b.z)*(a.z-b.z)<800.f*800.f;
+            });
           break;
           }
         case 8:                          // reach a place
@@ -4348,7 +4362,7 @@ bool Viewer::scriptCommand(const g3::InfoLine& l) {
     talkState.quests[l.id1] = Dialogs::Running;
     questChanged(l.id1,Dialogs::Running);
     }
-  else if(c=="succeedquest" && talkState.quest(l.id1)!=Dialogs::Success) {
+  else if(c=="succeedquest" && (talkState.quest(l.id1)==Dialogs::NotStarted || talkState.quest(l.id1)==Dialogs::Running)) {
     talkState.quests[l.id1] = Dialogs::Success;
     questChanged(l.id1,Dialogs::Success);
     }
