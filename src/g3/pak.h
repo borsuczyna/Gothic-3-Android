@@ -54,6 +54,8 @@ class Vfs {
     std::vector<std::string> find(std::string_view contains) const;
     // the path of a file inside its archive (lower case, with its folders), empty when there is none
     std::string path(std::string_view name) const;
+    // Archive containing the selected (possibly patched) entry, or empty when missing.
+    std::string archiveName(std::string_view name) const;
 
     size_t archives() const { return paks.size(); }
     size_t files()    const { return index.size(); }

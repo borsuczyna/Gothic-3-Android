@@ -40,6 +40,26 @@ constexpr float kBookstandRead = 4.f;
 constexpr float kVegetationRange = 6000.f;  // grass and other small plants (the game: ViewRange 5000)
 constexpr float kSlashAngle = 0.5235987756f;
 
+struct LayerProfile { size_t files = 0, bytes = 0, entities = 0; int64_t readUs = 0, parseUs = 0; };
+using LayerProfiles = std::map<std::pair<std::string,std::string>,LayerProfile>;
+
+const char* profileRegion(const std::string& file) {
+  for(const char* region:{"myrtana","varant","nordmar"})
+    if(file.find(region)!=std::string::npos) return region;
+  return "other";
+  }
+
+void logLayerProfiles(const LayerProfiles& profiles, const char* type,
+                      const std::function<void(const std::string&)>& log) {
+  if(!log) return;
+  for(const auto& [key,p]:profiles)
+    log("profile: " + std::string(type) + " region=" + key.first + " archive=" +
+        (key.second.empty() ? std::string("unavailable") : key.second) +
+        " files=" + std::to_string(p.files) + " raw_bytes=" + std::to_string(p.bytes) +
+        " entities=" + std::to_string(p.entities) + " read_us=" + std::to_string(p.readUs) +
+        " parse_us=" + std::to_string(p.parseUs));
+  }
+
 bool isHitMotion(const combat::MoveSet* moves, int clip) {
   if(!moves || clip<0)
     return false;
@@ -2315,12 +2335,25 @@ void World::loadNpcs() {
   std::map<std::string,int> noBodyWords;
   std::string noBodyNames;
   std::map<std::string,int> kinds;
+  LayerProfiles layerProfiles;
   for(auto& f:files) {
     const bool sys = f.starts_with("sysdyn_");
     // the sector of the file: G3_Myrtana_01_Ardea_NPC_02.lrentdat belongs to G3_Myrtana_01_Ardea_NPC_02.sec
     const std::string sector = sys ? std::string() : f.substr(0,f.size()-9);
     const bool on = sector.empty() || sectorOn(sector);
-    for(auto& e:g3::loadNpcEntities(vfs.read(f),!sys)) {
+    const auto readStart = std::chrono::steady_clock::now();
+    auto layerData = vfs.read(f);
+    const auto parseStart = std::chrono::steady_clock::now();
+    auto entities = g3::loadNpcEntities(layerData,!sys);
+    const auto parseEnd = std::chrono::steady_clock::now();
+    auto& profile = layerProfiles[{profileRegion(f),vfs.archiveName(f)}];
+    ++profile.files;
+    profile.bytes += layerData.size();
+    profile.entities += entities.size();
+    profile.readUs += std::chrono::duration_cast<std::chrono::microseconds>(parseStart-readStart).count();
+    profile.parseUs += std::chrono::duration_cast<std::chrono::microseconds>(parseEnd-parseStart).count();
+    std::vector<uint8_t>().swap(layerData);
+    for(auto& e:entities) {
       // the hero himself: where the world has him at the beginning of the game (not a person of the world)
       if(g3::lowerName(e.name)=="pc_hero") {
         if(onLog) onLog("hero entity PC_Hero in " + f + " at " + std::to_string(int(e.m[12])) + "," + std::to_string(int(e.m[13])) + "," +
@@ -2470,6 +2503,7 @@ void World::loadNpcs() {
       npcs.push_back(std::move(n));
       }
     }
+  logLayerProfiles(layerProfiles,"npc_lrentdat",onLog);
   if(onLog) {
     size_t alignment = 0, species = 0, routines = 0, parties = 0, leaders = 0;
     for(const auto& n:npcs) {
@@ -5306,7 +5340,14 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     const float near = inRaid(n) ? 9000.f : roi;
     if(!n.ch && !n.failed && d<std::max(4500.f,near) && built<2) {
       // at most two new people a frame: no stutter while walking into a town
+      const auto buildStart = std::chrono::steady_clock::now();
       n.ch = buildNpc(n.e);
+      const auto buildUs = std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now()-buildStart).count();
+      if(onLog && buildUs>=16000)
+        onLog("profile: npc_build name=" + n.e.name + " kind=" +
+              (n.e.kind.empty() ? std::string("human") : n.e.kind) + " total_us=" + std::to_string(buildUs) +
+              (n.ch ? " result=ok" : " result=failed"));
       n.failed = !n.ch;
       if(n.ch && heroVisible && inRaid(n) && d<1500.f) {
         float below = 0.f, above = 0.f;
@@ -6830,12 +6871,24 @@ void World::init() {
     return r;
     });
   using Located = std::vector<std::pair<std::string,std::vector<g3::PlacedObject>>>;
+  struct Locations { Located layers; LayerProfiles profiles; };
   auto locJob = std::async(std::launch::async,[this]() {
-    Located r;
+    Locations r;
     for(auto& f:vfs.find("_shyb.node")) {
       if(f.find("dynamic_objects")==std::string::npos && f.find("items")==std::string::npos)
         continue;
-      r.emplace_back(f,g3::loadSectorObjects(vfs.read(f)));
+      const auto readStart = std::chrono::steady_clock::now();
+      auto data = vfs.read(f);
+      const auto parseStart = std::chrono::steady_clock::now();
+      auto objects = g3::loadSectorObjects(data);
+      const auto parseEnd = std::chrono::steady_clock::now();
+      auto& p = r.profiles[{profileRegion(f),vfs.archiveName(f)}];
+      ++p.files;
+      p.bytes += data.size();
+      p.entities += objects.size();
+      p.readUs += std::chrono::duration_cast<std::chrono::microseconds>(parseStart-readStart).count();
+      p.parseUs += std::chrono::duration_cast<std::chrono::microseconds>(parseEnd-parseStart).count();
+      r.layers.emplace_back(f,std::move(objects));
       }
     return r;
     });
@@ -6865,7 +6918,10 @@ void World::init() {
     }
   // objects of the locations (dynamic objects, items of the cities and camps) go to the cell under them
   size_t locObjects = 0;
-  for(auto& [f,objs]:locJob.get()) {
+  {
+  Locations locations = locJob.get();
+  logLayerProfiles(locations.profiles,"location_node",onLog);
+  for(auto& [f,objs]:locations.layers) {
     auto& sum = locationSums[f];
     for(auto& o:objs) {
       sum.x += o.m[12]; sum.y += o.m[13]; sum.z += o.m[14]; ++sum.n;
@@ -6877,6 +6933,7 @@ void World::init() {
       }
     ++st.sectors;
     }
+  }
   const std::string tLoc = ms();
   // items, weapons and other dynamic objects of the whole world
   {
@@ -6949,15 +7006,24 @@ void World::addShrine(Cell& c, const g3::PlacedObject& o) {
 
 void World::loadCell(int64_t key, Cell& c) {
   (void)key;
+  const auto cellStart = std::chrono::steady_clock::now();
+  int64_t readUs = 0, parseUs = 0;
+  size_t rawBytes = 0;
   c.loaded = true;
   if(!c.file.empty()) {
     auto data = vfs.read(c.file);
+    const auto parseStart = std::chrono::steady_clock::now();
+    rawBytes = data.size();
     g3::SectorScan scan;
+    auto objects = g3::loadSectorObjects(data,&scan);
+    const auto parseEnd = std::chrono::steady_clock::now();
+    readUs = std::chrono::duration_cast<std::chrono::microseconds>(parseStart-cellStart).count();
+    parseUs = std::chrono::duration_cast<std::chrono::microseconds>(parseEnd-parseStart).count();
     // objects that look misplaced (the world showed holes and ground upside down over the head in Varant): the
     // up axis pointing down, mirrored, or far outside the cell - by name in the log, a few per cell
     std::string odd;
     int oddN = 0;
-    for(auto& o:g3::loadSectorObjects(data,&scan)) {
+    for(auto& o:objects) {
       addObject(c,o.mesh,o.m,o.vegetation ? kVegetationRange : 0.f);
       if(o.useType==64)
         addBookstand(c,o);
@@ -6975,6 +7041,7 @@ void World::loadCell(int64_t key, Cell& c) {
                  (upY<-0.3f ? " upside-down" : "") + (det<0 ? " mirrored" : "") + (far ? " outside" : "");
         }
       }
+    std::vector<g3::PlacedObject>().swap(objects);
     if(onLog && (oddN>0 || scan.empty*4>scan.entities+4))
       onLog("cell " + std::to_string(c.x) + "," + std::to_string(c.z) + " check: " + std::to_string(scan.entities) + " entities, " +
             std::to_string(scan.empty) + " without anything, " + std::to_string(scan.meshBlocks) + " meshes, " + std::to_string(oddN) +
@@ -7092,6 +7159,17 @@ void World::loadCell(int64_t key, Cell& c) {
   if(onLog)
     onLog("cell " + std::to_string(c.x) + "," + std::to_string(c.z) + ": " + std::to_string(c.instances.size()) + " objects" +
           (chestsNew>0 ? ", chests " + std::to_string(chestsNew) + " (locked " + std::to_string(chestsLocked) + ")" : std::string()));
+  if(onLog) {
+    const auto totalUs = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now()-cellStart).count();
+    const std::string archive = c.file.empty() ? "none" : vfs.archiveName(c.file);
+    onLog("profile: cell_node xz=" + std::to_string(c.x) + "," + std::to_string(c.z) +
+          " file=" + (c.file.empty() ? std::string("none") : c.file) +
+          " archive=" + (archive.empty() ? std::string("unavailable") : archive) +
+          " raw_bytes=" + std::to_string(rawBytes) + " read_us=" + std::to_string(readUs) +
+          " parse_us=" + std::to_string(parseUs) + " total_us=" + std::to_string(totalUs) +
+          " instances=" + std::to_string(c.instances.size()) + " location_objects=" + std::to_string(c.locations.size()));
+    }
   }
 
 bool World::update(const Float3& cam) {

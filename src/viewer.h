@@ -19,6 +19,7 @@
 #include "ambience.h"
 #include "gamescript.h"
 #include "gamedll.h"
+#include "performance.h"
 #include "video.h"
 
 #include <array>
@@ -87,6 +88,8 @@ class Viewer final : public Tempest::Window {
     float                    fps = 0, fpsTime = 0;
     int                      fpsFrames = 0;
     uint64_t                 lastFpsLog = 0;
+    performance::Frames       profileFrames;
+    bool                     profilePreviousGame = false;
     int                      slowFrames = 0;      // frames held long, written down (the first 30)
     uint64_t                 loadBegan  = 0;      // the loading screen began (ms)
     struct Light {

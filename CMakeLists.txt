@@ -51,7 +51,7 @@ add_library(g3combat STATIC
 target_include_directories(g3combat PUBLIC src)
 
 set(APP_SOURCES src/main.cpp src/viewer.cpp src/console.cpp src/gamescript.cpp src/world.cpp src/fight.cpp src/ambience.cpp src/dialog.cpp src/video.cpp
-                src/gamedll.cpp
+                src/gamedll.cpp src/performance.cpp
                 lib/bink/video.cpp lib/bink/frame.cpp)
 if(ANDROID)
   add_library(gothic3 SHARED ${APP_SOURCES})
@@ -59,7 +59,7 @@ else()
   add_executable(gothic3 ${APP_SOURCES})
 endif()
 target_include_directories(gothic3 PRIVATE src lib "${G3_TEMPEST_DIR}/Engine/include")
-target_link_libraries(gothic3 PRIVATE g3formats g3combat G3Shaders AppIcons Tempest)
+target_link_libraries(gothic3 PRIVATE g3formats g3combat G3Shaders AppIcons Tempest ${CMAKE_DL_LIBS})
 # the decoder of the game's music (minivorbis of Tempest): a piece is decoded to cut the silence at its beginning
 if(TARGET minivorbis)
   target_link_libraries(gothic3 PRIVATE minivorbis)
@@ -79,6 +79,8 @@ if(NOT ANDROID)
   target_link_libraries(combat_check PRIVATE g3combat)
   add_executable(npc_check tests/npc_check.cpp)
   target_link_libraries(npc_check PRIVATE g3formats)
+  add_executable(performance_check tests/performance_check.cpp src/performance.cpp)
+  target_include_directories(performance_check PRIVATE src)
 endif()
 
 if(ANDROID)

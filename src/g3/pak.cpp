@@ -207,6 +207,11 @@ std::string Vfs::path(std::string_view name) const {
   return p;
   }
 
+std::string Vfs::archiveName(std::string_view name) const {
+  const auto it = index.find(lowerName(name));
+  return it==index.end() ? std::string() : lowerName(it->second.pak->name());
+  }
+
 std::vector<std::string> Vfs::find(std::string_view contains) const {
   std::string c = lowerName(contains);
   std::vector<std::string> out;

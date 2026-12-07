@@ -12,6 +12,7 @@
 #include <Tempest/RenderState>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -529,9 +530,30 @@ void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
 void Viewer::render() {
   try {
     const uint64_t now = Application::tickCount();
+    const bool hadLastTick = lastTick!=0;
+    const uint64_t frameMs = lastTick!=0 && now>=lastTick ? now-lastTick : 0;
     // the fast-forward button: the whole game runs faster (movement, motions, the day; option "Przewijanie"),
     // sounds as they are
     const float    dt  = std::clamp(float(now-lastTick)/1000.f,0.f,0.1f)*(fastTime && screen==Screen::Game ? fastFactor() : 1.f);
+    if(screen==Screen::Game && profilePreviousGame && lastTick!=0) {
+      profileFrames.frame(frameMs);
+      if(frameMs>5000 && world && world->onLog)
+        world->onLog("profile: frame gap " + std::to_string(frameMs) + " ms may include background pause");
+      }
+    else if(screen!=Screen::Game)
+      profileFrames = {};
+    profilePreviousGame = screen==Screen::Game;
+    if(profileFrames.elapsedMs>=10000 && world && world->onLog) {
+      world->onLog(profileFrames.report() + " cells=" + std::to_string(world->stats().cells) +
+                   " meshes=" + std::to_string(world->stats().meshes) +
+                   " textures=" + std::to_string(world->stats().textures) +
+                   " drawn=" + std::to_string(world->stats().drawn) +
+                   " player_xz=" + std::to_string(int(heroPos.x)) + "," + std::to_string(int(heroPos.z)) +
+                   " distance_setting=" + std::to_string(settings.distance) +
+                   " shadows_setting=" + std::to_string(settings.shadows));
+      world->onLog(performance::deviceReport());
+      profileFrames = {};
+      }
     // a frame held long in the menu or the game (not the loading screen, which loads on purpose): written down, a
     // few of them, so that a stutter can be found in the log
     if(lastTick!=0 && now-lastTick>150 && slowFrames<30 && world!=nullptr && world->onLog &&
@@ -561,8 +583,10 @@ void Viewer::render() {
         gameDay += int(nh/24.f);
       hour = std::fmod(nh, 24.f);
       }
-    ++fpsFrames;
-    fpsTime += dt;
+    if(hadLastTick) {
+      ++fpsFrames;
+      fpsTime += float(frameMs)/1000.f;
+      }
     if(fpsTime>=0.5f) {
       fps = float(fpsFrames)/fpsTime;
       fpsFrames = 0; fpsTime = 0;
@@ -634,8 +658,15 @@ void Viewer::render() {
           }
         }
       }
-    else if(world!=nullptr)
-      world->update(camPos);   // streaming: at most one cell per frame
+    else if(world!=nullptr) {
+      const auto streamStart = std::chrono::steady_clock::now();
+      const bool loaded = world->update(camPos);   // streaming: at most one cell per frame
+      if(screen==Screen::Game) {
+        const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-streamStart).count();
+        profileFrames.stream(uint64_t(elapsed),loaded);
+        }
+      }
 
     auto& fence = fences[frame];
     auto& cmd   = commands[frame];

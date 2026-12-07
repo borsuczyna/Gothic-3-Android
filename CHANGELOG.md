@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 453: profilowanie rzeczywistego czasu klatek i strumieniowania komórek, odczytu `.node` i `.lrentdat` według regionu i archiwum, pamięci procesu, stanu termicznego Androida oraz temperatury baterii. Licznik FPS korzysta z czasu rzeczywistego zamiast czasu symulacji; pomiary nie zmieniają automatycznie jakości ani limitu klatek.
 - Fix 452: kolejne dotknięcia ataku tworzą serię do trzech ciosów z animacjami gry; każdy cios osobno sprawdza trafienie i paradę. Wczesne dotknięcia nie przepadają, parowanie przerywa serię, a brak wytrzymałości nie uruchamia następnego ciosu. Buforowanie serii jest przybliżeniem portu.
 - Fix 451: towarzysze reagują na pobliskie wrogie potwory także podczas podróży fabularnej i powstania w Ardei, gdy nie mają celu wśród orków; po walce wracają do ruchu. Zasięg jest przybliżony, spokojne zwierzęta nie są celem tej reguły.
 - Fix 450: towarzysze i pokojowi mieszkańcy Ardei nie walczą ze sobą; obrońcy oraz towarzysze dostają przypisane cele wśród orków rajdu, a po 3 s bez postępu wybierają inny cel. Orkowie nie mogą zabić bohatera, towarzyszy ani pokojowych ludzi; przy 25% zdrowia przewracają ich na 5 s.
