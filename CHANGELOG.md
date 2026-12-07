@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 474: podłączono rozkazy i stany powalenia z DLL (`_AI_LieKnockDown`, `ZS_SitKnockDown`, `ZS_PiercedKO`, `ZS_LieKnockDown`, `ZS_Unconscious`) do istniejącej, nieśmiercionośnej ścieżki `knocked`; `Kill`/`_AI_Die` i stany śmierci pozostają osobną ścieżką. Udokumentowano brakujące dane potrzebne do bezpiecznego odwzorowania `IsDeadlyDamage` i dobijania.
 - Fix 471: ekran handlu wypełnia cały wyświetlacz, a interfejs skaluje się do proporcji ekranu.
 - Fix 472: pojedyncze stuknięcie towaru pokazuje jego nazwę, a podwójne dodaje go do oferty.
 - Fix 473: szeroki ekran handlu zachowuje proporcje ramek, ikon i pól, zwiększając liczbę kolumn zamiast je rozciągać.

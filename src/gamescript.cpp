@@ -334,6 +334,12 @@ void Viewer::bindScript() {
     world->killNpc(size_t(i));
     return ok(world->npcEntity(size_t(i)) + " ginie");
     },"[postać]");
+  script.bind("_AI_LieKnockDown",[this,person,ok,fail](const C& c) {
+    const int i = person(c,0);
+    if(i<0) return fail("_AI_LieKnockDown: nie ma takiej postaci");
+    if(!world->knockNpc(size_t(i))) return fail("_AI_LieKnockDown: postać nie może zostać powalona");
+    return ok(world->npcEntity(size_t(i)) + " powalony");
+    },"[postać]");
   script.bind("_AI_Goto_Ext",[this,who,ok,fail](const C& c) {
     // to a point (x z) or to a person, walking (out of sight: there at once)
     const int i = who(c.self.empty() ? c.arg(0) : c.self);
@@ -447,6 +453,13 @@ void Viewer::bindScript() {
       world->killNpc(size_t(i));
       return ok(world->npcEntity(size_t(i)) + " ginie");
       },"[postać]");
+  for(const char* n : {"ZS_SitKnockDown","ZS_PiercedKO","ZS_LieKnockDown","ZS_Unconscious"})
+    script.bind(n,[this,person,ok,fail,n](const C& c) {
+      const int i = person(c,0);
+      if(i<0) return fail(std::string(n) + ": nie ma takiej postaci");
+      if(!world->knockNpc(size_t(i))) return fail(std::string(n) + ": postać nie może zostać powalona");
+      return ok(world->npcEntity(size_t(i)) + " powalony");
+      },"[postać] - nieśmiertelne powalenie; szczegółowy klip stanu nie jest odtwarzany");
   script.bind("ZS_FollowPlayer",[this,person,ok,fail](const C& c) {
     const int i = person(c,0);
     if(i<0) return fail("ZS_FollowPlayer: nie ma takiej postaci");

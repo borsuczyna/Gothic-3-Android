@@ -381,9 +381,19 @@ rzucania i efektu. Log: `teleport: <przedmiot> (spell <szablon>) -> <cel>`.
 13 Murder, 19 Revolution, 20 Kill zawsze; 10 GateGuard i 11 Intruder – gdy cel to gracz i nastawienie strefy do
 gracza (`GetZoneAttitudeToPlayer`) ≠ 1; reszta (m.in. 9 ReactToDamage, 6 ReactToWeapon) – nie dobija.
 
-Port (Fix 390): `World::blowIsDeadly` przy ciosie, który zabiera ostatnie życie – bohatera (typ obrażeń jego broni,
-`ItemTemplate::damageType`) i postaci (jej broń). Zgadnięte: `Immortal` ustawiają skrypty – u nas nieśmiertelni są
-sojusznicy i towarzysze; pięści liczone jako Impact. Dobijania (`PS_Melee_FinishingAttack`) jeszcze nie ma.
+**Port:** skryptowe `Kill`, `_AI_Die` i stany `ZS_Dead`, `ZS_RagDollDead`, `ZS_PiercedDead` idą bezpośrednio
+ścieżką śmierci (`World::killNpc`); nie są zastępowane przez powalenie ani późniejsze wstawanie. `knocked` oraz
+`_AI_LieKnockDown`, `ZS_SitKnockDown`, `ZS_PiercedKO`, `ZS_LieKnockDown`, `ZS_Unconscious` używają odrębnego,
+czasowego powalenia (`World::knockNpc`). Dla powiązanych stanów KO port zachowuje skutek (nie zabija, postać
+może wstać), ale nie odtwarza każdej odmiennej animacji ani całej sekwencji odzyskiwania broni.
+`World::killNpc` nie odwzorowuje jeszcze wszystkich dodatkowych skutków oryginalnego `Kill`, m.in. jawnego
+`OnNPCKilled`, ustawienia `DefeatedByPlayer`, korekty lidera drużyny i wyjątku Talchefa.
+
+Nie jest jeszcze odwzorowany wybór śmierci z `IsDeadlyDamage`/`CanBeKilled` ani dobijanie z
+`HasAttackReasonToKill` i `_AI_FinishingAttack`. `World::blowIsDeadly` pozostaje deklaracją bez implementacji;
+automatyczne dobicie wymaga zachowania `AttackReason` i rzeczywistego celu walki, których obecny model nie ma.
+Nie dodajemy więc domyślnego dobijania na podstawie samego stanu powalenia: zachowuje to dotychczasowe zasady
+`Kill` kontra `knocked`, ochronę towarzyszy i Ardei oraz próg 25% zdrowia.
 
 ## `ZS_HangAround` i `ZS_Smalltalk` (`Script_Game.dll` 0x10093de0, 0x1009f6c0)
 
