@@ -84,7 +84,7 @@ struct MoveSet {
   std::array<std::array<Blow,3>,3> blows;     // [attack kind][combo step]
   MoveData paradeBegin, paradeHold, paradeStumble;
   MoveData dodge;                              // the jump back
-  MoveData quickStumble, stumbleL, stumbleR, sitDown, sitUp;
+  MoveData quickStumble, stumbleL, stumbleR, sitDown, sitHold, sitUp;
   MoveData fall, dead;
   const Blow& blow(Action a, int combo) const {
     const int k = a==Action::PowerAttack ? 1 : a==Action::QuickAttack ? 2 : 0;

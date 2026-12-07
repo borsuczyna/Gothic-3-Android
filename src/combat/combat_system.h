@@ -105,7 +105,7 @@ class CombatSystem {
       float            carryTotal = 0, carryDone = 0;
       bool             carryEase = false;
       float            counterT = 0;       // after a parry: the next blow at once
-      bool             sitUp = false;      // KnockDown: the getting up part
+      int              knockDownPhase = 0; // 0 down, 1 held on the ground, 2 getting up
       FighterId        lastAttacker = kNone;
       float            sinceFought = 99.f; // since it last struck or was struck (the HUD, the music)
       float            rate = 1.f;         // the speed of its blow (tired: slower)

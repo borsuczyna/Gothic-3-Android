@@ -1227,6 +1227,9 @@ wszystkich tych wyjątków ani fizyki PhysX.
 - Skok używa już wczytanego ruchu `jump_stand` dla aktualnej postawy lub zapasowego bez broni. Poza walką przycisk
   skoku działa także z dobytą bronią; podczas walki oznacza dotychczasowy odskok. Log podaje klip i czas skoku.
   Czas lotu i tempo animacji pozostają przybliżeniami portu.
+- Reakcja na silne trafienie najpierw szuka osobnej pary `SitKnockDown`. Gdy brakuje jej dla używanej postawy, używa
+  klipów `LieKnockDown` (upadek, leżenie i wstawanie) jako wyraźnie logowanego przybliżenia; postać nie podnosi się
+  natychmiast, lecz odtwarza krótką pętlę leżenia.
 - Wyzwolenie Ardei jest sprawdzane przed pozostałymi zdarzeniami fabuły, by wcześniejsze rozpoczęcie rozmowy nie
   pominęło komunikatu i muzyki. Wczytanie przywraca stan wyzwolenia z tego zapisu, a nowa gra go zeruje.
   Pokonani napastnicy liczą się również po wyłączeniu sektora; wyłączeni i żywi nie są liczeni. `story: Ardea freed`

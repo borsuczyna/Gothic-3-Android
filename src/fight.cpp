@@ -123,6 +123,9 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
       }
     if(down>=0 && up>=0) {
       ms.sitDown = data(down); ms.sitUp = data(up);
+      ms.sitHold = data(first({k+"_sitknockdown_none_"+w+"_p0_ambient_loop_n_fwd_",
+                               k+"_sitknockdown_"+w+"_"+w+"_p0_ambient_loop_n_fwd_",
+                               k+"_sitknockdown_none_none_p0_ambient_loop_n_fwd_"}));
       sitDownName = downName; sitUpName = upName;
       break;
       }
@@ -130,6 +133,27 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
   // down and lying dead (the hero; the others fall by the dying of World)
   std::string fallName;
   ms.fall = data(first(stand("lieknockdown_begin_n_fwd_"),&fallName));
+  bool sitUsesFall = false;
+  if(!ms.sitDown.valid && ms.fall.valid) {
+    std::string weapon = "none";
+    for(const auto& w:ws)
+      if(fallName.find("_stand_none_"+w+"_p")!=std::string::npos) { weapon = w; break; }
+    std::string getUpName;
+    const int getUp = first({k+"_lieknockdown_none_"+weapon+"_p0_stand_begin_n_fwd_",
+                             k+"_lieknockdown_shield_"+weapon+"_p0_stand_begin_n_fwd_",
+                             k+"_lieknockdown_"+weapon+"_"+weapon+"_p0_stand_begin_n_fwd_",
+                             k+"_lieknockdown_none_none_p0_stand_begin_n_fwd_"},&getUpName);
+    if(getUp>=0) {
+      // The sampled set has no matching stand-to-sit pair for this weapon. Reuse the game's prone fall/get-up pair.
+      ms.sitDown = ms.fall;
+      ms.sitHold = data(first({k+"_lieknockdown_none_"+weapon+"_p0_ambient_loop_n_fwd_",
+                               k+"_lieknockdown_none_none_p0_ambient_loop_n_fwd_"}));
+      ms.sitUp = data(getUp);
+      sitDownName = fallName;
+      sitUpName = getUpName;
+      sitUsesFall = true;
+      }
+    }
   {
     std::string w = "none";
     for(auto& x:ws) if(fallName.find("_stand_none_"+x+"_p")!=std::string::npos) { w = x; break; }
@@ -139,7 +163,8 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
   log += " weapon " + ws[0] + ", blows " + std::to_string(blows) + "/3, power " + has(ms.blows[1][0].hit) +
          ", quick " + has(ms.blows[2][0].hit) + has(ms.blows[2][1].hit) + ", recover " + has(ms.blows[0][0].recover) +
          ", parade " + has(ms.paradeBegin) + has(ms.paradeHold) + has(ms.paradeStumble) + ", reel " + has(ms.quickStumble) +
-         has(ms.stumbleL) + has(ms.stumbleR) + ", sit " + sitDownName + " / " + sitUpName + ", down " + has(ms.fall) +
+         has(ms.stumbleL) + has(ms.stumbleR) + ", sit " + sitDownName + " / " + sitUpName +
+         (sitUsesFall ? " (lie-knockdown fallback)" : "") + ", hold " + has(ms.sitHold) + ", down " + has(ms.fall) +
          has(ms.dead) + ", jump back " + dodgeName;
   return ms;
   }

@@ -275,8 +275,18 @@ void CombatSystem::advance(Fighter& f, float dt) {
       break;
     case State::KnockDown:
       if(f.t>=f.dur) {
-        if(!f.sitUp && f.moves.sitUp.valid) { f.sitUp = true; enter(f,State::KnockDown,&f.moves.sitUp); }
-        else { f.sitUp = false; enter(f,State::Idle,nullptr); }
+        if(f.knockDownPhase==0 && f.moves.sitHold.valid) {
+          f.knockDownPhase = 1;
+          enter(f,State::KnockDown,&f.moves.sitHold,true);
+          }
+        else if(f.knockDownPhase<2 && f.moves.sitUp.valid) {
+          f.knockDownPhase = 2;
+          enter(f,State::KnockDown,&f.moves.sitUp);
+          }
+        else {
+          f.knockDownPhase = 0;
+          enter(f,State::Idle,nullptr);
+          }
         }
       break;
     case State::Dead:
@@ -660,7 +670,7 @@ void CombatSystem::stagger(Fighter& f, Reel r, const Vec3& dir, char side) {
     case Reel::Stumble: m = side=='L' ? &f.moves.stumbleL : &f.moves.stumbleR; break;
     case Reel::SitDown:
       if(f.moves.sitDown.valid && f.moves.sitUp.valid) {
-        m = &f.moves.sitDown; s = State::KnockDown; f.sitUp = false;
+        m = &f.moves.sitDown; s = State::KnockDown; f.knockDownPhase = 0;
         }
       else {
         m = side=='L' ? &f.moves.stumbleL : &f.moves.stumbleR;
@@ -687,6 +697,7 @@ void CombatSystem::stagger(Fighter& f, Reel r, const Vec3& dir, char side) {
       std::to_string(carryScale) + ")");
   if(s==State::KnockDown)
     log("fight: " + f.data.name + " sit-down clip " + std::to_string(f.move->clip) +
+        (f.moves.sitHold.valid ? ", hold clip " + std::to_string(f.moves.sitHold.clip) : "") +
         ", get-up clip " + std::to_string(f.moves.sitUp.clip));
   events_.onStagger(f.id,r,dir);
   }

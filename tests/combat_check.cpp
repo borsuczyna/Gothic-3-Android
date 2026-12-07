@@ -389,6 +389,7 @@ int main() {
     MoveSet moves;
     moves.sitDown.valid = moves.sitUp.valid = true;
     moves.sitDown.clip = 10; moves.sitDown.duration = 0.5f;
+    moves.sitHold.valid = true; moves.sitHold.clip = 12; moves.sitHold.duration = 0.3f;
     moves.sitUp.clip = 11; moves.sitUp.duration = 0.5f;
     Duel d(1000,80.f,false,moves);
     FighterData hero; hero.hero = true; hero.fightLevel = 2; hero.strength = 40;
@@ -396,8 +397,10 @@ int main() {
     d.cs.input(d.hero,Action::Attack);
     d.run(2.f);
     auto down = std::find(d.oa.clips.begin(),d.oa.clips.end(),10);
+    auto hold = std::find(d.oa.clips.begin(),d.oa.clips.end(),12);
     auto up = std::find(d.oa.clips.begin(),d.oa.clips.end(),11);
-    expect(down!=d.oa.clips.end() && up!=d.oa.clips.end() && down<up,"sit-down precedes get-up");
+    expect(down!=d.oa.clips.end() && hold!=d.oa.clips.end() && up!=d.oa.clips.end() &&
+           down<hold && hold<up,"fall, held-down pose and get-up play in order");
     expect(d.cs.view(d.orc).state==State::Idle,"fighter returns to idle after getting up");
   }
   {
