@@ -257,15 +257,18 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
       }
     };
 
-  // The A.I. of a fighter (ours, in the spirit of ZS_Attack_Loop / SelectCombatMove of Script_Game.dll: near enough
-  // it strikes at once, a blow coming at it it parades or jumps back, it does not stand idle). The chances and
-  // pauses are GUESSED: the scoring of the extended A.I. (docs/walka.md) is not carried over yet.
+  // Against the hero, use the implemented face-to-face scores; movement and pacing remain port approximations.
   struct Brain : combat::ICombatBrain {
     const combat::MoveSet* moves = nullptr;
     float    reach = 200.f;      // center to center, from where it strikes
     int      fightLevel = 0;
+    int      level = 1;
+    int      species = 0;
     bool     parades = true;
     bool     active = false;     // it has a foe and fights
+    bool     extended = false, heroParty = false;
+    std::string selfName;
+    std::function<void(const std::string&)> log;
     float    wait = 0.3f;        // till its next blow (s)
     float    holdT = 0;          // holding the parade (s)
     uint32_t rng = 1;
@@ -296,6 +299,41 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
         return Action::None;
         }
       if(self.state!=State::Idle) return Action::None;
+      const bool scoredKind = species==0 || species==1 || species==2 || species==4 || species==5 ||
+                              species==8 || species==41 || species==50 || species==51;
+      if(extended && scoredKind && foe->hero && near) {
+        if(!self.token && !coming) return Action::None;
+        if(wait>0.f) return Action::None;
+        const int mistake = g3::rules::combatMistake(level,heroParty);
+        auto roll = [&](int n) { return std::min(n-1,int(rnd()*float(n))); };
+        const bool canAttack = self.token && self.sp>5.f;
+        int selected = 0;
+        if(coming) {
+          g3::rules::DuelChoice c;
+          c.reach = near; c.canParade = parades; c.canAttack = canAttack;
+          c.canPower = canAttack && has(1); c.canQuick = canAttack && has(2); c.canMove = false; c.mistake = mistake;
+          selected = g3::rules::duelMove(c,roll);
+          }
+        else {
+          g3::rules::FreeChoice c;
+          c.reach = near; c.canAttack = canAttack;
+          c.canPower = canAttack && has(1); c.canQuick = canAttack && has(2); c.canMove = false; c.mistake = mistake;
+          if(foe->state==State::Block) c.foe = g3::rules::FoeDoes::Parries;
+          else if(foe->state==State::Stagger) c.foe = g3::rules::FoeDoes::ReelsHard;
+          else if(foe->state!=State::Idle) c.foe = g3::rules::FoeDoes::Other;
+          selected = g3::rules::freeMove(c,roll);
+          }
+        if(selected!=0)
+          wait = 0.35f+rnd()*(0.9f-0.15f*float(fightLevel)); // port pacing, not CanHit's game clock
+        if(log) log("SelectCombatMove: " + selfName + " chose " + std::to_string(selected) +
+                    (coming ? " against attack" : " against state " + std::string(combat::stateName(foe->state)) ) +
+                    ", distance " + std::to_string(int(dist)) + " cm, mistake " + std::to_string(mistake));
+        if(selected==16) { holdT = 0; return Action::BlockPress; }
+        if(selected==1) return Action::Attack;
+        if(selected==2) return Action::PowerAttack;
+        if(selected==3) return Action::QuickAttack;
+        return Action::None;
+        }
       if(coming) {
         const float roll = rnd();
         const float pParade = parades ? 0.35f+0.15f*float(fightLevel) : 0.f;
@@ -564,6 +602,10 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     s.brain->rng = uint32_t(i*2654435761u)|1u;
     const auto d = dataOf(i);
     s.brain->fightLevel = d.fightLevel;
+    s.brain->level = d.level;
+    s.brain->species = d.species;
+    s.brain->selfName = d.name;
+    s.brain->log = [this](const std::string& line) { if(w.onLog) w.onLog("fight: " + line); };
     s.brain->parades = d.canParade;
     s.id = cs->add(d,weaponOf(n),moves ? *moves : none,s.body.get(),s.anim.get(),s.brain.get());
     cs->setResources(s.id,n.hp,n.hpMax,100.f,100.f);
@@ -729,6 +771,8 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   for(auto& s:F.slots) {
     auto& n = npcs[s.npc];
     auto d = F.dataOf(s.npc);
+    s.brain->extended = aiModeCP;
+    s.brain->heroParty = npcCompanion(s.npc);
     cs.setData(s.id,d);
     cs.setWeapon(s.id,F.weaponOf(n));
     const combat::FighterId was = cs.target(s.id);

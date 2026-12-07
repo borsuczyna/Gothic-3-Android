@@ -879,7 +879,7 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   const bool fightMotion = a.fightClip>=0 && size_t(a.fightClip)<a.motions.size() && a.drawing==0;
   const bool fightHeld = a.fightHold>0.f;
   a.fightHold = std::max(0.f,a.fightHold-dt);
-  if(fightMotion) {
+  if(fightMotion && !st.air) {
     // the fight (src/combat) plays its motion: a blow, the parade, reeling, falling; each asked anew from its start
     want = a.fightClip;
     if(a.fightSeq!=a.fightShown) { restart = true; a.fightShown = a.fightSeq; }
@@ -954,6 +954,8 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     if(st.jumped && a.jump>=0) {
       want    = a.jump;
       restart = true;
+      if(onLog) onLog("hero jump: animation clip " + std::to_string(a.jump) + ", duration " +
+                      std::to_string(dur(a.jump)) + " s, stance " + std::to_string(a.stance));
       }
     else if(a.cur==a.jump && !done())
       want = a.jump;
@@ -4695,7 +4697,7 @@ bool World::ardeaFreed() {
     }
   int all = 0, dead = 0;
   for(auto i:raiders) {
-    if(npcs[i].off) continue;
+    if(npcs[i].off && !npcs[i].down()) continue;
     ++all;
     if(npcs[i].down()) ++dead;
     }

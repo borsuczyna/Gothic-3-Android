@@ -112,7 +112,11 @@ inline int combatMistake(int level, bool heroParty) {
 // Kept (0x10006560): above the mistake and at most 35 under the best, ordered, at most 12; the rest of the scored
 // (not above the mistake) apart. Picked (0x100063c0): with the chance of the mistake (of 55) the rest join at the
 // best score; then by lot, the best weighing 3, the last 1, the others 2. Returns gEAction (0: none of them).
-struct DuelChoice { bool reach = true, recovering = false, canParade = true; int lastMove = 0, mistake = 15; };
+struct DuelChoice {
+  bool reach = true, recovering = false, canParade = true, canAttack = true, canPower = true, canQuick = true;
+  bool canMove = true;
+  int lastMove = 0, mistake = 15;
+  };
 // An attack among the gEActions (0x10004f50): 1..6, 9..11 and 14 (not the turns 7, 8, JumpAttack 12, RamAttack 13)
 inline bool isAttack(int a) { return (a>=1 && a<=6) || (a>=9 && a<=11) || a==14; }
 
@@ -148,6 +152,8 @@ template<class Rnd> int duelMove(const DuelChoice& c, Rnd&& rnd) {   // rnd(n): 
   static const int order[] = {52,2,1,3,16,51,54,55,53};
   auto score = [&](int a) {
     if(a==16 && !c.canParade) return 0;
+    if((a==52 || a==53) && !c.canMove) return 0;
+    if((a==1 && !c.canAttack) || (a==2 && !c.canPower) || (a==3 && !c.canQuick)) return 0;
     const bool attack = isAttack(a);
     int s = attack && (c.recovering || a==c.lastMove) ? -35 : 0;
     switch(a) {
@@ -177,14 +183,20 @@ template<class Rnd> int duelMove(const DuelChoice& c, Rnd&& rnd) {   // rnd(n): 
 // (CanHit(30)) or when it is the move it does. Kept at most 12, picked as above. Here it has Attack, PowerAttack,
 // QuickAttack, the turns (going round him), forward and back.
 enum class FoeDoes { Stands, Parries, ReelsLight, ReelsHard, Other };
-struct FreeChoice { FoeDoes foe = FoeDoes::Stands; bool reach = true, recovering = false; int lastMove = 0, mistake = 15; };
+struct FreeChoice {
+  FoeDoes foe = FoeDoes::Stands;
+  bool reach = true, recovering = false, canAttack = true, canPower = true, canQuick = true, canMove = true;
+  int lastMove = 0, mistake = 15;
+  };
 template<class Rnd> int freeMove(const FreeChoice& c, Rnd&& rnd) {
   // the order of the full set (0x100067c0): Fwd, the turns, Pierce, Power, Whirl, Hack, SimpleWhirl, Attack, Quick,
   // Parade, JumpBack, Left, Right, Back (those it cannot do left out)
   static const int order[] = {52,7,8,2,1,3,53};
-  if(!c.reach) return 52;
+  if(!c.reach) return c.canMove ? 52 : 0;
   const int B = c.mistake;
   auto score = [&](int a) {
+    if((a==52 || a==53 || a==7 || a==8) && !c.canMove) return 0;
+    if((a==1 && !c.canAttack) || (a==2 && !c.canPower) || (a==3 && !c.canQuick)) return 0;
     const bool attack = isAttack(a);
     int s = attack && (c.recovering || a==c.lastMove) ? -35 : 0;
     const bool turn = a==7 || a==8;

@@ -33,6 +33,7 @@ struct FighterView {
   float     hp = 0, hpMax = 1, sp = 0, spMax = 1;
   int       team = 0;
   bool      blocking = false;
+  bool      hero = false;
   FighterId target = kNone;
   bool      token = true;            // may strike now (the tokens of attacking); false: keep distance, circle
   bool      tired = false;           // its blow begun with too little stamina (slower, weaker)

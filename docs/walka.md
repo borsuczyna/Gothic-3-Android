@@ -1199,3 +1199,19 @@ wszystkich tych wyjątków ani fizyki PhysX.
   Wybór bieżącego celu dostaje premię 20% odległości, aby NPC nie zmieniał go co klatkę. To **przybliżenie**.
 - `fight: hero hit again … during stagger` oznacza kolejne trafienie, nie samoczynną animację. W `god` obrażenia są
   wyłączone, ale trafienia i reakcje pozostają aktywne.
+
+### Wybór ruchów i koniec najazdu (Fix 438–440)
+
+- Przy `AIMode` NPC walczący wręcz z bohaterem korzysta z punktacji `SelectCombatMove` (`0x1004ec30`,
+  `0x100057d0`, wybór `0x100063c0`): dostępny zwykły, mocny i szybki atak lub parada zależnie od sytuacji.
+  Log `fight: SelectCombatMove: … chose …` podaje numer, odległość i próg błędu. Dotychczasowe żetony ataku
+  i odstępy decyzji pozostają **przybliżeniem**, podobnie jak wykrywanie zagrożenia i grupowanie zachwiań.
+  Nie zaimplementowano jeszcze `CanHit` z zegarem gry, wszystkich punktowanych ruchów, trybu dystansowego,
+  magii, linii wzroku ani pełnej SI dla walk między NPC; te przypadki zachowują dotychczasowe zachowanie.
+- Skok używa już wczytanego ruchu `jump_stand` dla aktualnej postawy lub zapasowego bez broni. Poza walką przycisk
+  skoku działa także z dobytą bronią; podczas walki oznacza dotychczasowy odskok. Log podaje klip i czas skoku.
+  Czas lotu i tempo animacji pozostają przybliżeniami portu.
+- Wyzwolenie Ardei jest sprawdzane przed pozostałymi zdarzeniami fabuły, by wcześniejsze rozpoczęcie rozmowy nie
+  pominęło komunikatu i muzyki. Wczytanie przywraca stan wyzwolenia z tego zapisu, a nowa gra go zeruje.
+  Pokonani napastnicy liczą się również po wyłączeniu sektora; wyłączeni i żywi nie są liczeni. `story: Ardea freed`
+  i `music of the victory` wskazują wykonanie albo przyczynę braku muzyki.

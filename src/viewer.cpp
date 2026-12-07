@@ -406,10 +406,11 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     float g = 0;
     const bool hasGround = world->groundHeight(heroPos.x,heroPos.z,heroPos.y+kStepHeight,g);
     heroJumped = false;
-    if(jumpReq && onGround) {
+    if(jumpReq && onGround && !busy && !world->heroFightBlocking()) {
       fallSpeed  = -kJumpSpeed;
       onGround   = false;
       heroJumped = true;
+      if(world->onLog) world->onLog("hero jump: takeoff, speed " + std::to_string(int(kJumpSpeed)) + " cm/s");
       }
     jumpReq = false;
     // on the ground: follows steps up and slopes down - down a step of stairs too (up to 65 cm, after a jump 40):
@@ -1018,8 +1019,8 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
     t.button = buttonAt(e.x,e.y);
     t.move   = false;
     if(t.button==BtnJump) {
-      // with the weapon drawn: the jump back of the fight (dodge), else a jump
-      if(walk && world!=nullptr && world->heroArmed()) world->heroFightInput(combat::Action::Dodge);
+      // In combat the button dodges; with a drawn weapon outside combat it jumps normally.
+      if(walk && world!=nullptr && world->heroArmed() && world->heroInFight()) world->heroFightInput(combat::Action::Dodge);
       else jumpReq = true;
       } else if(t.button==BtnAttack) {
       if(walk && world!=nullptr && world->heroArmed()) {
@@ -1204,8 +1205,10 @@ void Viewer::keyDownEvent(KeyEvent& e) {
   if(int i=keyIndex(e.key); i>=0) {
     if(i==7 && !keys[7])
       setWalk(!walk);
-    if(i==8)
-      jumpReq = true;
+    if(i==8 && !keys[8]) {
+      if(walk && world!=nullptr && world->heroArmed() && world->heroInFight()) world->heroFightInput(combat::Action::Dodge);
+      else jumpReq = true;
+      }
     keys[i] = true;
     }
   }
@@ -2509,6 +2512,7 @@ bool Viewer::loadGame(int i) {
     world->setSector(sec,on);
   world->resetBattles();
   world->reviveAll();
+  if(talkState.known.count("G3A_ArdeaFreed")) world->setArdeaFreedKnown();
   for(auto i:dead)
     world->setNpcDead(i);
   for(auto& [town,st]:battlesSaved)
@@ -3661,6 +3665,30 @@ void Viewer::storyUpdate() {
     return;
   const auto& D = world->dialogs();
   auto items = [this](const std::string& n) { return itemCount(n); };
+  const uint64_t now = Application::tickCount();
+  if(talkState.known.count("G3A_ArdeaFreed")) world->setArdeaFreedKnown();
+  const bool freedNow = world->ardeaFreed();
+  if(!talkState.known.count("G3A_ArdeaFreed") && freedNow) {
+    talkState.known.insert("G3A_ArdeaFreed");
+    talkState.known.insert("G3A_Freed_ardea");
+    playJingle("myrtana_revolutionwon_day_01.ogg");
+    if(int f = world->nearestFriend(heroPos); f>=0)
+      playShout(world->npcVoice(size_t(f)),"revolutionhero",world->npcPos(size_t(f)));
+    if(D.quest("Ardea_Revolution")!=nullptr && talkState.quest("Ardea_Revolution")!=Dialogs::Success) {
+      if(talkState.quest("Ardea_Revolution")==Dialogs::NotStarted) {
+        talkState.quests["Ardea_Revolution"] = Dialogs::Running;
+        talkState.began["Ardea_Revolution"] = {gameDay,hour};
+        talkState.order.push_back("Ardea_Revolution");
+        }
+      talkState.quests["Ardea_Revolution"] = Dialogs::Success;
+      questChanged("Ardea_Revolution",Dialogs::Success);
+      }
+    toast = text("G3A_ArdeaFreed","Ardea jest wolna!") + (toast.empty() ? std::string() : "  " + toast);
+    toastUntil = now+3500;
+    storyAt = now+4000;
+    if(world->onLog) world->onLog("story: Ardea freed");
+    return;
+    }
   // the infos of "sh" (no person of that name: guessed a story helper the game says nothing for): their commands
   // are carried out when they open - after the report of Ardea to Javier they send the friends to their places
   // (SetRoutine Gorn GothaPrison, Diego Braga, Milten, Lester). Only those that wait for something (game events,
@@ -3881,31 +3909,8 @@ void Viewer::storyUpdate() {
       talkBegin(size_t(i),world->npcTitle(size_t(i)));
       return;
       }
-  const uint64_t now = Application::tickCount();
-  if(talkState.known.count("G3A_ArdeaFreed")) world->setArdeaFreedKnown();
-  const bool freedNow = world->ardeaFreed();       // also after loading: the people of Ardea stop fighting
   if(!talkState.known.count("G3A_ArdeaFreed")) {
-    if(!freedNow)
-      return;
-    talkState.known.insert("G3A_ArdeaFreed");
-    talkState.known.insert("G3A_Freed_ardea");
-    // the won revolution: its piece of music, a cheer for the hero, the quest of the revolution of the town done
-    playJingle("myrtana_revolutionwon_day_01.ogg");
-    if(int f = world->nearestFriend(heroPos); f>=0)
-      playShout(world->npcVoice(size_t(f)),"revolutionhero",world->npcPos(size_t(f)));
-    if(D.quest("Ardea_Revolution")!=nullptr && talkState.quest("Ardea_Revolution")!=Dialogs::Success) {
-      if(talkState.quest("Ardea_Revolution")==Dialogs::NotStarted) {
-        talkState.quests["Ardea_Revolution"] = Dialogs::Running;
-        talkState.began["Ardea_Revolution"] = {gameDay,hour};
-        talkState.order.push_back("Ardea_Revolution");
-        }
-      talkState.quests["Ardea_Revolution"] = Dialogs::Success;
-      questChanged("Ardea_Revolution",Dialogs::Success);
-      }
-    toast = text("G3A_ArdeaFreed","Ardea jest wolna!") + (toast.empty() ? std::string() : "  " + toast);
-    toastUntil = now+3500;
-    storyAt = now+4000;
-    if(world->onLog) world->onLog("story: Ardea freed");
+    return;
     }
   if(now<storyAt)
     return;
@@ -5543,13 +5548,18 @@ void Viewer::takeJingle() {
   }
 
 void Viewer::playJingle(const std::string& file) {
-  if(!sound || world==nullptr || settings.music==0)
+  if(world==nullptr) return;
+  if(!sound || settings.music==0) {
+    if(world->onLog) world->onLog("music of the victory: skipped (sound unavailable or music disabled)");
     return;
+    }
   preloadJingle(file);
   if(jingleJob.valid())
     takeJingle();          // still decoding (it began only now): waited for this once
-  if(!jingleSnd || jingleSnd->isEmpty())
+  if(!jingleSnd || jingleSnd->isEmpty()) {
+    if(world->onLog) world->onLog("music of the victory: " + file + " unavailable");
     return;
+    }
   jingle = sound->load(*jingleSnd);
   jingle.play();
   // the music of the fight out at once, the other music quiet meanwhile

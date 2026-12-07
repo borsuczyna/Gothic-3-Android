@@ -4,6 +4,7 @@
 #include "combat/hit_detection.h"
 #include "combat/targeting.h"
 #include "grounding.h"
+#include "g3/rules.h"
 
 #include <cstdio>
 #include <string>
@@ -101,6 +102,20 @@ struct Duel {
 }
 
 int main() {
+  std::printf("-- SelectCombatMove available actions\n");
+  {
+    auto first = [](int) { return 0; };
+    g3::rules::FreeChoice free;
+    free.canMove = false; free.canPower = false; free.canQuick = false;
+    expect(g3::rules::freeMove(free,first)==1,"free scoring chooses the only available attack");
+    free.canAttack = false;
+    expect(g3::rules::freeMove(free,first)==0,"free scoring does not choose unavailable moves");
+    g3::rules::DuelChoice duel;
+    duel.canMove = false; duel.canAttack = false; duel.canPower = false; duel.canQuick = false;
+    expect(g3::rules::duelMove(duel,first)==16,"defensive scoring chooses an available parade");
+    duel.canParade = false;
+    expect(g3::rules::duelMove(duel,first)==0,"defensive scoring does not choose unavailable moves");
+  }
   std::printf("-- separate floors and footing\n");
   {
     Duel d;

@@ -311,6 +311,7 @@ class World {
     void           reviveAll() {
       fightReset();
       freed = false;
+      freedKnown = false;
       for(auto& n:npcs) {
         if(n.militia) n.ally = true;
         n.fight = 0; n.hp = n.hpMax = 0; n.looted = false; n.armed = false; n.lootMade = false; n.loot.clear();

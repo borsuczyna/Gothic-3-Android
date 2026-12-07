@@ -757,6 +757,7 @@ FighterView CombatSystem::view(FighterId id) const {
   if(f->body) { v.pos = f->body->position(); v.yaw = f->body->yaw(); }
   v.hp = f->res.hp(); v.hpMax = f->res.hpMax(); v.sp = f->res.sp(); v.spMax = f->res.spMax();
   v.blocking = f->state==State::Block;
+  v.hero = f->data.hero;
   v.target = f->target;
   v.token = !f->brain || tokens_.has(f->id);
   v.tired = f->tired;

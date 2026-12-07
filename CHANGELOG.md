@@ -13,6 +13,9 @@
 
 ## Historia
 
+- Fix 440: wyzwolenie Ardei jest obsługiwane przed pozostałymi zdarzeniami fabuły; stan wyzwolenia nie przechodzi między zapisami, a zapisani jako pokonani wyłączeni orkowie są uwzględniani. Log wyjaśnia także brak muzyki zwycięstwa.
+- Fix 439: skok z dobytą bronią poza walką używa animacji skoku; w walce przycisk nadal oznacza odskok. Animacja walki nie zasłania pozy skoku w powietrzu, a skok nie zaczyna się podczas zajętej akcji.
+- Fix 438: w rozszerzonej SI walka wręcz przeciw bohaterowi korzysta z odczytanej punktacji ruchów `SelectCombatMove` dla dostępnych ataków i parady; nieobsługiwane ruchy, ograniczenie liczby atakujących i tempo decyzji pozostają przybliżeniem.
 - Fix 437: trafienie nie skraca już animacji ciosu do natychmiastowego powrotu; bez ataku obszarowego jedno uderzenie nadal trafia tylko jedną postać. Log wskazuje ponowne trafienie bohatera podczas zachwiania.
 - Fix 436: oczekujący NPC dostają kolejność ataku po zakończeniu ciosu poprzednika, nie tracą czasu oczekiwania na odrzucony atak i rzadziej zmieniają podobnie odległe cele; kolejność i próg zmiany celu są przybliżeniami.
 - Fix 435: nieudane wyznaczenie drogi respektuje przerwę przed ponowieniem, aby pierwsze postacie nie zajmowały w każdej klatce całego limitu planowania drogi.
