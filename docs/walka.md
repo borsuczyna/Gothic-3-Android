@@ -463,6 +463,10 @@ Towarzysze, także czekający członkowie drużyny, nie są wybierani jako cel w
 bohatera; przeciwnicy nadal mogą ich zranić. Z wyciągniętą bronią pomijani są również przy wyborze focusu
 interakcji, bez zasłaniania pozostałych kandydatów; z bronią schowaną można z nimi rozmawiać. Focus walki
 zmienia się z kierunkiem celowania. To ochrona na życzenie gracza, nie potwierdzona zasada oryginału.
+Na orków najazdu Ardei reguła Knocked nie działa: nie dostają upadku (cios daje najwyżej potknięcie), dopóki
+najazd trwa.
+Początkowi towarzysze zachowują tę ochronę po wyzwoleniu Ardei, dopóki pozostają w jej okolicy; później decyduje
+rzeczywiste członkostwo w drużynie. Obrońcy nie wybierają własnej strony jako celu w odwecie.
 Gdy jeden towarzysz trafi drugiego, trafiony nie ustawia napastnika jako celu i nie kontratakuje; sam cios nadal
 może zadać obrażenia i wywołać reakcję trafienia.
 Towarzysz nie wybiera pokojowego człowieka jako celu, a pokojowy człowiek nie wybiera towarzysza. Ograniczenie
@@ -495,9 +499,11 @@ Każdy aktywny towarzysz/obrońca dostaje jednego aktywnego orka, z przypisaniam
 Po 3 s bez postępu w podejściu cel jest zwalniany i wybierany jest inny dostępny ork; poprzedni jest pomijany
 przez 8 s, jeśli są alternatywy.
 Ork zadaje bohaterowi, towarzyszowi i pokojowej osobie obrażenia, ale nie może obniżyć ich zdrowia poniżej 25%
-maksimum. Zwykłe trafienia powyżej progu nie przewracają; gdy zdrowie osiąga 25% lub mniej, cel pada na ziemię
-na 5 s przed próbą wstania. Ochrona ta nie obejmuje walczących rebeliantów/niewolników, których oryginalny raj
-podatny jest na śmierć.
+maksimum. Ochrona obejmuje również pokojowych rebeliantów i niewolników broniących Ardei. Zwykłe trafienia powyżej
+progu nie przewracają; gdy zdrowie osiąga 25% lub mniej, cel pada na 5 s przed próbą wstania. Po powaleniu ork
+wybiera najbliższego żyjącego i stojącego przeciwnika w promieniu 10 m; gdy go nie ma, podchodzi do powalonego i
+czeka przy nim, aż ten wstanie lub pojawi się inny przeciwnik. Dostępni przeciwnicy nadal zależą od drużyn,
+reakcji na atak oraz załadowanych postaci.
 
 ## Rutyna dnia (`Game.dll`, `Script_Game.dll`)
 

@@ -36,9 +36,10 @@ const char* combat::outcomeName(Outcome o) {
   }
 
 namespace {
-bool companionPeacefulConflict(const FighterData& a, const FighterData& b) {
-  return !a.hero && ((a.protectedFromPlayer && b.team==kBystanders) ||
-                     (a.team==kBystanders && b.protectedFromPlayer));
+bool protectedConflict(const FighterData& a, const FighterData& b) {
+  return (a.hero && b.protectedFromPlayer) || (b.hero && a.protectedFromPlayer) ||
+         (!a.hero && !b.hero && ((a.protectedFromPlayer && b.team==kBystanders) ||
+                                 (a.team==kBystanders && b.protectedFromPlayer)));
   }
 
 // how long a state lasts when its motion is missing (s) - ours, so that a kind without one still fights
@@ -101,17 +102,16 @@ void CombatSystem::setMoves(FighterId id, const MoveSet& m)     { if(auto* f = f
 void CombatSystem::setTarget(FighterId id, FighterId target) {
   if(auto* f = find(id)) {
     const auto* t = find(target);
-    f->target = t && ((f->data.hero && t->data.protectedFromPlayer) ||
-                      companionPeacefulConflict(f->data,t->data)) ? kNone : target;
+    f->target = t && protectedConflict(f->data,t->data) ? kNone : target;
     }
   }
 void CombatSystem::setData(FighterId id, const FighterData& d) {
   if(auto* f = find(id)) {
     f->data = d;
-    if(const Fighter* t=find(f->target); t && companionPeacefulConflict(f->data,t->data))
+    if(const Fighter* t=find(f->target); t && protectedConflict(f->data,t->data))
       setTargetOf(*f,kNone);
-    if(d.protectedFromPlayer)
-      if(auto* p = find(player_); p && p->target==id) setTargetOf(*p,kNone);
+    for(auto& other:fighters_)
+      if(other->target==id && protectedConflict(other->data,d)) setTargetOf(*other,kNone);
     }
   }
 void CombatSystem::setResources(FighterId id, float hp, float hpMax, float sp, float spMax) {
@@ -121,6 +121,7 @@ bool CombatSystem::knockDown(FighterId id) {
   auto* f = find(id);
   if(!f || f->state==State::Dead) return false;
   if(f->state==State::KnockDown) return true;
+  if(f->data.noKnockdown) return false;
   if(!f->moves.sitDown.valid || !f->moves.sitUp.valid) return false;
   stagger(*f,Reel::SitDown,{},0);
   return f->state==State::KnockDown;
@@ -130,6 +131,13 @@ FighterId CombatSystem::target(FighterId id) const { const auto* f = find(id); r
 void CombatSystem::input(FighterId id, Action a) {
   auto* f = find(id);
   if(f && f->state!=State::Dead) f->in.push(a,clock_);
+  }
+
+void CombatSystem::clearInput(FighterId id) {
+  if(auto* f = find(id)) {
+    f->in.clear();
+    f->in.releaseBlock();
+    }
   }
 
 void CombatSystem::kill(FighterId id) {
@@ -418,7 +426,7 @@ void CombatSystem::turn(Fighter& f, float dt) {
   }
 
 void CombatSystem::setTargetOf(Fighter& f, FighterId t) {
-  if(const Fighter* target=find(t); target && companionPeacefulConflict(f.data,target->data))
+  if(const Fighter* target=find(t); target && protectedConflict(f.data,target->data))
     t = kNone;
   if(f.target==t) return;
   f.target = t;
@@ -435,7 +443,7 @@ void CombatSystem::softLock(Fighter& f) {
     const Fighter& v = *vp;
     if(&v==&f || !v.body || v.state==State::Dead) continue;
     if(f.data.hero && (!v.data.targetable || v.data.protectedFromPlayer)) continue;
-    if(companionPeacefulConflict(f.data,v.data)) continue;
+    if(protectedConflict(f.data,v.data)) continue;
     if(!f.data.hero && v.data.team==f.data.team && v.target!=f.id) continue;
     TargetCandidate c;
     c.id = v.id; c.pos = v.body->position(); c.radius = v.data.radius;
@@ -540,7 +548,7 @@ void CombatSystem::strikes(Fighter& f) {
       Fighter& v = *vp;
       if(&v==&f || !v.body || v.state==State::Dead || f.struck.count(v.id)) continue;
       if(f.data.hero && v.data.protectedFromPlayer) continue;
-      if(companionPeacefulConflict(f.data,v.data)) continue;
+      if(protectedConflict(f.data,v.data)) continue;
       // NPCs avoid allies; the hero can strike the body actually in the way.
       if(!f.data.hero && v.data.team==f.data.team && v.id!=f.target) continue;
       // bystanders (team kBystanders) are struck only by the hero or by the one going for them
@@ -627,12 +635,13 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   bool orcThresholdKnockdown = false;
   auto takeDamage = [&](float amount) {
     if(vic.data.invulnerable) amount = 0.f;
+    const bool damagingHit = amount>0.f;
     if(nonlethalHit) {
       const float floor = orcProtectedHit ? orcHealthFloor : 1.f;
       amount = std::min(amount,std::max(0.f,vic.res.hp()-floor));
       }
     const int dealt = vic.res.damage(amount);
-    if(orcProtectedHit && vic.res.hp()<=orcHealthFloor+1e-3f)
+    if(orcProtectedHit && damagingHit && vic.res.hp()<=orcHealthFloor+1e-3f)
       orcThresholdKnockdown = true;
     return dealt;
     };
@@ -701,6 +710,8 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
     }
   Reel r = reelOfBlow(di);
   if((att.data.hero && vic.data.nonlethal) || orcThresholdKnockdown) r = Reel::SitDown;
+  else if(orcProtectedHit && r==Reel::SitDown) r = Reel::Stumble;
+  if(vic.data.noKnockdown && r==Reel::SitDown) r = Reel::Stumble;
   if(broken && (r==Reel::None || r==Reel::Quick)) r = Reel::Stumble;
   // a blow interrupts a raising always (at least a quick stumble); one in its harmful part goes on through a light
   // hit (poise), a power attack breaks it anyway
@@ -719,7 +730,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   events_.onHit(e);
   log("fight: " + att.data.name + " hits " + vic.data.name + " for " + std::to_string(e.damage) + " (hp " +
       std::to_string(int(vic.res.hp())) + "/" + std::to_string(int(vic.res.hpMax())) + ", " +
-      (nonlethalHit ? "nonlethal knockdown" : r==Reel::Quick ? "quick stumble" : r==Reel::SitDown ? "knocked to sitting" : kept ? "keeps its blow" :
+      (nonlethalHit && r==Reel::SitDown ? "nonlethal knockdown" : r==Reel::Quick ? "quick stumble" : r==Reel::SitDown ? "knocked to sitting" : kept ? "keeps its blow" :
        r==Reel::None ? "no reel" : "stumble") + (att.tired ? ", tired blow" : "") + ")");
   stagger(vic,r,e.dir,att.move ? att.move->side : 0);
   return e.outcome;

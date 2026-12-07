@@ -236,7 +236,7 @@ class World {
     enum class MusicSituation { Explore, Fight, Showdown, Dead };
     MusicSituation musicSituation(const Float3& hero) const;
     bool           npcPartyMember(size_t i) const { return i<npcs.size() && (npcs[i].follow==1 || npcs[i].partyWaiting); }
-    bool           npcCompanion(size_t i) const { return i<npcs.size() && (npcPartyMember(i) || (npcs[i].ally && !npcs[i].militia && !freed)); }
+    bool           npcCompanion(size_t i) const;
     int            takeKillXp() { const int x = killXpPending; killXpPending = 0; return x; }
     void           fightReset();                   // a game loaded, a new game: no one fights
     struct FightSound { std::string name; Float3 pos; };

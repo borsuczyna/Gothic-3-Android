@@ -10,6 +10,10 @@ inline bool canStepFromFloor(bool onFloor, bool nextFloor, float feetY, float ne
   return !onFloor || (nextFloor && nextY>=feetY-80.f);
   }
 
+inline bool canFollowGround(float feetY, float groundY) {
+  return groundY>=feetY-250.f && groundY<=feetY+120.f;
+  }
+
 // Guessed safeguard: only align an unrendered raid participant with a nearby surface at the hero's level.
 inline bool canAlignRaidSpawn(float feet, float heroFeet, bool nearBelow, bool foundAbove, float above) {
   return !nearBelow && foundAbove && above>feet+40.f && above<=feet+300.f && above>=heroFeet-120.f &&

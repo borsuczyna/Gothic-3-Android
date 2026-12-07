@@ -401,6 +401,8 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     std::unique_ptr<Brain>   brain;
     bool                     waitingWas = false;   // the log: it began / stopped waiting for its token
     bool                     otherFloorLogged = false;
+    combat::FighterId        guarded = combat::kNone;
+    bool                     guardSeeking = false;
     };
 
   std::unique_ptr<combat::CombatSystem> cs;
@@ -409,6 +411,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
   combat::FighterId         hero = combat::kNone;
   bool                      heroDead = false;
   bool                      heroKilledByScript = false;
+  combat::FighterId         knockAttacker = combat::kNone, knockVictim = combat::kNone;
   std::vector<Slot>         slots;
   std::vector<combat::FighterId> gone;     // died this frame: taken out after the update
   float                     logT = 0;
@@ -480,9 +483,6 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
   // while the raid on Ardea goes on (later they go their ways: Gorn in the prison of Gotha is no companion)
   bool companion(const Npc& n) const { return w.npcCompanion(size_t(&n-w.npcs.data())); }
   bool raidDefender(const Npc& n) const { return n.ally || n.militia; }
-  bool peacefulPerson(const Npc& n) const {
-    return n.e.kind.empty() && !n.hostile && !n.ally && !n.militia;
-    }
   // an orc: the creature kind orc or the political alignment Orc (gEPoliticalAlignment 1)
   static bool isOrc(const Npc& n) { return n.e.kind=="orc" || n.alignment==1; }
   Slot* slotOf(combat::FighterId id) { for(auto& s:slots) if(s.id==id) return &s; return nullptr; }
@@ -527,6 +527,12 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
               std::to_string(int(e.point.x)) + " " + std::to_string(int(e.point.y)) + " " + std::to_string(int(e.point.z)));
     }
   void onHit(const combat::HitEvent& e) override {
+    knockAttacker = knockVictim = combat::kNone;
+    if(e.reel==combat::Reel::SitDown && cs->view(e.victim).state!=combat::State::KnockDown)
+      if(auto* attacker = slotOf(e.attacker); attacker && isOrc(w.npcs[attacker->npc])) {
+        knockAttacker = e.attacker;
+        knockVictim = e.victim;
+        }
     sound("sfx_col_fight_wh_me_fl_",e.point);      // metal on flesh
     logContact(e,"hit");
     if(e.outcome!=combat::Outcome::Killed && e.reel!=combat::Reel::None)
@@ -538,7 +544,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     if(e.attacker==hero)
       if(auto* s = slotOf(e.victim)) {
         auto& n = w.npcs[s->npc];
-        if(!n.hostile) {
+        if(!n.hostile && !companion(n)) {
           if(n.e.kind.empty() && !n.undead)
             w.addCrime(s->npc,2);
           if(n.e.kind.empty() && !n.militia && !n.ally && !companion(n)) n.nonlethal = true;
@@ -550,6 +556,21 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     }
   void onStagger(combat::FighterId id, combat::Reel r, const combat::Vec3&) override {
     if(r!=combat::Reel::SitDown) return;
+    if(id==knockVictim) {
+      if(auto* attacker = slotOf(knockAttacker)) {
+        attacker->guarded = id;
+        attacker->guardSeeking = true;
+        attacker->brain->active = false;
+        auto& n = w.npcs[attacker->npc];
+        n.detourT = n.pathT = 0.f;
+        n.path.clear();
+        cs->setTarget(attacker->id,combat::kNone);
+        cs->clearInput(attacker->id);
+        if(w.onLog) w.onLog("fight: " + nameOf(attacker->id) + " knocked down " + nameOf(id) +
+                           "; looking for another opponent within 10 m");
+        }
+      knockAttacker = knockVictim = combat::kNone;
+      }
     if(auto* s = slotOf(id)) {
       auto& n = w.npcs[s->npc];
       n.knocked = true;
@@ -612,10 +633,11 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     d.canParade = kindParades(n.e.kind);
     d.targetable = !companion(n);
     d.protectedFromPlayer = companion(n);
-    d.nonlethalFromOrcs = companion(n) || peacefulPerson(n);
+    d.noKnockdown = n.raider && !w.ardeaFreed();
+    d.nonlethalFromOrcs = combat::protectedFromOrcs(companion(n),n.e.kind.empty(),n.hostile);
     d.radius = w.personRadius(n);
     d.height = n.e.kind.empty() ? 180.f : 160.f*n.scale;
-    d.team = n.ally || n.militia ? 0 : n.hostile ? 1 : combat::kBystanders;
+    d.team = n.ally || n.militia || companion(n) ? 0 : n.hostile ? 1 : combat::kBystanders;
     d.nonlethal = n.nonlethal ||
                   (n.e.kind.empty() && !n.hostile && !n.militia && !n.ally && !companion(n));
     // its mass for the push of a blow: put together once (template TotalMass, else the volume of its capsule)
@@ -757,6 +779,7 @@ bool World::knockHero() {
 bool World::knockNpc(size_t i) {
   if(i>=npcs.size() || npcs[i].down() || npcs[i].hitReq==2) return false;
   auto& n = npcs[i];
+  if(n.raider && !ardeaFreed()) return false;
   if(n.knocked) return true;
   n.knocked = true;
   n.knockedInCombat = false;
@@ -900,7 +923,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   for(size_t i=0; i<npcs.size(); ++i) {
     auto& n = npcs[i];
     const float dx = n.pos.x-heroPos.x, dz = n.pos.z-heroPos.z, d2 = dx*dx+dz*dz;
-    const bool fighter = n.hostile || n.ally || n.militia || (companionNear && F.isOrc(n));
+    const bool fighter = n.hostile || n.ally || n.militia || F.companion(n) || (companionNear && F.isOrc(n));
     const float range = inRaid(n) ? 9000.f : 2500.f;
     const bool storyMoving = n.follow>=2 && n.follow<=4 && !n.hostile && !(raid && F.raidDefender(n));
     const bool want = !n.off && n.ch && !n.down() && !n.knocked && n.hitReq!=2 &&
@@ -913,7 +936,8 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     const float range = inRaid(n) ? 9500.f : 3000.f;
     const bool keep = !n.off && n.ch && !n.down() && (!n.knocked || n.knockedInCombat) &&
                       (dx*dx+dz*dz<range*range || n.knockedInCombat) &&
-                      (n.hostile || n.ally || n.militia || hf.armed || n.fight==1 || (companionNear && F.isOrc(n)));
+                      (n.hostile || n.ally || n.militia || F.companion(n) || hf.armed || n.fight==1 ||
+                       (companionNear && F.isOrc(n)));
     if(!keep) F.dismiss(k);
     }
 
@@ -981,6 +1005,58 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     s.brain->heroParty = npcCompanion(s.npc);
     cs.setData(s.id,d);
     cs.setWeapon(s.id,F.weaponOf(n));
+    if(s.guarded!=combat::kNone &&
+       (!cs.has(s.guarded) || cs.view(s.guarded).state!=combat::State::KnockDown)) {
+      s.guarded = combat::kNone;
+      s.guardSeeking = false;
+      }
+    combat::FighterId guardNext = combat::kNone;
+    if(s.guarded!=combat::kNone && s.guardSeeking) {
+      std::vector<combat::OrcGuardCandidate> candidates;
+      candidates.reserve(F.slots.size()+1);
+      auto candidate = [&](const combat::FighterView& v, bool enemy) {
+        candidates.push_back({v.id,v.pos,v.state,v.hp,enemy});
+        };
+      candidate(heroV,d.team==1 || (d.team==combat::kBystanders && heroV.target==s.id));
+      for(auto& o:F.slots) {
+        if(&o==&s) continue;
+        const auto v = cs.view(o.id);
+        const bool enemy = (d.team==1 && v.team==0) || (d.team==0 && v.team==1) ||
+                           (d.team!=v.team && v.target==s.id);
+        candidate(v,enemy);
+        }
+      const auto next = combat::pickOrcGuardTarget(cv(n.pos),s.guarded,candidates);
+      if(next!=combat::kNone) {
+        s.guardSeeking = false;
+        guardNext = next;
+        if(onLog) onLog("fight: " + n.e.name + " switches to " + F.nameOf(next) +
+                        " after a knockdown");
+        }
+      else {
+        cs.setTarget(s.id,combat::kNone);
+        cs.clearInput(s.id);
+        s.brain->active = false;
+        n.fight = 1;
+        const auto self = cs.view(s.id);
+        const auto fallen = cs.view(s.guarded);
+        const Float3 at = fv(fallen.pos);
+        const float dx = at.x-n.pos.x, dz = at.z-n.pos.z;
+        const float distance = std::hypot(dx,dz);
+        const auto* fallenSlot = F.slotOf(s.guarded);
+        const float fallenRadius = fallenSlot ? personRadius(npcs[fallenSlot->npc]) : 40.f;
+        const float stop = d.radius+fallenRadius+10.f;
+        if(dt>0.f && self.state==combat::State::Idle && distance>stop &&
+           combat::sameCombatArea(cv(n.pos),fallen.pos)) {
+          moveTo(n,at,std::min(150.f*dt,distance-stop));
+          float ground = 0.f;
+          if(groundHeight(n.pos.x,n.pos.z,n.pos.y+60.f,ground) && ground>n.pos.y-80.f) n.pos.y = ground;
+          }
+        if(distance>1.f) n.yaw = n.yawTarget = std::atan2(dx,dz);
+        n.turning = false;
+        placeNpc(n);
+        continue;
+        }
+      }
     const combat::FighterId was = cs.target(s.id);
     combat::FighterId best = combat::kNone;
     float bestD = 1e30f;
@@ -988,6 +1064,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     int otherFloor = 0;
     float floorDifference = 0.f;
     auto consider = [&](combat::FighterId id, const combat::Vec3& p, float range) {
+      if(id==s.guarded) return;
       const float dd = combat::length(combat::flat(p-cv(n.pos)));
       const float r = id==was ? range*2.f : range;
       if(dd<r && !combat::sameCombatArea(cv(n.pos),p)) {
@@ -1002,7 +1079,11 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     // (in the raid on Ardea the two sides find each other over the village: 30 m)
     const float seek = inRaid(n) ? 3000.f : 1500.f;
     const bool storyMoving = n.follow>=2 && n.follow<=4 && !n.hostile && !(raid && F.raidDefender(n));
-    if(!storyMoving && d.team==1) {
+    if(guardNext!=combat::kNone) {
+      best = guardNext;
+      bestD = combat::length(combat::flat(cs.view(guardNext).pos-cv(n.pos)));
+      }
+    else if(!storyMoving && d.team==1) {
       if(heroUp) consider(F.hero,heroV.pos,seek);
       for(auto& o:F.slots) if(&o!=&s && cs.view(o.id).team==0) consider(o.id,cs.view(o.id).pos,seek);
       }
@@ -1019,10 +1100,14 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
       if(F.companion(n))
         for(auto& o:F.slots) if(&o!=&s && F.isOrc(npcs[o.npc])) consider(o.id,cs.view(o.id).pos,1500.f);
       }
-    if(!storyMoving && (best==combat::kNone || d.team==combat::kBystanders)) {
+    if(guardNext==combat::kNone && !storyMoving && (best==combat::kNone || d.team==combat::kBystanders)) {
       // struck: it fights back the one who attacks it (a bystander, an orc going for a companion's blow)
-      for(auto& o:F.slots) if(&o!=&s && cs.target(o.id)==s.id && cs.view(o.id).state!=combat::State::Dead)
-        consider(o.id,cs.view(o.id).pos,1500.f);
+      for(auto& o:F.slots) {
+        const auto v = cs.view(o.id);
+        if(&o!=&s && cs.target(o.id)==s.id && v.state!=combat::State::Dead &&
+           combat::canRetaliate(d.team,v.team,F.companion(n),F.companion(npcs[o.npc])))
+          consider(o.id,v.pos,1500.f);
+        }
       }
     const bool floorBlocked = best==combat::kNone && otherFloor>0;
     if(floorBlocked && !s.otherFloorLogged && onLog)
@@ -1030,6 +1115,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
             " target candidates on another level (height difference up to " + std::to_string(int(floorDifference)) + " cm)");
     s.otherFloorLogged = floorBlocked;
     cs.setTarget(s.id,best);
+    best = cs.target(s.id);
     if(was==combat::kNone && best!=combat::kNone && F.isOrc(n))
       F.shout(s.id,"dieenemy");
     if(best!=was && onLog && best!=combat::kNone)

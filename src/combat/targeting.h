@@ -3,7 +3,7 @@
 // faces, or where the player aims the camera) the best by distance and angle; the one it fights already and those
 // fighting it count more (no jumping from one to the other in a crowd). Pure functions: tested on their own.
 
-#include "combat/types.h"
+#include "combat/data.h"
 
 #include <algorithm>
 #include <vector>
@@ -14,6 +14,37 @@ namespace combat {
 inline bool sameCombatArea(const Vec3& a, const Vec3& b) {
   const Vec3 d = b-a;
   return std::fabs(d.y)<=std::max(180.f,length(flat(d))*0.4f);
+  }
+
+inline bool canRetaliate(int team, int otherTeam, bool companion, bool otherCompanion) {
+  return (team==kBystanders || team!=otherTeam) &&
+         !(companion && otherTeam==kBystanders) &&
+         !(otherCompanion && team==kBystanders);
+  }
+
+inline bool orcGuardTarget(const Vec3& from, const Vec3& target, bool enemy, State state, float hp) {
+  const Vec3 d = target-from;
+  return enemy && hp>0.f && state!=State::Dead && state!=State::KnockDown &&
+         length(d)<=1000.f && sameCombatArea(from,target);
+  }
+
+struct OrcGuardCandidate {
+  FighterId id = kNone;
+  Vec3 pos;
+  State state = State::Idle;
+  float hp = 0.f;
+  bool enemy = false;
+  };
+
+inline FighterId pickOrcGuardTarget(const Vec3& from, FighterId fallen, const std::vector<OrcGuardCandidate>& candidates) {
+  FighterId best = kNone;
+  float bestDistance = 1000.f;
+  for(const auto& candidate:candidates) {
+    if(candidate.id==fallen || !orcGuardTarget(from,candidate.pos,candidate.enemy,candidate.state,candidate.hp)) continue;
+    const float distance = length(candidate.pos-from);
+    if(best==kNone || distance<bestDistance) { best = candidate.id; bestDistance = distance; }
+    }
+  return best;
   }
 
 struct TargetCandidate {

@@ -29,6 +29,12 @@ struct WeaponData {
 // the kind of the entity) or, for the hero, from his attributes in the port (strength, level, the talent of his
 // weapon). Life and stamina as the scripts compute them (rules::npcHitPointsMax; the hero from his attributes).
 constexpr int kBystanders = 2;    // the team of those who fight no one: struck only by the hero or one going for them
+inline bool protectedFromOrcs(bool companion, bool human, bool hostile) {
+  return companion || (human && !hostile);
+  }
+inline bool openingCompanion(bool ally, bool militia, bool startAlly, bool startMilitia, bool freed, bool inArdea) {
+  return ally && !militia && (!freed || (startAlly && !startMilitia && inArdea));
+  }
 // The body as the push of a blow sees it (impulse.h). The mass from the template (eCRigidBody_PS TotalMass,
 // Projects_compiled) when it has one, else from the volume of the capsule (CombatDataAssembler::body) - GUESSED.
 struct BodyPhysics {
@@ -45,6 +51,7 @@ struct FighterData {
   bool  protectedFromPlayer = false;
   bool  invulnerable = false;    // console god mode: hits still react, but do not reduce life
   bool  nonlethal  = false;    // the hero may knock this peaceful person down, but cannot kill them by combat
+  bool  noKnockdown = false;   // raid orcs of Ardea: the Knocked rule does not apply to them
   bool  nonlethalFromOrcs = false; // orcs can knock this fighter down but cannot kill them
   int   level      = 1, levelMax = 1;   // the template (NPC); the hero: his level
   int   fightLevel = 0;          // rules::fightLevelOfNpc(level) for NPCs; the hero: his talent (Perk_1H_2 1, _3 2)

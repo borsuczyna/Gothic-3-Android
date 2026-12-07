@@ -66,6 +66,7 @@ class CombatSystem {
 
     // a tap or a press of the touch buttons (or an action of a brain); kept for the end of the motion going on
     void      input(FighterId id, Action a);
+    void      clearInput(FighterId id);
     // killed by a script (Kill): it falls where it stands, no XP
     void      kill(FighterId id);
     void      revive(FighterId id);

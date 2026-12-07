@@ -3981,13 +3981,8 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
   const float hx = hero.x-n.pos.x, hz = hero.z-n.pos.z, dh = std::sqrt(hx*hx+hz*hz);
   auto ground = [&]() {
     float gy = 0;
-    const float y0 = n.pos.y;
-    if(groundHeight(n.pos.x,n.pos.z,n.pos.y+250.f,gy) && std::fabs(gy-n.pos.y)<300.f) n.pos.y = gy;
-    else if(groundHeight(n.pos.x,n.pos.z,hero.y+250.f,gy)) n.pos.y = gy;
-    // (a jump up or down in one step: through a rock or off it - the log says where)
-    if(std::fabs(n.pos.y-y0)>120.f && onLog)
-      onLog("walk: " + n.e.name + " jumps " + std::to_string(int(n.pos.y-y0)) + " cm at " + std::to_string(int(n.pos.x)) + "," +
-            std::to_string(int(n.pos.z)) + " (hero at y " + std::to_string(int(hero.y)) + ")");
+    if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && movement::canFollowGround(n.pos.y,gy))
+      n.pos.y = gy;
     };
   auto stand = [&]() {
     n.walk = 2; n.action = 0;
@@ -4934,6 +4929,24 @@ void World::setFollow(size_t i, int mode, const Float3& to) {
   if(mode==1) n.ally = true;        // with the hero: fights at his side
   if(mode==0) { n.phase = -1; n.walk = 0; }
   else        { leaveSeat(n); n.chatWith = -1; n.action = 0; n.dayStuckN = 0; }   // up from its seat, the chat over
+  }
+
+bool World::npcCompanion(size_t i) const {
+  if(i>=npcs.size()) return false;
+  if(npcPartyMember(i)) return true;
+  const auto& n = npcs[i];
+  if(!freed) return combat::openingCompanion(n.ally,n.militia,n.startAlly,n.startMilitia,false,false);
+  if(!n.ally || n.militia || !n.startAlly || n.startMilitia) return false;
+  Float3 centre;
+  bool inArdea = false;
+  if(cityCentre("ardea",centre)) {
+    auto near = [&](const Float3& p) {
+      const float dx = p.x-centre.x, dz = p.z-centre.z;
+      return dx*dx+dz*dz<9000.f*9000.f;
+      };
+    inArdea = near(n.start) && near(n.pos);
+    }
+  return combat::openingCompanion(n.ally,n.militia,n.startAlly,n.startMilitia,true,inArdea);
   }
 
 void World::stayHere(size_t i) {

@@ -178,7 +178,40 @@ int main() {
     d.cs.update(1.f/60.f);
     expect(d.cs.target(d.hero)==secondId,"moving aim changes target immediately without target stickiness");
   }
+  {
+    MoveSet moves;
+    moves.sitDown.valid = moves.sitUp.valid = true;
+    Duel d(1000,80.f,false,moves);
+    FighterData orc; orc.name = "Raider"; orc.kind = "orc"; orc.species = 5; orc.team = 1;
+    orc.hpMax = 1000; orc.spMax = 100; orc.noKnockdown = true;
+    d.cs.setData(d.orc,orc);
+    expect(!d.cs.knockDown(d.orc) && d.cs.view(d.orc).state!=State::KnockDown,
+           "the Knocked rule does not work on a raid orc");
+  }
   std::printf("-- companions are protected from the player\n");
+  {
+    expect(openingCompanion(true,false,true,false,false,true) &&
+           openingCompanion(true,false,true,false,true,true),
+           "opening allies remain protected immediately after Ardea is freed");
+    expect(!openingCompanion(true,false,true,false,true,false) &&
+           !openingCompanion(true,true,true,true,true,true) &&
+           !openingCompanion(false,false,true,false,true,true),
+           "opening protection does not extend to departed, militia or hostile characters");
+    Duel d(200,80.f,false);
+    d.cs.setAutoTarget(false);
+    FighterData gorn; gorn.name = "Gorn"; gorn.team = 0; gorn.hpMax = 200; gorn.spMax = 100;
+    gorn.protectedFromPlayer = openingCompanion(true,false,true,false,false,true);
+    d.cs.setData(d.orc,gorn);
+    expect(d.cs.target(d.hero)==kNone && d.cs.target(d.orc)==kNone,
+           "joining as a companion clears both existing hero and companion targets");
+    gorn.protectedFromPlayer = openingCompanion(true,false,true,false,true,true);
+    d.cs.setData(d.orc,gorn);
+    d.cs.setTarget(d.orc,d.hero);
+    d.cs.input(d.orc,Action::Attack);
+    d.run(1.f);
+    expect(d.cs.target(d.orc)==kNone && d.cs.resources(d.hero)->hp()==200.f,
+           "a companion cannot target or hit the hero after the raid");
+  }
   for(bool blade:{false,true}) for(bool cleave:{false,true}) {
     Duel d(200,80.f,false,{},cleave);
     d.cs.setAutoTarget(false);
@@ -239,6 +272,13 @@ int main() {
   }
   std::printf("-- companions and peaceful people do not fight each other\n");
   {
+    expect(!canRetaliate(0,0,true,false) && !canRetaliate(0,kBystanders,true,false) &&
+           !canRetaliate(kBystanders,0,false,true),
+           "allies and peaceful people are not selected as retaliation targets");
+    expect(canRetaliate(0,1,true,false) && canRetaliate(kBystanders,1,false,false),
+           "companions and peaceful people can still retaliate against enemies");
+  }
+  {
     Floor floor;
     Events ev;
     CombatSystem cs(floor,ev);
@@ -249,11 +289,17 @@ int main() {
     FighterData companion; companion.name = "Companion"; companion.team = 0;
     companion.protectedFromPlayer = true; companion.targetable = false;
     companion.hpMax = 200; companion.spMax = 100;
-    FighterData person; person.name = "Peaceful person"; person.team = kBystanders;
+    FighterData person; person.name = "Peaceful person"; person.team = 0;
     person.hpMax = 200; person.spMax = 100;
     WeaponData sword; sword.fist = false; sword.damage = 30;
     const FighterId companionId = cs.add(companion,sword,MoveSet{},&companionBody,&companionAnim);
     const FighterId personId = cs.add(person,sword,MoveSet{},&personBody,&personAnim);
+    cs.setTarget(companionId,personId);
+    cs.setTarget(personId,companionId);
+    person.team = kBystanders;
+    cs.setData(personId,person);
+    expect(cs.target(companionId)==kNone && cs.target(personId)==kNone,
+           "both stale targets are cleared when an ally returns to peaceful routines");
     cs.setTarget(companionId,personId);
     cs.setTarget(personId,companionId);
     expect(cs.target(companionId)==kNone && cs.target(personId)==kNone,
@@ -265,6 +311,13 @@ int main() {
            "stale or forced attacks cannot damage a peaceful person or companion");
   }
   std::printf("-- orcs knock protected people down instead of killing\n");
+  {
+    expect(protectedFromOrcs(false,true,false),
+           "peaceful humans remain protected from orcs while defending Ardea");
+    expect(protectedFromOrcs(true,true,true) && !protectedFromOrcs(false,true,true) &&
+           !protectedFromOrcs(false,false,false),
+           "companions are protected but hostile non-companions and animals are not");
+  }
   {
     MoveSet heroMoves;
     heroMoves.sitDown.valid = heroMoves.sitUp.valid = true;
@@ -293,6 +346,71 @@ int main() {
     d.run(0.5f);
     expect(std::find(d.ha.clips.begin(),d.ha.clips.end(),31)!=d.ha.clips.end(),
            "the protected target starts getting up after the hold");
+  }
+  {
+    MoveSet moves;
+    moves.sitDown.valid = moves.sitUp.valid = true;
+    Duel d(200,80.f,false,{},false,moves);
+    FighterData hero; hero.hero = true; hero.invulnerable = true; hero.nonlethalFromOrcs = true;
+    hero.hpMax = 200; hero.spMax = 100;
+    d.cs.setData(d.hero,hero);
+    d.cs.setResources(d.hero,50.f,200.f,100.f,100.f);
+    d.cs.input(d.orc,Action::Attack);
+    d.run(1.f);
+    expect(d.saw(Outcome::Hit) && d.cs.view(d.hero).state!=State::KnockDown,
+           "an invulnerable hero at the health floor is not knocked down by a zero-damage hit");
+  }
+  {
+    MoveSet moves;
+    moves.sitDown.valid = moves.sitUp.valid = true;
+    Duel d(200,80.f,false,{},false,moves);
+    FighterData hero; hero.hero = true; hero.nonlethalFromOrcs = true; hero.hpMax = 1000; hero.spMax = 100;
+    FighterData orc; orc.kind = "orc"; orc.species = 5; orc.team = 1; orc.fightLevel = 3;
+    orc.hpMax = 200; orc.spMax = 100;
+    d.cs.setData(d.hero,hero);
+    d.cs.setData(d.orc,orc);
+    d.cs.setResources(d.hero,1000.f,1000.f,100.f,100.f);
+    d.cs.input(d.orc,Action::Attack);
+    for(int i=0; i<120 && d.ev.outcomes.empty(); ++i) d.cs.update(1.f/60.f);
+    expect(d.saw(Outcome::Hit) && d.cs.resources(d.hero)->hp()>250.f &&
+           d.cs.view(d.hero).state!=State::KnockDown,
+           "even a strong orc hit cannot knock down a protected target above 25%");
+  }
+  {
+    MoveSet moves;
+    moves.sitDown.valid = moves.sitUp.valid = true;
+    Duel d(200,80.f,false,{},false,moves);
+    FighterData hero; hero.hero = true; hero.nonlethalFromOrcs = true; hero.hpMax = 200; hero.spMax = 100;
+    d.cs.setData(d.hero,hero);
+    d.cs.setResources(d.hero,50.f,200.f,100.f,100.f);
+    d.cs.input(d.orc,Action::Attack);
+    for(int i=0; i<120 && d.ev.outcomes.empty(); ++i) d.cs.update(1.f/60.f);
+    expect(d.saw(Outcome::Hit) && d.cs.resources(d.hero)->hp()==50.f &&
+           d.cs.view(d.hero).state==State::KnockDown,
+           "a damaging hit at the 25% floor can knock down again without reducing health");
+  }
+  std::printf("-- orc target after knockdown\n");
+  {
+    const Vec3 origin{0,0,0};
+    expect(orcGuardTarget(origin,{0,0,1000},true,State::Idle,10.f) &&
+           !orcGuardTarget(origin,{0,0,1001},true,State::Idle,10.f),
+           "the replacement opponent must be within ten metres");
+    expect(!orcGuardTarget(origin,{0,0,100},false,State::Idle,10.f) &&
+           !orcGuardTarget(origin,{0,0,100},true,State::KnockDown,10.f) &&
+           !orcGuardTarget(origin,{0,0,100},true,State::Dead,0.f) &&
+           !orcGuardTarget(origin,{0,500,100},true,State::Idle,10.f),
+           "the orc does not select allies, fallen opponents or opponents on another level");
+    const std::vector<OrcGuardCandidate> candidates = {
+      {1,{0,0,50},State::KnockDown,100.f,true},
+      {2,{0,0,400},State::Idle,100.f,true},
+      {3,{0,0,200},State::Idle,100.f,true},
+      {4,{0,0,100},State::Idle,100.f,false}
+      };
+    expect(pickOrcGuardTarget(origin,1,candidates)==3,
+           "the nearest standing enemy is selected instead of the fallen victim");
+    expect(pickOrcGuardTarget(origin,1,{{1,{0,0,50},State::KnockDown,100.f,true},
+                                       {2,{0,0,1001},State::Idle,100.f,true}})==kNone,
+           "no eligible opponent means the orc keeps guarding the fallen victim");
   }
   std::printf("-- SelectCombatMove available actions\n");
   {
@@ -344,6 +462,9 @@ int main() {
     expect(!movement::canStepFromFloor(true,true,0.f,-200.f) &&
            !movement::canStepFromFloor(true,false,0.f,0.f),"a supported body does not walk off a floor");
     expect(movement::canStepFromFloor(false,false,0.f,0.f),"unloaded collision does not trap distant NPCs");
+    expect(movement::canFollowGround(0.f,120.f) && movement::canFollowGround(0.f,-250.f) &&
+           !movement::canFollowGround(0.f,207.f) && !movement::canFollowGround(0.f,-251.f),
+           "followers do not snap to a high roof or a distant floor");
     expect(movement::canAlignRaidSpawn(0.f,250.f,false,true,250.f),
            "an unrendered raid fighter below the hero's floor can be aligned");
     const auto recovery = movement::embeddedOrcRecoveryOffset(0.7f);
