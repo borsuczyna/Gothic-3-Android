@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 443: automatyczne namierzanie pomija towarzyszy, a focus odświeża cel według kierunku kamery bez podtrzymywania poprzedniego celu; podłączono też dostępne animacje tańca i bębnienia orków.
 - Fix 442: po wyzwoleniu Ardei mieszkańcy przestają być traktowani jako milicja walcząca; po rozpoczęciu nowej gry przywracane są ich początkowe przynależności.
 - Fix 441: bohater może celować i trafić także pokojowych NPC, sojuszników i postacie prowadzące; trafiony sojusznik przerywa towarzyszenie i odpowiada na atak (reakcja jest przybliżeniem).
 - Fix 440: wyzwolenie Ardei jest obsługiwane przed pozostałymi zdarzeniami fabuły; stan wyzwolenia nie przechodzi między zapisami, a zapisani jako pokonani wyłączeni orkowie są uwzględniani. Log wyjaśnia także brak muzyki zwycięstwa.

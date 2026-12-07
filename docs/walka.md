@@ -460,6 +460,10 @@ do celu. Nadal wymagany jest kontakt ostrza, jeśli jest znane; w przeciwnym raz
 zasięg zastępczy. Trafiona postać zrywa towarzyszenie i odpowiada na atak. Ta reakcja i skutki dla drużyny są
 przybliżeniem, nie pełnym odwzorowaniem stosunków i reakcji oryginału; nowa wrogość nie jest zapisywana.
 
+Focus gracza nie utrzymuje poprzedniego celu po zmianie kierunku kamery. Towarzysze są pomijani przy automatycznym
+wyborze celu; fizyczny kontakt miecza nadal może ich trafić. Cel wybierany jest w stożku przed bohaterem, a podczas
+ciosu obrót i zmiana celu zależą od aktualnego kierunku celowania.
+
 ## Rutyna dnia (`Game.dll`, `Script_Game.dll`)
 
 Łańcuch wywołań w oryginale:

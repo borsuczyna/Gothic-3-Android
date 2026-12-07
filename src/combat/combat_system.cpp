@@ -381,6 +381,7 @@ void CombatSystem::softLock(Fighter& f) {
   for(auto& vp:fighters_) {
     const Fighter& v = *vp;
     if(&v==&f || !v.body || v.state==State::Dead) continue;
+    if(f.data.hero && !v.data.targetable) continue;
     if(!f.data.hero && v.data.team==f.data.team && v.target!=f.id) continue;
     TargetCandidate c;
     c.id = v.id; c.pos = v.body->position(); c.radius = v.data.radius;
@@ -388,28 +389,8 @@ void CombatSystem::softLock(Fighter& f) {
     cands.push_back(c);
     }
   SoftLockParams p;
-  p.arc = tuning_.softLockArc; p.range = tuning_.softLockRange; p.stick = tuning_.softLockStick;
+  p.arc = tuning_.softLockArc; p.range = tuning_.softLockRange; p.stick = 0.f;
   FighterId t = pickTarget(f.body->position(),f.body->yaw(),cands,f.target,p);
-  if(t==kNone) {
-    // none before him: the one he has while it is near and alive, else the nearest one fighting him (the bar at
-    // the top shows the one his blows go to)
-    const Fighter* cur = find(f.target);
-    const Vec3 me = f.body->position();
-    auto near = [&](const Fighter& v, float r) {
-      return v.body && sameCombatArea(me,v.body->position()) &&
-             length(flat(v.body->position()-me))-v.data.radius<r;
-      };
-    if(cur && cur->state!=State::Dead && near(*cur,tuning_.softLockRange*2.f)) t = cur->id;
-    else {
-      float best = 1e30f;
-      for(auto& c:cands) {
-        const Fighter* v = find(c.id);
-        if(!v || v->target!=f.id || !near(*v,tuning_.softLockRange*2.f)) continue;
-        const float d = length(flat(c.pos-me));
-        if(d<best) { best = d; t = c.id; }
-        }
-      }
-    }
   setTargetOf(f,t);
   }
 
@@ -726,7 +707,7 @@ void CombatSystem::update(float dt) {
     if(f->state==State::Dead) { advance(*f,dt); continue; }
     // hitstop: it stands still (its taps wait in the buffer)
     if(f->freeze>0.f) { f->freeze = std::max(0.f,f->freeze-dt); continue; }
-    if(f->id==player_ && autoTarget_ && (f->state==State::Idle || f->state==State::Block)) softLock(*f);
+    if(f->id==player_ && autoTarget_) softLock(*f);
     think(*f,dt);
     advance(*f,dt);
     turn(*f,dt);

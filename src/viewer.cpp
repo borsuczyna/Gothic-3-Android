@@ -1025,12 +1025,12 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       } else if(t.button==BtnAttack) {
       if(walk && world!=nullptr && world->heroArmed()) {
         // a blow where the camera looks (the foe before him turns him to it: the focus of the fight)
-        if(!world->heroFightBusy()) heroYaw = yaw;
+        heroYaw = yaw;
         world->heroFightInput(combat::Action::Attack);
         }
       } else if(t.button==BtnParry) {
       if(walk && world!=nullptr && world->heroArmed()) {
-        if(!world->heroFightBusy()) heroYaw = yaw;
+        heroYaw = yaw;
         world->heroFightInput(combat::Action::BlockPress);     // held while the finger stays on it
         }
       } else if(t.button==BtnRun) {

@@ -41,6 +41,7 @@ struct FighterData {
   std::string kind;              // empty: a person; "orc", "wolf"... (rules::combatBodyRange)
   int   species    = 0;          // gESpecies: 0 Human, 5 Orc (reelOf: only these sit down / quick-stumble)
   bool  hero       = false;
+  bool  targetable = true;     // excluded from the hero's automatic focus, e.g. a companion
   bool  invulnerable = false;    // console god mode: hits still react, but do not reduce life
   int   level      = 1, levelMax = 1;   // the template (NPC); the hero: his level
   int   fightLevel = 0;          // rules::fightLevelOfNpc(level) for NPCs; the hero: his talent (Perk_1H_2 1, _3 2)
@@ -128,7 +129,7 @@ struct Tuning {
   // soft lock: whom a blow turns to (a cone round where he faces / the camera aims), how fast he turns
   float softLockArc   = 1.05f;        // ±60 deg
   float softLockRange = 450.f;        // to the surface of the body (cm)
-  float softLockStick = 0.35f;        // the current target kept unless another is clearly better
+  float softLockStick = 0.35f;        // used by other target selectors; player focus follows aim without stickiness
   float turnRate      = 9.f;          // rad/s while raising and in the first part of the blow
   float turnUntil     = 0.35f;        // of the hit: the turning stops (the blade goes where it goes)
   bool  cleave        = false;        // a blow of the player strikes others in its arc too (false: only his target

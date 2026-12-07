@@ -857,6 +857,7 @@ class World {
     // the motions of the states at their points (anvil, forge, sitstool, pickore ...): the action word -> npcMotions
     std::unordered_map<std::string,int> npcTaskMotion;
     int                               taskMotion(const char* act) const;
+    int                               taskMotion(const Npc& n, const char* act) const;
     bool                              seatedMotion(int m) const;   // sitting, lying, kneeling (not a work at a point)
     // SelectRoutineTask (Script_Game.dll 0x100a9440): the state for the use of a point (gEInteractionUseType), by
     // the kind of the person (empty: human, "orc", else a creature); sub: its part, act: our motion there
@@ -888,6 +889,7 @@ class World {
     struct MotionSet {
       std::vector<std::unique_ptr<g3::Motion>> list;
       size_t                                   idleEnd = 0;
+      std::unordered_map<std::string,int>      task;
       // running (the hostile ones), dying: the fall from standing, the dying on the ground, lying dead
       int run = -1, fall = -1, die = -1, dead = -1;
       int stand2 = -1;                       // standing with the weapon ready (fighting)

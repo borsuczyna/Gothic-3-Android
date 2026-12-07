@@ -2736,6 +2736,10 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
   if(!set.list.empty()) {
     const std::string k = kind;
     set.run        = role({pre+"move_run_n_fwd_",pre+"move_walk_n_fwd_"});
+    if(k=="orc") {
+      set.task["orcdance"] = role({pre+"orcdance_loop_n_fwd_"});
+      set.task["orcdrum"] = role({k+"_stand_tool_tool_p0_orcdrum_loop_n_fwd_"});
+      }
     // dying (ZS_Dead of the scripts, the motions of the game): first the fall from standing to the ground
     // (LieKnockDown/LieKnockOut/LieDead _Begin from _Stand_), then, where the kind has it, the dying on the ground
     // (_LieKnockDown_..._Die_Begin). Before, a kind without the first of the names of the fall got the dying on the
@@ -2793,6 +2797,9 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
   if(onLog)
     onLog("motions of " + kind + ": " + std::to_string(set.list.size()) + " (run " + std::to_string(set.run) +
           ", death " + std::to_string(set.fall) + "+" + std::to_string(set.die) + "/" + std::to_string(set.dead) + ")");
+  if(onLog && !set.task.empty())
+    onLog("routine motions of " + kind + ": orcdance " + std::to_string(set.task["orcdance"]) +
+          ", orcdrum " + std::to_string(set.task["orcdrum"]));
   return set.list.empty() ? nullptr : &set;
   }
 
@@ -3293,7 +3300,7 @@ void World::planDay(Npc& n, float dt, bool near) {
       // SelectRoutineTask: the state for the use of the point, and its motion there
       const char* act = nullptr;
       n.task = routineTask(n.e.kind,p->use,n.taskSub,act);
-      n.action = taskMotion(act);
+      n.action = taskMotion(n,act);
       if(p->use<0) {
         // the use of the point not read: by its name, as before
         std::string nm = g3::lowerName(p->name);
@@ -3563,6 +3570,18 @@ int World::taskMotion(const char* act) const {
   return it!=npcTaskMotion.end() ? it->second : 0;
   }
 
+int World::taskMotion(const Npc& n, const char* act) const {
+  if(act==nullptr) return 0;
+  const std::string key = act;
+  if(n.e.kind=="orc" && (key=="orcdance" || key=="orcdrum")) {
+    auto kind = kindMotions.find("orc");
+    if(kind==kindMotions.end()) return 0;
+    auto motion = kind->second.task.find(key);
+    return motion!=kind->second.task.end() && motion->second>=0 ? motion->second : 0;
+    }
+  return taskMotion(act);
+  }
+
 // SelectRoutineTask (Script_Game.dll 0x100a9440), after its checks of the arena, the guide, the party and the
 // travellers: the state by the use of the destination point (gEInteractionUseType, index use-57 into its table).
 // The part of the state (sub) is what the state does at such a point (ZS_Smith_Anvil, ZS_HangAround_Bench ...);
@@ -3806,7 +3825,7 @@ bool World::setTask(size_t i, const std::string& zs, const std::string& from) {
   if(p) {
     const char* act = nullptr;
     routineTask(n.e.kind,p->use,n.taskSub,act);
-    n.action    = std::max(0,taskMotion(act));
+    n.action    = std::max(0,taskMotion(n,act));
     n.target    = p->pos;
     n.targetYaw = p->yaw;
     n.walk      = 1;
@@ -3817,7 +3836,7 @@ bool World::setTask(size_t i, const std::string& zs, const std::string& from) {
     // no point of it: the state where it stands (sleeping on the ground, praying on its knees, else standing)
     const char* act = st=="ZS_Sleep" || st=="ZS_AnimalSleep" ? "sleepground" : st=="ZS_Pray" ? "kneel" : nullptr;
     if(act) n.taskSub = st=="ZS_Pray" ? "Shrine" : "Ground";
-    n.action    = std::max(0,taskMotion(act));
+    n.action    = std::max(0,taskMotion(n,act));
     n.target    = n.pos;
     n.targetYaw = n.yaw;
     n.walk      = 2;
@@ -3899,7 +3918,7 @@ bool World::ransackStep(Npc& n, float dt, bool near) {
       }
     n.walk = 2; n.ransackT = 0;
     n.yawTarget = std::atan2(dx,dz); n.turning = true;
-    n.action = std::max(0,taskMotion("kneel"));
+    n.action = std::max(0,taskMotion(n,"kneel"));
     return true;
     }
   n.ransackT += dt;

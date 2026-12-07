@@ -545,6 +545,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     d.hpMax = int(std::max(1.f,n.hpMax));
     d.spMax = 100;
     d.canParade = kindParades(n.e.kind);
+    d.targetable = !companion(n);
     d.radius = w.personRadius(n);
     d.height = n.e.kind.empty() ? 180.f : 160.f*n.scale;
     d.team = n.ally || n.militia ? 0 : n.hostile ? 1 : combat::kBystanders;

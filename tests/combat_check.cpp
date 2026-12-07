@@ -134,6 +134,26 @@ int main() {
     expect(d.ev.outcomes.empty() && d.cs.resources(d.orc)->hp()==200.f,
            "aiming at an ally does not bypass blade contact");
   }
+  std::printf("-- player focus follows aim and excludes companions\n");
+  {
+    Duel d(200,80.f,false);
+    FighterData companion; companion.name = "Companion"; companion.team = 0; companion.targetable = false;
+    companion.hpMax = 200; companion.spMax = 100;
+    d.cs.setData(d.orc,companion);
+    Body firstBody, secondBody;
+    Anim firstAnim, secondAnim;
+    FighterData first; first.name = "First"; first.team = 1; first.hpMax = 200; first.spMax = 100;
+    FighterData second = first; second.name = "Second";
+    firstBody.p = {0,0,180}; secondBody.p = {180,0,0};
+    WeaponData sword; sword.fist = false;
+    const FighterId firstId = d.cs.add(first,sword,MoveSet{},&firstBody,&firstAnim);
+    const FighterId secondId = d.cs.add(second,sword,MoveSet{},&secondBody,&secondAnim);
+    d.cs.update(1.f/60.f);
+    expect(d.cs.target(d.hero)==firstId,"the companion is excluded while an aimed-at enemy remains targetable");
+    d.hb.a = float(M_PI)*0.5f;
+    d.cs.update(1.f/60.f);
+    expect(d.cs.target(d.hero)==secondId,"moving aim changes target immediately without target stickiness");
+  }
   std::printf("-- SelectCombatMove available actions\n");
   {
     auto first = [](int) { return 0; };
