@@ -13,8 +13,9 @@
 
 ## Historia
 
+- Fix 479: uproszczono handel do przycisków „Kup”, „Kup wszystko” i „Wyjdź”. „Kup” pobiera jedną sztukę wybranego towaru, „Kup wszystko” cały pozostały stos (np. 4 sztuki); oba sprawdzają złoto i aktualizują zapas kupca.
 - Fix 478: panel szczegółów handlu ma jasne tło i kontrastowy tekst, a jego ramka z `.pak` pozostaje widoczna; poprawia czytelność parametrów przedmiotu na ekranie telefonu.
-- Fix 477: przeprojektowano handel na trzy panele: towary kupca, ekwipunek bohatera i szczegóły zaznaczonego przedmiotu. Zachowano ramki i przyciski z `gui.pak`, kategorie, przewijanie, podwójne stuknięcie dodające do oferty, dokładanie złota, cofanie oferty i powrót do rozmowy.
+- Fix 477: przeprojektowano handel na trzy panele: towary kupca, ekwipunek bohatera i szczegóły zaznaczonego przedmiotu. Zachowano ramki i przyciski z `gui.pak`, kategorie, przewijanie oraz powrót do rozmowy.
 - Fix 476: pulpity odczytują `UseFunc` i `UsedByPlayer` z instancji; obsługiwane stany kowalstwa i alchemii przyznają jednorazową premię zapisywaną wraz z grą. Kowadła są wykrywane i zgłaszają wymagany młot, ale wytwarzanie i pozostałe działania pulpitów nie są jeszcze dostępne.
 - Fix 475: callback `OnCheatKill` z DLL korzysta z tej samej bezpośredniej ścieżki śmierci NPC co `Kill`; rozdzielenie od powalenia pozostaje zachowane.
 - Fix 474: podłączono rozkazy i stany powalenia z DLL (`_AI_LieKnockDown`, `ZS_SitKnockDown`, `ZS_PiercedKO`, `ZS_LieKnockDown`, `ZS_Unconscious`) do istniejącej, nieśmiercionośnej ścieżki `knocked`; `Kill`/`_AI_Die` i stany śmierci pozostają osobną ścieżką. Udokumentowano brakujące dane potrzebne do bezpiecznego odwzorowania `IsDeadlyDamage` i dobijania.

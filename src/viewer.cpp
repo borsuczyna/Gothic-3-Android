@@ -1028,53 +1028,20 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
     else if(up) {
       const int a = at(e.x,e.y);
       if(a>0 && a==menuPressed) {
-        if(screen==Screen::Trade && a>=5000 && a<5300 && world!=nullptr) {
-          const uint64_t now = Application::tickCount();
-          if(tradeTapAction==a && now-tradeTapAt<=400) {
-            toast.clear();
-            toastUntil = 0;
-            tradeTapAction = -1;
-            tradeTapAt = 0;
-            tradeAction(a);
-            }
-          else {
-            tradeTapAction = a;
-            tradeTapAt = now;
-            std::string name;
-            if(a<5200) {
-              std::vector<std::string> list;
-              for(auto& g:world->tradeGoods(tradeNpc)) {
-                if(g3::lowerName(g.first)=="it_gold") continue;
-                bool offered = false;
-                for(auto& o:tradeOffer[0])
-                  if(o.first==g.first && o.second>=g.second) { offered = true; break; }
-                if(!offered) list.push_back(g.first);
-                }
-              const size_t k = size_t(a-5000);
-              if(k<list.size()) name = list[k];
-              }
-            else {
-              std::vector<std::string> list;
-              for(auto& item:tradeSellable()) {
-                int offered = 0;
-                for(auto& o:tradeOffer[1]) if(o.first==item) offered = o.second;
-                if(itemCount(item)>offered) list.push_back(item);
-                }
-              const size_t k = size_t(a-5200);
-              if(k<list.size()) name = list[k];
-              }
-            if(!name.empty()) {
-              tradeSelected = name;
-              tradeSelectedSide = a<5200 ? 0 : 1;
-              if(const auto* item=world->itemByName(name)) name = world->itemTitle(*item);
-              toast = name;
-              toastUntil = now+1800;
-              }
+        if(screen==Screen::Trade && a>=5000 && a<5200 && world!=nullptr) {
+          std::vector<std::string> list;
+          for(auto& g:world->tradeGoods(tradeNpc))
+            if(g3::lowerName(g.first)!="it_gold" && g.second>0)
+              list.push_back(g.first);
+          const size_t k = size_t(a-5000);
+          if(k<list.size()) {
+            tradeSelected = list[k];
+            const auto* item = world->itemByName(tradeSelected);
+            toast = item ? world->itemTitle(*item) : tradeSelected;
+            toastUntil = Application::tickCount()+1800;
             }
           }
         else {
-          tradeTapAction = -1;
-          tradeTapAt = 0;
           menuAction(a);
           }
         }
@@ -5855,13 +5822,10 @@ void Viewer::openTrade() {
   if(world==nullptr)
     return;
   tradeNpc = talk.npc;
-  tradeTapAction = -1;
-  tradeTapAt = 0;
   for(auto& s:tradeScroll) s = 0;
   tradeOffer[0].clear(); tradeOffer[1].clear();
   tradeGold = 0;
   tradeSelected.clear();
-  tradeSelectedSide = -1;
   world->tradeGoods(tradeNpc);
   screen = Screen::Trade;
   }
@@ -5908,8 +5872,15 @@ void Viewer::tradeAction(int a) {
     std::string got;
     for(auto& [n,c]:tradeOffer[0]) {
       giveItem(n,c);
-      for(size_t k=0; k<goods.size(); ++k)
-        if(goods[k].first==n) { goods[k].second -= c; if(goods[k].second<=0) goods.erase(goods.begin()+long(k)); break; }
+      int left = c;
+      for(size_t k=0; k<goods.size() && left>0; ) {
+        if(goods[k].first!=n) { ++k; continue; }
+        const int taken = std::min(left,goods[k].second);
+        goods[k].second -= taken;
+        left -= taken;
+        if(goods[k].second<=0) goods.erase(goods.begin()+long(k));
+        else ++k;
+        }
       }
     for(auto& [n,c]:tradeOffer[1]) {
       giveItem(n,-c);
@@ -5927,17 +5898,22 @@ void Viewer::tradeAction(int a) {
     return;
     }
   if(a==5450 || a==5451) {
-    const int side = a==5450 ? 0 : 1;
-    if(tradeSelected.empty() || tradeSelectedSide!=side)
+    if(tradeSelected.empty())
       return;
-    if(side==0) {
-      int stock = 0;
-      for(auto& g:goods) if(g.first==tradeSelected) stock = g.second;
-      if(stock<=offered(0,tradeSelected)) return;
+    int stock = 0;
+    for(auto& g:goods) if(g.first==tradeSelected) stock += g.second;
+    const int price = value(tradeSelected);
+    const int quantity = a==5450 ? 1 : stock;
+    if(quantity<=0 || price<=0 || int64_t(price)*quantity>itemCount("It_Gold")) {
+      toast = "Za mało złota";
+      toastUntil = Application::tickCount()+2500;
+      return;
       }
-    else if(itemCount(tradeSelected)<=offered(1,tradeSelected))
-      return;
-    addOffer(side,tradeSelected,1);
+    tradeOffer[0].clear();
+    tradeOffer[0].emplace_back(tradeSelected,quantity);
+    tradeOffer[1].clear();
+    tradeGold = price*quantity;
+    tradeAction(5411);
     return;
     }
   // the cells: 5000+ the trader's things, 5200+ the hero's, 5300+ the trader's offer, 5350+ the hero's offer
@@ -6094,7 +6070,7 @@ void Viewer::paintTrade(Painter& p) {
         const float x0 = x+float(c)*cellW, y0 = y+float(r)*cellH;
         const float cell = std::min(cellW,cellH)*0.94f;
         const size_t k = size_t((scroll+r)*cols+c);
-        const bool selected = k<list.size() && list[k].first==tradeSelected && side==tradeSelectedSide;
+        const bool selected = k<list.size() && list[k].first==tradeSelected && side==0;
         sprite(p,hud::stoneDark,x0,y0,cell,cell,
                selected ? Color(0.48f,0.35f,0.23f,1.f) : Color(0.40f,0.38f,0.34f,1.f));
         sprite(p,hud::frameGold,x0,y0,cell,cell,
@@ -6107,7 +6083,8 @@ void Viewer::paintTrade(Painter& p) {
           put(fontItem,15,std::to_string(list[k].second),x0+cell*0.67f,y0+cell*0.82f,light);
         if(offered(side,list[k].first)>0)
           put(fontSmall,12,"+"+std::to_string(offered(side,list[k].first)),x0+cell*0.06f,y0+cell*0.20f,goldC);
-        menuItems.push_back({x0,y0,cell,cell,cellAct+int(k)});
+        if(side==0)
+          menuItems.push_back({x0,y0,cell,cell,cellAct+int(k)});
         }
     if(maxScroll>0) {
       const float arrowSize = std::max(28.f,cellH*0.28f), ax = x+width-arrowSize;
@@ -6138,11 +6115,11 @@ void Viewer::paintTrade(Painter& p) {
   centred(fontItem,18,thousands(itemCount("It_Gold")-tradeGold),
           heroX+sideW*0.65f,heroX+sideW-pad,goldY,goldC);
 
-  int get = 0, give = tradeGold;
-  for(auto& o:tradeOffer[0]) get += value(o.first)*o.second;
-  for(auto& o:tradeOffer[1]) give += value(o.first)*o.second;
   const float detailPad = detailW*0.07f, detailRight = detailX+detailW-detailPad;
   const auto* selectedItem = tradeSelected.empty() ? nullptr : world->itemByName(tradeSelected);
+  int selectedTraderStock = 0;
+  for(auto& g:goods) if(g.first==tradeSelected) selectedTraderStock += g.second;
+  const int selectedPrice = selectedItem ? std::max(1,selectedItem->gold) : 0;
   const std::string selectedTitle = selectedItem ? world->itemTitle(*selectedItem) : std::string("Wybierz przedmiot");
   auto titleLines = wrap(fontTitle,25,selectedTitle,detailW-2.f*detailPad);
   float titleY = panelY+panelH*0.09f;
@@ -6173,43 +6150,30 @@ void Viewer::paintTrade(Painter& p) {
       for(int i=0; i<3; ++i) if(selectedItem->prot[i]>0)
         stat(i==0 ? "Ochrona ostrza" : i==1 ? "Ochrona obuchowa" : "Ochrona pocisków",
              std::to_string(selectedItem->prot[i]));
-    stat("Wartość",thousands(selectedItem->gold));
-    int amount = itemCount(tradeSelected);
-    if(tradeSelectedSide==0) {
-      amount = 0;
-      for(auto& g:goods) if(g.first==tradeSelected) amount = g.second;
-      }
-    stat("Ilość",std::to_string(amount));
+  stat("Cena za sztukę",thousands(selectedPrice));
+  stat("Za wszystkie",thousands(int64_t(selectedPrice)*selectedTraderStock));
+  stat("Dostępne",std::to_string(selectedTraderStock));
   }
   else {
-    put(fontItem,17,"Wybierz towar kupca lub",detailX+detailPad,panelY+panelH*0.22f,Color(0.12f,0.10f,0.08f,1.f));
-    put(fontItem,17,"przedmiot z ekwipunku.",detailX+detailPad,panelY+panelH*0.26f,Color(0.12f,0.10f,0.08f,1.f));
+  put(fontItem,17,"Wybierz towar kupca,",detailX+detailPad,panelY+panelH*0.22f,Color(0.12f,0.10f,0.08f,1.f));
+  put(fontItem,17,"aby zobaczyć jego cenę.",detailX+detailPad,panelY+panelH*0.26f,Color(0.12f,0.10f,0.08f,1.f));
   }
-  put(fontItem,16,"Do otrzymania: "+thousands(get),detailX+detailPad,panelY+panelH*0.665f,Color(0.12f,0.10f,0.08f,1.f));
-  put(fontItem,16,"Do oddania: "+thousands(give),detailX+detailPad,panelY+panelH*0.705f,Color(0.12f,0.10f,0.08f,1.f));
-
-  const bool canGold  = get-give>0 && itemCount("It_Gold")-tradeGold>0;
-  const bool canTrade = (get>0 || give>0) && give>=get;
-  int selectedTraderStock = 0;
-  for(auto& g:goods) if(g.first==tradeSelected) selectedTraderStock = g.second;
-  const bool canBuy = selectedItem!=nullptr && tradeSelectedSide==0 && selectedTraderStock>offered(0,tradeSelected);
-  const bool canTransfer = selectedItem!=nullptr && tradeSelectedSide==1 &&
-                           itemCount(tradeSelected)>offered(1,tradeSelected);
-  const float buttonGap = detailPad*0.35f, buttonW = (detailW-2.f*detailPad-buttonGap)*0.5f;
-  const float buttonH = std::max(36.f,panelH*0.055f), buttonX = detailX+detailPad;
+  const bool canBuy = selectedItem!=nullptr && selectedTraderStock>0;
+  const bool canBuyAll = selectedItem!=nullptr && selectedTraderStock>0;
+  const float buttonW = detailW-2.f*detailPad;
+  const float buttonH = std::max(40.f,panelH*0.055f), buttonX = detailX+detailPad;
   auto button = [&](float x, float y, const char* label, int action, bool enabled) {
     sprite(p,menuPressed==action ? hud::buttonDown : hud::button,x,y,buttonW,buttonH,
            enabled ? Color(1,1,1,1) : Color(0.63f,0.61f,0.58f,0.75f));
-    centred(fontItem,17,label,x,x+buttonW,y+buttonH*0.67f,enabled ? light : dim);
+    centred(fontItem,18,label,x,x+buttonW,y+buttonH*0.67f,enabled ? light : dim);
     if(enabled) menuItems.push_back({x,y,buttonW,buttonH,action});
     };
-  const float row1 = panelY+panelH*0.755f, row2 = row1+buttonH+buttonGap, row3 = row2+buttonH+buttonGap;
+  const float row1 = panelY+panelH*0.77f;
+  const float row2 = row1+buttonH+detailPad*0.30f;
+  const float row3 = row2+buttonH+detailPad*0.30f;
   button(buttonX,row1,"KUP",5450,canBuy);
-  button(buttonX+buttonW+buttonGap,row1,"PRZENIEŚ",5451,canTransfer);
-  button(buttonX,row2,"DOŁÓŻ ZŁOTO",5410,canGold);
-  button(buttonX+buttonW+buttonGap,row2,"COFNIJ",5414,get>0 || give>0);
-  button(buttonX,row3,"HANDLUJ",5411,canTrade);
-  button(buttonX+buttonW+buttonGap,row3,"WRÓĆ",5400,true);
+  button(buttonX,row2,"KUP WSZYSTKO",5451,canBuyAll);
+  button(buttonX,row3,"WYJDŹ",5400,true);
   if(!toast.empty() && Application::tickCount()<toastUntil)
     centred(fontItem,17,toast,detailX+detailPad,detailRight,panelY+panelH*0.73f,goldC);
   }
