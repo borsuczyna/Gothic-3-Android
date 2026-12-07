@@ -202,7 +202,12 @@ class World {
     void           killNpc(size_t i);
     // the person turns against the hero (Attack of the infos, _AI_Attack, ZS_Attack, a guard past its warnings):
     // only marked hostile - there is no fight yet (the new one of src/combat is not wired in)
-    void           npcAttackHero(size_t i) { if(i<npcs.size() && !npcs[i].down()) { npcs[i].hostile = true; npcs[i].ally = false; npcs[i].follow = 0; } }
+    void           npcAttackHero(size_t i) {
+      if(i<npcs.size() && !npcs[i].down()) {
+        auto& n = npcs[i];
+        n.hostile = true; n.ally = false; n.militia = false; n.follow = 0;
+        }
+      }
     // The fight (src/combat, Fix 403): what the viewer gives of the hero each frame and gets back (hp, stamina)
     struct HeroFight {
       int   level = 1, strength = 10, fightLevel = 0;
@@ -313,7 +318,7 @@ class World {
       freed = false;
       freedKnown = false;
       for(auto& n:npcs) {
-        if(n.militia) n.ally = true;
+        n.hostile = n.startHostile; n.ally = n.startAlly; n.militia = n.startMilitia;
         n.fight = 0; n.hp = n.hpMax = 0; n.looted = false; n.armed = false; n.lootMade = false; n.loot.clear();
         if(n.follow!=0 || n.stayed) { n.follow = 0; n.arrived = false; n.stayed = false; n.pos = n.home = n.start; n.phase = -1; n.walk = 0; placeNpc(n); }
         }
@@ -692,6 +697,7 @@ class World {
       bool                                  goodsMade = false;
       std::vector<std::pair<std::string,int>> goods;            // a trader: what it sells
       bool                                  militia = false;    // a man of Ardea: fights the raiders until they fall
+      bool                                  startHostile = false, startAlly = false, startMilitia = false;
       bool                                  raider = false;     // one of the orcs of the raid on Ardea
       bool                                  defender = false;   // fights for his town whatever his alignment (Hamlar)
       bool                                  undead = false;     // a zombie, skeleton, mummy on the human skeleton (an enemy)

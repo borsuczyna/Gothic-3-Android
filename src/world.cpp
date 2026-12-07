@@ -2445,6 +2445,7 @@ void World::loadNpcs() {
         auto& g = gothaBodies[(n.off ? "off " : "") + (e.kind.empty() ? e.body : e.kind)];
         ++g;
         }
+      n.startHostile = n.hostile; n.startAlly = n.ally; n.startMilitia = n.militia;
       npcs.push_back(std::move(n));
       }
     }
@@ -4711,12 +4712,15 @@ bool World::ardeaFreed() {
     }
   if(freed) {
     // the people of the village are done fighting: back to their day
+    size_t returned = 0;
     for(auto& n:npcs)
-      if(n.militia) {
-        n.ally = false;
+      if(n.militia && n.startMilitia) {
+        n.ally = false; n.militia = false;
         if(n.fight!=5 && n.fight!=6) { n.fight = 0; n.hp = n.hpMax; if(n.ch) n.ch->cur = 0; }
         n.phase = -1;
+        ++returned;
         }
+    if(onLog) onLog("raid over: " + std::to_string(returned) + " Ardea militia released to their routines");
     }
   return freed;
   }

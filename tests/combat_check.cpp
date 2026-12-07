@@ -102,6 +102,38 @@ struct Duel {
 }
 
 int main() {
+  std::printf("-- player attacks peaceful characters\n");
+  for(int team:{0,kBystanders}) {
+    Duel d(200,80.f,false);
+    FighterData person; person.name = "Person"; person.team = team; person.hpMax = 200; person.spMax = 100;
+    d.cs.setData(d.orc,person);
+    d.cs.setTarget(d.hero,kNone);
+    d.cs.setTarget(d.orc,kNone);
+    d.cs.update(1.f/60.f);
+    expect(d.cs.target(d.hero)==d.orc,"the player can aim at a peaceful character");
+    WeaponData sword; sword.fist = false; sword.damage = 30; sword.bladeKnown = true;
+    d.cs.setWeapon(d.hero,sword);
+    d.ha.blade = true;
+    d.ha.bladeA = {0,100,90}; d.ha.bladeB = {0,100,140};
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    expect(d.saw(Outcome::Hit) && d.ev.last.bladeContact && d.cs.resources(d.orc)->hp()<200.f,
+           "blade contact damages a peaceful character");
+  }
+  {
+    Duel d(200,80.f,false);
+    FighterData person; person.name = "Person"; person.team = 0; person.hpMax = 200; person.spMax = 100;
+    d.cs.setData(d.orc,person);
+    d.cs.setTarget(d.orc,kNone);
+    WeaponData sword; sword.fist = false; sword.damage = 30; sword.bladeKnown = true;
+    d.cs.setWeapon(d.hero,sword);
+    d.ha.blade = true;
+    d.ha.bladeA = {1000,100,90}; d.ha.bladeB = {1000,100,140};
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    expect(d.ev.outcomes.empty() && d.cs.resources(d.orc)->hp()==200.f,
+           "aiming at an ally does not bypass blade contact");
+  }
   std::printf("-- SelectCombatMove available actions\n");
   {
     auto first = [](int) { return 0; };

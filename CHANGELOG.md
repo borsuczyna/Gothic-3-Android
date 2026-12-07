@@ -13,6 +13,8 @@
 
 ## Historia
 
+- Fix 442: po wyzwoleniu Ardei mieszkańcy przestają być traktowani jako milicja walcząca; po rozpoczęciu nowej gry przywracane są ich początkowe przynależności.
+- Fix 441: bohater może celować i trafić także pokojowych NPC, sojuszników i postacie prowadzące; trafiony sojusznik przerywa towarzyszenie i odpowiada na atak (reakcja jest przybliżeniem).
 - Fix 440: wyzwolenie Ardei jest obsługiwane przed pozostałymi zdarzeniami fabuły; stan wyzwolenia nie przechodzi między zapisami, a zapisani jako pokonani wyłączeni orkowie są uwzględniani. Log wyjaśnia także brak muzyki zwycięstwa.
 - Fix 439: skok z dobytą bronią poza walką używa animacji skoku; w walce przycisk nadal oznacza odskok. Animacja walki nie zasłania pozy skoku w powietrzu, a skok nie zaczyna się podczas zajętej akcji.
 - Fix 438: w rozszerzonej SI walka wręcz przeciw bohaterowi korzysta z odczytanej punktacji ruchów `SelectCombatMove` dla dostępnych ataków i parady; nieobsługiwane ruchy, ograniczenie liczby atakujących i tempo decyzji pozostają przybliżeniem.

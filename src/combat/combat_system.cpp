@@ -381,7 +381,7 @@ void CombatSystem::softLock(Fighter& f) {
   for(auto& vp:fighters_) {
     const Fighter& v = *vp;
     if(&v==&f || !v.body || v.state==State::Dead) continue;
-    if(v.data.team==f.data.team && v.target!=f.id) continue;     // never a friend (unless it fights him)
+    if(!f.data.hero && v.data.team==f.data.team && v.target!=f.id) continue;
     TargetCandidate c;
     c.id = v.id; c.pos = v.body->position(); c.radius = v.data.radius;
     c.hostile = v.target==f.id || (v.data.team!=f.data.team && v.data.team!=kBystanders);
@@ -503,8 +503,8 @@ void CombatSystem::strikes(Fighter& f) {
     for(auto& vp:fighters_) {
       Fighter& v = *vp;
       if(&v==&f || !v.body || v.state==State::Dead || f.struck.count(v.id)) continue;
-      // enemies only: another team, or the one it fights (the hero may strike anyone he aims at)
-      if(v.data.team==f.data.team && v.id!=f.target) continue;
+      // NPCs avoid allies; the hero can strike the body actually in the way.
+      if(!f.data.hero && v.data.team==f.data.team && v.id!=f.target) continue;
       // bystanders (team kBystanders) are struck only by the hero or by the one going for them
       if(v.data.team==kBystanders && !f.data.hero && v.id!=f.target) continue;
       // and a bystander fighting back strikes only the one it goes for

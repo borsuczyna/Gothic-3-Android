@@ -489,8 +489,9 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     if(e.attacker==hero)
       if(auto* s = slotOf(e.victim)) {
         auto& n = w.npcs[s->npc];
-        if(!n.hostile && !n.ally && !n.militia && !companion(n)) {
+        if(!n.hostile) {
           w.npcAttackHero(s->npc);
+          cs->setTarget(s->id,hero);
           if(w.onLog) w.onLog("fight: " + n.e.name + " struck by the hero, fights him now");
           }
         }
@@ -751,8 +752,9 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     const float dx = n.pos.x-heroPos.x, dz = n.pos.z-heroPos.z, d2 = dx*dx+dz*dz;
     const bool fighter = n.hostile || n.ally || n.militia || (companionNear && F.isOrc(n));
     const float range = inRaid(n) ? 9000.f : 2500.f;
-    const bool want = !n.off && n.ch && !n.down() && n.follow!=2 && n.follow!=3 && n.follow!=4 &&
-                      ((fighter && d2<range*range) || (hf.armed && d2<900.f*900.f));
+    const bool storyMoving = n.follow>=2 && n.follow<=4 && !n.hostile;
+    const bool want = !n.off && n.ch && !n.down() &&
+                      ((fighter && !storyMoving && d2<range*range) || (hf.armed && d2<900.f*900.f));
     if(want && n.fid==combat::kNone) F.enlist(i);
     }
   for(size_t k=F.slots.size(); k-->0;) {
@@ -795,18 +797,19 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
       };
     // (in the raid on Ardea the two sides find each other over the village: 30 m)
     const float seek = inRaid(n) ? 3000.f : 1500.f;
-    if(d.team==1) {
+    const bool storyMoving = n.follow>=2 && n.follow<=4 && !n.hostile;
+    if(!storyMoving && d.team==1) {
       if(heroUp) consider(F.hero,heroV.pos,seek);
       for(auto& o:F.slots) if(&o!=&s && cs.view(o.id).team==0) consider(o.id,cs.view(o.id).pos,seek);
       }
-    else if(d.team==0) {
+    else if(!storyMoving && d.team==0) {
       for(auto& o:F.slots) if(&o!=&s && cs.view(o.id).team==1) consider(o.id,cs.view(o.id).pos,std::max(seek,2000.f));
       // the companions of the hero: the orcs are their enemies (asked by the player; the game makes rebels and orcs
       // enemies only in a revolution or a raid of their enclave: GetRevolutionAttitude 0x1000ea50)
       if(F.companion(n))
         for(auto& o:F.slots) if(&o!=&s && F.isOrc(npcs[o.npc])) consider(o.id,cs.view(o.id).pos,1500.f);
       }
-    if(best==combat::kNone || d.team==combat::kBystanders) {
+    if(!storyMoving && (best==combat::kNone || d.team==combat::kBystanders)) {
       // struck: it fights back the one who attacks it (a bystander, an orc going for a companion's blow)
       for(auto& o:F.slots) if(&o!=&s && cs.target(o.id)==s.id && cs.view(o.id).state!=combat::State::Dead)
         consider(o.id,cs.view(o.id).pos,1500.f);

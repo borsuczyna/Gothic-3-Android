@@ -453,6 +453,13 @@ wirtualnej, a tutaj każde wywołanie po nazwie przechodzi przez `GameScript::ca
 - **wywołania opóźnione**: `GameScript::callLater(wywołanie, ms, czekajNaKoniecRozmowy)`, wykonywane w `tick` co
   klatkę gry i rozmowy. W konsoli służy do tego `later <ms> <Funkcja> [argumenty]`.
 
+### Atak na pokojową postać
+
+Port (Fix 441) pozwala bohaterowi wybrać i trafić także postać ze swojej drużyny, pokojową lub prowadzącą go
+do celu. Nadal wymagany jest kontakt ostrza, jeśli jest znane; w przeciwnym razie używany jest dotychczasowy
+zasięg zastępczy. Trafiona postać zrywa towarzyszenie i odpowiada na atak. Ta reakcja i skutki dla drużyny są
+przybliżeniem, nie pełnym odwzorowaniem stosunków i reakcji oryginału; nowa wrogość nie jest zapisywana.
+
 ## Rutyna dnia (`Game.dll`, `Script_Game.dll`)
 
 Łańcuch wywołań w oryginale:
@@ -497,6 +504,11 @@ jest zgadywana. Jeszcze nie przeniesione:
 - losowy wolny punkt kotwicy;
 - wybór punktu według `RoutineNames` po `SetRoutine`;
 - godziny zwierząt i orków (te nie mają u nas rutyny dnia).
+
+Po wyzwoleniu Ardei jej mieszkańcy tracą flagę milicji (Fix 442), aby nie wracali samoczynnie do walki zamiast
+rutyny; nowa gra przywraca początkową przynależność. Osoby z mniej niż dwoma punktami zachowują nazwę `CurrentTask`,
+ale port nie odtwarza jeszcze wszystkich stanów i animacji tego zadania. Rutyny zwierząt, orków i kotwic pozostają
+niepełne.
 
 ### Wybór stanu: `SelectRoutineTask` (Script_Game 0x100a9440)
 
