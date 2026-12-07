@@ -60,6 +60,35 @@ void logLayerProfiles(const LayerProfiles& profiles, const char* type,
         " parse_us=" + std::to_string(p.parseUs));
   }
 
+std::string faceTextureVariant(const std::string& texture, const std::string& variant) {
+  auto suffix = [](const std::string& name) {
+    size_t end = name.size();
+    if(end>=5 && name.compare(end-5,5,".ximg")==0)
+      end -= 5;
+    const size_t at = name.rfind("_S",end);
+    if(at==std::string::npos || at+2==end)
+      return std::string();
+    unsigned value = 0;
+    for(size_t i=at+2; i<end; ++i) {
+      if(name[i]<'0' || name[i]>'9')
+        return std::string();
+      value = value*10 + unsigned(name[i]-'0');
+      if(value>99)
+        return std::string();
+      }
+    return value>0 ? "_S" + std::to_string(value) : std::string();
+    };
+  const std::string from = suffix(texture);
+  const std::string to   = suffix(variant);
+  if(from.empty() || to.empty())
+    return {};
+  size_t end = texture.size();
+  if(end>=5 && texture.compare(end-5,5,".ximg")==0)
+    end -= 5;
+  const size_t at = texture.rfind("_S",end);
+  return at==std::string::npos ? std::string() : texture.substr(0,at) + to;
+  }
+
 bool isHitMotion(const combat::MoveSet* moves, int clip) {
   if(!moves || clip<0)
     return false;
@@ -2984,13 +3013,13 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
         ballPart.cutoff = -1.f;
         parts.push_back(ballPart);
         }
-      // the face of this person: the picture of its variant (Head_Hero_04_S16 -> G3_Animation_Head_Hero_04_S16), only
-      // on the face itself (..._Main_01), not on the eyes or the mouth
+      // The mesh texture supplies the face family; the entity variant supplies only the skin suffix.
       if(head && !e.headVariant.empty() && !eyes && g3::lowerName(m.material).find("main")!=std::string::npos) {
-        auto* v = textureIfAny("G3_Animation_" + e.headVariant);
+        const std::string name = faceTextureVariant(m.texture,e.headVariant);
+        auto* v = name.empty() ? &white : textureIfAny(name);
         if(v!=&white) part.tex = v;
         else if(onLog && faceMissLogged.insert(g3::lowerName(e.headVariant)).second && faceMissLogged.size()<=30)
-          onLog("face variant G3_Animation_" + e.headVariant + ": no such picture, the head keeps its own");
+          onLog("face variant " + e.headVariant + " from " + m.texture + ": no such picture, the head keeps its own");
         }
       parts.push_back(part);
       }
