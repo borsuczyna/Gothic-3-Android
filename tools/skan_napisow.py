@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
 """Próbka komunikatów interfejsu z Gothic 3, bez wypakowywania całej tabeli tekstów."""
 
-import argparse
 import os
+import sys
+
+# tools/dis.py przesłania moduł standardowy, więc biblioteka standardowa idzie pierwsza.
+_here = sys.path.pop(0) if sys.path and os.path.abspath(sys.path[0] or ".") == os.path.dirname(os.path.abspath(__file__)) else None
+import argparse
+import dataclasses
+import inspect
 import re
 import struct
-import sys
 import zlib
+
+if _here is not None:
+    sys.path.insert(0, _here)
 
 import g3pak
 from probki import find_data, STORAGE
