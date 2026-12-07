@@ -355,6 +355,11 @@ class Viewer final : public Tempest::Window {
     void                     preloadJingle(const std::string& file);
     void                     playJingle(const std::string& file);
     std::unique_ptr<Tempest::SoundDevice> sound;
+    std::future<std::unique_ptr<Tempest::Sound>> levelUpJob;
+    std::unique_ptr<Tempest::Sound> levelUpSound;
+    Tempest::SoundEffect     levelUpEffect;
+    bool                     levelUpPending = false;
+    void                     updateLevelUpSound();
     Tempest::SoundEffect     music;
     bool                     musicTried = false;
     bool                     musicPlaying = false;

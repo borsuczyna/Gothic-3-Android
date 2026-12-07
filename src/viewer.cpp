@@ -3294,6 +3294,7 @@ void Viewer::giveXp(int amount) {
     }
   if(levels>0) {
     printGameMessage(text("GO_LevelUp","AWANS NA NASTĘPNY POZIOM"),0);
+    levelUpPending = true;
     if(world!=nullptr && world->onLog)
       world->onLog("experience: +" + std::to_string(amount) + ", level " + std::to_string(attr.level) +
                    ", learning points " + std::to_string(attr.lp));
@@ -5225,6 +5226,7 @@ void Viewer::updateSounds(float dt) {
       return;
       }
     }
+  updateLevelUpSound();
   const Float3 f   = forward();
   const float  lis[3] = {camPos.x,camPos.y,camPos.z};
   const float  fw[3]  = {f.x,f.y,f.z};
@@ -5329,6 +5331,48 @@ void Viewer::updateMusic() {
   else if(!want && musicPlaying) {
     music.pause();
     musicPlaying = false;
+    }
+  }
+
+void Viewer::updateLevelUpSound() {
+  if(!levelUpPending || !sound || world==nullptr)
+    return;
+  constexpr const char* file = "sfx_event_levelup_01.ogg";
+  try {
+    if(!levelUpSound) {
+      if(!levelUpJob.valid()) {
+        auto data = world->readFile(file);
+        if(data.empty()) {
+          if(world->onLog) world->onLog(std::string("level-up sound: missing ") + file);
+          levelUpPending = false;
+          return;
+          }
+        levelUpJob = decodeLater(std::move(data));
+        return;
+        }
+      if(!isReady(levelUpJob))
+        return;
+      levelUpSound = levelUpJob.get();
+      if(!levelUpSound || levelUpSound->isEmpty()) {
+        if(world->onLog) world->onLog(std::string("level-up sound: cannot decode ") + file);
+        levelUpSound.reset();
+        levelUpPending = false;
+        return;
+        }
+      }
+    levelUpEffect = sound->load(*levelUpSound);
+    if(levelUpEffect.isEmpty()) {
+      if(world->onLog) world->onLog(std::string("level-up sound: cannot load ") + file);
+      levelUpPending = false;
+      return;
+      }
+    levelUpEffect.play();
+    levelUpPending = false;
+    if(world->onLog) world->onLog(std::string("level-up sound: playing ") + file);
+    }
+  catch(const std::exception& e) {
+    levelUpPending = false;
+    if(world->onLog) world->onLog(std::string("level-up sound: ") + e.what());
     }
   }
 
