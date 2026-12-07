@@ -142,6 +142,12 @@ dane DXT z mipmapami (od największej), jak w DDS
 UTF-16 LE, sekcje `[LocAdmin_Languages]`, `[LocAdmin_Strings]`. Każda wartość zawiera
 10 języków rozdzielonych `;;` (kolejność z klucza `Languages`, polski jest 8.).
 
+Próbkę kluczy interfejsu związanych z XP, poziomem, nauką, zadaniami i dziennikiem można zebrać w Termux:
+`cd ~/Gothic-3-Android/tools && python skan_napisow.py`. Wynik `Download/napisy_g3.txt` zawiera wybrane krótkie
+wartości i znaczniki, nie całą tabelę. `--data FOLDER` wskazuje folder gry, a `--out PLIK` zmienia ścieżkę wyniku.
+Skan nie pokazuje czasu, pozycji ani stylu wyświetlania komunikatu. Wynik może zawierać teksty gry i służy wyłącznie
+do prywatnej analizy.
+
 ## Świat: `.wrl`, `.sec`, `.node`, `.lrent`
 
 Świat `G3_World_01` jest podzielony na sektory (katalogi z plikiem `.sec`):
