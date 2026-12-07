@@ -15,6 +15,7 @@
 
 - Fix 471: ekran handlu wypełnia cały wyświetlacz, a interfejs skaluje się do proporcji ekranu.
 - Fix 472: pojedyncze stuknięcie towaru pokazuje jego nazwę, a podwójne dodaje go do oferty.
+- Fix 473: szeroki ekran handlu zachowuje proporcje ramek, ikon i pól, zwiększając liczbę kolumn zamiast je rozciągać.
 - Fix 470: skryptowe `Kill` ma pierwszeństwo przed powaleniem i nie przywraca bohaterowi życia po sześciu sekundach.
 - Fix 469: modele NPC są rysowane bez reliefu map normalnych, aby uniknąć artefaktów; ustawienie reliefu nadal działa dla świata, bohatera i wyposażenia.
 - Fix 468: części włosów i zarostu NPC nie są traktowane jak oczy tylko dlatego, że materiał kończy się na `_B`; przywraca to wycinanie przezroczystości włosów Diega.
