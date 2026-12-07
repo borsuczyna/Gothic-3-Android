@@ -13,6 +13,8 @@
 
 ## Historia
 
+- Fix 460: bohater dostaje doświadczenie także za przeciwników i zwierzęta zabitych przez jego towarzyszy.
+- Fix 459: reguła powalenia przy 25% życia dotyczy tylko ludzi; ścierwojady i inne stworzenia walczą z bohaterem do końca (wcześniej ścierwojad był powalany i nie atakował).
 - Fix 458: komunikaty gry mają kolory jak typy komunikatów oryginału: żółty (doświadczenie, nowe zadanie), czerwony (awans, zadanie nieudane), zielony (zadanie wypełnione). Tablicę kolorów odczytano z inicjalizatora `gCScreenOutputCtrl`.
 - Fix 456: dodano skaner wybranych napisów interfejsu dotyczących zadań, doświadczenia i punktów nauki z `stringtable.ini`.
 - Fix 455: obsłużono warunek przeterminowania z limitów zadania i naliczanie dodatkowego punktu nauki z `Perk_Learn`; poprawiono przekazywanie zmian zadań przez story helper oraz sprawdzanie pojedynczych celów zadań. Cele wymagające większej liczby postaci nie są jeszcze śledzone.

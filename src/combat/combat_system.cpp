@@ -741,7 +741,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
     hitstop(att,vic,tuning_.hitstopKill);
     log("fight: " + att.data.name + " kills " + vic.data.name + " (" + std::to_string(e.damage) + ")");
     die(vic,att.id);
-    if(att.data.hero) {
+    if(att.data.hero || (att.data.partyMember && !vic.data.partyMember)) {
       const int xp = killReward(vic.data,tuning_.altBalance);
       events_.onEnemyKilled(vic.id,xp);
       log("fight: XP +" + std::to_string(xp) + " for " + vic.data.name + " (GiveXP: level " + std::to_string(vic.data.level) + ")");

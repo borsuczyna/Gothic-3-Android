@@ -105,9 +105,10 @@ struct Duel {
   FighterId hero = kNone, orc = kNone;
 
   explicit Duel(int orcHp = 200, float orcMass = 80.f, bool impulse = true, MoveSet orcMoves = {},
-                bool cleave = false, MoveSet heroMoves = {})
+                bool cleave = false, MoveSet heroMoves = {}, bool companionKiller = false)
       : cs(floor,ev,tune(impulse,cleave)) {
     FighterData h; h.name = "PC_Hero"; h.hero = true; h.level = 5; h.strength = 40; h.hpMax = 200; h.spMax = 100;
+    if(companionKiller) { h.hero = false; h.partyMember = true; h.name = "Gorn"; }
     FighterData o; o.name = "Orc"; o.kind = "orc"; o.species = 5; o.level = 10; o.strength = 60;
     o.hpMax = orcHp; o.spMax = 100; o.team = 1; o.phys.mass = orcMass;
     WeaponData sword; sword.fist = false; sword.damage = 30; sword.damageType = 2;
@@ -1026,6 +1027,14 @@ int main() {
     expect(d.cs.view(d.orc).state==State::Dead,"the orc lies dead");
     expect(d.ev.kills==1,"OnKill");
     expect(length(d.ev.last.impulse)>0.f,"the killing blow still supplies the ragdoll impulse");
+  }
+  std::printf("-- a kill by a companion\n");
+  {
+    Duel d(10,80.f,true,{},false,{},true);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.2f);
+    expect(d.saw(Outcome::Killed),"the companion kills");
+    expect(d.ev.xp>0,"the hero gets the XP of his companion's kill");
   }
   std::printf("-- a combination\n");
   {

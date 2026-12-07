@@ -51,6 +51,7 @@ struct FighterData {
   int   species    = 0;          // gESpecies: 0 Human, 5 Orc (reelOf: only these sit down / quick-stumble)
   bool  hero       = false;
   bool  targetable = true;     // excluded from the hero's automatic focus, e.g. a companion
+  bool  partyMember = false;       // a companion of the hero: its kills give the hero experience
   bool  protectedFromPlayer = false;
   bool  raidDefenderProtected = false;
   bool  invulnerable = false;    // console god mode: hits still react, but do not reduce life
