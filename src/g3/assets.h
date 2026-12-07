@@ -15,6 +15,8 @@ struct MaterialInfo {
   float       uvScale     = 1;  // eCTexCoordSrcScale of the material (terrain: UVs are in metres)
   std::string diffuse2;         // terrain transitions: second texture, mixed by the vertex weight (eCColorSrcBlend)
   std::vector<std::string> images;  // all ImageFilePath of the material, in file order (log)
+  std::string normal;           // unambiguous named normal map, without extension
+  bool        normalAmbiguous = false;
   uint32_t    blendMode = 0;    // BlendMode (eEShaderMaterialBlendMode): 0 solid, 1 masked (MaskReference), 2 alpha
                                 // blended (cobwebs, flags), 7 added light (waterfalls, crystals, the magic barrier)
   uint32_t    mask      = 0;    // MaskReference

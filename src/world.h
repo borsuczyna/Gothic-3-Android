@@ -441,6 +441,7 @@ class World {
       uint32_t                 first = 0, count = 0;
       const Tempest::Texture2d* tex   = nullptr;
       const Tempest::Texture2d* tex2  = nullptr;  // second texture of blended terrain, nullptr = none
+      const Tempest::Texture2d* normal = nullptr; // explicit actor material map, nullptr = diffuse-based fallback
       float                    cutoff  = 0;
       float                    uvScale = 1;
       bool                     water   = false;  // drawn translucent, after everything else
@@ -767,6 +768,7 @@ class World {
                                                         std::vector<Part>& parts, std::string& log);
     const Tempest::Texture2d*               actorTexture(const g3::ActorMesh& m, const std::vector<g3::ActorMesh>& all,
                                                          float& cutoff, std::string& log);
+    const Tempest::Texture2d*               actorNormal(const g3::ActorMesh& m);
     std::unique_ptr<HeroAnim> heroAnim;
     const GpuMesh*            heroWeapon = nullptr;
     bool                      heroWeaponInstance(Instance& out) const;
@@ -812,6 +814,8 @@ class World {
     Tempest::Texture2d flatNormal;     // a normal map that changes nothing (128,128,255)
     // the normal map of a picture (<name>_Normal_NN next to <name>_Diffuse_NN), or the flat one
     std::unordered_map<const Tempest::Texture2d*,const Tempest::Texture2d*> normalMaps;
+    std::set<const Tempest::Texture2d*> dxt5Textures;
+    std::set<std::string> actorNormalLogged;
     bool reliefOn = true;
     // imagequality.ini: for each folder of pictures (g3_level, g3_items ...) the largest mip levels left out and the
     // size they stop at; "" holds RootDir (pictures of no known folder)

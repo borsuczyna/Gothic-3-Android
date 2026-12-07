@@ -41,6 +41,20 @@ std::string pickDiffuse(const std::vector<std::string>& images) {
   return {};
   }
 
+void pickNormal(const std::vector<std::string>& images, MaterialInfo& ret) {
+  for(const auto& image:images) {
+    const auto name = stem(image);
+    if(lower(name).find("_normal")==std::string::npos)
+      continue;
+    if(!ret.normal.empty() && lower(ret.normal)!=lower(name)) {
+      ret.normal.clear();
+      ret.normalAmbiguous = true;
+      return;
+      }
+    ret.normal = name;
+    }
+  }
+
 }
 
 MaterialInfo g3::loadMaterial(const std::vector<uint8_t>& d) {
@@ -59,6 +73,8 @@ MaterialInfo g3::loadMaterial(const std::vector<uint8_t>& d) {
       cur.clear();
       }
     ret.diffuse = pickDiffuse(images);
+    ret.images = images;
+    pickNormal(images,ret);
     // the properties inline (u16 length + name, u16 length + type, u16 0x1E, u32 size, data): BlendMode and
     // MaskReference as in the other serialization (499 of the 1150 materials are written this way)
     auto prop = [&](const char* name) -> const uint8_t* {
@@ -104,6 +120,7 @@ MaterialInfo g3::loadMaterial(const std::vector<uint8_t>& d) {
       }
     });
   ret.diffuse     = pickDiffuse(images);
+  pickNormal(images,ret);
   // two textures mixed by the vertex colour (eCColorSrcVertexColor -> eCColorSrcBlend): the second colour texture
   bool vertexBlend = false, blendNode = false;
   for(auto& s:S) {

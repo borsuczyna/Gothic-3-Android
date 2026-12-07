@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 467: materiały części postaci wybierają własne mapy normalne z `.xshmat`, również gdy głowy współdzielą atlas koloru; brakujące i niejednoznaczne mapy są zgłaszane w logu.
 - Fix 466: wariant skóry twarzy NPC jest wybierany z rodziny tekstur przypisanej do materiału głowy, z sufiksem wariantu instancji (`_Sxx`); wcześniej kod szukał nieistniejącej nazwy i pozostawiał domyślną twarz.
 - Fix 465: zastosowano pogrubioną odmianę Liberation Serif do zwykłych i małych tekstów interfejsu, aby poprawić ich czytelność.
 - Fix 464: osadź cztery odmiany Liberation Serif na licencji OFL 1.1 i użyj ich dla tekstów interfejsu bez zależności od fontów zainstalowanych w systemie.

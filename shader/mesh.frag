@@ -62,7 +62,8 @@ void main() {
   // and of the texture coordinates). DXT5 normal maps keep x in the alpha; DirectX y points down the picture
   if(inCutoff >= 0.0 && inWater < 2.5) {
     vec4  nm = texture(normalMap, inUV);
-    vec2  xy = (nm.a < 0.98 ? vec2(nm.a, nm.g) : nm.rg) * 2.0 - 1.0;
+    // Explicit DXT5 actor maps carry X in alpha even where that channel is close to 1.
+    vec2  xy = (inWater < -0.5 || nm.a < 0.98 ? vec2(nm.a, nm.g) : nm.rg) * 2.0 - 1.0;
     xy.y = -xy.y;
     vec3  tn = vec3(xy * 1.6, sqrt(max(0.0, 1.0 - dot(xy, xy))));
     vec3  dp1 = dFdx(inWorld), dp2 = dFdy(inWorld);

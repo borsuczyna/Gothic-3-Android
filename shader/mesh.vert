@@ -30,7 +30,7 @@ layout(location = 7) out vec3  outWorld;
 
 void main() {
   vec3  p    = inPos;
-  float mode = push.model[3][3];
+  float mode = push.model[3][3];     // -1: actor material normal map in DXT5nm
   if(mode > 2.5 && mode < 4.5) {     // (5, 6, 7: blended parts, see src/world.cpp)
     // wind: the higher above its root, the more a vertex moves; the phase follows the place in the world,
     // so neighbouring plants move together like in a gust, not all at once

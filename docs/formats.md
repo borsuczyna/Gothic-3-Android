@@ -112,6 +112,11 @@ GENOMFLE z grafem węzłów: shader (`eCShaderDefault`, `eCShaderSkin` z rim lig
 samplery tekstur (`eCColorSrcSampler` – diffuse, normal, specular), cubemapy
 (`eCColorSrcCubeSampler`), stałe kolory, combinery. Węzły łączone przez GUID.
 
+W częściach postaci port używa mapy nazwanej `_Normal` z materiału, gdy jest ona jednoznaczna;
+mapa jest przypisana do części, a nie do tekstury koloru, ponieważ kilka głów może używać tego samego atlasu.
+Przy wielu różnych mapach normalnych graf połączeń nie jest jeszcze rozstrzygany: port zapisuje ostrzeżenie
+i korzysta z dotychczasowego doboru według nazwy tekstury koloru.
+
 Z 1150 materiałów 651 to GENOMFLE (tablica napisów), 499 ma właściwości zapisane wprost (`u16` długość + nazwa,
 `u16` długość + typ, `u16 0x1E`, `u32` rozmiar, dane) – nagłówek `01 00 01 01`. Tryb mieszania `BlendMode`
 (`eEShaderMaterialBlendMode`, wartości z `tools/skan.py` po wszystkich materiałach):

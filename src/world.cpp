@@ -435,6 +435,7 @@ std::unique_ptr<World::GpuMesh> World::makeHero(const std::string& bodyFile, int
               heroLog += c + " ";
           heroLog += "\n";
           }
+        part.normal = actorNormal(m);
         gm->parts.push_back(part);
         }
       }
@@ -2344,6 +2345,27 @@ const Tempest::Texture2d* World::actorTexture(const g3::ActorMesh& m, const std:
   return tex;
   }
 
+const Tempest::Texture2d* World::actorNormal(const g3::ActorMesh& m) {
+  if(m.material.empty())
+    return nullptr;
+  const auto key = g3::lowerName(m.material);
+  const auto data = vfs.read(key+".xshmat");
+  if(data.empty())
+    return nullptr;
+  const auto info = g3::loadMaterial(data);
+  if(info.normalAmbiguous) {
+    if(actorNormalLogged.insert(key).second && onLog)
+      onLog("actor material " + key + ": multiple named normal maps; using diffuse fallback");
+    return nullptr;
+    }
+  if(info.normal.empty())
+    return nullptr;
+  const auto* normal = texture(info.normal);
+  if(actorNormalLogged.insert(key).second && onLog)
+    onLog("actor material " + key + ": normal " + info.normal + (normal==&white ? " unavailable" : ""));
+  return normal==&white ? &flatNormal : normal;
+  }
+
 void World::loadNpcs() {
   // the people: every *_npc_*.lrentdat of the locations
   // the people: every *_npc_*.lrentdat of the locations, and the dynamic entities of the whole world (sysdyn:
@@ -3021,6 +3043,7 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
         else if(onLog && faceMissLogged.insert(g3::lowerName(e.headVariant)).second && faceMissLogged.size()<=30)
           onLog("face variant " + e.headVariant + " from " + m.texture + ": no such picture, the head keeps its own");
         }
+      part.normal = actorNormal(m);
       parts.push_back(part);
       }
     }
@@ -6554,6 +6577,8 @@ const Texture2d* World::texture(const std::string& name) {
       MemReader rd(img.dds.data(),img.dds.size());
       Pixmap    pm(rd);
       tex = std::make_unique<Texture2d>(device.texture(pm));
+      if(std::memcmp(img.fourcc,"DXT5",4)==0)
+        dxt5Textures.insert(tex.get());
       if(q!=nullptr) {
         ++texQUsed[q->group];
         if(onLog && ++texQLogged==300) {
@@ -7394,13 +7419,15 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
       if(part.water!=waterPass || (part.blend==3 ? 1 : part.blend)!=blendPass)
         continue;
       push.model[3]  = part.cutoff;
+      const Texture2d& normal = reliefOn && part.normal!=nullptr ? *part.normal : normalOf(part.tex);
       push.model[15] = part.water ? 1.f : part.blend ? (part.blend==3 ? 7.f : 4.f+float(part.blend)) :
-                       (part.tex2!=nullptr ? 2.f : (part.sway ? 2.f+float(part.sway) : 0.f));
+                       (part.tex2!=nullptr ? 2.f : (part.sway ? 2.f+float(part.sway) :
+                       (reliefOn && part.normal!=nullptr && dxt5Textures.count(&normal)>0 ? -1.f : 0.f)));
       push.model[7] = drawDistance;
       push.model[11] = part.uvScale;
       enc.setBinding(0,*part.tex);
       enc.setBinding(1,part.tex2!=nullptr ? *part.tex2 : *part.tex);
-      if(!waterPass) enc.setBinding(4,normalOf(part.tex));   // (the water has no normal map)
+      if(!waterPass) enc.setBinding(4,normal);   // (the water has no normal map)
       enc.setPushData(push);
       enc.draw(in.mesh->vbo,in.mesh->ibo,part.first,part.count);
       }
