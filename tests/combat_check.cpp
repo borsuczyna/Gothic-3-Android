@@ -395,7 +395,7 @@ int main() {
     FighterData hero; hero.hero = true; hero.fightLevel = 2; hero.strength = 40;
     d.cs.setData(d.hero,hero);
     d.cs.input(d.hero,Action::Attack);
-    d.run(2.f);
+    d.run(7.f);
     auto down = std::find(d.oa.clips.begin(),d.oa.clips.end(),10);
     auto hold = std::find(d.oa.clips.begin(),d.oa.clips.end(),12);
     auto up = std::find(d.oa.clips.begin(),d.oa.clips.end(),11);
@@ -429,7 +429,39 @@ int main() {
     d.run(2.5f);
     expect(d.ev.outcomes.size()>=2,"second blow lands during knockdown");
     expect(std::count(d.oa.clips.begin(),d.oa.clips.end(),10)==1,"second blow does not restart the fall");
+    expect(std::find(d.oa.clips.begin(),d.oa.clips.end(),11)==d.oa.clips.end(),
+           "another hit does not shorten the five-second recovery");
+    d.run(4.f);
     expect(std::find(d.oa.clips.begin(),d.oa.clips.end(),11)!=d.oa.clips.end(),"fighter can still get up");
+  }
+  std::printf("-- peaceful NPCs are knocked down, not killed by the hero\n");
+  {
+    MoveSet moves;
+    moves.sitDown.valid = moves.sitHold.valid = moves.sitUp.valid = true;
+    moves.sitDown.clip = 20; moves.sitDown.duration = 0.2f;
+    moves.sitHold.clip = 21; moves.sitHold.duration = 0.1f;
+    moves.sitUp.clip = 22; moves.sitUp.duration = 0.2f;
+    Duel d(1,80.f,false,moves);
+    FighterData person; person.name = "Peaceful person"; person.nonlethal = true;
+    person.hpMax = 1; person.spMax = 100;
+    d.cs.setData(d.orc,person);
+    d.cs.setResources(d.orc,1.f,1.f,100.f,100.f);
+    d.cs.input(d.hero,Action::Attack);
+    for(int i=0; i<180 && std::find(d.oa.clips.begin(),d.oa.clips.end(),21)==d.oa.clips.end(); ++i)
+      d.run(1.f/60.f);
+    expect(d.saw(Outcome::Hit) && d.cs.resources(d.orc)->hp()==1.f && d.ev.deaths==0,
+           "a lethal hero blow leaves a peaceful person alive at one hit point");
+    expect(d.cs.view(d.orc).state==State::KnockDown,"the peaceful person is knocked down");
+    d.run(4.8f);
+    expect(d.cs.view(d.orc).state==State::KnockDown,"the person stays down for five seconds");
+    d.run(0.3f);
+    expect(std::find(d.oa.clips.begin(),d.oa.clips.end(),22)!=d.oa.clips.end(),
+           "the person begins getting up after the five-second hold");
+    d.run(0.3f);
+    expect(d.cs.view(d.orc).state==State::Idle,"the person returns to the fight after getting up");
+    d.cs.kill(d.orc);
+    expect(d.cs.view(d.orc).state==State::Dead && d.cs.resources(d.orc)->hp()==0.f && d.ev.deaths==1,
+           "an explicit script kill still kills a protected person");
   }
   std::printf("-- a parry in its window\n");
   {

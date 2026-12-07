@@ -615,6 +615,7 @@ class World {
       bool                                  off = false;
       // 0 alive, 5 dying (falling), 6 dead (killed by the scripts of the game: Kill; the fight itself is out)
       bool                                  hostile = false;
+      bool                                  nonlethal = false;    // first hit on a peaceful person keeps hero combat nonlethal
       int                                   level = -1;
       int                                   levelMax = -1;      // LevelMax of its template (it grows up to it)
       float                                 hp = 0, hpMax = 0;

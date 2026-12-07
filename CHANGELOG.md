@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 445: atak bohatera na pokojowego człowieka powala go bez zabijania, a postać wstaje po pięciu sekundach leżenia; skryptowe `Kill` nadal powoduje śmierć.
 - Fix 444: bohater i NPC używają klipów upadku, leżenia i wstawania jako zapasowej pary reakcji na powalenie; postać pozostaje chwilę na ziemi, a log oznacza użycie przybliżenia.
 - Fix 443: automatyczne namierzanie pomija towarzyszy, a focus odświeża cel według kierunku kamery bez podtrzymywania poprzedniego celu; podłączono też dostępne animacje tańca i bębnienia orków.
 - Fix 442: po wyzwoleniu Ardei mieszkańcy przestają być traktowani jako milicja walcząca; po rozpoczęciu nowej gry przywracane są ich początkowe przynależności.

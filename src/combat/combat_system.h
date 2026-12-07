@@ -112,6 +112,7 @@ class CombatSystem {
       bool             tired = false;      // the blow going on begun with too little stamina
       float            freeze = 0;         // hitstop: stands still this long (s)
       Knockback        kb;                 // the push of a blow going on
+      float            knockDownTimer = 0; // time left lying down before getting up
       bool             wallLogged = false; // its push met a wall (logged once per push)
       };
 

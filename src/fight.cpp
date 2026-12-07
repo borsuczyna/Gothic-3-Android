@@ -515,6 +515,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
       if(auto* s = slotOf(e.victim)) {
         auto& n = w.npcs[s->npc];
         if(!n.hostile) {
+          if(n.e.kind.empty() && !n.militia && !n.ally && !companion(n)) n.nonlethal = true;
           w.npcAttackHero(s->npc);
           cs->setTarget(s->id,hero);
           if(w.onLog) w.onLog("fight: " + n.e.name + " struck by the hero, fights him now");
@@ -574,6 +575,8 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     d.radius = w.personRadius(n);
     d.height = n.e.kind.empty() ? 180.f : 160.f*n.scale;
     d.team = n.ally || n.militia ? 0 : n.hostile ? 1 : combat::kBystanders;
+    d.nonlethal = n.nonlethal ||
+                  (n.e.kind.empty() && !n.hostile && !n.militia && !n.ally && !companion(n));
     // its mass for the push of a blow: put together once (template TotalMass, else the volume of its capsule)
     if(n.fMass<0.f) {
       std::string why;

@@ -1234,3 +1234,12 @@ wszystkich tych wyjątków ani fizyki PhysX.
   pominęło komunikatu i muzyki. Wczytanie przywraca stan wyzwolenia z tego zapisu, a nowa gra go zeruje.
   Pokonani napastnicy liczą się również po wyłączeniu sektora; wyłączeni i żywi nie są liczeni. `story: Ardea freed`
   i `music of the victory` wskazują wykonanie albo przyczynę braku muzyki.
+
+### Powalenie po prowokacji (Fix 445)
+
+- Zwykły cios bohatera w pokojowego człowieka nie może zredukować jego zdrowia poniżej 1 i wymusza reakcję
+  powalenia. Po pierwszym trafieniu taka postać pozostaje nieśmiercionośna wobec ataków bohatera także po tym,
+  jak zacznie się bronić.
+- Po zakończeniu animacji upadku postać leży przez 5 sekund, a potem odtwarza animację wstawania. Kolejne trafienie
+  nie zeruje tego czasu ani nie rozpoczyna ponownie upadku. Reguła dotyczy zwykłej walki; `Kill`, `_AI_Die` i stany
+  śmierci nadal używają bezpośredniej ścieżki zabicia NPC.

@@ -43,6 +43,7 @@ struct FighterData {
   bool  hero       = false;
   bool  targetable = true;     // excluded from the hero's automatic focus, e.g. a companion
   bool  invulnerable = false;    // console god mode: hits still react, but do not reduce life
+  bool  nonlethal  = false;    // the hero may knock this peaceful person down, but cannot kill them by combat
   int   level      = 1, levelMax = 1;   // the template (NPC); the hero: his level
   int   fightLevel = 0;          // rules::fightLevelOfNpc(level) for NPCs; the hero: his talent (Perk_1H_2 1, _3 2)
   int   strength   = 10;         // the hero: STR; NPC: rules::npcStrength(current level) - also its blow
@@ -151,6 +152,7 @@ struct Tuning {
   float hitstopParry  = 0.10f;
   float hitstopKill   = 0.12f;
   float separationMargin = 6.f;       // bodies kept this much apart beyond their radii (cm)
+  float knockDownHold = 5.f;          // requested time lying on the ground before getting up
 
   // ---- the push of a blow (Fix 415, impulse.h): the living use their reeling motion in the game;
   // the optional extra push and the impulse approximation for the ragdoll are GUESSED ----

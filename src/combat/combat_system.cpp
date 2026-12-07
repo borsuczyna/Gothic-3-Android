@@ -274,19 +274,33 @@ void CombatSystem::advance(Fighter& f, float dt) {
       if(f.t>=f.dur) { f.action = Action::None; enter(f,State::Idle,nullptr); }
       break;
     case State::KnockDown:
-      if(f.t>=f.dur) {
-        if(f.knockDownPhase==0 && f.moves.sitHold.valid) {
+      if(f.knockDownPhase==0 && f.t>=f.dur) {
+        f.knockDownTimer = std::max(0.f,tuning_.knockDownHold);
+        if(f.moves.sitHold.valid) {
           f.knockDownPhase = 1;
           enter(f,State::KnockDown,&f.moves.sitHold,true);
           }
-        else if(f.knockDownPhase<2 && f.moves.sitUp.valid) {
+        else {
+          f.knockDownPhase = 1;
+          f.t = 0;
+          f.dur = f.knockDownTimer;
+          }
+        break;
+        }
+      if(f.knockDownPhase==1) {
+        f.knockDownTimer = std::max(0.f,f.knockDownTimer-dt);
+        if(f.knockDownTimer<=0.f && f.moves.sitUp.valid) {
           f.knockDownPhase = 2;
           enter(f,State::KnockDown,&f.moves.sitUp);
           }
-        else {
+        else if(f.knockDownTimer<=0.f) {
           f.knockDownPhase = 0;
           enter(f,State::Idle,nullptr);
           }
+        }
+      else if(f.knockDownPhase==2 && f.t>=f.dur) {
+        f.knockDownPhase = 0;
+        enter(f,State::Idle,nullptr);
         }
       break;
     case State::Dead:
@@ -574,6 +588,12 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   di.phase = att.dur>0 && att.t/att.dur>0.5f ? 2 : 1;
   int dmg = blowDamage(di,tuning_.altBalance);
   if(att.tired) dmg = std::max(1,int(float(dmg)*tuning_.tiredDamage+0.5f));
+  const bool nonlethalHit = att.data.hero && vic.data.nonlethal;
+  auto takeDamage = [&](float amount) {
+    if(vic.data.invulnerable) amount = 0.f;
+    if(nonlethalHit) amount = std::min(amount,std::max(0.f,vic.res.hp()-1.f));
+    return vic.res.damage(amount);
+    };
   bool broken = false;
 
   // the parade (CanParade: the one striking in its field of view): in its first moment a parry, else the blow is
@@ -596,7 +616,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
     const float missing = vic.res.spendUpTo(tuning_.costBlockHit);
     if(missing<=0.f) {
       e.outcome = Outcome::Blocked;
-      e.damage  = int(vic.res.damage(vic.data.invulnerable ? 0.f : float(dmg)*tuning_.blockDamageFactor)+0.5f);
+      e.damage  = int(takeDamage(float(dmg)*tuning_.blockDamageFactor)+0.5f);
       pushVictim(Outcome::Blocked);
       events_.onBlocked(e);
       hitstop(att,vic,tuning_.hitstopBlock);
@@ -618,7 +638,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
     log("fight: the parade of " + vic.data.name + " broken (no stamina left)");
     }
 
-  e.damage = int(vic.res.damage(vic.data.invulnerable ? 0.f : float(dmg))+0.5f);
+  e.damage = int(takeDamage(float(dmg))+0.5f);
   if(!vic.res.alive()) {
     e.outcome = Outcome::Killed;
     ii.outcome = Outcome::Killed;
@@ -636,6 +656,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
     return e.outcome;
     }
   Reel r = reelOfBlow(di);
+  if(nonlethalHit) r = Reel::SitDown;
   if(broken && (r==Reel::None || r==Reel::Quick)) r = Reel::Stumble;
   // a blow interrupts a raising always (at least a quick stumble); one in its harmful part goes on through a light
   // hit (poise), a power attack breaks it anyway
@@ -654,7 +675,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   events_.onHit(e);
   log("fight: " + att.data.name + " hits " + vic.data.name + " for " + std::to_string(e.damage) + " (hp " +
       std::to_string(int(vic.res.hp())) + "/" + std::to_string(int(vic.res.hpMax())) + ", " +
-      (r==Reel::Quick ? "quick stumble" : r==Reel::SitDown ? "knocked to sitting" : kept ? "keeps its blow" :
+      (nonlethalHit ? "nonlethal knockdown" : r==Reel::Quick ? "quick stumble" : r==Reel::SitDown ? "knocked to sitting" : kept ? "keeps its blow" :
        r==Reel::None ? "no reel" : "stumble") + (att.tired ? ", tired blow" : "") + ")");
   stagger(vic,r,e.dir,att.move ? att.move->side : 0);
   return e.outcome;
@@ -670,7 +691,7 @@ void CombatSystem::stagger(Fighter& f, Reel r, const Vec3& dir, char side) {
     case Reel::Stumble: m = side=='L' ? &f.moves.stumbleL : &f.moves.stumbleR; break;
     case Reel::SitDown:
       if(f.moves.sitDown.valid && f.moves.sitUp.valid) {
-        m = &f.moves.sitDown; s = State::KnockDown; f.knockDownPhase = 0;
+        m = &f.moves.sitDown; s = State::KnockDown; f.knockDownPhase = 0; f.knockDownTimer = 0.f;
         }
       else {
         m = side=='L' ? &f.moves.stumbleL : &f.moves.stumbleR;
