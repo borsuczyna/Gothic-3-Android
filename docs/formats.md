@@ -52,6 +52,27 @@ Typy proste: `float`, `int`/`long` (4 B), `bool`/`char` (1 B), `short` (2 B),
 Część plików `.tple` nie ma opakowania GENOMFLE i zaczyna się od `GENOMETP`
 (napisy zapisane bezpośrednio) – do opracowania.
 
+### Pulpity i kowadła
+
+`gCInteraction_PS` zawiera `UseType` (64 dla pulpitu, 57 dla kowadła),
+`UseFunc` (`bCString`) i `UsedByPlayer` (`bool`). Czytnik zachowuje właściwości
+obecne w instancji; nie pobiera jeszcze brakujących wartości z `.tple`.
+Brak `UseFunc` jest więc odróżniany od jawnie pustego pola.
+
+`PS_Interact_Bookstand` (Script_Game 0x10073030) kieruje do stanu wskazanego
+w `UseFunc` lub ustawia zdarzenie wskazane przez napis zawierający `#`.
+Zaimplementowano tylko `BS_Smith` (0x10066ce0) i `BS_Alchemy` (0x10066a00):
+raz na pulpit +5 odpowiedniego atrybutu, +3 przy alternatywnym balansie.
+Użycie zapisuje się po identyfikatorze wyliczonym z modelu i pozycji zaokrąglonej
+do centymetra; jest to przybliżenie, a nie GUID encji. Inne stany i zdarzenia
+nie są jeszcze realizowane.
+
+`PS_Interact_Anvil` (0x10070e90) otwiera okno kowalstwa; receptury
+`gCRecipe_PS` określają między innymi `Craft`, składniki, wymagane umiejętności
+i atrybuty oraz wynik. Port nie czyta jeszcze receptur ani nie wytwarza
+przedmiotów: sprawdza jedynie obecność `It_Hammer_Smith` i informuje o braku
+funkcji. Nie odtwarza też wyposażenia i animacji kucia ani zdarzeń `UseFunc`.
+
 ## `.xcmsh` – siatka statyczna (`eCResourceMeshComplex_PS`)
 
 Napisy zapisane bezpośrednio (u16 długość + znaki). Nagłówek klasy: `u16 1, u8 0, u16 verA, u16 verB, u32 size`.

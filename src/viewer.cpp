@@ -1186,7 +1186,49 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         // a bookstand: he turns to it and reads (Hero_..._Bookstand_Begin/Loop/End)
         heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
         const bool ok = world->startHeroKneel(2);
-        if(world->onLog) world->onLog(std::string("bookstand: ") + (ok ? "reading" : "no motion or the weapon in hand"));
+        if(ok) {
+          const std::string use = focus.useFunc ? g3::lowerName(*focus.useFunc) : std::string();
+          const std::string used = "G3A_Bookstand_" + focus.useId;
+          if(!focus.useFunc) {
+            toast = "Brak danych działania pulpitu";
+            toastUntil = Application::tickCount()+3500;
+            }
+          else if(focus.usedByPlayer || talkState.known.count(used)) {
+            toast = "Nic nowego";
+            toastUntil = Application::tickCount()+2500;
+            }
+          else if(use=="bs_smith" || use=="bs_alchemy") {
+            const int bonus = settings.altBalance ? 3 : 5;
+            if(use=="bs_smith") attr.smith += bonus; else attr.alchemy += bonus;
+            talkState.known.insert(used);
+            toast = (use=="bs_smith" ? text("ATTRIB_SMITHING","Kowalstwo") :
+                                       text("ATTRIB_ALCHEMY","Alchemia")) + " +" + std::to_string(bonus);
+            toastUntil = Application::tickCount()+3500;
+            }
+          else if(!use.empty() && use!="bs_nothingnew") {
+            toast = "Ten pulpit nie jest jeszcze obsługiwany";
+            toastUntil = Application::tickCount()+3500;
+            }
+          else {
+            toast = "Nic nowego";
+            toastUntil = Application::tickCount()+2500;
+            }
+          }
+        else {
+          toast = "Nie można czytać: broń w ręku, zajęty bohater lub brak animacji";
+          toastUntil = Application::tickCount()+3000;
+          }
+        if(world->onLog) world->onLog(std::string("bookstand: ") + (ok ? "reading" : "no motion or the weapon in hand") +
+                                      ", UseFunc=" + (focus.useFunc ? *focus.useFunc : "<absent>") + ", id=" + focus.useId);
+        for(auto& tt:touches) tt = Touch{};
+        return;
+        }
+      else if(walk && focus.valid && focus.anvil && !world->heroBusy()) {
+        heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
+        toast = itemCount("It_Hammer_Smith")==0 ? "Potrzebujesz młota kowalskiego" :
+                                                 "Kowalstwo nie jest jeszcze dostępne";
+        toastUntil = Application::tickCount()+3500;
+        if(world->onLog) world->onLog("anvil: smithing recipes and crafting are not implemented");
         for(auto& tt:touches) tt = Touch{};
         return;
         }

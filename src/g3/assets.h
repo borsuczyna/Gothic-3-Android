@@ -59,6 +59,8 @@ struct PlacedObject {
   int         lockDifficulty = 0;
   int         keyAmount = 1;
   std::string key;
+  std::optional<std::string> useFunc; // absent if not present in the instance
+  bool        usedByPlayer = false;
   std::string note;   // chests: the class and file names in its record (the log: where its model is)
   };
 // What a reading of objects left out (the log of the loading of the world)

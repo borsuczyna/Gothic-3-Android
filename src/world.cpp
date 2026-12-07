@@ -857,7 +857,7 @@ void World::endHeroKneel(int onlyKind) {
   }
 
 bool World::focusIsPlant(const Focus& f) const {
-  if(!f.valid || f.talk || f.corpse || f.chest || f.bookstand || f.shrine)
+  if(!f.valid || f.talk || f.corpse || f.chest || f.bookstand || f.anvil || f.shrine)
     return false;
   auto ci = cells.find(f.cell);
   if(ci==cells.end() || f.item>=ci->second.items.size() || ci->second.items[f.item].tmpl==nullptr)
@@ -1709,6 +1709,33 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
         f.title     = strings.get("FO_Bookstand");   // (a guess of the key)
         if(f.title.empty()) f.title = "Pulpit";
         f.pos       = c.bookstands[i].pos+Float3{0,100.f,0};
+        f.useFunc   = c.bookstands[i].useFunc;
+        f.useId     = c.bookstands[i].id;
+        f.usedByPlayer = c.bookstands[i].usedByPlayer;
+        }
+      }
+    }
+  for(auto& [k,c]:cells) {
+    if(!c.loaded) continue;
+    for(size_t i=0; i<c.anvils.size(); ++i) {
+      Float3 d = c.anvils[i].pos-feet;
+      if(d.y<-80.f || d.y>200.f) continue;
+      d.y = 0;
+      const float dist = d.length();
+      if(dist>240.f) continue;
+      const float ahead = dist>1.f ? dot(d*(1.f/dist),dir) : 1.f;
+      if(ahead<0.3f) continue;
+      const float score = dist*(1.6f-ahead);
+      if(score<best) {
+        best = score;
+        f = Focus{};
+        f.valid = true; f.anvil = true; f.cell = k; f.item = i;
+        f.title = strings.get("FO_Anvil");
+        if(f.title.empty()) f.title = "Kowadło";
+        f.pos = c.anvils[i].pos+Float3{0,100.f,0};
+        f.useFunc = c.anvils[i].useFunc;
+        f.useId = c.anvils[i].id;
+        f.usedByPlayer = c.anvils[i].usedByPlayer;
         }
       }
     }
@@ -2041,7 +2068,7 @@ void World::takeChestLoot(uint64_t id, std::vector<std::pair<std::string,int>> l
   }
 
 bool World::takeItem(const Focus& f, g3::ItemTemplate& out) {
-  if(!f.valid || f.talk || f.corpse || f.chest || f.bookstand || f.shrine)
+  if(!f.valid || f.talk || f.corpse || f.chest || f.bookstand || f.anvil || f.shrine)
     return false;
   auto ci = cells.find(f.cell);
   if(ci==cells.end() || !ci->second.loaded || f.item>=ci->second.items.size())
@@ -7031,17 +7058,28 @@ bool World::locationCenter(const std::string& name, Float3& out) const {
   return true;
   }
 
+static std::string interactionId(const g3::PlacedObject& o) {
+  uint64_t id = 1469598103934665603ull;
+  for(char ch:g3::lowerName(o.mesh)) id = (id ^ uint8_t(ch))*1099511628211ull;
+  for(int k=12; k<15; ++k) id = id*1000003u ^ uint64_t(int64_t(std::lround(o.m[k])));
+  return std::to_string(id);
+  }
+
 void World::addBookstand(Cell& c, const g3::PlacedObject& o) {
   // where the reader stands: in front of it (its forward axis; which side is the front is a guess)
   Float3 fwd{o.m[8],0,o.m[10]};
   const float l = fwd.length();
   fwd = l>1e-3f ? fwd*(1.f/l) : Float3{0,0,1};
-  c.bookstands.push_back({Float3{o.m[12],o.m[13],o.m[14]},fwd});
+  c.bookstands.push_back({Float3{o.m[12],o.m[13],o.m[14]},fwd,o.useFunc,interactionId(o),o.usedByPlayer});
   if(onLog && bookstandLogged<20) {
     ++bookstandLogged;
     onLog("bookstand " + o.mesh + " at " + std::to_string(int(o.m[12])) + "," + std::to_string(int(o.m[13])) + "," +
           std::to_string(int(o.m[14])));
     }
+  }
+
+void World::addAnvil(Cell& c, const g3::PlacedObject& o) {
+  c.anvils.push_back({Float3{o.m[12],o.m[13],o.m[14]},Float3{},o.useFunc,interactionId(o),o.usedByPlayer});
   }
 
 void World::addShrine(Cell& c, const g3::PlacedObject& o) {
@@ -7080,6 +7118,8 @@ void World::loadCell(int64_t key, Cell& c) {
       addObject(c,o.mesh,o.m,o.vegetation ? kVegetationRange : 0.f);
       if(o.useType==64)
         addBookstand(c,o);
+      if(o.useType==57)
+        addAnvil(c,o);
       if(o.useType==107)
         addShrine(c,o);
       if(o.vegetation || o.mesh.empty()) continue;
@@ -7120,6 +7160,8 @@ void World::loadCell(int64_t key, Cell& c) {
   for(auto& o:c.locations) {
     if(o.useType==64)
       addBookstand(c,o);
+    if(o.useType==57)
+      addAnvil(c,o);
     if(o.useType==107)
       addShrine(c,o);
     if(o.useType==106) {
@@ -7240,6 +7282,7 @@ bool World::update(const Float3& cam) {
       c.items.clear();
       c.chests.clear();
       c.bookstands.clear();
+      c.anvils.clear();
       c.shrines.clear();
       c.loaded = false;
       --st.cells;

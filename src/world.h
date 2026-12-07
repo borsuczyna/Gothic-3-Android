@@ -112,8 +112,12 @@ class World {
       bool        corpse = false; // a fallen enemy to search (npc)
       bool        chest  = false; // a chest (cell, item = its index in the chests of the cell)
       bool        bookstand = false; // a bookstand (cell, item = its index in the bookstands of the cell)
+      bool        anvil = false;
       bool        shrine = false;    // a statue of a god (gEUseType_Shrine = 107): talked to, owner = its entity
       std::string owner;
+      std::optional<std::string> useFunc;
+      std::string useId;
+      bool        usedByPlayer = false;
       };
     Focus focusItem(const Float3& feet, const Float3& dir) const;
     float                bodyReach(const std::string& kind) const;   // how far past its middle a body reaches (cm)
@@ -803,6 +807,7 @@ class World {
     void                      addObject(Cell& cell, const std::string& mesh, const float* m, float maxDist = 0);
     void                      loadCell(int64_t key, Cell& cell);
     void                      addBookstand(Cell& cell, const g3::PlacedObject& o);
+    void                      addAnvil(Cell& cell, const g3::PlacedObject& o);
     void                      addShrine(Cell& cell, const g3::PlacedObject& o);
     int                       bookstandLogged = 0;
     int                       shrineLogged = 0;
@@ -869,8 +874,9 @@ class World {
       // loc: its object in locations; inst: its model in instances (none: SIZE_MAX)
       struct Chest { Float3 pos; uint64_t id; size_t loc; size_t inst = SIZE_MAX; };
       std::vector<Chest>               chests;     // chests (gEUseType_Chest) standing there
-      struct Stand { Float3 pos; Float3 fwd; };
+      struct Stand { Float3 pos; Float3 fwd; std::optional<std::string> useFunc; std::string id; bool usedByPlayer = false; };
       std::vector<Stand>               bookstands; // bookstands (gEUseType_Bookstand = 64), static and of the locations
+      std::vector<Stand>               anvils;
       struct Shrine { Float3 pos; std::string owner; };
       std::vector<Shrine>              shrines;    // statues of Innos and Beliar (gEUseType_Shrine = 107)
       bool                             loaded = false;

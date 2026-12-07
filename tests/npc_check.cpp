@@ -97,6 +97,35 @@ std::vector<uint8_t> creature(int aiProperties) {
     }
   return data;
   }
+
+std::vector<uint8_t> interaction(bool hasUseFunc, uint16_t useFunc, bool used) {
+  const std::vector<std::string> strings = {
+    "", "", "", "UseType", "bTPropertyContainer<enum gEUseType>",
+    "UseFunc", "bCString", "BS_Smith", "UsedByPlayer", "bool"
+    };
+  std::vector<uint8_t> data(14);
+  std::memcpy(data.data(),"GENOMFLE",8);
+  float matrix[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 1000,0,1000,1};
+  for(int i=0;i<2;++i)
+    for(float f:matrix) append(data,f);
+  append(data,uint16_t(0x1e)); append(data,uint32_t(hasUseFunc ? 3 : 2));
+  std::vector<uint8_t> value;
+  append(value,uint16_t(1)); append(value,uint32_t(64));
+  property(data,3,4,value);
+  if(hasUseFunc) {
+    value.clear(); append(value,useFunc);
+    property(data,5,6,value);
+    }
+  property(data,8,9,{uint8_t(used)});
+  const uint32_t offset = uint32_t(data.size());
+  std::memcpy(data.data()+10,&offset,sizeof(offset));
+  append(data,uint32_t(0xdeadbeef)); append(data,uint8_t(1)); append(data,uint32_t(strings.size()));
+  for(const auto& s:strings) {
+    append(data,uint16_t(s.size()));
+    data.insert(data.end(),s.begin(),s.end());
+    }
+  return data;
+  }
 }
 
 int main() {
@@ -125,6 +154,15 @@ int main() {
   if(absent.size()!=1 || absent[0].alignment || absent[0].partyLeader ||
      absent[0].partyWaiting || absent[0].state) {
     std::fprintf(stderr,"missing properties must remain distinct from zero or empty values\n");
+    return 1;
+    }
+  const auto stand = g3::loadSectorObjects(interaction(true,7,true));
+  const auto empty = g3::loadSectorObjects(interaction(true,0,false));
+  const auto missing = g3::loadSectorObjects(interaction(false,0,false));
+  if(stand.size()!=1 || stand[0].useType!=64 || stand[0].useFunc!="BS_Smith" || !stand[0].usedByPlayer ||
+     empty.size()!=1 || empty[0].useFunc!=std::string() || empty[0].usedByPlayer ||
+     missing.size()!=1 || missing[0].useFunc) {
+    std::fprintf(stderr,"interaction properties or absent/empty distinction were lost\n");
     return 1;
     }
   return 0;
