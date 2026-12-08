@@ -93,6 +93,30 @@ struct ParticleTemplate {
   int   curvesRead = 0;
   };
 
+// The ambient sounds of Library/g3.ams (Game.dll gCAmbientLibrary::Read 0x101ba1d0..): gCAmbientSound records
+// (Climate, Environment, DayTime, Sample, Volume, MinDistance, MaxDistance, Weight, Duration), then 24
+// gCAmbientEnvironment (MinNumSounds, MaxNumSounds, MinSpawnDelay, MaxSpawnDelay, SpawnProbability) in the order
+// climate * 6 + environment (gCAmbientLibrary::GetEnvironment 0x101b9af0).
+// eEAmbientClimate: 0 Mediterranean, 1 Arctic, 2 Desert, 3 Cave; eEAmbientEnvironment: 0 Forest, 1 Meadow, 2 Plain,
+// 3 Mountain, 4 Coast, 5 Town; eEAmbientDayTime: 0 Morning, 1 Day, 2 Evening, 3 Night (the names in Game.dll).
+struct AmbientSound {
+  int climate = 0, environment = 0, dayTime = 0;
+  std::string sample;
+  float volume = 1, minDistance = 0, maxDistance = 0;
+  int   weight = 1;
+  int   duration = 0;                  // ms (not used by the sequencer)
+  };
+struct AmbientEnvironment {
+  int   minNumSounds = 0, maxNumSounds = 0;
+  float minSpawnDelay = 0, maxSpawnDelay = 0, spawnProbability = 0;
+  bool  present = false;
+  };
+struct AmbientLibrary {
+  std::vector<AmbientSound> sounds;
+  AmbientEnvironment        environments[24];
+  };
+bool loadAmbientLibrary(const std::vector<uint8_t>& data, AmbientLibrary& out, std::string& log);
+
 // reads the eCParticle_PS of a template (.tple); false when it has none
 bool loadParticleTemplate(const std::vector<uint8_t>& data, ParticleTemplate& out, std::string& log);
 

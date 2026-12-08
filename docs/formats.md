@@ -584,4 +584,11 @@ podział tekstury, obrót, prędkość, kolor (r g b a), rozmiar. Znaczenie wła
 FaceInFactor/FaceOutFactor (`bCFloatAlphaColor`, ostatnie 16 bajtów: r g b a), UseSubdivisionScale, …ScaleRepeats,
 MinSquaredVelocity, SpinDirection, AutoKill.
 
+**g3.ams** (`Library`, Fix 504): `GENOMFLE`, `u16` 2, `u16` 1, `u32` liczba dźwięków, rekordy `gCAmbientSound` w tej
+samej obwolucie co polecenia `g3.efm` (`01 00 01 01 00 01`, `u16` klasa, `01 00 00 53 00 53 00`, `u32` rozmiar, blok
+właściwości: Climate/Environment/DayTime – `bTPropertyContainer<enum>` 6 bajtów, Sample `bCString`, Volume,
+MinDistance, MaxDistance `float`, Weight `int`, Duration `long`; na końcu `u16` 1), potem `u16` 1, `u32` 24 i 24
+rekordy `gCAmbientEnvironment` (MinNumSounds, MaxNumSounds `int`, MinSpawnDelay, MaxSpawnDelay, SpawnProbability
+`float`) w kolejności klimat × 6 + środowisko. Drzewa: `eCSpeedTree_PS` `AmbientEnvironment` (`bTPropertyContainer`).
+
 **gCEffect_PS** (encje świata): `Effect` (napis, nazwa w `g3.efm`), `Offset` (`bCVector`, ostatnie 12 bajtów).

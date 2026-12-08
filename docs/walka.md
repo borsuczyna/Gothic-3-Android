@@ -1515,3 +1515,38 @@ przesuniętej o `Offset` (`bCVector`, w układzie encji), start przy `OnEnterPro
 
 **Log:** `fx: world effects started N, stopped N, on N, emitters N, particles N` (co najwyżej co 5 s),
 `fx: effect eff_item_torch_01 at … (gCEffect_PS, entity in range): spawn VFX_… (25 max, 5/s)` (każda nazwa raz).
+
+## Dźwięki otoczenia z `g3.ams` (Fix 504–505)
+
+Według `Game.dll` (`gCAmbientModule`, `gCAmbientSequencer`, `gCAmbientLibrary`, `gCAmbientSoundList`):
+
+- **Pora dnia** (0x100d6860, przy zmianie godziny): 6–7 Morning (0), 8–19 Day (1), 20–21 Evening (2), reszta Night (3).
+  W `g3.ams` nie ma dźwięków wieczoru, więc 20–21 jest cicho (tak jak w grze).
+- **Środowisko** (`UpdateEnvironment` 0x101b7c00): drzewa `eCSpeedTree_PS` rejestrują się przy wejściu w zasięg
+  przetwarzania (`OnEnterProcessingRange` Engine 0x10216d20 → `Register` 0x101b7a20) ze swoim `AmbientEnvironment`
+  (0 Forest, 1 Meadow, 2 Plain, 3 Mountain, 4 Coast, 5 Town); wygrywa typ z największą liczbą drzew, jeśli jest ich
+  więcej niż 4, inaczej Plain.
+- **Klimat**: `eCWeatherAdmin` +0x290 – klimat środowiska pogody (`WeatherStates.g3ws`) o największym udziale; 0
+  Mediterranean, 1 Arctic, 2 Desert, 3 Cave.
+- **Sekwencer** (`Process` 0x101ba9a0): rekord środowiska `klimat × 6 + środowisko`; mniej grających niż
+  `MinNumSounds` – nowy dźwięk od razu; inaczej po odczekaniu, gdy grających mniej niż `MaxNumSounds` i losowa liczba
+  ≤ `SpawnProbability` – nowy dźwięk, potem nowe opóźnienie losowe z `MinSpawnDelay`–`MaxSpawnDelay`.
+- **Dźwięk** (`SpawnSound` 0x101baac0): losowy z pasujących (klimat, środowisko, pora), każdy liczony `Weight` razy
+  (`FindSounds` 0x101bea20), w środku losowego zarejestrowanego drzewa (`FindObject` 0x101b9b40), najwyżej 16 kanałów
+  (`Init` 0x101ba5f0), `PlaySample3D` z `Volume`, `MinDistance`, `MaxDistance`.
+
+**Nasze (nie z plików):**
+- klimat: dopóki port nie czyta `WeatherStates.g3ws` – według krainy (Nordmar Arctic, Varant Desert, reszta
+  Mediterranean);
+- głośność: `Volume × MinDistance / odległość` (najwyżej `Volume`) – zwykłe wygaszanie dźwięku 3D w FMOD,
+  interpretacja; urządzenie dźwięku portu wygasza liniowo;
+- drzewa liczone w promieniu `Entity.ROI` (4000) od bohatera, przeliczane dwa razy na sekundę; środek drzewa = środek
+  jego modelu;
+- szum wody przy brzegu i rzekach (`UpdateWaterSounds` 0x101bab90: `water_coast_01.ogg` według odległości od oceanu
+  z nawigacji) – jeszcze nie;
+- dotychczasowe tła portu (dzień, noc, wiatr) i losowe ptaki grają tylko bez `g3.ams`.
+
+**Fix 505:** efekty `gCEffect_PS` i drzewa czytane też z obiektów statycznych sektorów (wcześniej tylko z lokacji).
+
+**Log:** `ambient: …g3.ams: 28 sounds, 24 environments`, `ambient: climate …, environment … (trees a/b/c/d/e/f), Day:
+N sounds (gCAmbientSequencer)` przy każdej zmianie, `ambient: bird_01.wav at N cm, volume …, playing n/max` (pierwsze 30).

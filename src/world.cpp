@@ -2364,6 +2364,7 @@ void World::setTakenItems(const std::unordered_set<uint64_t>& t) {
     c.fires.clear();
     for(auto& f:c.effects) for(auto id:f.ids) particles.stop(id);
     c.effects.clear();
+    c.trees.clear();
     c.items.clear();
     c.chests.clear();      // registered again with the cell (else each reload added them once more)
     c.loaded = false;
@@ -7320,6 +7321,34 @@ int World::cellCentre(float v) {
   return int(std::floor(v/10000.f))*10000+5000;
   }
 
+// the effect of an entity (gCEffect_PS, Fix 502; of the static sectors too since Fix 505) and the trees of the
+// ambient sounds (Fix 504)
+void World::addEntityExtras(Cell& c, const g3::PlacedObject& o) {
+  if(!o.effect.empty()) {
+    Cell::Fx f;
+    f.pos    = Mat4::fromRaw(o.m).transformPoint(Float3{o.effectOffset[0],o.effectOffset[1],o.effectOffset[2]});
+    f.effect = o.effect;
+    c.effects.push_back(std::move(f));
+    }
+  if(o.ambientEnvironment>=0 && o.ambientEnvironment<6) {
+    Float3 centre{o.m[12],o.m[13],o.m[14]};
+    if(const GpuMesh* gm = o.mesh.empty() ? nullptr : mesh(o.mesh))
+      centre = Mat4::fromRaw(o.m).transformPoint(gm->center);
+    c.trees.push_back({centre,o.ambientEnvironment});
+    }
+  }
+
+void World::ambientTrees(const Float3& at, float radius, int counts[6], std::vector<Float3>& where) const {
+  for(int i=0; i<6; ++i) counts[i] = 0;
+  where.clear();
+  for(auto& [k,c]:cells) {
+    if(!c.loaded)
+      continue;
+    for(auto& t:c.trees)
+      if((t.pos-at).length()<radius) { ++counts[t.env]; where.push_back(t.pos); }
+    }
+  }
+
 void World::addObject(Cell& cell, const std::string& name, const float* m, float maxDist, int material) {
   if(name.empty())
     return;           // an entity with only a light or an effect
@@ -7521,6 +7550,7 @@ void World::loadCell(int64_t key, Cell& c) {
     int oddN = 0;
     for(auto& o:objects) {
       addObject(c,o.mesh,o.m,o.vegetation ? kVegetationRange : 0.f,std::max(0,o.shapeMaterial));
+      addEntityExtras(c,o);
       if(o.useType==64)
         addBookstand(c,o);
       if(o.useType==57)
@@ -7624,12 +7654,7 @@ void World::loadCell(int64_t key, Cell& c) {
       if(o.useType==106 && c.instances.size()>before && !c.chests.empty() && c.chests.back().loc==size_t(&o-c.locations.data()))
         c.chests.back().inst = before;      // its model: the lid moves when it is opened
       }
-    if(!o.effect.empty()) {
-      Cell::Fx f;
-      f.pos    = Mat4::fromRaw(o.m).transformPoint(Float3{o.effectOffset[0],o.effectOffset[1],o.effectOffset[2]});
-      f.effect = o.effect;
-      c.effects.push_back(std::move(f));
-      }
+    addEntityExtras(c,o);
     if(!o.light && o.effect.empty())
       continue;
     // fires and lights: by the kind of the effect; the flame on the top of the mesh (torch, candle) or in the
@@ -7692,6 +7717,7 @@ bool World::update(const Float3& cam) {
       c.fires.clear();
       for(auto& f:c.effects) for(auto id:f.ids) particles.stop(id);
       c.effects.clear();
+      c.trees.clear();
       c.items.clear();
       c.chests.clear();
       c.bookstands.clear();

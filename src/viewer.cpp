@@ -5626,6 +5626,18 @@ void Viewer::updateSounds(float dt) {
                    [w](const std::string& f){ return w->readFile(f); },
                    [w](std::string_view c){ return w->findFiles(c); },
                    w->onLog);
+      // the ambient sounds of the game (Library/g3.ams)
+      for(auto& f:w->findFiles("g3.ams")) {
+        if(!f.ends_with("g3.ams")) continue;
+        auto lib = std::make_unique<g3::AmbientLibrary>();
+        std::string log;
+        const bool ok = g3::loadAmbientLibrary(w->readFile(f),*lib,log);
+        if(w->onLog) w->onLog("ambient: " + f + ": " + log);
+        if(ok) ambience->setLibrary(std::move(lib));
+        break;
+        }
+      if(!ambience->hasLibrary() && w->onLog)
+        w->onLog("ambient: no Library/g3.ams - the port's own backgrounds");
       }
     catch(const std::exception& e) {
       if(world->onLog)
@@ -5671,6 +5683,23 @@ void Viewer::updateSounds(float dt) {
     ambience->musicPlace(world->cityAt(heroPos),world->regionAt(heroPos));
     }
   ambience->update(dt,hour,lis,fw,worldOn,settings.music!=0);
+  if(world!=nullptr && ambience->hasLibrary()) {
+    // the trees registered by the ambient module: those in the processing range (ge3.ini Entity.ROI 4000) of the
+    // hero; looked at twice a second (the port's), the sequencer runs each frame
+    const Float3 c = walk ? heroPos : camPos;
+    if((ambientTreesT -= dt)<=0.f) {
+      ambientTreesT = 0.5f;
+      std::vector<Float3> where;
+      world->ambientTrees(c,4000.f,ambientCounts,where);
+      ambientWhere.clear();
+      for(auto& p:where) ambientWhere.push_back({p.x,p.y,p.z});
+      }
+    // the climate: of the weather environment (eCWeatherAdmin +0x290, from WeatherStates.g3ws, not read yet) - till
+    // then by the land: Nordmar Arctic, Varant Desert, else Mediterranean (ours)
+    const std::string land = world->regionAt(c);
+    const int climate = land=="nordmar" ? 1 : land=="varant" ? 2 : 0;
+    ambience->ambientSounds(dt,climate,ambientCounts,ambientWhere,hour,lis,worldOn && screen!=Screen::Pause);
+    }
   // the steps of the hero, on what he walks on
   const uint32_t s = world->heroSteps();
   if(s!=lastStep) {

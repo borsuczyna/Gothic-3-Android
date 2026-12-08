@@ -4,7 +4,10 @@
 #include <Tempest/SoundDevice>
 #include <Tempest/SoundEffect>
 
+#include "g3/effects.h"
+
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <functional>
 #include <future>
@@ -54,6 +57,14 @@ class Ambience {
     void endFight(float seconds) { silence(seconds); fightQuiet = seconds; }
     void unsilence() { silenceT = 0; }
 
+    // The ambient sounds of the game (Library/g3.ams, Game.dll gCAmbientModule / gCAmbientSequencer, Fix 504): once
+    // set, they replace the port's own backgrounds and birds. climate: eEAmbientClimate; counts: the trees in the
+    // processing range by AmbientEnvironment; trees: where they stand; hour 0..24
+    void setLibrary(std::unique_ptr<g3::AmbientLibrary> lib) { library = std::move(lib); }
+    bool hasLibrary() const { return library!=nullptr; }
+    void ambientSounds(float dt, int climate, const int counts[6], const std::vector<std::array<float,3>>& trees,
+                       float hour, const float listener[3], bool on);
+
   private:
     struct Loop {
       std::string             file;
@@ -93,4 +104,10 @@ class Ambience {
     uint32_t                  seed = 0x9e3779b9u;
     float                     musicPause = 20;   // the music plays now and then, not all the time
     float                     offTime = 0;       // how long the game was not on (menus, loading)
+    // gCAmbientSequencer: its climate, environment and time of day, the delay before the next sound, its channels
+    std::unique_ptr<g3::AmbientLibrary> library;
+    int                       ambClimate = -1, ambEnv = -1, ambDay = -1;
+    float                     ambDelay = 0;
+    std::vector<Tempest::SoundEffect> ambPlaying;
+    int                       ambLogged = 0;
   };

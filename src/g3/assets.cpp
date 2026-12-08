@@ -343,11 +343,17 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
 
   // meshes: eCVisualMeshStatic_PS / Dynamic_PS blocks (ResourceFileName + StaticLightingType)
   std::vector<std::pair<size_t,std::string>> meshes;
+  std::vector<int> meshAmbient;            // per mesh: eCSpeedTree_PS AmbientEnvironment (-1 none)
   scanPropertyBlocks(d,S,14,end,[&](size_t at, const std::vector<Property>& props){
     std::string mesh;
     bool        visual = false;
+    int         ambient = -1;
     for(auto& pr:props) {
       uint16_t id = 0;
+      // trees: AmbientEnvironment (eEAmbientEnvironment), what the ambient sounds count (Game.dll
+      // gCAmbientModule::Register 0x101b7a20)
+      if(pr.name=="AmbientEnvironment" && pr.size==6)
+        ambient = int(pr.enumValue());
       if(pr.name=="ResourceFileName" && pr.u16(id) && id<S.size())
         mesh = S[id];
       // trees: eCSpeedTree_PS, ResourceFilePath (bCSpeedTreeResourceString) = *.spt
@@ -369,8 +375,10 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
           }
         }
       }
-    if(visual && !mesh.empty())
+    if(visual && !mesh.empty()) {
       meshes.emplace_back(at,mesh);
+      meshAmbient.push_back(ambient);
+      }
     else if(scan!=nullptr && !mesh.empty())
       scan->notVisual.push_back(mesh);
     });
@@ -499,6 +507,7 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
     bool has = false;
     if(mi<meshes.size() && meshes[mi].first<next) {
       o.mesh = meshes[mi].second;
+      o.ambientEnvironment = meshAmbient[mi];
       has = true;
       if(scan!=nullptr) ++scan->placed;
       }

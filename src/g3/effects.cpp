@@ -213,3 +213,49 @@ bool g3::loadParticleTemplate(const std::vector<uint8_t>& d, ParticleTemplate& t
         std::to_string(t.curvesRead) + "/5";
   return true;
   }
+
+bool g3::loadAmbientLibrary(const std::vector<uint8_t>& d, AmbientLibrary& out, std::string& log) {
+  std::vector<std::string> S;
+  size_t table = 0;
+  if(!readStringTable(d,S,table)) { log = "no GENOMFLE string table"; return false; }
+  out = AmbientLibrary();
+  int envs = 0;
+  scanPropertyBlocks(d,S,14,table,[&](size_t, const std::vector<Property>& props) {
+    auto f = [](const Property& pr) { return pr.size==4 ? rd<float>(pr.data) : 0.f; };
+    auto i = [](const Property& pr) { return pr.size==4 ? rd<int32_t>(pr.data) : 0; };
+    bool sound = false, env = false;
+    for(auto& pr:props) { if(pr.name=="Sample") sound = true; if(pr.name=="MinNumSounds") env = true; }
+    if(sound) {
+      AmbientSound a;
+      for(auto& pr:props) {
+        uint16_t id = 0;
+        if(pr.name=="Climate") a.climate = int(pr.enumValue());
+        else if(pr.name=="Environment") a.environment = int(pr.enumValue());
+        else if(pr.name=="DayTime") a.dayTime = int(pr.enumValue());
+        else if(pr.name=="Sample" && pr.u16(id) && id<S.size()) a.sample = S[id];
+        else if(pr.name=="Volume") a.volume = f(pr);
+        else if(pr.name=="MinDistance") a.minDistance = f(pr);
+        else if(pr.name=="MaxDistance") a.maxDistance = f(pr);
+        else if(pr.name=="Weight") a.weight = i(pr);
+        else if(pr.name=="Duration") a.duration = i(pr);
+        }
+      out.sounds.push_back(std::move(a));
+      }
+    else if(env) {
+      if(envs<24) {
+        auto& e = out.environments[envs];
+        e.present = true;
+        for(auto& pr:props) {
+          if(pr.name=="MinNumSounds") e.minNumSounds = i(pr);
+          else if(pr.name=="MaxNumSounds") e.maxNumSounds = i(pr);
+          else if(pr.name=="MinSpawnDelay") e.minSpawnDelay = f(pr);
+          else if(pr.name=="MaxSpawnDelay") e.maxSpawnDelay = f(pr);
+          else if(pr.name=="SpawnProbability") e.spawnProbability = f(pr);
+          }
+        }
+      ++envs;
+      }
+    });
+  log = std::to_string(out.sounds.size()) + " sounds, " + std::to_string(envs) + " environments";
+  return !out.sounds.empty();
+  }

@@ -13,6 +13,8 @@
 
 ## Historia
 
+- Fix 505: efekty `gCEffect_PS` (pochodnie, ogniska…) i drzewa dźwięków otoczenia czytane też z obiektów statycznych sektorów, nie tylko z lokacji.
+- Fix 504: dźwięki otoczenia gry z `Library/g3.ams` według `Game.dll` (`gCAmbientSequencer`): pora dnia z godziny, środowisko z liczby drzew danego typu w zasięgu 40 m, liczba dźwięków i opóźnienia z rekordu środowiska, dźwięk losowany wagą i grany w miejscu losowego drzewa. Zastępuje zgadywane tła i losowe ptaki portu. Klimat na razie według krainy (gra bierze go z `WeatherStates.g3ws`).
 - Fix 503: zasięg efektów świata z `ge3.ini` gry: `Entity.ROI` 4000 (40 m) zamiast zgadywanych 60 m; wyłączanie od 42 m według `fProcessingRangeFadeOutRange_VeryHigh` (200).
 - Fix 502: efekty encji świata (`gCEffect_PS`): pochodnie, świece, ogniska, paleniska, żar, robaczki i muchy grają efekty z `g3.efm` w miejscu encji przesuniętym o `Offset` (czytany z szablonu), włączane w pobliżu (60 m, wartość portu – gra bierze zasięg z konfiguracji) i wyłączane dalej. Zgadywane płomienie portu nie są rysowane, gdy jest mapa efektów; światła zostają. Log: `fx: world effects started …`.
 - Fix 501: cząsteczki jak w `Engine.dll`: rogi w ±1 × `StartSize` (Fix 496 zmniejszał je o połowę), klatki tekstury z siatki (NumU+1) × (NumV+1) (wcześniej zły wycinek), zanikanie z `FaceInFactor`/`FaceOutFactor`, krzywe z powtórzeniami, klatki animowane przez `CalcFrame`, kierunki `FacingDirection` 0–4, `MaxAbsoluteVelocity` 0 bez ograniczenia, `VelocityLoss` i `DampingFactor` odejmowane, śmierć po liczbie zderzeń większej od `MaxCollisions`, `MinSquaredVelocity`, `SpinDirection`. Szablony bez tekstury (zniekształcenie powietrza) pomijane.

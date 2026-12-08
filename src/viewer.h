@@ -393,6 +393,9 @@ class Viewer final : public Tempest::Window {
     bool                     musicTried = false;
     bool                     musicPlaying = false;
     std::unique_ptr<Ambience> ambience;
+    float                    ambientTreesT = 0;
+    int                      ambientCounts[6] = {};
+    std::vector<std::array<float,3>> ambientWhere;
     uint32_t                 lastStep = 0;
     void                     updateSounds(float dt);
     // items: the one in front of the hero, the inventory

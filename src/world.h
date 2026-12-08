@@ -400,6 +400,9 @@ class World {
     // an effect of the effect map (Library/g3.efm) at a point, as EffectSystem::StartEffect of the scripts: its
     // sounds (to fightSounds) and the particles of the entities it spawns. False: no such effect (or no map)
     // persistent: the emitters of the world (gCEffect_PS) started for good, their ids added there (no sounds)
+    // the trees within radius of a point by AmbientEnvironment (Game.dll gCAmbientLibrary: those registered while in
+    // the processing range), and where they stand (one picked at random gives the place of an ambient sound)
+    void ambientTrees(const Float3& at, float radius, int counts[6], std::vector<Float3>& where) const;
     bool startEffect(const std::string& name, const Float3& at, const std::string& why, bool logEach = true,
                      std::vector<uint32_t>* persistent = nullptr);
     // a step of the hero (Game.dll 0x100dd0a0..0x100dd870): EFF_Step_Human_<Walk|Run|Sprint>_<Left|Right>_<material>_01
@@ -875,6 +878,7 @@ class World {
     std::unordered_map<std::string,int> partTextureSlot;
     const g3::ParticleTemplate*       vfxTemplate(const std::string& guid, int& texSlot);
     void                              updateWorldEffects(const Float3& at);
+    void                              addEntityExtras(Cell& c, const g3::PlacedObject& o);
     float                             worldFxLog = 0;     // seconds to the next line of the world's effects
     const g3::Vfs&    vfs;
     Tempest::Texture2d white;
@@ -934,6 +938,9 @@ class World {
       // (OnEnterProcessingRange), killed when far (OnExitProcessingRange) - Game.dll 0x10061210
       struct Fx { Float3 pos; std::string effect; std::vector<uint32_t> ids; bool on = false; };
       std::vector<Fx>                  effects;
+      // the trees that count for the ambient sounds (eCSpeedTree_PS AmbientEnvironment): the centre of the tree
+      struct AmbientTree { Float3 pos; int env; };
+      std::vector<AmbientTree>         trees;
       struct Item { size_t instance; const g3::ItemTemplate* tmpl; Float3 pos; uint64_t id; };
       std::vector<Item>                items;      // items lying there (their instances can be taken away)
       // loc: its object in locations; inst: its model in instances (none: SIZE_MAX)

@@ -262,9 +262,11 @@ void Ambience::update(float dt, float hour, const float lis[3], const float fwd[
                 playing.end());
 
   const float d = dayness(hour);
-  day.target   = on ? 0.45f*d : 0.f;
-  night.target = on ? 0.45f*(1.f-d) : 0.f;
-  wind.target  = on ? 0.18f : 0.f;
+  // the port's own backgrounds (day, night, wind) and birds: only without the ambient sounds of the game
+  const bool own = library==nullptr;
+  day.target   = on && own ? 0.45f*d : 0.f;
+  night.target = on && own ? 0.45f*(1.f-d) : 0.f;
+  wind.target  = on && own ? 0.18f : 0.f;
   // the music of exploring: a piece, then a while of quiet; back in the game after the menus or the loading screen
   // (longer than a few seconds) it begins soon
   if(!on)
@@ -318,7 +320,7 @@ void Ambience::update(float dt, float hour, const float lis[3], const float fwd[
     crackle.target = 0;
   updateLoop(crackle,dt,firePos);
 
-  if(!on)
+  if(!on || !own)
     return;
   // a bird (or a night bird, a cricket) calls somewhere around now and then
   nextCall -= dt;
@@ -356,4 +358,99 @@ void Ambience::fire(bool has, const float at[3], float distance) {
     }
   else
     crackle.target = 0;
+  }
+
+// gCAmbientModule::Process (Game.dll 0x101b7ba0) and gCAmbientSequencer::Process (0x101ba9a0):
+//  - the time of day from the hour (0x100d6860..): 6-7 Morning, 8-19 Day, 20-21 Evening, else Night;
+//  - the environment (UpdateEnvironment 0x101b7c00): the AmbientEnvironment with the most trees registered (those in
+//    the processing range), if more than 4 of it, else Plain;
+//  - the environment record of climate * 6 + environment (GetEnvironment 0x101b9af0): fewer sounds playing than
+//    MinNumSounds - one now; else after the delay, fewer than MaxNumSounds and a random number not above
+//    SpawnProbability - one, and a new delay between MinSpawnDelay and MaxSpawnDelay;
+//  - the sound (SpawnSound 0x101baac0): one of those of the climate, environment and time of day, each counted Weight
+//    times (gCAmbientSoundList::FindSounds 0x101bea20), at the centre of a tree registered picked at random
+//    (gCAmbientLibrary::FindObject 0x101b9b40), on one of 16 channels (Init 0x101ba5f0), PlaySample3D with its
+//    Volume, MinDistance, MaxDistance.
+// The loudness by the distance: Volume x MinDistance / distance (at most Volume) - the usual roll-off of a 3D sound
+// of FMOD the game uses (an interpretation: the port's sound device falls off linearly to MaxDistance instead).
+// The water of the coast and rivers (UpdateWaterSounds 0x101bab90: water_coast_01.ogg by the distance to the ocean
+// of the navigation) is not played.
+void Ambience::ambientSounds(float dt, int climate, const int counts[6], const std::vector<std::array<float,3>>& trees,
+                             float hour, const float lis[3], bool on) {
+  ambPlaying.erase(std::remove_if(ambPlaying.begin(),ambPlaying.end(),[](const SoundEffect& e){ return e.isFinished(); }),
+                   ambPlaying.end());
+  if(library==nullptr || !on)
+    return;
+  const int h = int(hour)%24;
+  const int dayTime = h<6 ? 3 : h<8 ? 0 : h<20 ? 1 : h<22 ? 2 : 3;
+  int best = std::max(0,counts[0]), env = counts[0]<counts[1] ? 1 : 0;
+  if(best<counts[1]) best = counts[1];
+  for(int i=2; i<6; ++i) if(best<counts[i]) { best = counts[i]; env = i; }
+  if(best<=4) env = 2;
+  climate = std::clamp(climate,0,3);
+  if((climate!=ambClimate || env!=ambEnv || dayTime!=ambDay) && log) {
+    static const char* cn[4] = {"Mediterranean","Arctic","Desert","Cave"};
+    static const char* en[6] = {"Forest","Meadow","Plain","Mountain","Coast","Town"};
+    static const char* dn[4] = {"Morning","Day","Evening","Night"};
+    int n = 0;
+    for(auto& a:library->sounds) if(a.climate==climate && a.environment==env && a.dayTime==dayTime) ++n;
+    log(std::string("ambient: climate ") + cn[climate] + ", environment " + en[env] + " (trees " +
+        std::to_string(counts[0]) + "/" + std::to_string(counts[1]) + "/" + std::to_string(counts[2]) + "/" +
+        std::to_string(counts[3]) + "/" + std::to_string(counts[4]) + "/" + std::to_string(counts[5]) + "), " + dn[dayTime] +
+        ": " + std::to_string(n) + " sounds (gCAmbientSequencer)");
+    }
+  ambClimate = climate; ambEnv = env; ambDay = dayTime;
+  const auto& e = library->environments[climate*6+env];
+  if(!e.present)
+    return;
+  const int playingNow = int(ambPlaying.size());
+  bool setDelay = false, spawn = false;
+  if(playingNow<e.minNumSounds)
+    spawn = true;
+  else {
+    if(ambDelay>0.f) ambDelay -= dt;
+    if(ambDelay>0.f) return;
+    ambDelay = 0;
+    setDelay = true;
+    if(playingNow<e.maxNumSounds && !(e.spawnProbability<rnd()))
+      spawn = true;
+    }
+  if(spawn && !trees.empty() && ambPlaying.size()<16) {
+    std::vector<const g3::AmbientSound*> pool;
+    for(auto& a:library->sounds)
+      if(a.climate==climate && a.environment==env && a.dayTime==dayTime)
+        for(int w=0; w<a.weight; ++w) pool.push_back(&a);
+    if(!pool.empty()) {
+      const auto& a = *pool[size_t(rnd()*float(pool.size()))%pool.size()];
+      const auto& t = trees[size_t(rnd()*float(trees.size()))%trees.size()];
+      std::string file = a.sample;
+      std::string stem = file.substr(0,file.rfind('.')+1);
+      std::string found;
+      for(auto& f:find(stem)) if(f.starts_with(stem) && (f.ends_with(".wav") || f.ends_with(".ogg"))) { found = f; break; }
+      auto fx = found.empty() ? SoundEffect() : make(found);
+      if(!fx.isEmpty()) {
+        const float dx = t[0]-lis[0], dy = t[1]-lis[1], dz = t[2]-lis[2];
+        const float dist = std::sqrt(dx*dx+dy*dy+dz*dz);
+        const float vol = a.volume*std::min(1.f,a.minDistance/std::max(dist,1.f));
+        fx.setPosition(t[0],t[1],t[2]);
+        fx.setMaxDistance(std::max(a.maxDistance,dist+1.f));
+        fx.setVolume(vol);
+        fx.play();
+        ambPlaying.push_back(std::move(fx));
+        if(log && ambLogged<30) {
+          ++ambLogged;
+          log("ambient: " + found + " at " + std::to_string(int(dist)) + " cm, volume " + std::to_string(vol).substr(0,4) +
+              ", playing " + std::to_string(ambPlaying.size()) + "/" + std::to_string(e.maxNumSounds));
+          }
+        }
+      else if(log && ambLogged<30) {
+        ++ambLogged;
+        log("ambient: no file for " + a.sample);
+        }
+      }
+    }
+  if(setDelay) {
+    const float lo = e.minSpawnDelay, hi = e.maxSpawnDelay;
+    ambDelay = lo+(hi-lo)*rnd();
+    }
   }
