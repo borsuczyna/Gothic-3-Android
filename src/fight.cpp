@@ -734,8 +734,15 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     d.protectedFromPlayer = companion(n);
     d.raidDefenderProtected = protectedRaidDefender(n);
     d.noKnockdown = n.raider && ardeaBattleAtHero;
-    d.nonlethalWithHero = !ardeaBattleAtHero && n.e.kind.empty();   // people only: creatures fight the hero to the death
     d.nonlethalFromOrcs = combat::protectedFromOrcs(companion(n),n.e.kind.empty(),n.hostile);
+    // AssessHit / IsDeadlyDamage (combat::FighterData): what decides whether its last life is taken for good
+    d.humanoid = n.species>=0 ? (n.species==0 || n.species==5) : (n.e.kind.empty() || n.e.kind=="orc");
+    d.boss = (n.npcType==2 && !n.town.empty()) || g3::lowerName(n.e.name)=="xardas";   // enclave ~ its town (ours)
+    // CanBeKilled: Immortal; a Friend (gENPCType 3) like the player on Easy/Medium below level 3
+    d.canBeKilled = !n.immortal && !(n.npcType==3 && w.difficulty<=1 && w.heroLevel<3);
+    // gEAttitude to the player: the port's enemies Hostile (4), everyone else Neutral (2) - OURS
+    d.attitudeToHero = (n.hostile || n.raider) && !n.nonlethal ? 4 : 2;
+    d.unconsciousTime = companion(n) ? 5.f : 30.f;          // FUN_10007790 (Arena: 20 s, not kept)
     d.radius = w.personRadius(n);
     d.height = n.e.kind.empty() ? 180.f : 160.f*n.scale;
     d.team = n.ally || n.militia || companion(n) ? 0 : n.hostile ? 1 : combat::kBystanders;
@@ -974,7 +981,10 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   hd.strength = hf.strength;
   for(int k=0; k<3; ++k) hd.protection[k] = hf.protection[k];
   hd.hpMax = int(hf.hpMax); hd.spMax = int(hf.spMax);
-  hd.nonlethalFromOrcs = true;
+  // CanBeKilled (Script_Game.dll 0x1002da00): the player cannot be killed on Easy or Medium below level 3
+  hd.humanoid = true;
+  hd.canBeKilled = !(difficulty<=1 && hf.level<3);
+  hd.unconsciousTime = 5.f;                                   // FUN_10007790: the player 5 s
   hd.canParade = hf.armed; hd.shield = hf.shield; hd.radius = 40.f; hd.height = 180.f; hd.team = 0;
   if(F.heroMass<0.f) {
     std::string why;
@@ -996,8 +1006,8 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     cs.setPlayer(F.hero);
     }
   else { cs.setData(F.hero,hd); cs.setWeapon(F.hero,hw); }
-  if(F.heroDead && !F.heroKilledByScript && hf.hp>0.f) { cs.revive(F.hero); F.heroDead = false; if(onLog) onLog("fight: the hero up again"); }
-  const float heroHp = F.heroDead && F.heroKilledByScript ? 0.f : hf.hp;
+  // dead is dead (ZS_RagDollDead of the player: the game is over until one is loaded; fightReset on loading)
+  const float heroHp = F.heroDead ? 0.f : hf.hp;
   if(const auto* r = cs.resources(F.hero))
     if(std::fabs(r->hp()-heroHp)>0.5f || std::fabs(r->sp()-hf.sp)>0.5f || r->hpMax()!=hf.hpMax || r->spMax()!=hf.spMax)
       cs.setResources(F.hero,heroHp,hf.hpMax,hf.sp,hf.spMax);

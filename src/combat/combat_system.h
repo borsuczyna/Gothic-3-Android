@@ -125,6 +125,8 @@ class CombatSystem {
       Vec3             moveAcc;
       Vec3             kbAcc;              // the part of moveAcc that is the push (what a wall takes off it)
       float            knockDownTimer = 0; // time left lying down before getting up
+      bool             unconscious = false;// ZS_Unconscious: knocked out by a last blow that did not kill
+      float            unconsciousT = 0;   // its time lying (the healing of ZS_Unconscious_Loop each second)
       bool             wallLogged = false; // its push met a wall (logged once per push)
       };
 
@@ -156,6 +158,9 @@ class CombatSystem {
     void  bounce(Fighter& att);                     // the blade held on the parade: its blow ends at once
     void  stagger(Fighter& f, Reel r, const Vec3& dir, char side, bool requiredKnockdown = false);
     void  die(Fighter& f, FighterId killer);
+    int   attitude(const Fighter& self, const Fighter& other) const;
+    bool  deadlyDamage(const Fighter& att, const Fighter& vic, std::string& why) const;
+    void  knockOut(Fighter& vic, const Fighter& att, const Vec3& dir, const std::string& why);
     float reach(const Fighter& f) const;
     float costOf(Action a) const;
     void  log(const std::string& s) { events_.onLog(s); }

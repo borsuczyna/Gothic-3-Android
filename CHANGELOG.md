@@ -13,6 +13,9 @@
 
 ## Historia
 
+- Fix 508: poziom trudności jak w grze (łatwy, średni, trudny; `settings.ini` `difficulty=`, menu Inne), domyślnie średni jak w `GetCurrentDifficulty`. Od niego zależy ochrona początkującego `CanBeKilled`: na łatwym i średnim, póki bohater ma poziom 1–2, cios zadaje mu najwyżej 30 i nie zabiera ostatniego życia. Port czyta z szablonów postaci `Immortal` i `Type` (`gENPCType`).
+- Fix 507: ostatni cios jak w `AssessHit`/`IsDeadlyDamage` (`Script_Game.dll`): zwierzę zabija i ginie; człowiek lub ork ginie tylko od wroga (nastawienie Hostile), a pobity przez niewrogiego traci przytomność, leży (bohater i towarzysze 5 s, inni 30 s), co sekundę odzyskuje 10 życia i 10 wytrzymałości, potem wstaje. Zastępuje to zgadywany próg 25% życia między bohaterem a ludźmi i zgadywaną ochronę bohatera przed orkami. Nastawienie port przybliża flagą wroga.
+- Fix 506: śmierć bohatera jest ostateczna. Dotąd po zabiciu w walce (np. przez goblina) port po 6 s podnosił bohatera z połową życia (nasz dodatek, oryginał tego nie robi). Teraz zostaje martwy, gra „Nie żyjesz” i muzykę śmierci, a po 6 s otwiera wybór zapisu do wczytania. Tak samo po skryptowym `Kill`.
 - Fix 505: efekty `gCEffect_PS` (pochodnie, ogniska…) i drzewa dźwięków otoczenia czytane też z obiektów statycznych sektorów, nie tylko z lokacji.
 - Fix 504: dźwięki otoczenia gry z `Library/g3.ams` według `Game.dll` (`gCAmbientSequencer`): pora dnia z godziny, środowisko z liczby drzew danego typu w zasięgu 40 m, liczba dźwięków i opóźnienia z rekordu środowiska, dźwięk losowany wagą i grany w miejscu losowego drzewa. Zastępuje zgadywane tła i losowe ptaki portu. Klimat na razie według krainy (gra bierze go z `WeatherStates.g3ws`).
 - Fix 503: zasięg efektów świata z `ge3.ini` gry: `Entity.ROI` 4000 (40 m) zamiast zgadywanych 60 m; wyłączanie od 42 m według `fProcessingRangeFadeOutRange_VeryHigh` (200).

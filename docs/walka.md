@@ -363,41 +363,58 @@ rzucania i efektu. Log: `teleport: <przedmiot> (spell <szablon>) -> <cel>`.
 
 ## Śmierć czy nieprzytomność: `IsDeadlyDamage` (`Script_Game.dll` 0x1002db80)
 
-`OnHit`, gdy cios zabiera resztę życia (0x1002cd22): `IsDeadlyDamage(trafiony, zadający)` prawda → `ZS_RagDollDead`
-(śmierć); fałsz → `ZS_PiercedKO` (pchnięcie człowieka/orka), `ZS_Unconscious` (siła ciosu ≥3) albo
-`ZS_LieKnockDown`, a postać potem wstaje.
+`AssessHit` (0x1002b580), gdy cios zabiera resztę życia (życie ≤ obrażenia): `IsDeadlyDamage(trafiony, zadający)`
+prawda → `ZS_RagDollDead` (śmierć na dobre); fałsz → `ZS_PiercedKO` (pchnięcie `gEAction` 11 człekokształtnego),
+`ZS_Unconscious` (siła ciosu ≥3) albo `ZS_LieKnockDown`, a postać potem wstaje.
 
-- **`CanBeKilled`** (0x1002da00): fałsz, gdy `Immortal`; fałsz także dla gracza (albo postaci typu 3) na poziomie
-  trudności 0–1, gdy poziom gracza ≤2 i nie jest przemieniony (ochrona początkującego). Przy `CanBeKilled` fałsz
-  `OnHit` tnie obrażenia do 30 i nie zabiera ostatniego życia (0x1002cb89).
-- **Zabija** (gdy `CanBeKilled`): `IsBoss`; imię `Xardas`; czar (`PSInteraction::GetSpell` zadającego, 0x1002aeb0);
-  broń (0x1002af70), której `gCDamage_PS.DamageType` ≠ Impact (1) – albo trafiony nie jest człowiekiem ani orkiem
-  (`IsHumanoid` 0x10010f20). Czyli miecz, topór (Blade 2) zabijają człowieka; pałka, kostur (Impact) tylko
-  ogłuszają; zwierzęta giną od każdego ciosu.
-- Cios ani broni, ani czaru (strzała, ogień): według `GetAttitude` właściciela (4, 6 → zabija) – nie przeniesione.
+- **`CanBeKilled`** (0x1002da00): fałsz, gdy `gCNPC_PS.Immortal`; fałsz także dla gracza i postaci `gENPCType` 3
+  (Friend) na poziomie trudności Easy/Medium, gdy poziom gracza < 3 i nie jest przemieniony (ochrona początkującego).
+  Przy `CanBeKilled` fałsz `AssessHit` (0x1002cb89) tnie obrażenia ciosu do 30, a cios większy niż reszta życia nie
+  zabiera nic.
+- **`GetCurrentDifficulty`** (`Script.dll` 0x10015270): napis trudności z ustawień silnika: „Easy” 0, „Hard” 2,
+  każdy inny 1 (Medium).
+- **`gENPCType`** (`Game.dll`): 0 Personal, 1 Enclave, 2 Political, 3 Friend. `IsBoss` (0x10010bd0): ma enklawę
+  i typ 2. `IsHumanoid` (0x10010f20): gatunek 0 (człowiek) albo 5 (ork).
+- **`IsDeadlyDamage`**: fałsz, gdy brak zadającego albo `CanBeKilled` fałsz. Prawda: boss, imię `Xardas`, czar
+  (`PSInteraction::GetSpell` zadającego, 0x1002aeb0). Pocisk bez czaru (0x1002af70: zadający ma własność pocisku
+  i nie ma czaru; 0x1002af20 – pocisk z czarem): prawda, chyba że `DamageType` Impact (1) i trafiony człekokształtny.
+  Inny zadający (broń w ręku): właściciel (`GetOwner`); prawda, gdy go brak albo jego akcja to `FinishingAttack` (15).
+  Gdy trafiony i właściciel są człekokształtni – prawda tylko przy `GetAttitude(trafiony→właściciel)` 4 Hostile albo
+  6 Panic, albo `GetAttitude(właściciel→trafiony)` 4. Gdy któryś nie jest człekokształtny – prawda.
+  Czyli: człowiek lub ork pobity przez człowieka lub orka, z którym nie jest wrogi, traci przytomność; wróg ginie;
+  zwierzę ginie i zabija.
+  (Do Fix 506 opis brał 0x1002af70 za broń w ręku – błędnie: sprawdza pocisk, offset 0x70 encji.)
 - `gEDamageType` (`Game.dll`): 0 None, 1 Impact, 2 Blade, 3 Missile, 4 Fire, 5 Ice, 6 Lightning, 7 Physics.
+- **`ZS_Unconscious` / `ZS_LieKnockDown`** (0x10026cd0, 0x10026a30): `Defeat`, ruch walki 0x21 LieKnockOut / 0x20
+  LieKnockDown, potem `ZS_Unconscious_Loop` (0x10026f70): co pełną sekundę +10 życia (do maksimum) i +10
+  wytrzymałości (+15 życia przy `LastPlayerAR` 0x12). Czas leżenia (FUN_10007790): gracz i jego drużyna 5 s,
+  `LastPlayerAR` 0x12 (Arena) 20 s, reszta 30 s. Gracz wstaje przez `ContinueRoutine`, NPC przez
+  `ZS_Unconscious_End` (nie, gdy gracz przeszukuje jego ciało – strona GUI 7).
 
 `HasAttackReasonToKill` (0x100103b0) – czy postać dobija leżącego: tylko swój obecny cel, `AttackReason` 12 Enemy,
 13 Murder, 19 Revolution, 20 Kill zawsze; 10 GateGuard i 11 Intruder – gdy cel to gracz i nastawienie strefy do
 gracza (`GetZoneAttitudeToPlayer`) ≠ 1; reszta (m.in. 9 ReactToDamage, 6 ReactToWeapon) – nie dobija.
 
-**Port:** skryptowe `Kill`, `_AI_Die`, callback `OnCheatKill` i stany `ZS_Dead`, `ZS_RagDollDead`, `ZS_PiercedDead` idą bezpośrednio
-ścieżką śmierci (`World::killNpc`); nie są zastępowane przez powalenie ani późniejsze wstawanie. `knocked` oraz
-`_AI_LieKnockDown`, `ZS_SitKnockDown`, `ZS_PiercedKO`, `ZS_LieKnockDown`, `ZS_Unconscious` używają odrębnego,
-czasowego powalenia (`World::knockNpc`). Dla powiązanych stanów KO port zachowuje skutek (nie zabija, postać
-może wstać), ale nie odtwarza każdej odmiennej animacji ani całej sekwencji odzyskiwania broni.
-`World::killNpc` nie odwzorowuje jeszcze wszystkich dodatkowych skutków oryginalnego `Kill`, m.in. jawnego
-`OnNPCKilled`, ustawienia `DefeatedByPlayer`, korekty lidera drużyny i wyjątku Talchefa.
-`ZS_Dead_Loop` i `ZS_RagDollDead_Loop` odpowiadają pętli leżącego ciała w `updateNpcs`. `CleanUpPlunderInv`
-tworzy łup z zestawów skarbów (i usuwa ekwipunek nieumarłym); port obsługuje łup własną ścieżką `armNpc`/`loot`,
-bez bezpośredniego wywołania tej funkcji. `Defeat` po stanie nieprzytomności resetuje cel i uruchamia odzyskiwanie
-broni; ta sekwencja nie jest jeszcze w całości odwzorowana.
+**Port (Fix 506–508):**
 
-Nie jest jeszcze odwzorowany wybór śmierci z `IsDeadlyDamage`/`CanBeKilled` ani dobijanie z
-`HasAttackReasonToKill` i `_AI_FinishingAttack`. `World::blowIsDeadly` pozostaje deklaracją bez implementacji;
-automatyczne dobicie wymaga zachowania `AttackReason` i rzeczywistego celu walki, których obecny model nie ma.
-Nie dodajemy więc domyślnego dobijania na podstawie samego stanu powalenia: zachowuje to dotychczasowe zasady
-`Kill` kontra `knocked`, ochronę towarzyszy i Ardei oraz próg 25% zdrowia.
+- `CombatSystem::hit` przy ostatnim życiu woła `deadlyDamage` (jak `IsDeadlyDamage` dla broni w ręku – port nie ma
+  w walce czarów ani pocisków) i `knockOut` (stan nieprzytomności z leczeniem `ZS_Unconscious_Loop`).
+- `CanBeKilled`: `Immortal` i `Type` czytane z szablonu postaci; poziom trudności z `settings.ini` (`difficulty=`,
+  0/1/2, domyślnie 1 jak w `GetCurrentDifficulty`) i z menu Inne.
+- **Nasze przybliżenia:** port nie ma `GetAttitude`. Nastawienie NPC do gracza: 4, gdy postać jest wrogiem portu
+  (`hostile`, najeźdźca), inaczej 2; między NPC: 4 dla stron w wojnie (drużyny), inaczej 2; członek drużyny gracza
+  ma nastawienie 0 (jak przywódca – gracz). Enklawa bossa = miasto postaci. Nieprzytomny w porcie ma 1 życia (w porcie
+  0 znaczy martwy). Wybór między `ZS_Unconscious` a `ZS_LieKnockDown` i `ZS_PiercedKO` używa tego samego powalenia
+  i tych samych ruchów. Czas Areny (20 s) niezaimplementowany. Ochrona przed orkami z Fix 450 (towarzysze,
+  pokojowi ludzie) zostaje jako nasza: ostatni cios orka ich tylko ogłusza.
+- Usunięte nasze dodatki: próg 25% życia (bohater ↔ ludzie), ochrona bohatera przed orkami (zastąpiona
+  `CanBeKilled`) i wstawanie bohatera po śmierci (dawniej po 6 s z połową życia). Po śmierci gra pokazuje „Nie żyjesz”,
+  muzykę śmierci i po 6 s wybór zapisu do wczytania (czas i sposób – nasze).
+- Skryptowe `Kill`, `_AI_Die`, `OnCheatKill`, `ZS_Dead`, `ZS_RagDollDead`, `ZS_PiercedDead` idą ścieżką śmierci
+  (`World::killNpc`, `World::killHero`) – na dobre. `knocked` i `_AI_LieKnockDown`, `ZS_SitKnockDown`,
+  `ZS_PiercedKO`, `ZS_LieKnockDown`, `ZS_Unconscious` – powalenie na czas, potem wstanie.
+- Nie przeniesione: dobijanie z `HasAttackReasonToKill` / `_AI_FinishingAttack`, pełne `Defeat` (odzyskiwanie
+  broni), `OnNPCKilled`, `DefeatedByPlayer`.
 
 ## `ZS_HangAround` i `ZS_Smalltalk` (`Script_Game.dll` 0x10093de0, 0x1009f6c0)
 

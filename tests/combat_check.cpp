@@ -11,6 +11,7 @@
 #include <string>
 #include <cmath>
 #include <algorithm>
+#include <memory>
 #include <vector>
 
 using namespace combat;
@@ -118,7 +119,7 @@ struct Duel {
     FighterData h; h.name = "PC_Hero"; h.hero = true; h.level = 5; h.strength = 40; h.hpMax = 200; h.spMax = 100;
     if(companionKiller) { h.hero = false; h.partyMember = true; h.name = "Gorn"; }
     FighterData o; o.name = "Orc"; o.kind = "orc"; o.species = 5; o.level = 10; o.strength = 60;
-    o.hpMax = orcHp; o.spMax = 100; o.team = 1; o.phys.mass = orcMass;
+    o.hpMax = orcHp; o.spMax = 100; o.team = 1; o.phys.mass = orcMass; o.attitudeToHero = 4;
     WeaponData sword; sword.fist = false; sword.damage = 30; sword.damageType = 2;
     hb.p = {0,0,0};   hb.a = 0;                    // looking along +z
     ob.p = {0,0,120}; ob.a = float(M_PI);          // facing him
@@ -419,119 +420,120 @@ int main() {
     expect(cs.resources(companionId)->hp()==200.f && cs.resources(personId)->hp()==200.f,
            "stale or forced attacks cannot damage a peaceful person or companion");
   }
-  std::printf("-- orcs knock protected people down instead of killing\n");
-  std::printf("-- hero and NPC knockdowns outside the Ardea battle\n");
-  for(bool heroStrikes:{false,true}) for(bool creature:{false,true}) {
+  std::printf("-- the last blow: IsDeadlyDamage, CanBeKilled, ZS_Unconscious (AssessHit)\n");
+  auto lastBlow = [&](bool heroStrikes, FighterData npc, float victimHp, FighterData* heroData = nullptr) {
     MoveSet moves;
     moves.sitDown.valid = moves.sitUp.valid = true;
     moves.sitDown.clip = 30; moves.sitDown.duration = 0.2f;
     moves.sitUp.clip = 31; moves.sitUp.duration = 0.2f;
-    Duel d(200,80.f,false,moves,false,moves);
-    FighterData hero; hero.name = "Hero"; hero.hero = true; hero.hpMax = 200; hero.spMax = 100;
-    FighterData npc; npc.name = creature ? "Wolf" : "NPC"; npc.kind = creature ? "wolf" : "";
-    npc.species = creature ? 2 : 0; npc.team = 1; npc.hpMax = 200; npc.spMax = 100;
-    npc.nonlethalWithHero = true;
+    auto d = std::make_unique<Duel>(200,80.f,false,moves,false,moves);
+    if(heroData) d->cs.setData(d->hero,*heroData);
+    d->cs.setData(d->orc,npc);
+    const FighterId attacker = heroStrikes ? d->hero : d->orc;
+    const FighterId victim = heroStrikes ? d->orc : d->hero;
+    d->cs.setResources(victim,victimHp,200.f,50.f,100.f);
+    d->cs.input(attacker,Action::Attack);
+    for(int i=0; i<120 && d->ev.outcomes.empty(); ++i) d->cs.update(1.f/60.f);
+    return d;
+    };
+  {
+    FighterData wolf; wolf.name = "Wolf"; wolf.kind = "wolf"; wolf.species = 2; wolf.humanoid = false;
+    wolf.team = 1; wolf.hpMax = 200; wolf.spMax = 100;
+    auto d = lastBlow(false,wolf,5.f);
+    expect(d->ev.deaths==1 && d->cs.view(d->hero).state==State::Dead,
+           "a creature's last blow kills the hero for good (not humanoid: deadly)");
+    d->run(10.f);
+    expect(d->cs.view(d->hero).state==State::Dead,"the dead hero stays dead");
+  }
+  {
+    FighterData npc; npc.name = "Bandit"; npc.team = 1; npc.hpMax = 200; npc.spMax = 100; npc.attitudeToHero = 4;
+    auto d = lastBlow(false,npc,5.f);
+    expect(d->ev.deaths==1 && d->cs.view(d->hero).state==State::Dead,
+           "a Hostile person's last blow kills the hero");
+  }
+  {
+    FighterData npc; npc.name = "Townsman"; npc.team = 1; npc.hpMax = 200; npc.spMax = 100; npc.attitudeToHero = 2;
+    FighterData hero; hero.name = "PC_Hero"; hero.hero = true; hero.level = 5; hero.strength = 40;
+    hero.hpMax = 200; hero.spMax = 100; hero.unconsciousTime = 5.f;
+    auto d = lastBlow(false,npc,5.f,&hero);
+    expect(d->ev.deaths==0 && d->cs.view(d->hero).state==State::KnockDown && d->cs.resources(d->hero)->hp()==1.f,
+           "a Neutral person's last blow knocks the hero out (ZS_Unconscious)");
+    d->run(4.f);
+    expect(d->cs.view(d->hero).state==State::KnockDown && d->cs.resources(d->hero)->hp()>=31.f,
+           "lying unconscious heals 10 life a second");
+    d->run(2.f);
+    expect(std::find(d->ha.clips.begin(),d->ha.clips.end(),31)!=d->ha.clips.end() && d->ev.deaths==0,
+           "the hero gets up after five seconds");
+  }
+  {
+    FighterData wolf; wolf.name = "Wolf"; wolf.kind = "wolf"; wolf.species = 2; wolf.humanoid = false;
+    wolf.team = 1; wolf.hpMax = 200; wolf.spMax = 100; wolf.strength = 200;
+    FighterData hero; hero.name = "PC_Hero"; hero.hero = true; hero.level = 1; hero.strength = 40;
+    hero.hpMax = 200; hero.spMax = 100; hero.canBeKilled = false; hero.unconsciousTime = 5.f;
+    auto d = lastBlow(false,wolf,20.f,&hero);
+    expect(d->ev.deaths==0 && d->cs.resources(d->hero)->hp()==20.f,
+           "CanBeKilled false: a blow greater than the life left does nothing");
+    d->cs.setResources(d->hero,200.f,200.f,100.f,100.f);
+    d->ev.outcomes.clear();
+    d->run(1.f);
+    d->cs.input(d->orc,Action::Attack);
+    for(int i=0; i<120 && d->ev.outcomes.empty(); ++i) d->cs.update(1.f/60.f);
+    expect(d->cs.resources(d->hero)->hp()>=170.f,"CanBeKilled false: at most 30 a blow");
+  }
+  {
+    FighterData npc; npc.name = "Bandit"; npc.team = 1; npc.hpMax = 200; npc.spMax = 100; npc.attitudeToHero = 4;
+    auto d = lastBlow(true,npc,5.f);
+    expect(d->ev.kills==1 && d->cs.view(d->orc).state==State::Dead,"the hero kills a Hostile person");
+  }
+  {
+    FighterData npc; npc.name = "Townsman"; npc.team = kBystanders; npc.hpMax = 200; npc.spMax = 100;
+    npc.attitudeToHero = 2; npc.nonlethal = true;
+    auto d = lastBlow(true,npc,5.f);
+    expect(d->ev.kills==0 && d->cs.view(d->orc).state==State::KnockDown && d->cs.resources(d->orc)->hp()==1.f,
+           "the hero only knocks out a Neutral person");
+    d->run(20.f);
+    expect(d->cs.view(d->orc).state==State::KnockDown,"an NPC lies unconscious 30 s");
+    d->run(11.f);
+    expect(d->cs.view(d->orc).state!=State::KnockDown,"and then gets up");
+  }
+  {
+    FighterData npc; npc.name = "Boss"; npc.team = kBystanders; npc.hpMax = 200; npc.spMax = 100;
+    npc.attitudeToHero = 2; npc.boss = true;
+    auto d = lastBlow(true,npc,5.f);
+    expect(d->ev.kills==1,"IsBoss: the last blow kills");
+  }
+  {
+    FighterData npc; npc.name = "Immortal"; npc.team = 1; npc.hpMax = 200; npc.spMax = 100;
+    npc.attitudeToHero = 4; npc.canBeKilled = false;
+    auto d = lastBlow(true,npc,30.f);
+    expect(d->ev.kills==0 && d->cs.view(d->orc).state!=State::Dead,"Immortal (CanBeKilled false) is never killed");
+  }
+  {
+    MoveSet moves; moves.sitDown.valid = moves.sitUp.valid = true;
+    Duel d(200,80.f,false,{},false,moves);
+    FighterData hero; hero.name = "Gorn"; hero.partyMember = true; hero.nonlethalFromOrcs = true;
+    hero.hpMax = 200; hero.spMax = 100;
     d.cs.setData(d.hero,hero);
-    d.cs.setData(d.orc,npc);
-    const FighterId attacker = heroStrikes ? d.hero : d.orc;
-    const FighterId victim = heroStrikes ? d.orc : d.hero;
-    d.cs.setResources(victim,60.f,200.f,100.f,100.f);
-    d.cs.input(attacker,Action::Attack);
+    d.cs.setResources(d.hero,5.f,200.f,100.f,100.f);
+    d.cs.input(d.orc,Action::Attack);
     for(int i=0; i<120 && d.ev.outcomes.empty(); ++i) d.cs.update(1.f/60.f);
-    expect(d.saw(Outcome::Hit) && d.cs.resources(victim)->hp()==50.f &&
-           d.cs.view(victim).state==State::KnockDown && d.ev.deaths==0 && d.ev.kills==0,
-           "hero and NPC hits in both directions stop at 25% and knock down instead of killing");
-    d.run(4.8f);
-    expect(d.cs.view(victim).state==State::KnockDown,"the victim stays knocked down for five seconds");
-    d.run(0.7f);
-    const auto& clips = heroStrikes ? d.oa.clips : d.ha.clips;
-    expect(std::find(clips.begin(),clips.end(),31)!=clips.end(),"the victim plays the get-up animation");
-  }
-  {
-    Duel d(200,80.f,false);
-    FighterData npc; npc.name = "NPC"; npc.team = 1; npc.hpMax = 200; npc.spMax = 100;
-    npc.nonlethalWithHero = true;
-    d.cs.setData(d.orc,npc);
-    d.cs.setResources(d.orc,55.f,200.f,100.f,100.f);
-    d.cs.input(d.hero,Action::Attack);
-    for(int i=0; i<120 && d.ev.outcomes.empty(); ++i) d.cs.update(1.f/60.f);
-    expect(d.cs.resources(d.orc)->hp()==50.f && d.cs.view(d.orc).state==State::KnockDown,
-           "missing knockdown animations do not cancel the required knockdown");
-    d.run(6.2f);
-    expect(d.cs.view(d.orc).state==State::Idle,"a victim without get-up animation recovers after the hold");
-  }
-  {
-    MoveSet moves; moves.sitDown.valid = moves.sitUp.valid = true;
-    Duel d(200,80.f,false,moves);
-    FighterData npc; npc.name = "NPC"; npc.team = 1; npc.hpMax = 200; npc.spMax = 100;
-    npc.nonlethal = true; npc.nonlethalWithHero = true;
-    d.cs.setData(d.orc,npc);
-    d.cs.input(d.hero,Action::Attack);
-    for(int i=0; i<120 && d.ev.outcomes.empty(); ++i) d.cs.update(1.f/60.f);
-    expect(d.cs.resources(d.orc)->hp()>50.f && d.cs.view(d.orc).state!=State::KnockDown,
-           "even previously peaceful NPCs are not knocked down above the 25% threshold");
-  }
-  {
-    MoveSet moves; moves.sitDown.valid = moves.sitUp.valid = true;
-    moves.sitDown.duration = 0.2f;
-    Duel d(200,80.f,false,moves);
-    FighterData npc; npc.name = "NPC"; npc.team = 1; npc.hpMax = 200; npc.spMax = 100;
-    npc.nonlethalWithHero = true;
-    d.cs.setData(d.orc,npc);
-    d.cs.setResources(d.orc,55.f,200.f,100.f,100.f);
-    Tuning tuning = d.cs.tuning(); tuning.blockDamageFactor = 1.f;
-    d.cs.setTuning(tuning);
-    d.cs.input(d.orc,Action::BlockPress);
-    d.run(0.3f);
-    d.cs.input(d.hero,Action::Attack);
-    for(int i=0; i<120 && d.ev.outcomes.empty(); ++i) d.cs.update(1.f/60.f);
-    expect(d.saw(Outcome::Blocked) && d.cs.resources(d.orc)->hp()==50.f &&
-           d.cs.view(d.orc).state==State::KnockDown,
-           "damaging a blocking NPC to the threshold triggers knockdown");
-    d.run(4.8f);
-    expect(d.cs.view(d.orc).state==State::KnockDown,"a blocked threshold hit keeps the five-second hold");
-  }
-  {
-    MoveSet moves; moves.sitDown.valid = moves.sitUp.valid = true;
-    Duel d(200,80.f,false,moves);
-    FighterData npc; npc.name = "NPC"; npc.team = 1; npc.hpMax = 200; npc.spMax = 100;
-    npc.invulnerable = true; npc.nonlethalWithHero = true;
-    d.cs.setData(d.orc,npc);
-    d.cs.setResources(d.orc,50.f,200.f,100.f,100.f);
-    d.cs.input(d.hero,Action::Attack);
-    d.run(1.f);
-    expect(d.saw(Outcome::Hit) && d.cs.view(d.orc).state!=State::KnockDown,
-           "zero-damage hits do not trigger the threshold knockdown");
+    expect(d.ev.deaths==0 && d.cs.view(d.hero).state==State::KnockDown,
+           "a companion protected from orcs (ours, Fix 450) is knocked out, not killed");
   }
   {
     Duel d(200,80.f,false);
     FighterData attacker; attacker.name = "NPC attacker"; attacker.team = 0; attacker.hpMax = 200; attacker.spMax = 100;
     FighterData npc; npc.name = "NPC target"; npc.team = 1; npc.hpMax = 200; npc.spMax = 100;
-    npc.nonlethalWithHero = true;
     d.cs.setData(d.hero,attacker);
     d.cs.setData(d.orc,npc);
     d.cs.setResources(d.orc,5.f,200.f,100.f,100.f);
     d.cs.input(d.hero,Action::Attack);
     d.run(1.f);
     expect(d.ev.kills==1 && d.cs.view(d.orc).state==State::Dead,
-           "the hero-only rule does not prevent NPCs from killing other NPCs");
+           "people of sides at war kill each other (Hostile)");
   }
   {
     Duel d(200,80.f,false);
-    FighterData npc; npc.name = "Ardea raider"; npc.team = 1; npc.hpMax = 200; npc.spMax = 100;
-    npc.nonlethalWithHero = false;
-    d.cs.setData(d.orc,npc);
-    d.cs.setResources(d.orc,5.f,200.f,100.f,100.f);
-    d.cs.input(d.hero,Action::Attack);
-    d.run(1.f);
-    expect(d.ev.kills==1 && d.cs.view(d.orc).state==State::Dead,
-           "Ardea raid combat retains the existing lethal hero attacks");
-  }
-  {
-    Duel d(200,80.f,false);
-    FighterData npc; npc.name = "NPC"; npc.team = 1; npc.hpMax = 200; npc.spMax = 100;
-    npc.nonlethalWithHero = true;
-    d.cs.setData(d.orc,npc);
     d.cs.kill(d.orc);
     d.cs.kill(d.hero);
     expect(d.cs.view(d.orc).state==State::Dead && d.cs.view(d.hero).state==State::Dead,
@@ -543,77 +545,6 @@ int main() {
     expect(protectedFromOrcs(true,true,true) && !protectedFromOrcs(false,true,true) &&
            !protectedFromOrcs(false,false,false),
            "companions are protected but hostile non-companions and animals are not");
-  }
-  {
-    MoveSet heroMoves;
-    heroMoves.sitDown.valid = heroMoves.sitUp.valid = true;
-    heroMoves.sitDown.clip = 30; heroMoves.sitDown.duration = 0.2f;
-    heroMoves.sitUp.clip = 31; heroMoves.sitUp.duration = 0.2f;
-    Duel d(200,80.f,false,{},false,heroMoves);
-    FighterData hero; hero.name = "PC_Hero"; hero.hero = true;
-    hero.nonlethalFromOrcs = true; hero.hpMax = 200; hero.spMax = 100;
-    d.cs.setData(d.hero,hero);
-    d.cs.setResources(d.hero,150.f,200.f,100.f,100.f);
-    d.cs.input(d.orc,Action::Attack);
-    for(int i=0; i<120 && d.ev.outcomes.empty(); ++i)
-      d.cs.update(1.f/60.f);
-    expect(d.cs.resources(d.hero)->hp()>50.f && d.cs.view(d.hero).state!=State::KnockDown,
-           "orc hits above 25% health cause ordinary damage without a knockdown");
-    d.run(1.f);
-    d.cs.setResources(d.hero,60.f,200.f,100.f,100.f);
-    d.cs.input(d.orc,Action::Attack);
-    for(int i=0; i<120 && d.cs.view(d.hero).state!=State::KnockDown; ++i)
-      d.cs.update(1.f/60.f);
-    expect(d.saw(Outcome::Hit) && d.cs.resources(d.hero)->hp()>=1.f && d.ev.deaths==0 &&
-           d.cs.resources(d.hero)->hp()==50.f && d.cs.view(d.hero).state==State::KnockDown,
-           "crossing the 25% threshold leaves the hero at 25% and knocks them down");
-    d.run(4.8f);
-    expect(d.cs.view(d.hero).state==State::KnockDown,"the orc knockdown lasts five seconds");
-    d.run(0.5f);
-    expect(std::find(d.ha.clips.begin(),d.ha.clips.end(),31)!=d.ha.clips.end(),
-           "the protected target starts getting up after the hold");
-  }
-  {
-    MoveSet moves;
-    moves.sitDown.valid = moves.sitUp.valid = true;
-    Duel d(200,80.f,false,{},false,moves);
-    FighterData hero; hero.hero = true; hero.invulnerable = true; hero.nonlethalFromOrcs = true;
-    hero.hpMax = 200; hero.spMax = 100;
-    d.cs.setData(d.hero,hero);
-    d.cs.setResources(d.hero,50.f,200.f,100.f,100.f);
-    d.cs.input(d.orc,Action::Attack);
-    d.run(1.f);
-    expect(d.saw(Outcome::Hit) && d.cs.view(d.hero).state!=State::KnockDown,
-           "an invulnerable hero at the health floor is not knocked down by a zero-damage hit");
-  }
-  {
-    MoveSet moves;
-    moves.sitDown.valid = moves.sitUp.valid = true;
-    Duel d(200,80.f,false,{},false,moves);
-    FighterData hero; hero.hero = true; hero.nonlethalFromOrcs = true; hero.hpMax = 1000; hero.spMax = 100;
-    FighterData orc; orc.kind = "orc"; orc.species = 5; orc.team = 1; orc.fightLevel = 3;
-    orc.hpMax = 200; orc.spMax = 100;
-    d.cs.setData(d.hero,hero);
-    d.cs.setData(d.orc,orc);
-    d.cs.setResources(d.hero,1000.f,1000.f,100.f,100.f);
-    d.cs.input(d.orc,Action::Attack);
-    for(int i=0; i<120 && d.ev.outcomes.empty(); ++i) d.cs.update(1.f/60.f);
-    expect(d.saw(Outcome::Hit) && d.cs.resources(d.hero)->hp()>250.f &&
-           d.cs.view(d.hero).state!=State::KnockDown,
-           "even a strong orc hit cannot knock down a protected target above 25%");
-  }
-  {
-    MoveSet moves;
-    moves.sitDown.valid = moves.sitUp.valid = true;
-    Duel d(200,80.f,false,{},false,moves);
-    FighterData hero; hero.hero = true; hero.nonlethalFromOrcs = true; hero.hpMax = 200; hero.spMax = 100;
-    d.cs.setData(d.hero,hero);
-    d.cs.setResources(d.hero,50.f,200.f,100.f,100.f);
-    d.cs.input(d.orc,Action::Attack);
-    for(int i=0; i<120 && d.ev.outcomes.empty(); ++i) d.cs.update(1.f/60.f);
-    expect(d.saw(Outcome::Hit) && d.cs.resources(d.hero)->hp()==50.f &&
-           d.cs.view(d.hero).state==State::KnockDown,
-           "a damaging hit at the 25% floor can knock down again without reducing health");
   }
   std::printf("-- orc target after knockdown\n");
   {
@@ -983,11 +914,11 @@ int main() {
     expect(d.saw(Outcome::Hit) && d.cs.resources(d.orc)->hp()==1.f && d.ev.deaths==0,
            "a lethal hero blow leaves a peaceful person alive at one hit point");
     expect(d.cs.view(d.orc).state==State::KnockDown,"the peaceful person is knocked down");
-    d.run(4.8f);
-    expect(d.cs.view(d.orc).state==State::KnockDown,"the person stays down for five seconds");
+    d.run(29.8f);
+    expect(d.cs.view(d.orc).state==State::KnockDown,"the person stays unconscious for 30 seconds (FUN_10007790)");
     d.run(0.3f);
     expect(std::find(d.oa.clips.begin(),d.oa.clips.end(),22)!=d.oa.clips.end(),
-           "the person begins getting up after the five-second hold");
+           "the person begins getting up after the 30-second hold");
     d.run(0.3f);
     expect(d.cs.view(d.orc).state==State::Idle,"the person returns to the fight after getting up");
     d.cs.kill(d.orc);

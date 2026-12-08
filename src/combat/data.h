@@ -55,10 +55,18 @@ struct FighterData {
   bool  protectedFromPlayer = false;
   bool  raidDefenderProtected = false;
   bool  invulnerable = false;    // console god mode: hits still react, but do not reduce life
-  bool  nonlethal  = false;    // the hero may knock this peaceful person down, but cannot kill them by combat
+  bool  nonlethal  = false;    // a peaceful person: its attitude to the hero is not Hostile (IsDeadlyDamage)
   bool  noKnockdown = false;   // raid orcs of Ardea: the Knocked rule does not apply to them
-  bool  nonlethalFromOrcs = false; // orcs can knock this fighter down but cannot kill them
-  bool  nonlethalWithHero = false; // hero and this NPC knock each other down at 25% health
+  bool  nonlethalFromOrcs = false; // OURS (Fix 450, the raid on Ardea): a last blow of an orc only knocks it out
+  // The choice of AssessHit (Script_Game.dll 0x1002b580) when a blow takes the last life: IsDeadlyDamage
+  // (0x1002db80) true -> ZS_RagDollDead (dead for good), else ZS_Unconscious / ZS_LieKnockDown (lies, gets up).
+  bool  canBeKilled = true;    // CanBeKilled (0x1002da00): false for Immortal, and for the player and a Friend
+                               // (gENPCType 3) on Easy/Medium while the player's level is below 3
+  bool  humanoid   = true;     // IsHumanoid (0x10010f20): gESpecies 0 Human or 5 Orc
+  bool  boss       = false;    // IsBoss (0x10010bd0: an enclave and gENPCType 2 Political) or the name Xardas
+  int   attitudeToHero = 2;    // gEAttitude of this NPC to the player (GetAttitude 0x1000e3b0; 4 Hostile, 6 Panic).
+                               // The port has no attitudes: 4 for its enemies, else 2 (OURS)
+  float unconsciousTime = 30.f;// FUN_10007790: the player and his party 5 s, everyone else 30 s
   int   level      = 1, levelMax = 1;   // the template (NPC); the hero: his level
   int   fightLevel = 0;          // rules::fightLevelOfNpc(level) for NPCs; the hero: his talent (Perk_1H_2 1, _3 2)
   int   strength   = 10;         // the hero: STR; NPC: rules::npcStrength(current level) - also its blow
@@ -176,6 +184,10 @@ struct Tuning {
   float hitstopKill   = 0.12f;
   float separationMargin = 6.f;       // bodies kept this much apart beyond their radii (cm)
   float knockDownHold = 5.f;          // requested time lying on the ground before getting up
+  // ZS_Unconscious_Loop (Script_Game.dll 0x10026f70): each whole second lying +10 life and +10 stamina
+  float unconsciousHpPerSec = 10.f;
+  float unconsciousSpPerSec = 10.f;
+  int   cannotBeKilledDamageCap = 30;  // AssessHit 0x1002cb89: CanBeKilled false -> at most 30 per blow
 
   // ---- the push of a blow (Fix 415, impulse.h): the living use their reeling motion in the game;
   // the optional extra push and the impulse approximation for the ragdoll are GUESSED ----

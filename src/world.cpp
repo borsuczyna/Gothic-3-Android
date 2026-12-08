@@ -3401,6 +3401,9 @@ void World::armNpc(Npc& n) {
   n.voice = g3::templateText(tdata,"Voice");
   if(n.alignment<0) n.alignment = g3::npcTemplateEnum(tdata,"PoliticalAlignment");
   if(n.species<0) n.species = g3::npcTemplateEnum(tdata,"Species");
+  if(n.npcType<0) n.npcType = g3::npcTemplateEnum(tdata,"Type","gENPCType");
+  n.immortal = g3::templateBool(tdata,"Immortal")==1;
+  if(n.immortal && onLog) onLog("npc " + n.e.name + ": Immortal (gCNPC_PS): CanBeKilled false, never killed by a blow");
   // the revolution of a town (gEAttackReason_Revolution of the game): its slaves and rebels rise against the orcs;
   // the others of the town (orc friends, merchants, nomads...) stay out of it
   if(n.militia && !n.defender && n.alignment>=0 && n.alignment!=3 && n.alignment!=8) { n.militia = false; n.ally = false; }

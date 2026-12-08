@@ -770,6 +770,7 @@ void Viewer::render() {
       world->talkNpc = (screen==Screen::Dialog || screen==Screen::Trade) ? int(talk.npc) : -1;
       world->heroLevel  = attr.level;
       world->altBalance = settings.altBalance!=0;
+      world->difficulty = settings.difficulty;
       world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint) ? dt : 0.f,frame);
       world->updateChest(dt,frame,(screen==Screen::Loot && lootChest) || chestPending!=0);
       if(chestPending!=0 && (world->chestOpened() || Application::tickCount()-chestPending>4000)) {
@@ -1504,6 +1505,7 @@ void Viewer::setSettingsFile(const std::string& file) {
     if(k=="videos")  settings.videos  = std::clamp(v,0,1);
     if(k=="hints")   settings.hints   = std::clamp(v,0,1);
     if(k=="altbalance") settings.altBalance = std::clamp(v,0,1);
+    if(k=="difficulty") settings.difficulty = std::clamp(v,0,2);
     if(k=="quality")  settings.quality  = std::clamp(v,-1,3);
     if(k=="bright")   settings.bright   = std::clamp(v,0,4);
     if(k=="contrast") settings.contrast = std::clamp(v,0,2);
@@ -1548,6 +1550,7 @@ void Viewer::saveSettings() const {
       << "videos="  << settings.videos  << "\n"
       << "hints="   << settings.hints   << "\n"
       << "altbalance=" << settings.altBalance << "\n"
+      << "difficulty=" << settings.difficulty << "\n"
       << "quality=" << settings.quality << "\n"
       << "bright="  << settings.bright  << "\n"
       << "contrast=" << settings.contrast << "\n"
@@ -1635,7 +1638,7 @@ void Viewer::orbitCamera(float dt) {
 namespace {
 enum MenuAction {
   ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack, ActSaveMenu, ActLoadMenu,
-  ActGrass, ActShadows, ActDay, ActFps, ActFpsLimit, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos, ActWait, ActAltBalance,
+  ActGrass, ActShadows, ActDay, ActFps, ActFpsLimit, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos, ActWait, ActAltBalance, ActDifficulty,
   ActDistance, ActRelief, ActTextures, ActHints, ActConsole, ActQuality, ActBright, ActContrast, ActUiScale,
   ActOptGroup = 100      // + the group (5 of them): before, the next action after it was taken for a group
   };
@@ -1929,6 +1932,7 @@ void Viewer::menuAction(int a) {
       }
     case ActVideos:   settings.videos  = 1-settings.videos; saveSettings(); break;
     case ActAltBalance: settings.altBalance = 1-settings.altBalance; saveSettings(); break;
+    case ActDifficulty: settings.difficulty = (settings.difficulty+1)%3; saveSettings(); break;
     case ActConsole:  openConsole(); conBack = Screen::Game; break;
     case ActHints:    settings.hints   = 1-settings.hints; saveSettings(); break;
     case ActTest:     settings.test    = 1-settings.test; saveSettings(); if(settings.test && started) testKit(); break;
@@ -4094,7 +4098,9 @@ void Viewer::fightTick(float dt) {
     playSfx(fs.name,fs.pos);
   if(const int xp = world->takeKillXp(); xp>0)
     giveXp(xp);
-  // Combat death temporarily revives the hero; a script Kill remains final until a game is loaded.
+  // Death is final (ZS_RagDollDead of the player, a blow IsDeadlyDamage let through, or a script Kill): the hero
+  // stays dead until a game is loaded. The death music and "Nie żyjesz", then the choice of a game to load (OURS:
+  // when and how the game offers its loading after death was not read; 6 s).
   if(world->heroFightDead()) {
     if(heroDiedAt==0) {
       heroDiedAt = Application::tickCount();
@@ -4102,11 +4108,12 @@ void Viewer::fightTick(float dt) {
       if(ambience) ambience->silence(20.f);
       toast = "Nie żyjesz";
       toastUntil = heroDiedAt+5000;
+      if(world->onLog) world->onLog(std::string("fight: the hero is dead for good (") +
+                                    (world->heroKilledByScript() ? "script Kill" : "IsDeadlyDamage") + "), the loading of a game in 6 s");
       }
-    else if(!world->heroKilledByScript() && Application::tickCount()-heroDiedAt>6000) {
-      stats.hp = std::max(1.f,stats.hpMax*0.5f);
-      heroDiedAt = 0;
-      if(world->onLog) world->onLog("fight: the hero gets up again with half his life (ours: the game would end)");
+    else if(heroDiedAt!=1 && Application::tickCount()-heroDiedAt>6000 && screen==Screen::Game) {
+      heroDiedAt = 1;              // offered once
+      saveBack = Screen::Main; screen = Screen::Load; filesSel = -1; slotInfoStale = true;
       }
     }
   else heroDiedAt = 0;
@@ -5558,6 +5565,10 @@ void Viewer::paintMenu(Painter& p) {
             item(std::string("Doba: ")+day[settings.day],y,ActDay); y += dy;
             item(std::string("Wskazówki: ")+(settings.hints ? "włączone" : "wyłączone"),y,ActHints); y += dy;
             item(std::string("Alternatywny balans: ")+(settings.altBalance ? "włączony" : "wyłączony"),y,ActAltBalance); y += dy;
+            {
+              static const char* diff[] = {"łatwy","średni","trudny"};
+              item(std::string("Poziom trudności: ")+diff[std::clamp(settings.difficulty,0,2)],y,ActDifficulty); y += dy;
+            }
             item(std::string("Tryb testowy: ")+(settings.test ? "włączony" : "wyłączony"),y,ActTest); y += dy;
             break;
           }

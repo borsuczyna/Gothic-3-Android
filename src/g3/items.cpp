@@ -232,6 +232,20 @@ int g3::templateLong(const std::vector<uint8_t>& d, const char* name) {
   return v;
   }
 
+int g3::templateBool(const std::vector<uint8_t>& d, const char* name) {
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return -1;
+  int v = -1;
+  scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
+    for(auto& pr:props)
+      if(v<0 && pr.name==name && pr.type=="bool" && pr.size>=1)
+        v = pr.data[0]!=0 ? 1 : 0;
+    });
+  return v;
+  }
+
 bool g3::templateFloat(const std::vector<uint8_t>& d, const char* name, float& out) {
   std::vector<std::string> S;
   size_t end = 0;
@@ -248,7 +262,7 @@ bool g3::templateFloat(const std::vector<uint8_t>& d, const char* name, float& o
   return found;
   }
 
-int g3::npcTemplateEnum(const std::vector<uint8_t>& d, const char* name) {
+int g3::npcTemplateEnum(const std::vector<uint8_t>& d, const char* name, const char* enumType) {
   std::vector<std::string> S;
   size_t end = 0;
   if(!readStringTable(d,S,end))
@@ -256,7 +270,8 @@ int g3::npcTemplateEnum(const std::vector<uint8_t>& d, const char* name) {
   int v = -1;
   scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
     for(auto& pr:props)
-      if(v<0 && pr.name==name && pr.type.rfind("bTPropertyContainer<enum",0)==0)
+      if(v<0 && pr.name==name && pr.type.rfind("bTPropertyContainer<enum",0)==0 &&
+         (enumType==nullptr || pr.type.find(enumType)!=std::string_view::npos))
         v = int(pr.enumValue());
     });
   return v;

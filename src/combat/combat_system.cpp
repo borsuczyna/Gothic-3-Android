@@ -365,7 +365,7 @@ void CombatSystem::advance(Fighter& f, float dt) {
       break;
     case State::KnockDown:
       if(f.knockDownPhase==0 && f.t>=f.dur) {
-        f.knockDownTimer = std::max(0.f,tuning_.knockDownHold);
+        f.knockDownTimer = std::max(0.f,f.unconscious ? f.data.unconsciousTime : tuning_.knockDownHold);
         if(f.moves.sitHold.valid) {
           f.knockDownPhase = 1;
           enter(f,State::KnockDown,&f.moves.sitHold,true);
@@ -379,6 +379,20 @@ void CombatSystem::advance(Fighter& f, float dt) {
         }
       if(f.knockDownPhase==1) {
         f.knockDownTimer = std::max(0.f,f.knockDownTimer-dt);
+        if(f.unconscious) {
+          // ZS_Unconscious_Loop: each whole second of lying +10 life, +10 stamina
+          const int before = int(f.unconsciousT);
+          f.unconsciousT += dt;
+          for(int k=before; k<int(f.unconsciousT); ++k) {
+            f.res.heal(tuning_.unconsciousHpPerSec);
+            f.res.setSp(f.res.sp()+tuning_.unconsciousSpPerSec);
+            }
+          if(f.knockDownTimer<=0.f) {
+            f.unconscious = false;
+            log("fight: " + f.data.name + " gets up after ZS_Unconscious (" + std::to_string(int(f.unconsciousT)) + " s, life " +
+                std::to_string(int(f.res.hp())) + "/" + std::to_string(int(f.res.hpMax())) + ")");
+            }
+          }
         if(f.knockDownTimer<=0.f && f.moves.sitUp.valid) {
           f.knockDownPhase = 2;
           enter(f,State::KnockDown,&f.moves.sitUp);
@@ -784,24 +798,25 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   if(att.id==player_ && att.combo==2)
     dmg = std::max(1,int(float(dmg)*tuning_.comboFinisherDamage+0.5f));
   if(att.tired) dmg = std::max(1,int(float(dmg)*tuning_.tiredDamage+0.5f));
-  const bool orcProtectedHit = (att.data.kind=="orc" || att.data.species==5) && vic.data.nonlethalFromOrcs;
-  const bool heroThresholdHit = (att.data.hero && vic.data.nonlethalWithHero) ||
-                                (vic.data.hero && att.data.nonlethalWithHero);
-  const bool thresholdHit = orcProtectedHit || heroThresholdHit;
-  const bool nonlethalHit = (att.data.hero && vic.data.nonlethal) || thresholdHit;
-  const float healthFloor = std::min(vic.res.hpMax(),std::max(1.f,vic.res.hpMax()*0.25f));
-  bool thresholdKnockdown = false;
+  // AssessHit (Script_Game.dll 0x1002b580): a blow that takes the last life kills only when IsDeadlyDamage
+  // (0x1002db80) says so; else the one struck goes down unconscious and gets up again (ZS_Unconscious).
+  // CanBeKilled false (0x1002cb89): at most 30 a blow, and a blow greater than the life left does nothing.
+  std::string deadlyWhy;
+  const bool deadly = deadlyDamage(att,vic,deadlyWhy);
+  bool unconsciousHit = false;
   auto takeDamage = [&](float amount) {
     if(vic.data.invulnerable) amount = 0.f;
-    const bool damagingHit = amount>0.f;
-    if(nonlethalHit) {
-      const float floor = thresholdHit ? healthFloor : 1.f;
-      amount = std::min(amount,std::max(0.f,vic.res.hp()-floor));
+    if(!vic.data.canBeKilled && att.id!=vic.id) {
+      amount = std::min(amount,float(tuning_.cannotBeKilledDamageCap));
+      if(vic.res.hp()<amount) amount = 0.f;
       }
-    const int dealt = vic.res.damage(amount);
-    if(thresholdHit && damagingHit && vic.res.hp()<=healthFloor+1e-3f)
-      thresholdKnockdown = true;
-    return dealt;
+    // the last life (life <= the blow) not taken by a deadly blow: unconscious. The port keeps 1 life while it lies
+    // (its fighters with none count as dead; the game leaves it at the rest of the blow)
+    if(amount>0.f && vic.res.hp()<=amount && !deadly) {
+      amount = std::max(0.f,vic.res.hp()-1.f);
+      unconsciousHit = true;
+      }
+    return vic.res.damage(amount);
     };
   bool broken = false;
 
@@ -844,8 +859,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
       vic.carryDone = 0;
       if(!ps.valid) vic.t = std::max(vic.t,tuning_.parryWindow+1e-3f);
       if(vic.dur<=0.f) vic.dur = ps.valid ? ps.time() : 0.4f;
-      if(thresholdKnockdown && !vic.data.noKnockdown)
-        stagger(vic,Reel::SitDown,e.dir,att.move ? att.move->side : 0,heroThresholdHit);
+      if(unconsciousHit) knockOut(vic,att,e.dir,deadlyWhy);
       log("fight: " + vic.data.name + " holds the blow of " + att.data.name + " on its parade (sp " + std::to_string(int(vic.res.sp())) + ")" +
           (e.guardContact ? (e.shield ? ", blade on its shield" : ", blade on its weapon") : ""));
       if(e.guardContact) bounce(att);
@@ -868,7 +882,8 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
     events_.onHit(e);
     events_.onKill(e);
     hitstop(att,vic,tuning_.hitstopKill);
-    log("fight: " + att.data.name + " kills " + vic.data.name + " (" + std::to_string(e.damage) + ")");
+    log("fight: " + att.data.name + " kills " + vic.data.name + " (" + std::to_string(e.damage) + "): IsDeadlyDamage true (" +
+        deadlyWhy + ") -> ZS_RagDollDead");
     die(vic,att.id);
     if(att.data.hero || (att.data.partyMember && !vic.data.partyMember)) {
       const int xp = killReward(vic.data,tuning_.altBalance);
@@ -878,8 +893,6 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
     return e.outcome;
     }
   Reel r = reelOfBlow(di);
-  if(thresholdKnockdown || (!thresholdHit && att.data.hero && vic.data.nonlethal)) r = Reel::SitDown;
-  else if(thresholdHit && r==Reel::SitDown) r = Reel::Stumble;
   if(vic.data.noKnockdown && r==Reel::SitDown) r = Reel::Stumble;
   if(att.id==player_ && att.combo==2 && (r==Reel::None || r==Reel::Quick))
     r = Reel::Stumble;
@@ -902,10 +915,56 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   events_.onHit(e);
   log("fight: " + att.data.name + " hits " + vic.data.name + " for " + std::to_string(e.damage) + " (hp " +
       std::to_string(int(vic.res.hp())) + "/" + std::to_string(int(vic.res.hpMax())) + ", " +
-      (nonlethalHit && r==Reel::SitDown ? "nonlethal knockdown" : r==Reel::Quick ? "quick stumble" : r==Reel::SitDown ? "knocked to sitting" : kept ? "keeps its blow" :
+      (unconsciousHit ? "last life, knocked out" : r==Reel::Quick ? "quick stumble" : r==Reel::SitDown ? "knocked to sitting" : kept ? "keeps its blow" :
        r==Reel::None ? "no reel" : "stumble") + (att.tired ? ", tired blow" : "") + ")");
-  stagger(vic,r,e.dir,att.move ? att.move->side : 0,heroThresholdHit && thresholdKnockdown);
+  if(unconsciousHit) knockOut(vic,att,e.dir,deadlyWhy);
+  else stagger(vic,r,e.dir,att.move ? att.move->side : 0);
   return e.outcome;
+  }
+
+// GetAttitude (Script_Game.dll 0x1000e3b0) as far as the port knows it: the player as "self" 0 (None); a member of
+// his party has the attitude of its leader (the player: 0), towards the player himself 1 (Friendly); an NPC towards
+// the player its attitudeToHero; two NPCs of sides at war 4 (Hostile), else 2 (Neutral) - OURS: the port has no
+// political or species attitudes yet.
+int CombatSystem::attitude(const Fighter& self, const Fighter& other) const {
+  if(self.data.hero) return 0;
+  if(self.data.partyMember) return other.data.hero ? 1 : 0;
+  if(other.data.hero) return self.data.attitudeToHero;
+  if(self.data.team!=other.data.team && self.data.team!=kBystanders && other.data.team!=kBystanders) return 4;
+  return 2;
+  }
+
+// IsDeadlyDamage (Script_Game.dll 0x1002db80) for a blow of a weapon in the hand (the damager is the weapon, its
+// owner the one striking): not deadly when CanBeKilled is false; deadly against a boss or Xardas; between two
+// humanoids (IsHumanoid: human, orc) deadly only when the one struck is Hostile (4) or in Panic (6) towards the
+// striker or the striker is Hostile towards it; anything else (a creature on either side) deadly. Spells and
+// non-magic missiles (0x1002aeb0, 0x1002af70: deadly; a missile of Impact on a humanoid not) do not come here: the
+// port's fight has only blows in the hand.
+bool CombatSystem::deadlyDamage(const Fighter& att, const Fighter& vic, std::string& why) const {
+  if(!vic.data.canBeKilled) { why = "CanBeKilled false"; return false; }
+  if(vic.data.boss) { why = "boss"; return true; }
+  if(!vic.data.humanoid || !att.data.humanoid) { why = vic.data.humanoid ? "struck by a creature" : "not humanoid"; return true; }
+  // OURS (Fix 450): the companions and the peaceful people are only knocked out by orcs
+  if((att.data.kind=="orc" || att.data.species==5) && vic.data.nonlethalFromOrcs) { why = "protected from orcs (ours)"; return false; }
+  const int toAtt = attitude(vic,att), toVic = attitude(att,vic);
+  why = "attitude " + std::to_string(toAtt) + "/" + std::to_string(toVic);
+  return toAtt==4 || toAtt==6 || toVic==4;
+  }
+
+// ZS_Unconscious / ZS_LieKnockDown (0x10026cd0, 0x10026a30): Defeat, down on the ground, then ZS_Unconscious_Loop
+// lies unconsciousTime healing each second and gets up (the player through ContinueRoutine).
+void CombatSystem::knockOut(Fighter& vic, const Fighter& att, const Vec3& dir, const std::string& why) {
+  vic.unconscious = true;
+  vic.unconsciousT = 0;
+  if(vic.state==State::KnockDown) {
+    if(vic.knockDownPhase==1) vic.knockDownTimer = std::max(vic.knockDownTimer,vic.data.unconsciousTime);
+    }
+  else
+    stagger(vic,Reel::SitDown,dir,att.move ? att.move->side : 0,true);
+  vic.in.clear(); vic.comboInput.clear(); vic.in.releaseBlock();
+  log("fight: AssessHit: last life of " + vic.data.name + " taken by " + att.data.name + ", IsDeadlyDamage false (" + why +
+      ") -> ZS_Unconscious, lies " + std::to_string(int(vic.data.unconsciousTime)) + " s, +" +
+      std::to_string(int(tuning_.unconsciousHpPerSec)) + " life a second");
   }
 
 void CombatSystem::stagger(Fighter& f, Reel r, const Vec3& dir, char side, bool requiredKnockdown) {

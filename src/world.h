@@ -428,6 +428,9 @@ class World {
     // ge3.ini [Engine.Setup] Entity.ROI: the dynamic entities (people, animals) are processed within it (cm)
     float roi = 4000.f;
     bool  aiModeCP = true;      // ge3.ini [Game] AIMode: the extended A.I. of the Community Patch
+    // Entity::GetCurrentDifficulty (Script.dll 0x10015270): "Easy" 0, "Hard" 2, anything else 1 (Medium). The port:
+    // settings.ini difficulty= (the game keeps it in its options); CanBeKilled reads it
+    int   difficulty = 1;
     // a picture of the game for the menus (by its name without .ximg); nullptr: not in the archives
     const Tempest::Texture2d* uiTexture(const std::string& name);
     // any file of the archives (music of the menu); empty: not found
@@ -806,11 +809,12 @@ class World {
       int                                   alignment = -1;     // gEPoliticalAlignment of its template: 1 orc,
                                                                 // 3 rebel, 8 slave (see docs/formats.md)
       int                                   species = -1;       // gESpecies of its template (0 human, 5 orc ...)
+      int                                   npcType = -1;       // gENPCType of its template (Game.dll: 0 Personal,
+                                                                // 1 Enclave, 2 Political, 3 Friend)
+      bool                                  immortal = false;   // gCNPC_PS Immortal of its template (CanBeKilled)
       Float3                                start;              // where it stood in the file
       };
     std::vector<Npc>                        npcs;
-    // IsDeadlyDamage of Script_Game.dll: the blow that took the last life kills (else: unconscious)
-    bool           blowIsDeadly(const Npc& n, int damageType, bool spell) const;
     std::vector<std::unique_ptr<g3::Motion>> npcMotions;   // 0: standing, then idle ones
     void                                    loadNpcs();
     std::unique_ptr<NpcChar>                buildNpc(const g3::NpcEntry& e);
