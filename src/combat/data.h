@@ -175,7 +175,9 @@ struct Tuning {
   // ---- the push of a blow (Fix 415, impulse.h): the living use their reeling motion in the game;
   // the optional extra push and the impulse approximation for the ragdoll are GUESSED ----
   bool  hitImpulse       = true;       // also supplies the approximate impulse for a killing blow
-  bool  livingHitImpulse = false;      // optional extra push of living fighters, not observed in the game
+  // the push of a living fighter: NOT in the game (Fix 427 had it off for that), back on at the request of the
+  // player (Fix 490: the blow has to be seen on the orc); false: only the reeling motion of the game
+  bool  livingHitImpulse = true;
   float fixedStep        = 1.f/60.f;  // the step of the bodies (pushes, keeping apart), s
   float impulseBaseSpeed = 200.f;     // cm/s a normal blow of an 80 kg body gives an 80 kg body
   float impulseRefMass   = 80.f;

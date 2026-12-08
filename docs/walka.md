@@ -1203,8 +1203,9 @@ w `Script_Game.dll` / `Game.dll`.
 
 **Czego gra nie robi.** Według `Script_Game.dll` żywy trafiony dostaje ruch zachwiania (`_AI_Stumble`, droga z
 nazwy animacji, `CalcAniVelocity`). Siła działa na zabitego (`ZS_RagDollDead`). Dodatkowe pchnięcie żywych opisane
-poniżej jest **nasze, zgadywane** i od Fix 427 domyślnie wyłączone (`Tuning::livingHitImpulse`); animacja
-zachwiania nadal przesuwa postać. `Tuning::hitImpulse` steruje także przybliżonym impulsem zabijającego ciosu.
+poniżej jest **nasze, zgadywane**. Fix 427 je wyłączył, a Fix 490 włączył z powrotem na prośbę gracza
+(`Tuning::livingHitImpulse = true`; `false` zostawia tylko ruch zachwiania jak w grze). Animacja zachwiania nadal
+przesuwa postać. `Tuning::hitImpulse` steruje także przybliżonym impulsem zabijającego ciosu.
 Skala odrzutu orka 0,35, tempo cofania i hitstop nadal są przybliżeniami portu.
 Przesłana wersja `Script_Game.dll`: `AssessHit` (0x1002b580) przerywa ruch i wybiera zachwianie, z wyjątkiem
 trafionego w `SprintAttack`; `ZS_RagDollDead` (0x1001c4a0) wywołuje `AddForceAtPos`. Port nie obsługuje jeszcze
@@ -1214,11 +1215,17 @@ wszystkich tych wyjątków ani fizyki PhysX.
   - Kierunek: od atakującego, w 30% zgięty bokiem według strony ciosu (`_L` rzuca w prawo atakującego, `_R` w lewo).
   - Pęd: 200 cm/s × 80 kg, mnożony przez rodzaj ciosu (silny ×1,6, szybki ×0,6), wynik (blok ×0,45, przebity blok ×1,3, zabicie ×1,4) i siłę: `0,8 + 0,004·STR` w granicach 0,8–1,4. Do tego √(masa atakującego / 80).
   - Prędkość = pęd / masa celu, × (1 − stabilność) × (1 − 0,5·ochrona obuchowa%). Poniżej 30 cm/s impuls zanika, maksimum to 350 cm/s.
-- **Ruch (`stepKnockback`)**:
-  - Stały krok fizyki walki 1/60 s (`Tuning::fixedStep`, najwyżej 5 kroków na klatkę).
-  - Przesunięcie idzie przez `IPhysicsBody::moveAndSlide`, ten sam resolver co zwykły krok (`stepNpc` NPC, ruch bohatera): ściany, zbocza, ziemia.
-  - Gdy świat zabierze ponad 40% kroku, ciało zostaje przy ścianie, zostaje tylko część ślizgowa i zdarzenie `onWallImpact` (od 150 cm/s).
-  - Wygasanie: `exp(−dt/0,11 s)`, czyli 200 cm/s daje razem około 22 cm.
+- **Wektor odrzutu i wspólny krok ruchu (Fix 490, `CombatSystem::physicsStep` + `commitMove`)**:
+  - Trafienie: `knockbackVel = kierunek × prędkość` z `hitImpulse` (masa, stabilność, ochrona obuchowa celu).
+  - Stały krok fizyki walki 1/60 s (`Tuning::fixedStep`, najwyżej 5 kroków na klatkę): `knockbackVel·dt` trafia do
+    kroku klatki (`moveAcc`), potem wygasa `exp(−dt/0,11 s)` (tarcie stóp, powrót do równowagi). Poniżej 5 cm/s
+    ciało stoi; 200 cm/s daje razem około 22 cm.
+  - Raz na klatkę ruch postaci (ruch ciosu albo zachwiania, `carry`) i odrzut idą **jednym** `moveAndSlide`:
+    `(ruch + odrzut)·dt`. Dla NPC to `World::slideNpc`: prosto, z rzutem na ściany (raycast na wysokości kolan i piersi), na
+    ciała innych NPC i bohatera, bez wejścia na stół czy skrzynię i bez zejścia z krawędzi. Dawniej `stepNpc`
+    przy przeszkodzie skręcał chodem o 40° albo 80°.
+  - Gdy świat przepuści mniej niż 60% kroku, z odrzutu odpada część skierowana w ścianę (zostaje ślizg wzdłuż niej),
+    a od 150 cm/s jest zdarzenie `onWallImpact`.
   - W czasie hitstopu pchnięcie czeka, a startuje po nim.
 - **Ciała między sobą (`separate`, `shareMomentum`)**:
   - Kapsuły rozpychane w stosunku mas (lżejszy ustępuje bardziej).

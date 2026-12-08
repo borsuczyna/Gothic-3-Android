@@ -118,6 +118,10 @@ class CombatSystem {
       bool             tired = false;      // the blow going on begun with too little stamina
       float            freeze = 0;         // hitstop: stands still this long (s)
       Knockback        kb;                 // the push of a blow going on
+      // the step of this frame: the motion (carry) and the push (kb.vel*dt) added up, moved at once through the
+      // collision (CombatSystem::commitMove)
+      Vec3             moveAcc;
+      Vec3             kbAcc;              // the part of moveAcc that is the push (what a wall takes off it)
       float            knockDownTimer = 0; // time left lying down before getting up
       bool             wallLogged = false; // its push met a wall (logged once per push)
       };
@@ -140,7 +144,8 @@ class CombatSystem {
     void  assignTokens();
     void  hitstop(Fighter& a, Fighter& b, float seconds);
     void  separate();
-    void  physicsStep(float dt);                   // a fixed step: the pushes, then the bodies kept apart
+    void  physicsStep(float dt);                   // a fixed step: the pushes integrated (into moveAcc) and damped
+    void  commitMove(Fighter& f, float dt);        // the step of the frame (motion + push) through the collision
     void  push(Fighter& f, const Vec3& vel, const char* why);
     void  strikes(Fighter& f);
     Outcome resolve(Fighter& att, Fighter& vic, const Vec3& point, bool bladeContact);

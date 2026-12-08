@@ -428,7 +428,7 @@ void CombatSystem::carry(Fighter& f, float dt) {
         step = std::min(step,std::max(0.f,room));
         }
       }
-  f.body->moveAndSlide(f.carryDir*step);
+  f.moveAcc = f.moveAcc+f.carryDir*step;          // moved with the push in one step (commitMove)
   f.carryDone += step;
   }
 
@@ -447,17 +447,46 @@ void CombatSystem::physicsStep(float dt) {
     Fighter& f = *fp;
     if(!f.body || f.state==State::Dead) { f.kb.vel = {}; continue; }
     if(f.freeze>0.f || !f.kb.active()) continue;      // hitstop: the push waits for the moment to pass
-    const KnockbackStep r = stepKnockback(f.kb,*f.body,dt,tuning_.impulseTau);
-    if(r.wall && r.speedAtWall>=tuning_.wallImpactSpeed && !f.wallLogged) {
-      f.wallLogged = true;
-      const Vec3 p = f.body->position()+Vec3{0,f.data.height*0.5f,0}-r.wallNormal*f.data.radius;
-      events_.onWallImpact(f.id,p,r.wallNormal,r.speedAtWall);
-      log("fight: " + f.data.name + " thrown against the world at " + std::to_string(int(r.speedAtWall)) + " cm/s");
-      }
-    if(!f.kb.active())
-      log("fight: push of " + f.data.name + " over after " + std::to_string(int(f.kb.travelled)) + " cm");
+    // the push of this step goes into the step of the frame (moved with the motion, commitMove); then it dies out
+    // (exp(-dt/tau): friction of the feet on the ground, the body taking its balance back)
+    const Vec3 d = flat(f.kb.vel)*dt;
+    f.moveAcc = f.moveAcc+d;
+    f.kbAcc   = f.kbAcc+d;
+    f.kb.vel  = f.kb.vel*std::exp(-dt/std::max(0.01f,tuning_.impulseTau));
+    if(dot(f.kb.vel,f.kb.vel)<25.f) f.kb.vel = {};   // under 5 cm/s: at rest
     }
-  separate();
+  }
+
+// The step of the frame of one body: (motion + push) at once through moveAndSlide (the ground, walls, other people).
+// What the world did not let through is taken off the push first: pushed into a wall the body stops there and its
+// push is lost on it (the event of the wall), along a wall it slides with what is left
+void CombatSystem::commitMove(Fighter& f, float dt) {
+  const Vec3 want = f.moveAcc, push = f.kbAcc;
+  f.moveAcc = {}; f.kbAcc = {};
+  if(!f.body || f.state==State::Dead || dot(want,want)<1e-6f) return;
+  const Vec3 moved = f.body->moveAndSlide(want);
+  const float pl = length(flat(push));
+  if(pl<1e-3f) return;
+  const float wl = length(flat(want)), ml = length(flat(moved));
+  // the push's share of what went through (the motion and the push go the same way or not: by their lengths)
+  const float through = wl>1e-3f ? std::clamp(ml/wl,0.f,1.f) : 0.f;
+  f.kb.travelled += pl*through;
+  if(through<0.6f && f.kb.active()) {
+    const float speed = length(f.kb.vel);
+    const Vec3 wallN = normalize(flat(moved-want));
+    if(speed>=tuning_.wallImpactSpeed && !f.wallLogged) {
+      f.wallLogged = true;
+      const Vec3 p = f.body->position()+Vec3{0,f.data.height*0.5f,0}-wallN*f.data.radius;
+      events_.onWallImpact(f.id,p,wallN,speed);
+      log("fight: " + f.data.name + " thrown against the world at " + std::to_string(int(speed)) + " cm/s");
+      }
+    // what goes on: along the wall (the part of the push into it is lost)
+    const Vec3 n = wallN;
+    f.kb.vel = dot(n,n)>0.25f ? f.kb.vel-n*std::min(0.f,dot(f.kb.vel,n)) : f.kb.vel*through;
+    if(dot(f.kb.vel,f.kb.vel)<25.f) f.kb.vel = {};
+    }
+  if(!f.kb.active() && pl>0.f)
+    log("fight: push of " + f.data.name + " over after " + std::to_string(int(f.kb.travelled)) + " cm");
   }
 
 bool CombatSystem::inCone(const Fighter& f, const Fighter& t) const {
@@ -874,6 +903,10 @@ void CombatSystem::update(float dt) {
   // the bodies at a fixed step (the pushes die out the same at any frame rate); at most 5 steps a frame
   physAcc_ = std::min(physAcc_+dt,tuning_.fixedStep*5.f);
   while(physAcc_>=tuning_.fixedStep) { physicsStep(tuning_.fixedStep); physAcc_ -= tuning_.fixedStep; }
+  // one step of each body for the frame: its motion and its push together, through the collision; then the bodies
+  // kept apart (a pushed one running into another passes its push on)
+  for(auto& f:fighters_) commitMove(*f,dt);
+  separate();
   for(auto& f:fighters_)
     if(f->state==State::Strike && f->freeze<=0.f) strikes(*f);
   for(auto& f:fighters_)

@@ -269,7 +269,9 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
       auto& n = w.npcs[i];
       const Float3 before = n.pos;
       const float len = std::sqrt(d.x*d.x+d.z*d.z);
-      if(len<1e-3f || !w.stepNpc(n,d.x,d.z,len)) return {};
+      if(len<1e-3f) return {};
+      const Float3 s = w.slideNpc(n,d.x,d.z);
+      if(s.x==0.f && s.z==0.f) return {};
       float g = 0;
       if(w.groundHeight(n.pos.x,n.pos.z,n.pos.y+60.f,g) && g>n.pos.y-80.f) n.pos.y = g;
       w.placeNpc(n);

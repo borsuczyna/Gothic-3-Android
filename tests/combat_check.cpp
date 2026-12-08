@@ -711,8 +711,11 @@ int main() {
     d.cs.setTuning(t);
     d.cs.input(d.hero,Action::Attack);
     d.run(1.5f);
-    expect(d.saw(Outcome::Hit) && length(d.ev.last.impulse)==0.f,
-           "a living victim receives no extra physical impulse by default");
+    // Fix 490: on by default at the request of the player (not in the game); off it gives only the reeling motion
+    expect(d.saw(Outcome::Hit) && length(d.ev.last.impulse)>0.f,
+           "a living victim is pushed by default (knockback vector, Fix 490)");
+    // it moves the body along with its motion and dies out fast (exp(-t/tau)): at rest well within 0.6 s
+    expect(length(d.cs.view(d.orc).push)==0.f,"the push has died out after the blow");
     expect(d.ev.staggers>0 && d.ob.p.z>120.f,"the reaction motion still moves the victim");
   }
   {

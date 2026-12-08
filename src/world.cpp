@@ -4346,6 +4346,56 @@ bool World::stepNpc(Npc& n, float dx, float dz, float step) {
   return false;
   }
 
+Float3 World::slideNpc(Npc& n, float dx, float dz) {
+  Float3 step{dx,0,dz};
+  float len = step.length();
+  if(len<1e-3f) return {};
+  const float rn = personRadius(n);
+  float currentGround = 0;
+  const bool onFloor = groundHeight(n.pos.x,n.pos.z,n.pos.y+40.f,currentGround) && n.pos.y-currentGround<80.f;
+  // at most three planes taken off the step: walls (at the knees and the chest), the bodies of others
+  for(int pass=0; pass<3 && len>1e-3f; ++pass) {
+    const Float3 dir = step*(1.f/len);
+    Float3 plane;
+    bool hit = false;
+    for(float h:{50.f,110.f}) {
+      float t = 0; Float3 nn;
+      if(raycast(n.pos+Float3{0,h,0},dir,len+rn,t,&nn) && std::fabs(nn.y)<0.6f) { hit = true; plane = normalize(Float3{nn.x,0,nn.z}); break; }
+      }
+    if(!hit) {
+      // others: a body (or the hero) it comes closer to and would overlap
+      auto against = [&](const Float3& o, float r) {
+        const float qx = o.x-(n.pos.x+step.x), qz = o.z-(n.pos.z+step.z);
+        const float ox = o.x-n.pos.x, oz = o.z-n.pos.z;
+        if(qx*qx+qz*qz<r*r && qx*qx+qz*qz<ox*ox+oz*oz) {
+          plane = normalize(Float3{-ox,0,-oz});
+          return true;
+          }
+        return false;
+        };
+      if(heroVisible && std::fabs(heroAt.y-n.pos.y)<170.f && against(heroAt,rn+40.f)) hit = true;
+      for(auto& o:npcs) {
+        if(hit) break;
+        if(&o==&n || !o.ch || o.down() || o.off || std::fabs(o.pos.y-n.pos.y)>170.f) continue;
+        if(against(o.pos,rn+personRadius(o))) hit = true;
+        }
+      }
+    if(!hit) break;
+    const float into = dot(step,plane);
+    if(into<0.f) step = step-plane*into;          // only the part into it goes
+    else break;
+    len = step.length();
+    }
+  if(len<1e-3f) return {};
+  // the ground there: not onto a table or a crate, not over an edge it cannot step down (as the walking)
+  const Float3 to = n.pos+step;
+  float gy = 0;
+  const bool nextFloor = groundHeight(to.x,to.z,n.pos.y+170.f,gy);
+  if((nextFloor && gy-n.pos.y>45.f) || !movement::canStepFromFloor(onFloor,nextFloor,n.pos.y,gy)) return {};
+  n.pos.x = to.x; n.pos.z = to.z;
+  return step;
+  }
+
 bool World::clearLine(const Float3& a, const Float3& b) const {
   const Float3 d = b-a;
   const float len = std::sqrt(d.x*d.x+d.z*d.z);

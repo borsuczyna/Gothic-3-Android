@@ -985,6 +985,9 @@ class World {
     // a step of a person along (dx,dz): not into a wall (the collision around the hero); turned up to 80 degrees
     // aside to slide along it; false when every way is shut
     bool                              stepNpc(Npc& n, float dx, float dz, float step);
+    // the step of a body in a fight (its motion and the push of a blow): straight, along walls and round the other
+    // people and the hero (not turned aside as the walking of stepNpc); what it moved (x, z)
+    Float3                            slideNpc(Npc& n, float dx, float dz);
   public:
     // the hero stepping from 'from' to 'to': a body in the way he would come nearer to (out of one he may walk);
     // away: the side of it facing him, to slide along; who: its name (for the log)
