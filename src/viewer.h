@@ -79,7 +79,7 @@ class Viewer final : public Tempest::Window {
     Tempest::RenderPipeline  psoWater;
     Tempest::RenderPipeline  psoBlend, psoAdd;   // parts blended by their material (BlendMode 2, 7)
     Tempest::RenderPipeline  psoFire;
-    Tempest::RenderPipeline  psoSpark, psoBlood;   // the sparks (added) and blood (blended) of the fight
+    Tempest::RenderPipeline  psoParticle[2][2];     // the particles of the effects: [blended, added][depth test, none]
     Tempest::RenderPipeline  psoSky;
     Tempest::RenderPipeline  psoUi;
     Tempest::RenderPipeline  psoShadow;

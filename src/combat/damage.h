@@ -24,6 +24,8 @@ int blowDamage(const DamageInput& in, bool alt);
 
 // how the one struck reels (OnHit): rules::hitStrength of rules::hitForce and the fighting levels -> rules::reelOf
 Reel reelOfBlow(const DamageInput& in);
+// its strength (rules::hitStrength of rules::hitForce and the fighting levels)
+int  blowStrength(const DamageInput& in);
 
 // GiveXP for a kill (rules::killXp: ten a level of the one killed, at least 50, a creature 25)
 int killReward(const FighterData& victim, bool alt);

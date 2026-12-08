@@ -593,8 +593,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
         knockAttacker = e.attacker;
         knockVictim = e.victim;
         }
-    sound("sfx_col_fight_wh_me_fl_",e.point);      // metal on flesh
-    w.fightParticles(e,0);
+    hitEffect(e);
     logContact(e,"hit");
     if(e.outcome!=combat::Outcome::Killed && e.reel!=combat::Reel::None)
       shout(e.victim,e.reel==combat::Reel::SitDown ? "down" : "aargh");
@@ -640,8 +639,46 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
       n.knockTimer = 0;
       }
     }
-  void onBlocked(const combat::HitEvent& e) override { sound("sfx_col_fight_wh_me_me_",e.point); w.fightParticles(e,1); logContact(e,"block"); }
-  void onParried(const combat::HitEvent& e) override { sound("sfx_col_fight_wh_me_me_",e.point); w.fightParticles(e,2); logContact(e,"parry"); }
+  void onBlocked(const combat::HitEvent& e) override { paradeEffect(e,"block"); logContact(e,"block"); }
+  void onParried(const combat::HitEvent& e) override { paradeEffect(e,"parry"); logContact(e,"parry"); }
+  // The effects of the game (Library/g3.efm) as Script_Game.dll starts them (docs/walka.md, "Efekty trafien"):
+  // DoLogicalDamage (0x100b4f50) by the reaction AssessHit gave (the switch at 0x100b46d0): QuickStumble
+  // eff_col_wh_01_me_fl, Stumble and PierceStumble 02_me_fl, SitKnockDown, the lying ones and death 03_me_fl, the
+  // rest none. Started where the blade met (the game: on the entity of the weapon - ours). No map: the sounds as
+  // before.
+  void hitEffect(const combat::HitEvent& e) {
+    const char* name = nullptr;
+    if(e.outcome==combat::Outcome::Killed) name = "eff_col_wh_03_me_fl";
+    else switch(e.reel) {
+      case combat::Reel::Quick:   name = "eff_col_wh_01_me_fl"; break;
+      case combat::Reel::Stumble: name = "eff_col_wh_02_me_fl"; break;
+      case combat::Reel::SitDown: name = "eff_col_wh_03_me_fl"; break;
+      default: break;
+      }
+    const std::string why = "hit " + nameOf(e.victim) + ", reaction " +
+                            (e.outcome==combat::Outcome::Killed ? std::string("Die") : std::to_string(int(e.reel)));
+    if(name==nullptr) {
+      if(w.onLog) w.onLog("fx: no effect for " + why + " (DoLogicalDamage starts none)");
+      return;
+      }
+    if(!w.startEffect(name,fv(e.point),why))
+      sound("sfx_col_fight_wh_me_fl_",e.point);    // metal on flesh
+    }
+  // a blow held on the parade: AssessHit (0x1002c7b8) eff_col_wh_01_me_me unless struck with the fists (metal on
+  // metal; eff_col_weaponhitslevel_metal_wood_01 where a weapon is not of metal - the materials not read: metal
+  // taken), then DoLogicalDamage by the reaction: QuickParadeStumble/ParadeStumble 02_me_me below strength 3,
+  // HeavyParadeStumble 03_me_me (the reaction by the strength: rules::hitStrength)
+  void paradeEffect(const combat::HitEvent& e, const char* what) {
+    const std::string why = std::string(what) + " by " + nameOf(e.victim) + ", strength " + std::to_string(e.strength);
+    if(e.fist) {
+      if(w.onLog) w.onLog("fx: no parade effect for the fists (" + why + ")");
+      return;
+      }
+    const bool a = w.startEffect("eff_col_wh_01_me_me",fv(e.point),why+", AssessHit");
+    const bool b = w.startEffect(e.strength>=3 ? "eff_col_wh_03_me_me" : "eff_col_wh_02_me_me",fv(e.point),why+", DoLogicalDamage");
+    if(!a && !b)
+      sound("sfx_col_fight_wh_me_me_",e.point);
+    }
   void onKill(const combat::HitEvent& e) override {
     shout(e.victim,"dead");
     if(auto* s = slotOf(e.victim)) {
@@ -803,53 +840,6 @@ void World::fightReset() {
     }
   fightImpl.reset();
   if(heroAnim) heroAnim->fightClip = -1;
-  }
-
-// Sparks and blood where the blade met (Fix 492; NOT the game's effects, which are not read - see particles.h).
-// kind 0 a wound: blood by the share of life taken (a kill more); the undead, golems and the like no blood, a
-// few sparks off bone and stone (GUESSED). 1 blocked, 2 parried: metal on metal, sparks by the speed of the blade
-// (a parry more).
-void World::fightParticles(const combat::HitEvent& e, int kind) {
-  const fx::V3 p{e.point.x,e.point.y,e.point.z};
-  if(p.x==0.f && p.y==0.f && p.z==0.f)
-    return;                                          // no point known
-  const fx::V3 n = fx::normalize(fx::V3{e.normal.x,e.normal.y,e.normal.z},fx::V3{-e.dir.x,0.2f,-e.dir.z});
-  fx::V3 sw{e.swing.x,e.swing.y,e.swing.z};
-  if(fx::length(sw)<50.f) sw = fx::V3{e.dir.x,0,e.dir.z}*300.f;
-  const float speed = std::clamp(fx::length(sw)/900.f,0.2f,1.f);
-  ++partSeed;
-  bool bleeds = true;
-  float hpMax = 100.f;
-  std::string who = "hero";
-  if(fightImpl) hpMax = std::max(1.f,fightImpl->cs->view(e.victim).hpMax);
-  if(fightImpl && e.victim!=fightImpl->hero)
-    if(auto* s = fightImpl->slotOf(e.victim)) {
-      const auto& v = npcs[s->npc];
-      who = v.e.name;
-      const std::string k = g3::lowerName(v.e.kind);
-      bleeds = !v.undead && k.find("golem")==std::string::npos && k.find("skeleton")==std::string::npos &&
-               k.find("ghost")==std::string::npos;
-      }
-  int count = 0;
-  const char* what = "";
-  if(kind==0 && bleeds) {
-    float amount = std::clamp(float(e.damage)/(hpMax*0.25f),0.15f,1.f);
-    if(e.outcome==combat::Outcome::Killed) amount += 0.5f;
-    count = particles.blood(p,n,sw,amount,partSeed);
-    what = "blood";
-    }
-  else if(kind==0) {
-    count = particles.sparks(p,n,sw,speed*0.4f,partSeed);
-    what = "sparks (no blood)";
-    }
-  else {
-    count = particles.sparks(p,n,sw,kind==2 ? std::min(1.f,speed+0.3f) : speed,partSeed);
-    what = kind==2 ? "sparks (parry)" : "sparks (block)";
-    }
-  if(onLog)
-    onLog("fx: " + std::to_string(count) + " " + what + " at " + std::to_string(int(p.x)) + " " + std::to_string(int(p.y)) +
-          " " + std::to_string(int(p.z)) + " on " + who + (e.bone>=0 ? " bone #" + std::to_string(e.bone) : std::string()) +
-          ", blade " + std::to_string(int(fx::length(sw))) + " cm/s, live " + std::to_string(particles.size()));
   }
 
 void World::heroFightInput(combat::Action a) {

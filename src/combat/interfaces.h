@@ -77,6 +77,8 @@ struct HitEvent {
   Vec3      swing;                    // the velocity of the blade at the contact (cm/s, world; zero: not known)
   bool      guardContact = false;     // the blade met the weapon or the shield of the parade
   bool      shield = false;
+  int       strength = 0;             // rules::hitStrength of the blow (the effect of a parade: 02 below 3, else 03)
+  bool      fist = false;             // struck with the fists (no effect of metal on a parade)
   };
 
 // What happens, for the sound (sfx_col_fight_*, the shouts), the pictures (the motions are already played through

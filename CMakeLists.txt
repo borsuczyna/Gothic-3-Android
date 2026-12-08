@@ -32,6 +32,7 @@ add_library(g3formats STATIC
   src/g3/assets.cpp
   src/g3/actor.cpp
   src/g3/animation.cpp
+  src/g3/effects.cpp
   src/g3/items.cpp
   src/g3/infos.cpp
   src/x86/x86.cpp
@@ -86,8 +87,9 @@ if(NOT ANDROID)
   target_include_directories(performance_check PRIVATE src)
   add_executable(quest_check tests/quest_check.cpp src/dialog.cpp)
   target_include_directories(quest_check PRIVATE src)
-  # sparks and blood of the fight: particles_check
+  # the particles of the effects (eCParticle_PS): particles_check
   add_executable(particles_check tests/particles_check.cpp src/particles.cpp)
+  target_link_libraries(particles_check PRIVATE g3formats)
   target_include_directories(particles_check PRIVATE src)
 endif()
 

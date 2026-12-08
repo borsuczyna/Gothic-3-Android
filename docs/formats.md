@@ -555,3 +555,29 @@ U nas: `Status` = 2, gdy miasto jest uwolnione (`G3A_Freed_<miasto>`); `Politica
 zmieni; `Switched` nie jest zapisywane, więc po wczytaniu skrypt działa ponownie, gdy bohater się oddali. `MoveTo`
 wykonujemy tylko poza wzrokiem bohatera (ponad 100 m od miejsca, z którego postać znika, i od tego, w którym się
 pojawia). Inaczej postać idzie tam swoim planem dnia.
+
+## Efekty (`Library/g3.efm`, szablony VFX z `eCParticle_PS`) – Fix 494
+
+Czytnik: `src/g3/effects.h/.cpp`.
+
+**g3.efm** (nagłówek `GENOMFLE` jak w innych plikach z tablicą napisów na końcu):
+
+- `u16` wersja (2), `u32` liczba efektów;
+- efekt: `u16` nazwa (indeks w tablicy napisów), `u16` 1, `u32` liczba poleceń;
+- polecenie: bajty `01 00 01 01 00 01`, `u16` klasa (napis), bajty `01 00 00 53 00 53 00`, `u32` rozmiar, potem blok
+  właściwości (`u16` 0x1E, `u32` liczba, wpisy `u16` nazwa, `u16` typ, `u16` 0x1E, `u32` rozmiar, dane) i dane klasy;
+- klasy: `gCEffectCommandPlaySound` (właściwości Volume, MinDistance, MaxDistance, TimeOffset; dane `u16` wersja,
+  `u32` n, n × (`u16` plik, `f32` waga)), `gCEffectCommandSpawnEntity` (TemplateEntity – `eCTemplateEntityProxy`:
+  `u16` 1, `u8` 1, 16 bajtów GUID szablonu, 4 bajty zera; BoneName, CoordinateSystem, AutoKill, Offset `bCRange3`,
+  TimeOffset; dane `01 00`), pozostałe nie są odgrywane: CreateDecal, Earthquake, KillEntity, ModifyEntity,
+  MusicTrigger, PlayVoice, Sequence, TriggerEntity.
+
+**eCParticle_PS** (w `.tple` szablonu VFX): blok właściwości z nazwami jak w emiterach Unreal Engine (MaxNumParticles,
+ParticlesPerSecond, AutomaticSpawning, LifetimeRange, StartLocationShape, StartBoxLocation, StartSphereRadius,
+StartLocationOffset, StartVelocity, VelocityLossRange, Acceleration, MaxAbsoluteVelocity, UseVelocityScale,
+FacingDirection, ProjectionNormal, UniformSize, StartSize, UseSizeScale, Spinning, StartSpin, SpinsPerSecond,
+ImageOrMaterialFileName, DrawStyle, NumU, NumV, SubdivisionStart, SubdivisionEnd, UseRandomSubdivision, FadeIn/FadeOut,
+UseColorScale, DepthTest, UseCollision, UseMaxCollisions, MaxCollisions, DampingFactor). Za blokiem: `u16` 2, potem
+5 krzywych, każda: `u32` 1, `u32` bajty, `u32` liczba kluczy, klucze (czas 0..1 i wartości). Wymiary 1, 3, 3, 4, 3:
+podział tekstury, obrót, prędkość, kolor (r g b a), rozmiar. Znaczenie wyliczeń – interpretacja, `docs/walka.md`
+(„Efekty trafień”).

@@ -778,6 +778,8 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   DamageInput di;
   di.attacker = &att.data; di.weapon = &att.weapon; di.victim = &vic.data; di.action = att.action;
   di.phase = att.dur>0 && att.t/att.dur>0.5f ? 2 : 1;
+  e.strength = blowStrength(di);
+  e.fist     = att.weapon.fist;
   int dmg = blowDamage(di,tuning_.altBalance);
   if(att.id==player_ && att.combo==2)
     dmg = std::max(1,int(float(dmg)*tuning_.comboFinisherDamage+0.5f));

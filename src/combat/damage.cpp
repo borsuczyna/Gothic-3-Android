@@ -24,6 +24,12 @@ int combat::blowDamage(const DamageInput& in, bool alt) {
   return rules::blowByMove(dmg,gameAction(in.action),in.phase>=2);
   }
 
+int combat::blowStrength(const DamageInput& in) {
+  if(!in.attacker || !in.victim) return 0;
+  return rules::hitStrength(rules::hitForce(gameAction(in.action),in.phase),in.attacker->fightLevel,in.victim->fightLevel,
+                            in.victim->shield);
+  }
+
 Reel combat::reelOfBlow(const DamageInput& in) {
   if(!in.attacker || !in.victim) return Reel::Stumble;
   const int force = rules::hitForce(gameAction(in.action),in.phase);

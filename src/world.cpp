@@ -1322,29 +1322,137 @@ void World::drawFires(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, co
     }
   }
 
-void World::drawParticles(Encoder<CommandBuffer>& enc, const RenderPipeline& blended, const RenderPipeline& additive,
+void World::drawParticles(Encoder<CommandBuffer>& enc, const RenderPipeline (&pso)[2][2],
                           const Mat4& viewProj, const Float3& camPos, uint8_t frame) {
   if(particles.size()==0)
     return;
-  particles.build({camPos.x,camPos.y,camPos.z},partBlend,partAdd);
-  auto& bufs = partVbo[frame%partVbo.size()];
+  particles.build({camPos.x,camPos.y,camPos.z},partVerts,partBatches);
+  if(partVerts.empty())
+    return;
+  auto& buf = partVbo[frame%partVbo.size()];
+  // one buffer per frame in flight, as large as the most there can be (made once)
+  if(buf.size()<fx::Particles::kMax*6)
+    buf = device.vbo(Tempest::BufferHeap::Upload,std::vector<g3::Vertex>(fx::Particles::kMax*6));
+  const size_t n = std::min(partVerts.size(),buf.size());
+  buf.update(partVerts.data(),0,n*sizeof(g3::Vertex));
   struct { float vp[16]; } push = {};
   std::memcpy(push.vp,viewProj.m,64);
-  const std::vector<g3::Vertex>* lists[2] = {&partBlend,&partAdd};
-  const RenderPipeline* psos[2] = {&blended,&additive};
-  for(size_t k=0; k<2; ++k) {
-    const auto& v = *lists[k];
-    if(v.empty())
-      continue;
-    // one buffer per frame in flight and pass, as large as the most there can be (made once)
-    if(bufs[k].size()<fx::Particles::kMax*6)
-      bufs[k] = device.vbo(Tempest::BufferHeap::Upload,std::vector<g3::Vertex>(fx::Particles::kMax*6));
-    const size_t n = std::min(v.size(),bufs[k].size());
-    bufs[k].update(v.data(),0,n*sizeof(g3::Vertex));
-    enc.setPipeline(*psos[k]);
+  for(auto& b:partBatches) {
+    if(b.first>=n) break;
+    const size_t count = std::min(b.count,n-b.first);
+    enc.setPipeline(pso[b.added ? 1 : 0][b.depthTest ? 0 : 1]);
+    enc.setBinding(0,*partTextures[size_t(b.texture)]);
     enc.setPushData(push);
-    enc.draw(bufs[k],0,n);
+    enc.draw(buf,b.first,count);
     }
+  }
+
+// The particle emitter of a VFX template by its GUID (the TemplateEntity of gCEffectCommandSpawnEntity), read once;
+// nullptr where the template is not found or has no eCParticle_PS
+const g3::ParticleTemplate* World::vfxTemplate(const std::string& guid, int& texSlot) {
+  if(!vfxIndexed) {
+    vfxIndexed = true;
+    size_t files = 0;
+    for(auto& f:vfs.find(".tple")) {
+      if(!f.ends_with(".tple") || g3::lowerName(f).find("vfx")==std::string::npos) continue;
+      auto d = vfs.read(f);
+      ++files;
+      for(auto& g:g3::templateGuids(d,0,std::min<size_t>(d.size(),1200))) vfxFiles.emplace(g,f);
+      }
+    if(onLog) onLog("fx: " + std::to_string(files) + " VFX templates indexed, " + std::to_string(vfxFiles.size()) + " GUIDs");
+    }
+  auto it = vfxParticles.find(guid);
+  if(it==vfxParticles.end()) {
+    std::unique_ptr<g3::ParticleTemplate> t;
+    if(auto f = vfxFiles.find(guid); f!=vfxFiles.end()) {
+      t = std::make_unique<g3::ParticleTemplate>();
+      std::string log;
+      std::string base = f->second;
+      if(auto sl = base.find_last_of("/\\"); sl!=std::string::npos) base = base.substr(sl+1);
+      if(!g3::loadParticleTemplate(vfs.read(f->second),*t,log)) {
+        if(onLog) onLog("fx: template " + base + " (" + guid + ") has no particles: " + log);
+        t.reset();
+        }
+      else {
+        t->name = base;
+        if(onLog) onLog("fx: template " + base + ": " + log);
+        }
+      }
+    else if(onLog)
+      onLog("fx: no VFX template with GUID " + guid);
+    it = vfxParticles.emplace(guid,std::move(t)).first;
+    }
+  if(!it->second)
+    return nullptr;
+  // the texture (ImageOrMaterialFileName, a .tga name: the .ximg of its stem)
+  std::string stem = g3::lowerName(it->second->texture);
+  if(auto dot = stem.rfind('.'); dot!=std::string::npos) stem.resize(dot);
+  auto slot = partTextureSlot.find(stem);
+  if(slot==partTextureSlot.end()) {
+    partTextures.push_back(texture(stem));
+    slot = partTextureSlot.emplace(stem,int(partTextures.size()-1)).first;
+    }
+  texSlot = slot->second;
+  return it->second.get();
+  }
+
+bool World::startEffect(const std::string& name, const Float3& at, const std::string& why) {
+  if(name.empty())
+    return false;
+  if(effectMapState==0) {
+    effectMapState = -1;
+    for(auto& f:vfs.find(".efm")) {
+      if(g3::lowerName(f).find("g3.efm")==std::string::npos) continue;
+      std::string log;
+      if(g3::loadEffectMap(vfs.read(f),effectMap,log)) effectMapState = 1;
+      if(onLog) onLog("fx: effect map " + f + ": " + log);
+      break;
+      }
+    if(effectMapState<0 && onLog) onLog("fx: no effect map (Library/g3.efm) - no effects");
+    }
+  auto it = effectMap.find(g3::lowerName(name));
+  if(it==effectMap.end()) {
+    if(onLog) onLog("fx: no effect " + name + " (" + why + ")");
+    return false;
+    }
+  const g3::Effect& e = it->second;
+  ++partSeed;
+  uint32_t r = partSeed*2654435761u;
+  auto rnd = [&r]() { r = r*1664525u+1013904223u; return float(r>>8)/float(1u<<24); };
+  std::string what;
+  // gCEffectCommandPlaySound: one file by its weight (played by its stem: the archive's .ogg for a .wav named)
+  for(auto& s:e.sounds) {
+    float total = 0;
+    for(auto& f:s.files) total += std::max(0.f,f.second);
+    if(s.files.empty()) continue;
+    float pick = rnd()*total;
+    const std::string* file = &s.files.back().first;
+    for(auto& f:s.files) { pick -= std::max(0.f,f.second); if(pick<0.f) { file = &f.first; break; } }
+    std::string stem = g3::lowerName(*file);
+    if(auto dot = stem.rfind('.'); dot!=std::string::npos) stem.resize(dot+1);
+    fightSounds.push_back({stem,at});
+    what += " sound " + stem;
+    }
+  // gCEffectCommandSpawnEntity: the particles of its template, at the point moved by Offset (the bone and link of
+  // the command not followed: the port starts it where the blade met)
+  for(auto& sp:e.spawns) {
+    int tex = 0;
+    const g3::ParticleTemplate* t = vfxTemplate(sp.templateGuid,tex);
+    if(!t) { what += " spawn " + sp.templateGuid + " (not found)"; continue; }
+    fx::V3 p{at.x,at.y,at.z};
+    for(int k=0; k<3; ++k) {
+      const float o = sp.offset[k]+(sp.offset[k+3]-sp.offset[k])*rnd();
+      (k==0 ? p.x : k==1 ? p.y : p.z) += o;
+      }
+    const int count = particles.spawn(*t,tex,p,partSeed,sp.timeOffset);
+    what += " spawn " + t->name + " (" + std::to_string(count) + " particles)";
+    }
+  if(onLog)
+    onLog("fx: effect " + name + " at " + std::to_string(int(at.x)) + " " + std::to_string(int(at.y)) + " " +
+          std::to_string(int(at.z)) + " (" + why + "):" + (what.empty() ? std::string(" nothing played") : what) +
+          (e.otherCommands.empty() ? std::string() : ", not played: " + std::to_string(e.otherCommands.size())) +
+          ", live " + std::to_string(particles.size()));
+  return true;
   }
 
 void World::loadItems() {

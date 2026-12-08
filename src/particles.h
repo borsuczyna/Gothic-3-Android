@@ -1,13 +1,15 @@
 #pragma once
 
-// Sparks and blood where a blade meets (Fix 492). NOT the game's: Gothic 3 plays its effects (gCEffect, the
-// compiled effect files of the archives) for a hit; the port reads none of them yet. Ours is a small CPU system:
-// points thrown out of the contact point, falling, fading, drawn as quads facing the camera (sparks as streaks
-// along their flight). All numbers are GUESSED, chosen to look like the PC recordings at a glance.
+// The particles of the effects of the game (Fix 494, in place of the guessed sparks and blood of Fix 492): an emitter
+// made from a template's eCParticle_PS (g3/effects.h) throws its particles where the effect is started, they fly,
+// fall, collide with the ground and fade as the template says. Engine-free: the simulation and the quads; the caller
+// uploads and draws them in batches (one texture and way of blending each, shader/particle.*).
 //
-// Engine-free: the simulation and the quads; the caller uploads the quads (g3::Vertex: pos = corner, nrm = colour,
-// uv = corner of the quad -1..1, ao = alpha, blend = kind) and draws them (shader/particle.*).
+// The meaning of the properties follows the particle emitters of the Unreal engine, which eCParticle_PS copies name
+// for name (StartVelocity, VelocityLoss, UseMaxCollisions, DrawStyle, FacingDirection...): an interpretation, the
+// engine code of Gothic 3 (Engine.dll eCParticle_PS) not read. See docs/formats.md.
 
+#include "g3/effects.h"
 #include "g3/mesh.h"
 
 #include <cstdint>
@@ -29,20 +31,16 @@ V3    cross(const V3& a, const V3& b);
 float length(const V3& a);
 V3    normalize(const V3& a, const V3& fallback = {0,1,0});
 
-enum class Kind : uint8_t {
-  Spark = 0,     // metal on metal: hot, quick, streaks, bounce once off the ground (additive)
-  Drop  = 1,     // blood: dark red drops falling (alpha blended)
-  Mist  = 2,     // blood: a short puff at the wound, growing and fading (alpha blended)
-  };
-
 struct Particle {
-  V3    pos, vel;
-  float life = 0, maxLife = 1;   // s left, s in all
-  float size = 1;                // cm (half the side of its quad; a spark: its width)
-  float color[3] = {1,1,1};
-  Kind  kind = Kind::Spark;
-  bool  landed = false;
-  uint8_t bounces = 0;
+  const g3::ParticleTemplate* t = nullptr;
+  int   texture = 0;                 // the caller's slot of its texture
+  V3    pos, vel, loss;
+  float age = 0, life = 1;
+  float size[2] = {1,1};
+  float spin = 0, spinRate = 0;
+  int   frame = 0;
+  int   collisions = 0, maxCollisions = 0;
+  bool  dead = false;
   };
 
 class Particles {
@@ -50,27 +48,29 @@ class Particles {
     // ground under a point (x, z, from height y down): false where none is known
     using Ground = std::function<bool(float x, float z, float fromY, float& y)>;
 
-    static constexpr size_t kMax = 600;     // live at once (the oldest go first)
+    static constexpr size_t kMax = 1500;     // live at once (the oldest go first)
 
-    // metal on metal at p: n out of the surface met (the sparks fly back into the half space of n and along the
-    // blade), strength 0..1 (the speed of the blade)
-    int  sparks(const V3& p, const V3& n, const V3& swing, float strength, uint32_t seed);
-    // a wound at p: blood thrown along the swing and out of the body (n), amount by the damage (0..1), a kill more
-    int  blood(const V3& p, const V3& n, const V3& swing, float amount, uint32_t seed);
+    // an emitter of template t at p: its particles at once (AutomaticSpawning off: MaxNumParticles at
+    // ParticlesPerSecond, all within a few milliseconds - thrown together); returns how many
+    int  spawn(const g3::ParticleTemplate& t, int texture, const V3& p, uint32_t seed, float delay = 0.f);
 
     void update(float dt, const Ground& ground);
-    // the quads of the live ones, back to front is not needed: two passes (blended blood, then additive sparks)
-    void build(const V3& camPos, std::vector<g3::Vertex>& blended, std::vector<g3::Vertex>& additive) const;
+
+    // one batch: a texture and a way of drawing (DrawStyle 6 added, else blended; DepthTest)
+    struct Batch { int texture = 0; bool added = false; bool depthTest = true; size_t first = 0, count = 0; };
+    // the quads (six corners each) by batch, the blended ones first: pos = corner, nrm = colour, uv = texture
+    // coordinates (the frame of its subdivision), ao = alpha
+    void build(const V3& camPos, std::vector<g3::Vertex>& out, std::vector<Batch>& batches) const;
 
     size_t size() const { return list.size(); }
     const std::vector<Particle>& all() const { return list; }
     void clear() { list.clear(); }
 
   private:
-    void add(const Particle& p);
     std::vector<Particle> list;
     uint32_t rng = 0x9e3779b9u;
-    float rnd();        // 0..1
+    float rnd();                       // 0..1
+    float range(const float* r, int axis, int stride);   // a value of bCRange (min at r[axis], max at r[axis+stride])
   };
 
 }

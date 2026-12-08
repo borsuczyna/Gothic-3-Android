@@ -115,15 +115,19 @@ Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw
   auto fvs = device.shader(AppShader::fire_vert_sprv.data,AppShader::fire_vert_sprv.len);
   auto ffs = device.shader(AppShader::fire_frag_sprv.data,AppShader::fire_frag_sprv.len);
   psoFire = device.pipeline(Topology::Triangles,sf,fvs,ffs);
-  // sparks and blood (src/particles.h): sparks added like the flames, blood blended over; neither writes the depth
+  // the particles of the effects (src/particles.h, eCParticle_PS DrawStyle and DepthTest): [0] blended, [1] added
+  // (DrawStyle 6), each [0] tested against the depth, [1] not; none writes it
   {
     auto pvs = device.shader(AppShader::particle_vert_sprv.data,AppShader::particle_vert_sprv.len);
     auto pfs = device.shader(AppShader::particle_frag_sprv.data,AppShader::particle_frag_sprv.len);
-    RenderState sp = sf;
-    sp.setCullFaceMode(RenderState::CullMode::NoCull);
-    psoSpark = device.pipeline(Topology::Triangles,sp,pvs,pfs);
-    sp.setBlendDest(RenderState::BlendMode::OneMinusSrcAlpha);
-    psoBlood = device.pipeline(Topology::Triangles,sp,pvs,pfs);
+    for(int added=0; added<2; ++added)
+      for(int depth=0; depth<2; ++depth) {
+        RenderState sp = sf;
+        sp.setCullFaceMode(RenderState::CullMode::NoCull);
+        if(!added) sp.setBlendDest(RenderState::BlendMode::OneMinusSrcAlpha);
+        if(depth) sp.setZTestMode(RenderState::ZTestMode::Always);
+        psoParticle[added][depth] = device.pipeline(Topology::Triangles,sp,pvs,pfs);
+        }
   }
 
   // the frames of the videos: YUV planes to RGB, a triangle over the image
@@ -835,7 +839,7 @@ void Viewer::render() {
     if(world!=nullptr && !film) {
       const Float3 fw = forward();
       world->drawFires(enc,psoFire,vp,camPos,normalize(cross(Float3{0,1,0},fw)),clock);
-      world->drawParticles(enc,psoBlood,psoSpark,vp,camPos,frame);
+      world->drawParticles(enc,psoParticle,vp,camPos,frame);
       }
     // the water reads the depth of the solid world: how deep it is, where the shore is
     enc.setFramebuffer({{swapchain[swapchain.currentImage()],Tempest::Preserve,Tempest::Preserve}},

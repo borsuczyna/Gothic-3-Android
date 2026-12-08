@@ -18,158 +18,164 @@ float Particles::rnd() {
   return float(rng>>8)/float(1u<<24);
   }
 
-void Particles::add(const Particle& p) {
-  if(list.size()>=kMax)
-    list.erase(list.begin());       // the oldest (the list is in the order they were thrown)
-  list.push_back(p);
+float Particles::range(const float* r, int axis, int stride) {
+  const float a = r[axis], b = r[axis+stride];
+  return a+(b-a)*rnd();
   }
 
-int Particles::sparks(const V3& p, const V3& n, const V3& swing, float strength, uint32_t seed) {
+int Particles::spawn(const g3::ParticleTemplate& t, int texture, const V3& p, uint32_t seed, float delay) {
   rng ^= seed*2654435761u;
-  strength = std::clamp(strength,0.f,1.f);
-  const V3   nn = normalize(n);
-  const V3   sw = normalize(swing,{0,0,0});
-  const int  count = 10+int(22.f*strength);
+  const int count = std::clamp(t.maxParticles,0,int(kMax));
+  const int frames = std::max(1,t.numU)*std::max(1,t.numV);
   for(int i=0; i<count; ++i) {
-    // out of the surface and on along the blade, scattered wide
-    const V3 r{rnd()*2.f-1.f,rnd()*2.f-1.f,rnd()*2.f-1.f};
-    V3 d = normalize(nn+sw*0.8f+r*0.9f+V3{0,0.25f,0},nn);
-    if(dot(d,nn)<0.f) d = d-nn*(2.f*dot(d,nn));
-    Particle s;
-    s.kind    = Kind::Spark;
-    s.pos     = p;
-    s.vel     = d*((250.f+550.f*rnd())*(0.5f+0.5f*strength));
-    s.maxLife = s.life = 0.18f+0.27f*rnd();
-    s.size    = 0.6f+0.6f*rnd();
-    s.color[0] = 1.f; s.color[1] = 0.75f+0.15f*rnd(); s.color[2] = 0.35f+0.15f*rnd();
-    add(s);
+    if(list.size()>=kMax)
+      list.erase(list.begin());
+    Particle q;
+    q.t = &t;
+    q.texture = texture;
+    // where: a box (StartBoxLocation) or a sphere (StartSphereRadius) about the point, moved by StartLocationOffset
+    V3 at = p+V3{t.startOffset[0],t.startOffset[1],t.startOffset[2]};
+    if(t.startLocationShape==1) {
+      const V3 dir = normalize(V3{rnd()*2.f-1.f,rnd()*2.f-1.f,rnd()*2.f-1.f});
+      at = at+dir*range(t.startSphere,0,1);
+      }
+    else
+      at = at+V3{range(t.startBox,0,3),range(t.startBox,1,3),range(t.startBox,2,3)};
+    q.pos  = at;
+    q.vel  = {range(t.startVelocity,0,3),range(t.startVelocity,1,3),range(t.startVelocity,2,3)};
+    q.loss = {range(t.velocityLoss,0,3),range(t.velocityLoss,1,3),range(t.velocityLoss,2,3)};
+    q.life = std::max(0.01f,range(t.lifetime,0,1));
+    q.age  = std::max(0.f,range(t.initialAge,0,1));
+    // a burst of MaxNumParticles at ParticlesPerSecond: each a little later than the one before
+    if(t.particlesPerSecond>0.f) q.age -= float(i)/t.particlesPerSecond;
+    q.age -= std::max(0.f,range(t.initialDelay,0,1))+std::max(0.f,delay);
+    q.size[0] = range(t.startSize,0,3);
+    q.size[1] = t.uniformSize ? q.size[0] : range(t.startSize,1,3);
+    if(t.spin) {
+      q.spin     = range(t.startSpin,0,3)*6.2831853f;
+      q.spinRate = range(t.spinsPerSecond,0,3)*6.2831853f*(rnd()<0.5f ? -1.f : 1.f);
+      }
+    // the frame of the texture: at random between SubdivisionStart and SubdivisionEnd (its last one, at most the
+    // frames there are), else the first
+    const int lo = std::clamp(t.subStart,0,frames-1);
+    const int hi = std::clamp(t.subEnd>t.subStart ? t.subEnd-1 : frames-1,lo,frames-1);
+    q.frame = t.randomSubdivision ? lo+int(rnd()*float(hi-lo+1))%(hi-lo+1) : lo;
+    q.maxCollisions = int(range(t.maxCollisions,0,1)+0.5f);
+    list.push_back(q);
     }
   return count;
-  }
-
-int Particles::blood(const V3& p, const V3& n, const V3& swing, float amount, uint32_t seed) {
-  rng ^= seed*2246822519u;
-  amount = std::clamp(amount,0.f,1.5f);
-  const V3  nn = normalize(n);
-  const V3  sw = normalize(swing,{0,0,0});
-  const int drops = 6+int(20.f*amount);
-  for(int i=0; i<drops; ++i) {
-    const V3 r{rnd()*2.f-1.f,rnd()*2.f-1.f,rnd()*2.f-1.f};
-    const V3 d = normalize(sw+nn*0.6f+V3{0,0.5f,0}+r*0.6f,nn);
-    Particle b;
-    b.kind    = Kind::Drop;
-    b.pos     = p+r*2.f;
-    b.vel     = d*(120.f+300.f*rnd());
-    b.maxLife = b.life = 0.6f+0.5f*rnd();
-    b.size    = 0.8f+1.2f*rnd();
-    b.color[0] = 0.35f+0.15f*rnd(); b.color[1] = 0.02f; b.color[2] = 0.02f;
-    add(b);
-    }
-  const int puffs = 2+int(3.f*amount);
-  for(int i=0; i<puffs; ++i) {
-    const V3 r{rnd()*2.f-1.f,rnd()*2.f-1.f,rnd()*2.f-1.f};
-    Particle m;
-    m.kind    = Kind::Mist;
-    m.pos     = p+r*3.f;
-    m.vel     = normalize(sw+nn*0.5f+r*0.5f,nn)*(40.f+50.f*rnd());
-    m.maxLife = m.life = 0.3f+0.2f*rnd();
-    m.size    = 4.f+3.f*rnd();
-    m.color[0] = 0.45f; m.color[1] = 0.03f; m.color[2] = 0.03f;
-    add(m);
-    }
-  return drops+puffs;
   }
 
 void Particles::update(float dt, const Ground& ground) {
   if(dt<=0.f)
     return;
-  const float g = 980.f;                  // cm/s^2
   for(auto& p:list) {
-    p.life -= dt;
-    if(p.life<=0.f || p.landed)
+    if(p.dead)
       continue;
-    if(p.kind==Kind::Mist) {
-      p.vel = p.vel*std::exp(-dt*4.f);
-      p.pos = p.pos+p.vel*dt;
-      continue;
+    const float before = p.age;
+    p.age += dt;
+    if(p.age<=0.f)
+      continue;                        // not out yet
+    const float step = before<0.f ? p.age : dt;
+    if(p.age>=p.life) { p.dead = true; continue; }
+    const auto& t = *p.t;
+    p.vel = p.vel+V3{t.acceleration[0],t.acceleration[1],t.acceleration[2]}*step;
+    p.vel = p.vel-V3{p.vel.x*p.loss.x,p.vel.y*p.loss.y,p.vel.z*p.loss.z}*step;
+    p.vel.x = std::clamp(p.vel.x,-t.maxVelocity[0],t.maxVelocity[0]);
+    p.vel.y = std::clamp(p.vel.y,-t.maxVelocity[1],t.maxVelocity[1]);
+    p.vel.z = std::clamp(p.vel.z,-t.maxVelocity[2],t.maxVelocity[2]);
+    V3 v = p.vel;
+    if(t.useVelocityScale && !t.velocityScale.empty()) {
+      const float u = p.age/p.life;
+      v = {v.x*t.velocityScale.at(u,0),v.y*t.velocityScale.at(u,1),v.z*t.velocityScale.at(u,2)};
       }
-    p.vel.y -= g*dt*(p.kind==Kind::Spark ? 0.7f : 1.f);
-    p.vel = p.vel*std::exp(-dt*(p.kind==Kind::Spark ? 1.5f : 0.6f));
-    const V3 next = p.pos+p.vel*dt;
+    const V3 next = p.pos+v*step;
+    p.spin += p.spinRate*step;
     float gy = 0;
-    if(ground && p.vel.y<0.f && ground(next.x,next.z,p.pos.y+5.f,gy) && next.y<=gy) {
-      if(p.kind==Kind::Spark && p.bounces==0) {
-        // a spark skips once off the ground, slower
-        p.pos = {next.x,gy+0.5f,next.z};
-        p.vel = {p.vel.x*0.4f,-p.vel.y*0.3f,p.vel.z*0.4f};
-        p.life = std::min(p.life,0.15f);
-        ++p.bounces;
-        }
-      else {
-        // a drop stays where it fell a moment (a small dark spot), a spark dies
-        p.pos = {next.x,gy+0.3f,next.z};
-        p.vel = {};
-        p.landed = true;
-        p.life = std::min(p.life,p.kind==Kind::Drop ? 0.35f : 0.05f);
-        }
+    if(t.useCollision && ground && v.y<0.f && ground(next.x,next.z,p.pos.y+5.f,gy) && next.y<=gy) {
+      // on the ground: UseMaxCollisions ends it after MaxCollisions, else it bounces by DampingFactor
+      ++p.collisions;
+      if(t.useMaxCollisions && p.collisions>=std::max(1,p.maxCollisions)) { p.dead = true; continue; }
+      p.pos = {next.x,gy,next.z};
+      p.vel = {p.vel.x*t.damping[0],-p.vel.y*t.damping[1],p.vel.z*t.damping[2]};
       continue;
       }
     p.pos = next;
     }
-  list.erase(std::remove_if(list.begin(),list.end(),[](const Particle& p) { return p.life<=0.f; }),list.end());
+  list.erase(std::remove_if(list.begin(),list.end(),[](const Particle& p) { return p.dead; }),list.end());
   }
 
-void Particles::build(const V3& camPos, std::vector<g3::Vertex>& blended, std::vector<g3::Vertex>& additive) const {
-  blended.clear();
-  additive.clear();
-  auto vert = [](std::vector<g3::Vertex>& out, const V3& p, const Particle& s, float u, float v, float a) {
-    g3::Vertex x = {};
-    x.pos[0] = p.x; x.pos[1] = p.y; x.pos[2] = p.z;
-    x.nrm[0] = s.color[0]; x.nrm[1] = s.color[1]; x.nrm[2] = s.color[2];
-    x.uv[0] = u; x.uv[1] = v;
-    x.ao = a;
-    x.blend = float(int(s.kind));
-    out.push_back(x);
+void Particles::build(const V3& camPos, std::vector<g3::Vertex>& out, std::vector<Batch>& batches) const {
+  out.clear();
+  batches.clear();
+  // the batches: blended first, then added; by texture and depth test within
+  std::vector<const Particle*> order;
+  order.reserve(list.size());
+  for(auto& p:list) if(!p.dead && p.age>=0.f) order.push_back(&p);
+  auto key = [](const Particle* p) {
+    return std::make_tuple(p->t->drawStyle==6 ? 1 : 0,p->texture,p->t->depthTest ? 1 : 0);
     };
-  auto quad = [&](std::vector<g3::Vertex>& out, const Particle& s, const V3 c[4], float a) {
-    // corners: 0 (-1,0) 1 (1,0) 2 (1,1) 3 (-1,1)
-    const float uv[4][2] = {{-1,0},{1,0},{1,1},{-1,1}};
-    const int   ix[6] = {0,1,2,0,2,3};
-    for(int k:ix) vert(out,c[k],s,uv[k][0],uv[k][1],a);
-    };
-  for(auto& s:list) {
-    const float age = 1.f-std::clamp(s.life/std::max(1e-3f,s.maxLife),0.f,1.f);
-    const V3 toCam = normalize(camPos-s.pos,{0,0,1});
-    if(s.kind==Kind::Mist) {
-      const V3 right = normalize(cross({0,1,0},toCam),{1,0,0});
-      const V3 up    = cross(toCam,right);
-      const float r  = s.size*(1.f+1.5f*age);
-      // (the v of the quad goes 0..1: the shader of the mist maps it to -1..1 and reads a disc)
-      const V3 c[4] = {s.pos-right*r-up*r, s.pos+right*r-up*r, s.pos+right*r+up*r, s.pos-right*r+up*r};
-      quad(blended,s,c,0.45f*(1.f-age));
-      continue;
+  std::stable_sort(order.begin(),order.end(),[&](const Particle* a, const Particle* b) { return key(a)<key(b); });
+  for(const Particle* pp:order) {
+    const Particle& p = *pp;
+    const auto& t = *p.t;
+    const bool added = t.drawStyle==6;
+    if(batches.empty() || batches.back().texture!=p.texture || batches.back().added!=added ||
+       batches.back().depthTest!=t.depthTest) {
+      Batch b; b.texture = p.texture; b.added = added; b.depthTest = t.depthTest; b.first = out.size();
+      batches.push_back(b);
       }
-    // a streak along the flight: the head at pos, the tail back along the velocity
-    const float sp  = length(s.vel);
-    const V3    ax  = s.landed ? normalize(cross(toCam,{1,0,0}),{0,0,1}) : normalize(s.vel,{0,1,0});
-    float len = s.kind==Kind::Spark ? std::clamp(sp*0.025f,3.f,25.f) : std::max(s.size*2.f,std::min(sp*0.012f,8.f));
-    if(s.landed) len = s.size*2.f;
-    const V3 side = normalize(cross(ax,toCam),{1,0,0})*s.size;
-    const V3 tail = s.pos-ax*len;
-    const V3 c[4] = {tail-side, tail+side, s.pos+side, s.pos-side};
-    if(s.kind==Kind::Spark) {
-      const float a = std::sqrt(std::max(0.f,1.f-age));
-      Particle hot = s;
-      // cooling: from yellow-white to orange-red
-      hot.color[1] = s.color[1]*(1.f-0.5f*age);
-      hot.color[2] = s.color[2]*(1.f-0.8f*age);
-      quad(additive,hot,c,a);
+    const float u = std::clamp(p.age/p.life,0.f,1.f);
+    float sx = p.size[0], sy = p.size[1];
+    if(t.useSizeScale && !t.sizeScale.empty()) { sx *= t.sizeScale.at(u,0); sy *= t.sizeScale.at(u,1); }
+    if(sx<=0.f || sy<=0.f) continue;
+    float col[4] = {1,1,1,1};
+    if(t.useColorScale && !t.colorScale.empty())
+      for(int c=0; c<4; ++c) col[c] = t.colorScale.at(u,c);
+    if(t.fadeIn && t.fadeInEnd>0.f && p.age<t.fadeInEnd) col[3] *= p.age/t.fadeInEnd;
+    if(t.fadeOut && p.age>t.fadeOutStart && p.life>t.fadeOutStart)
+      col[3] *= std::max(0.f,1.f-(p.age-t.fadeOutStart)/(p.life-t.fadeOutStart));
+    // the way it faces: 1 its up along its flight, 4 flat on ProjectionNormal, else turned to the camera
+    const V3 toCam = normalize(camPos-p.pos,{0,0,1});
+    V3 right, up;
+    if(t.facing==1 && length(p.vel)>1e-3f) {
+      up    = normalize(p.vel);
+      right = normalize(cross(up,toCam),{1,0,0});
+      }
+    else if(t.facing==4) {
+      const V3 n = normalize(V3{t.projectionNormal[0],t.projectionNormal[1],t.projectionNormal[2]});
+      right = normalize(cross(n,std::fabs(n.y)<0.9f ? V3{0,1,0} : V3{1,0,0}));
+      up    = cross(n,right);
       }
     else {
-      const float a = 0.9f*std::min(1.f,s.life/0.25f);
-      quad(blended,s,c,a);
+      right = normalize(cross({0,1,0},toCam),{1,0,0});
+      up    = cross(toCam,right);
       }
+    if(p.spin!=0.f) {
+      const float c = std::cos(p.spin), s = std::sin(p.spin);
+      const V3 r2 = right*c+up*s, u2 = up*c-right*s;
+      right = r2; up = u2;
+      }
+    // (the size as half the side of the quad, as the sprites of those emitters)
+    const V3 rx = right*sx, uy = up*sy;
+    const V3 c[4] = {p.pos-rx-uy, p.pos+rx-uy, p.pos+rx+uy, p.pos-rx+uy};
+    const int nu = std::max(1,t.numU), nv = std::max(1,t.numV);
+    const float u0 = float(p.frame%nu)/float(nu), v0 = float((p.frame/nu)%nv)/float(nv);
+    const float du = 1.f/float(nu), dv = 1.f/float(nv);
+    const float uv[4][2] = {{u0,v0+dv},{u0+du,v0+dv},{u0+du,v0},{u0,v0}};
+    const int ix[6] = {0,1,2,0,2,3};
+    for(int k:ix) {
+      g3::Vertex x = {};
+      x.pos[0] = c[k].x; x.pos[1] = c[k].y; x.pos[2] = c[k].z;
+      x.nrm[0] = col[0]; x.nrm[1] = col[1]; x.nrm[2] = col[2];
+      x.uv[0] = uv[k][0]; x.uv[1] = uv[k][1];
+      x.ao = col[3];
+      x.blend = 0;
+      out.push_back(x);
+      }
+    batches.back().count = out.size()-batches.back().first;
     }
+  while(!batches.empty() && batches.back().count==0) batches.pop_back();
   }
 
 }

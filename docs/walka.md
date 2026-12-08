@@ -1357,24 +1357,59 @@ liczby są zgadywane; `Tuning::boneHits = false` przywraca jedną kapsułę cia�
   a przy parowaniu napastnik się zatacza. O samym bloku nadal decyduje `CanParade`, jak w grze.
 - Bohater jako cel ma nadal jedną kapsułę (jego szkielet jest lustrzany i osobny).
 
-## Iskry i krew (Fix 492)
+## Efekty trafień (Fix 494, zastępuje zgadywane iskry i krew z Fix 492)
 
-**Gry tego nie ma w tej postaci.** Gothic 3 odgrywa przy trafieniu własne efekty (`gCEffect`, skompilowane pliki efektów
-z archiwów), a port ich jeszcze nie czyta. To nasz mały system cząsteczek na CPU (`src/particles.h/.cpp`,
-`shader/particle.*`). Wszystkie liczby są zgadywane, dobrane „na oko” do nagrań z PC.
+Efekty pochodzą z plików gry: nazwy efektów i ich polecenia z `Library/g3.efm`, cząsteczki z szablonów VFX
+(`eCParticle_PS`), tekstury `.ximg`, dźwięki z archiwum (format: `docs/formats.md`, „Efekty”). Które efekty
+uruchamiają skrypty, odczytano z `Script_Game.dll`:
 
-- **Gdzie:** w punkcie kontaktu ostrza (`HitEvent::point`, z kapsuł kości z Fix 491), w zdarzeniach walki
-  `onHit` / `onBlocked` / `onParried` (`World::fightParticles`).
-- **Iskry** (blok, parowanie: metal o metal): 10–32 sztuk zależnie od prędkości ostrza (pełna przy 900 cm/s,
-  parowanie mocniej). Lecą z powierzchni trafienia i dalej wzdłuż ostrza z prędkością 250–800 cm/s, żyją 0,18–0,45 s.
-  Spadają (70% grawitacji), raz odbijają się od ziemi. Rysowane jako smugi wzdłuż lotu, dodawane do obrazu jak płomienie,
-  stygną z żółtobiałego do pomarańczowego.
-- **Krew** (trafienie): 6–26 kropli w kierunku cięcia i na zewnątrz ciała (120–420 cm/s, 0,6–1,1 s) i 2–5 obłoczków
-  przy ranie. Ilość zależy od zabranego życia (pełna przy 25% życia celu, zabicie więcej). Krople spadają na ziemię
-  (wysokość gruntu jak dla postaci), leżą chwilę i znikają. Rysowane z przezroczystością (nie dodawane).
-- **Bez krwi:** nieumarli (`undead`), golemy, szkielety, duchy – zamiast krwi kilka iskier (zgadywane).
-- **Limit:** 600 naraz (najstarsze odpadają), jeden bufor wierzchołków na klatkę w locie i przebieg.
-- **Log:** `fx: N blood|sparks (block|parry|no blood) at X Y Z on NAZWA bone #id, blade N cm/s, live N`.
+- **DoLogicalDamage** (0x100b4f50): po `AssessHit` (0x1002b580, wynik w 0x100b5843 to reakcja `gEAction`) wybiera
+  nazwę efektu w `switch` pod 0x100b46d0 i woła `EffectSystem::StartEffect(nazwa, encja)` (import 0x100e44e4) na
+  encji, która zadała obrażenia (broń):
+
+  | reakcja (gEAction) | efekt |
+  |---|---|
+  | 20 QuickParadeStumble | `eff_col_wh_01_me_me` |
+  | 21 ParadeStumble | `eff_col_wh_02_me_me` |
+  | 24 HeavyParadeStumble | `eff_col_wh_03_me_me` |
+  | 25 QuickStumble | `eff_col_wh_01_me_fl` (sam dźwięk) |
+  | 26 Stumble, 34 PierceStumble | `eff_col_wh_02_me_fl` |
+  | 29 SitKnockDown, 32 LieKnockDown, 33 LieKnockOut, 35–38 (śmierć, leżenie) | `eff_col_wh_03_me_fl` |
+  | 46 MagicParade | `eff_magicparade` |
+  | pozostałe | brak |
+
+- **AssessHit, gałąź parady** (0x1002c740–0x1002c7d8): oprócz pięści (0x1000db00) uruchamia `eff_col_wh_01_me_me`,
+  gdy materiał fizyczny broni atakującego i przedmiotu w slocie 1 broniącego to 2 (metal), w przeciwnym razie
+  `eff_col_weaponhitslevel_metal_wood_01`.
+- Zawartość efektów (z `g3.efm`): `…_me_fl` 02/03 tworzą encję `VFX_Col_Fight_Blood_01` (krew), `…_me_me` tworzą
+  `VFX_Col_Fight_Sparks_01` (iskry), każdy ma też polecenie dźwięku (`sfx_col_fight_wh_me_fl_*`,
+  `sfx_col_fight_wh_me_me_*`, losowo według wagi).
+
+**W porcie** (`src/fight.cpp` `hitEffect` / `paradeEffect`, `World::startEffect`):
+
+- trafienie: reakcja `Quick` → 01_me_fl, `Stumble` → 02_me_fl, `SitDown` i zabicie → 03_me_fl, brak reakcji → brak
+  efektu;
+- blok i parowanie: `eff_col_wh_01_me_me` (AssessHit) oraz według siły ciosu (`rules::hitStrength`, ta sama co dla
+  reakcji): poniżej 3 → 02_me_me, od 3 → 03_me_me; pięści – brak efektu;
+- gdy brak mapy efektów, grają same dźwięki jak dotąd.
+
+**Interpretacje (nie z plików):**
+
+- efekt startuje w punkcie kontaktu ostrza, a nie na encji broni (kość i `CoordinateSystem` polecenia
+  `SpawnEntity` nie są stosowane, `Offset` tak);
+- materiały broni nie są czytane: zakładamy metal, więc `metal_wood` nie występuje;
+- znaczenie właściwości `eCParticle_PS` jak w emiterach cząsteczek Unreal Engine, który ta klasa kopiuje nazwa w
+  nazwę (DrawStyle 1 = mieszanie z alfą, 6 = dodawanie; FacingDirection 1 = góra wzdłuż lotu, 4 = normalna rzutowania,
+  inne = do kamery; AutomaticSpawning wyłączone = jednorazowy wyrzut MaxNumParticles; UseMaxCollisions = cząstka
+  ginie po MaxCollisions zderzeniach z ziemią; StartSize = połowa boku czworokąta). Kod `Engine.dll` cząsteczek nie
+  był czytany;
+- kolejność krzywych za właściwościami (podział, obrót, prędkość, kolor, rozmiar) wynika z ich wymiarów (1,3,3,4,3)
+  i wartości;
+- zderzenia tylko z gruntem (wysokość ziemi jak dla postaci).
+
+**Log:** `fx: effect map …: N effects`, `fx: N VFX templates indexed`, `fx: template NAZWA: particles: …`,
+`fx: effect NAZWA at X Y Z (hit|block|parry …): sound … spawn SZABLON (N particles), live N`,
+`fx: no effect for … (DoLogicalDamage starts none)`.
 
 ## Kroki przy paradzie (Fix 493)
 

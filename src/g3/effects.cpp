@@ -1,0 +1,205 @@
+#include "effects.h"
+#include "genome.h"
+
+#include <algorithm>
+#include <cstring>
+
+namespace {
+
+template<class T>
+T rd(const uint8_t* p) { T v{}; std::memcpy(&v,p,sizeof(T)); return v; }
+
+std::string hexOf(const uint8_t* p, size_t n) {
+  static const char* hx = "0123456789abcdef";
+  std::string s;
+  for(size_t i=0; i<n; ++i) { s += hx[p[i]>>4]; s += hx[p[i]&15]; }
+  return s;
+  }
+
+void floats(const g3::Property& p, float* out, size_t n) {
+  if(p.size>=n*4) std::memcpy(out,p.data,n*4);
+  }
+
+}
+
+float g3::ParticleCurve::at(float t, int comp) const {
+  const size_t stride = size_t(dims)+1;
+  if(dims==0 || keys.size()<stride || comp<0 || comp>=dims)
+    return 1.f;
+  const size_t n = keys.size()/stride;
+  if(t<=keys[0]) return keys[1+size_t(comp)];
+  for(size_t k=1; k<n; ++k) {
+    const float t0 = keys[(k-1)*stride], t1 = keys[k*stride];
+    if(t<=t1) {
+      const float u = t1>t0 ? (t-t0)/(t1-t0) : 1.f;
+      const float a = keys[(k-1)*stride+1+size_t(comp)], b = keys[k*stride+1+size_t(comp)];
+      return a+(b-a)*u;
+      }
+    }
+  return keys[(n-1)*stride+1+size_t(comp)];
+  }
+
+bool g3::loadEffectMap(const std::vector<uint8_t>& d, std::unordered_map<std::string,Effect>& out, std::string& log) {
+  std::vector<std::string> S;
+  size_t table = 0;
+  if(!readStringTable(d,S,table)) { log = "no GENOMFLE string table"; return false; }
+  auto str = [&](uint16_t i) { return i<S.size() ? S[i] : std::string(); };
+  size_t p = 14;
+  if(p+6>table) { log = "too short"; return false; }
+  const uint16_t version = rd<uint16_t>(&d[p]);
+  const uint32_t count   = rd<uint32_t>(&d[p+2]);
+  p += 6;
+  static const uint8_t head[6] = {1,0,1,1,0,1};
+  static const uint8_t mid[7]  = {1,0,0,0x53,0,0x53,0};
+  for(uint32_t e=0; e<count; ++e) {
+    if(p+8>table) { log = "effect " + std::to_string(e) + " cut off"; return false; }
+    const std::string name = str(rd<uint16_t>(&d[p]));
+    const uint32_t cmds = rd<uint32_t>(&d[p+4]);
+    p += 8;
+    Effect fx;
+    for(uint32_t c=0; c<cmds; ++c) {
+      if(p+19>table || std::memcmp(&d[p],head,6)!=0 || std::memcmp(&d[p+8],mid,7)!=0) {
+        log = "effect " + name + ": command " + std::to_string(c) + " at " + std::to_string(p) + " not understood";
+        return false;
+        }
+      const std::string cls = str(rd<uint16_t>(&d[p+6]));
+      const uint32_t size = rd<uint32_t>(&d[p+15]);
+      const size_t begin = p+19, end = begin+size;
+      if(end>table) { log = "effect " + name + ": command past the end"; return false; }
+      // its property block
+      std::vector<Property> props;
+      size_t q = begin;
+      if(q+6<=end && rd<uint16_t>(&d[q])==0x1E) {
+        const uint32_t n = rd<uint32_t>(&d[q+2]);
+        q += 6;
+        for(uint32_t i=0; i<n && q+10<=end; ++i) {
+          const uint16_t nm = rd<uint16_t>(&d[q]), tp = rd<uint16_t>(&d[q+2]);
+          const uint32_t sz = rd<uint32_t>(&d[q+6]);
+          if(nm>=S.size() || tp>=S.size() || q+10+sz>end) break;
+          props.push_back(Property{S[nm],S[tp],d.data()+q+10,sz});
+          q += 10+sz;
+          }
+        }
+      auto f32 = [](const Property& pr) { return pr.size==4 ? rd<float>(pr.data) : 0.f; };
+      if(cls=="gCEffectCommandPlaySound") {
+        EffectSound s;
+        for(auto& pr:props) {
+          if(pr.name=="Volume") s.volume = f32(pr);
+          else if(pr.name=="MinDistance") s.minDistance = f32(pr);
+          else if(pr.name=="MaxDistance") s.maxDistance = f32(pr);
+          else if(pr.name=="TimeOffset") s.timeOffset = f32(pr);
+          }
+        // its data: u16 version, u32 count, count x (u16 name, f32 weight)
+        if(q+6<=end) {
+          const uint32_t n = rd<uint32_t>(&d[q+2]);
+          q += 6;
+          for(uint32_t i=0; i<n && q+6<=end; ++i, q += 6)
+            s.files.emplace_back(str(rd<uint16_t>(&d[q])),rd<float>(&d[q+2]));
+          }
+        fx.sounds.push_back(std::move(s));
+        }
+      else if(cls=="gCEffectCommandSpawnEntity") {
+        EffectSpawn s;
+        for(auto& pr:props) {
+          if(pr.name=="TemplateEntity" && pr.size>=19) s.templateGuid = hexOf(pr.data+3,16);   // u8 1, u16 1, GUID
+          else if(pr.name=="BoneName" && pr.size==2) s.boneName = str(rd<uint16_t>(pr.data));
+          else if(pr.name=="CoordinateSystem") s.coordinateSystem = int(pr.enumValue());
+          else if(pr.name=="AutoKill" && pr.size==1) s.autoKill = pr.data[0]!=0;
+          else if(pr.name=="Offset") floats(pr,s.offset,6);
+          else if(pr.name=="TimeOffset") s.timeOffset = f32(pr);
+          }
+        fx.spawns.push_back(std::move(s));
+        }
+      else
+        fx.otherCommands.push_back(cls);
+      p = end;
+      }
+    out[name] = std::move(fx);
+    }
+  log = "effect map version " + std::to_string(version) + ", " + std::to_string(out.size()) + " effects";
+  return p==table;
+  }
+
+bool g3::loadParticleTemplate(const std::vector<uint8_t>& d, ParticleTemplate& t, std::string& log) {
+  std::vector<std::string> S;
+  size_t table = 0;
+  if(!readStringTable(d,S,table)) { log = "no GENOMFLE string table"; return false; }
+  bool found = false;
+  size_t blockEnd = 0;
+  scanPropertyBlocks(d,S,14,table,[&](size_t, const std::vector<Property>& props) {
+    if(found) return;
+    bool particle = false;
+    for(auto& pr:props) if(pr.name=="MaxNumParticles") particle = true;
+    if(!particle) return;
+    found = true;
+    for(auto& pr:props) {
+      const auto& n = pr.name;
+      auto b = [&]() { return pr.size>=1 && pr.data[0]!=0; };
+      auto f = [&]() { return pr.size==4 ? rd<float>(pr.data) : 0.f; };
+      auto i = [&]() { return pr.size==4 ? rd<int32_t>(pr.data) : 0; };
+      blockEnd = std::max(blockEnd,size_t(pr.data-d.data())+pr.size);
+      if(n=="MaxNumParticles") t.maxParticles = i();
+      else if(n=="ParticlesPerSecond") t.particlesPerSecond = f();
+      else if(n=="AutomaticSpawning") t.automaticSpawning = b();
+      else if(n=="RespawnDeadParticles") t.respawnDead = b();
+      else if(n=="Lifetime") floats(pr,t.lifetime,2);
+      else if(n=="InitialDelay") floats(pr,t.initialDelay,2);
+      else if(n=="InitialAge") floats(pr,t.initialAge,2);
+      else if(n=="StartLocationShape") t.startLocationShape = int(pr.enumValue());
+      else if(n=="StartBoxLocation") floats(pr,t.startBox,6);
+      else if(n=="StartSphereRadius") floats(pr,t.startSphere,2);
+      else if(n=="StartLocationOffset") floats(pr,t.startOffset,3);
+      else if(n=="CoordinateSystem") t.coordinateSystem = int(pr.enumValue());
+      else if(n=="StartVelocity") floats(pr,t.startVelocity,6);
+      else if(n=="VelocityLoss") floats(pr,t.velocityLoss,6);
+      else if(n=="Acceleration") floats(pr,t.acceleration,3);
+      else if(n=="MaxAbsoluteVelocity") floats(pr,t.maxVelocity,3);
+      else if(n=="UseVelocityScale") t.useVelocityScale = b();
+      else if(n=="FacingDirection") t.facing = int(pr.enumValue());
+      else if(n=="ProjectionNormal") floats(pr,t.projectionNormal,3);
+      else if(n=="UniformSize") t.uniformSize = b();
+      else if(n=="StartSize") floats(pr,t.startSize,6);
+      else if(n=="UseSizeScale") t.useSizeScale = b();
+      else if(n=="SpinParticles") t.spin = b();
+      else if(n=="StartSpin") floats(pr,t.startSpin,6);
+      else if(n=="SpinsPerSecond") floats(pr,t.spinsPerSecond,6);
+      else if(n=="Texture" && pr.size==2) { const uint16_t k = rd<uint16_t>(pr.data); if(k<S.size()) t.texture = S[k]; }
+      else if(n=="DrawStyle") t.drawStyle = int(pr.enumValue());
+      else if(n=="NumUSubdivisions") t.numU = i();
+      else if(n=="NumVSubdivisions") t.numV = i();
+      else if(n=="SubdivisionStart") t.subStart = i();
+      else if(n=="SubdivisionEnd") t.subEnd = i();
+      else if(n=="RandomSubdivision") t.randomSubdivision = b();
+      else if(n=="FadeIn") t.fadeIn = b();
+      else if(n=="FadeOut") t.fadeOut = b();
+      else if(n=="FadeInEndTime") t.fadeInEnd = f();
+      else if(n=="FadeOutStartTime") t.fadeOutStart = f();
+      else if(n=="UseColorScale") t.useColorScale = b();
+      else if(n=="DepthTest") t.depthTest = b();
+      else if(n=="UseCollision") t.useCollision = b();
+      else if(n=="UseMaxCollisions") t.useMaxCollisions = b();
+      else if(n=="MaxCollisions") floats(pr,t.maxCollisions,2);
+      else if(n=="DampingFactor") floats(pr,t.damping,6);
+      }
+    });
+  if(!found) { log = "no eCParticle_PS"; return false; }
+  // the curves after the block: u16 version, then per curve u32 1, u32 bytes, u32 keys, keys (time + values)
+  static const int dims[5] = {1,3,3,4,3};
+  ParticleCurve* curves[5] = {&t.subdivisionScale,&t.revolutionScale,&t.velocityScale,&t.colorScale,&t.sizeScale};
+  size_t p = blockEnd+2;
+  for(int c=0; c<5; ++c) {
+    if(p+12>table || rd<uint32_t>(&d[p])!=1) break;
+    const uint32_t bytes = rd<uint32_t>(&d[p+4]), keys = rd<uint32_t>(&d[p+8]);
+    if(p+12+bytes>table || bytes!=keys*uint32_t(dims[c]+1)*4) break;
+    curves[c]->dims = dims[c];
+    curves[c]->keys.resize(size_t(keys)*size_t(dims[c]+1));
+    std::memcpy(curves[c]->keys.data(),&d[p+12],bytes);
+    p += 12+bytes;
+    ++t.curvesRead;
+    }
+  log = "particles: " + std::to_string(t.maxParticles) + " max, " + std::to_string(int(t.particlesPerSecond)) + "/s, life " +
+        std::to_string(t.lifetime[0]).substr(0,4) + "-" + std::to_string(t.lifetime[1]).substr(0,4) + " s, texture " +
+        t.texture + ", draw style " + std::to_string(t.drawStyle) + ", facing " + std::to_string(t.facing) + ", curves " +
+        std::to_string(t.curvesRead) + "/5";
+  return true;
+  }

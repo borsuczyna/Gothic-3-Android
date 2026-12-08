@@ -393,11 +393,13 @@ class World {
     // the flames of the fires near the camera (additive, after the solid world)
     void drawFires(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& pso,
                    const Mat4& viewProj, const Float3& camPos, const Float3& camRight, float time);
-    // sparks and blood of the fight (src/particles.h, Fix 492): blood blended, then the sparks added (after the
-    // flames, tested against the depth, not written)
-    void drawParticles(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& blended,
-                       const Tempest::RenderPipeline& additive, const Mat4& viewProj, const Float3& camPos,
-                       uint8_t frame);
+    // the particles of the effects (src/particles.h, Fix 494): by batch, each with the texture of its template and
+    // the pipeline of its DrawStyle and DepthTest (pso[blended, added][depth test, none]); after the flames
+    void drawParticles(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline (&pso)[2][2],
+                       const Mat4& viewProj, const Float3& camPos, uint8_t frame);
+    // an effect of the effect map (Library/g3.efm) at a point, as EffectSystem::StartEffect of the scripts: its
+    // sounds (to fightSounds) and the particles of the entities it spawns. False: no such effect (or no map)
+    bool startEffect(const std::string& name, const Float3& at, const std::string& why);
     // footsteps of the hero: grows by one with each foot set down; gait of the last one (0 walk, 1 run, 2 sprint)
     uint32_t heroSteps() const { return heroAnim ? heroAnim->steps : 0; }
     int      heroStepGait() const { return heroAnim ? heroAnim->stepGait : 0; }
@@ -850,11 +852,19 @@ class World {
     static int                cellCentre(float v);
 
     Tempest::Device&  device;
-    fx::Particles                     particles;          // sparks and blood where blades meet
-    std::vector<g3::Vertex>           partBlend, partAdd;
-    std::array<std::array<Tempest::VertexBuffer<g3::Vertex>,2>,2> partVbo;   // [frame in flight][blended, added]
+    fx::Particles                     particles;          // of the effects started (g3.efm, eCParticle_PS)
+    std::vector<g3::Vertex>           partVerts;
+    std::vector<fx::Particles::Batch> partBatches;
+    std::array<Tempest::VertexBuffer<g3::Vertex>,2> partVbo;   // per frame in flight
     uint32_t                          partSeed = 1;
-    void                              fightParticles(const combat::HitEvent& e, int kind);
+    std::unordered_map<std::string,g3::Effect> effectMap;  // g3.efm by lower-case name
+    int                               effectMapState = 0;  // 0 not read, 1 read, -1 none
+    std::unordered_map<std::string,std::string> vfxFiles;  // GUID of a VFX template -> its file
+    bool                              vfxIndexed = false;
+    std::unordered_map<std::string,std::unique_ptr<g3::ParticleTemplate>> vfxParticles;  // by GUID (null: none)
+    std::vector<const Tempest::Texture2d*> partTextures;    // a particle's texture slot -> texture
+    std::unordered_map<std::string,int> partTextureSlot;
+    const g3::ParticleTemplate*       vfxTemplate(const std::string& guid, int& texSlot);
     const g3::Vfs&    vfs;
     Tempest::Texture2d white;
     Tempest::Texture2d flatNormal;     // a normal map that changes nothing (128,128,255)

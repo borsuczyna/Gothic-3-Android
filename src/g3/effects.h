@@ -1,0 +1,92 @@
+#pragma once
+
+// The effects of the game (Fix 494): the effect map Library/g3.efm (gCEffectMap of Game.dll) and the particle
+// emitters of the templates (eCParticle_PS, Templates/VFX/VFX_Particles/...). Read only; what they mean and how the
+// scripts start them: docs/formats.md ("Efekty") and docs/walka.md ("Efekty trafień").
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace g3 {
+
+// gCEffectCommandPlaySound: one of the files at random (by weight)
+struct EffectSound {
+  std::vector<std::pair<std::string,float>> files;   // name as written in the map (.wav/.ogg), weight
+  float volume = 1, minDistance = 0, maxDistance = 0, timeOffset = 0;
+  };
+// gCEffectCommandSpawnEntity: an entity made from a template (eCTemplateEntityProxy: its GUID)
+struct EffectSpawn {
+  std::string templateGuid;            // hex of the 16 bytes, as g3::templateGuids gives them
+  std::string boneName;
+  int         coordinateSystem = 0;    // gEEffectLink
+  bool        autoKill = false;
+  float       offset[6] = {};          // bCRange3 (min xyz, max xyz)
+  float       timeOffset = 0;
+  };
+struct Effect {
+  std::vector<EffectSound> sounds;
+  std::vector<EffectSpawn> spawns;
+  std::vector<std::string> otherCommands;   // the classes not played yet (decals, earthquakes, ...)
+  };
+
+// g3.efm: GENOMFLE, u16 version, u32 count, per effect: u16 name, u16 1, u32 commands, per command: 01 00 01 01 00 01,
+// u16 class, 01 00 00 53 00 53 00, u32 size, a property block and the data of its class. False on data it does not
+// understand (log says where).
+bool loadEffectMap(const std::vector<uint8_t>& data, std::unordered_map<std::string,Effect>& out, std::string& log);
+
+// A curve of eCParticle_PS over the life of a particle (0..1): keys of time and 1, 3 or 4 values, linear between
+struct ParticleCurve {
+  int dims = 0;
+  std::vector<float> keys;             // per key: time, dims values
+  bool  empty() const { return dims==0 || keys.empty(); }
+  float at(float t, int comp) const;
+  };
+
+// eCParticle_PS: the properties the port plays (the names of the game, the meaning as in the particle emitters of
+// the Unreal engine the class follows property by property - an interpretation, see docs/formats.md)
+struct ParticleTemplate {
+  std::string name;                    // the file
+  int   maxParticles = 0;
+  float particlesPerSecond = 0;
+  bool  automaticSpawning = false, respawnDead = false;
+  float lifetime[2] = {1,1};
+  float initialDelay[2] = {}, initialAge[2] = {};
+  int   startLocationShape = 0;        // 0 box, 1 sphere
+  float startBox[6] = {}, startSphere[2] = {}, startOffset[3] = {};
+  int   coordinateSystem = 0;
+  float startVelocity[6] = {};         // bCRange3
+  float velocityLoss[6] = {};
+  float acceleration[3] = {};
+  float maxVelocity[3] = {1e9f,1e9f,1e9f};
+  bool  useVelocityScale = false;
+  int   facing = 0;                    // eEFacingDirection: 0 the camera, 1 up along the flight, 4 ProjectionNormal
+  float projectionNormal[3] = {0,1,0};
+  bool  uniformSize = false;
+  float startSize[6] = {1,1,1,1,1,1};
+  bool  useSizeScale = false;
+  bool  spin = false;
+  float startSpin[6] = {}, spinsPerSecond[6] = {};
+  std::string texture;                 // .tga name as written (VFX_Blood_01.tga)
+  int   drawStyle = 1;                 // eETextureDrawStyle: 1 alpha blended, 6 brightening (added), ...
+  int   numU = 0, numV = 0, subStart = 0, subEnd = 0;
+  bool  randomSubdivision = false;
+  bool  fadeIn = false, fadeOut = false;
+  float fadeInEnd = 0, fadeOutStart = 0;
+  bool  useColorScale = false;
+  bool  depthTest = true;
+  bool  useCollision = false, useMaxCollisions = false;
+  float maxCollisions[2] = {};
+  float damping[6] = {1,1,1,1,1,1};
+  // the curves after the properties, in the order they are written: subdivision (1), revolution (3), velocity (3),
+  // colour (4: r g b a), size (3)
+  ParticleCurve subdivisionScale, revolutionScale, velocityScale, colorScale, sizeScale;
+  int   curvesRead = 0;
+  };
+
+// reads the eCParticle_PS of a template (.tple); false when it has none
+bool loadParticleTemplate(const std::vector<uint8_t>& data, ParticleTemplate& out, std::string& log);
+
+}
