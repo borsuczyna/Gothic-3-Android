@@ -52,6 +52,10 @@ class Vfs {
     std::vector<uint8_t> read(std::string_view name) const;
     // file names (lower case) that contain the given text
     std::vector<std::string> find(std::string_view contains) const;
+    // file names (lower case) that begin with the given text: a jump into the sorted names, not a pass over all of
+    // them as find (the motions of a kind are looked up by tens of beginnings of names; each find went through every
+    // file of the game: 0.6..0.8 s to build the first boar, wolf, deer... - the hitches of the profile log)
+    std::vector<std::string> findPrefix(std::string_view prefix) const;
     // the path of a file inside its archive (lower case, with its folders), empty when there is none
     std::string path(std::string_view name) const;
     // Archive containing the selected (possibly patched) entry, or empty when missing.
@@ -64,6 +68,9 @@ class Vfs {
     struct Ref { const Pak* pak; size_t id; };
     std::vector<std::unique_ptr<Pak>>     paks;
     std::unordered_map<std::string, Ref>  index;
+    mutable std::mutex                    sortedLock;
+    mutable std::vector<std::string>      sorted;       // the names of index, sorted (made on the first findPrefix)
+    mutable size_t                        sortedOf = size_t(-1);   // the size of index it was made for
   };
 
 std::string lowerName(std::string_view path); // file name without folders, lower case

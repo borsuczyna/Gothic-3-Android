@@ -34,3 +34,31 @@ Do porównania przejdź w tych samych ustawieniach kolejno przez Myrtanę, Varan
 sesji. Zapisz miejsce i przybliżony czas zacięcia, a przy ostrzeżeniu telefonu o temperaturze przerwij test.
 Zmniejszenie odległości widzenia lub wyłączenie cieni to istniejące opcje do osobnego porównania; nie są zmieniane
 automatycznie. Bez pomiarów z telefonu nie można stwierdzić, czy i kiedy występuje throttling ani czy zmiana ustawień ograniczy nagrzewanie.
+
+## Zacięcia i spadki FPS (Fix 486–488)
+
+Wnioski z logu z telefonu (Adreno 840, odległość 600 m, cienie wysokie):
+
+- **Pojedyncze zacięcia 0,46–0,8 s** (`max` w oknie) pokrywały się z `npc_build` pierwszego dzika, wilka, jelenia,
+  goblina… (550–794 ms). Przyczyna: ruchy rodzaju (`World::motionsOf`, `World::fightMoves`) szukano przez
+  `Vfs::find` dziesiątki razy, a każde wywołanie przechodzi po nazwach wszystkich plików gry. Teraz `Vfs::findPrefix`:
+  posortowana lista nazw (budowana raz) i skok `lower_bound` do początku nazwy. Ślad:
+  `profile: kind_motions kind=… files=… total_us=…`.
+- **Długie odcinki ~40 FPS** w Ardei i okolicy (x 88000–92000, z −9000…−13000; także 70000–76000, −11000…−16000):
+  `frame_ms_p95` 36–40 ms i `max` 41 ms w całym oknie – równe klatki, nie zacięcia. Taki rozkład (średnio ~25 ms
+  z klatkami 16,7 i 33 ms) wygląda na zaokrąglanie do synchronizacji pionowej: praca klatki trochę ponad 16,7 ms.
+  `android_thermal_status` przez cały czas 0, `drawn` nie koreluje. W tych miejscach kolizja wokół bohatera ma
+  450–730 tys. trójkątów (gdzie indziej 10–60 tys.) i była budowana od nowa przy każdym podniesionym przedmiocie.
+  Teraz tylko wtedy, gdy przedmiot był jej częścią. Czy to procesor, czy GPU, pokaże nowa linia:
+  `profile: split_ms gpu_wait= logic= draw= present= limit_sleep= collision_tris=` (średnie na klatkę w oknie:
+  czekanie na GPU, SI i walka, nagrywanie rysowania, `submit` + `present`, sen limitu klatek). Przebudowa kolizji
+  ma czas w linii `collision: … build_ms=`.
+- **Wczytanie komórki** do 144 ms (`cell_node … total_us`) – osobne, krótkie przycięcia przy przekraczaniu granicy.
+
+### Limit klatek
+
+Opcje → Licznik klatek → **Limit klatek**: bez limitu, 30, 45, 60 (`settings.ini`: `fpslimit=0..3`). Przed
+`present` program śpi do terminu klatki; terminy idą co okres bez dryfu, a klatka spóźniona o więcej niż okres
+zaczyna odliczanie od nowa. Równe 30 albo 45 klatek jest płynniejsze niż skoki 40–60 i mniej grzeje telefon. Wybrany
+limit stoi w linii `profile: frames=… fps_limit=` i `fps limit: N` po zmianie. To nasza opcja: gra na PC ma tylko
+synchronizację pionową.

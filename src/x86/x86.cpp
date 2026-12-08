@@ -304,6 +304,9 @@ int Machine::argBytesOf(const std::string& name, bool& calleeCleans, bool& isDat
     char k = d.peek();
     if(refRet && (k=='A' || k=='B')) *refRet = true;
     int rs = d.type();
+    // the arrays of the engine (bTValArray, bTObjArray, bTPtrArray ...): { data, count, capacity } at least; a missing
+    // function gives back an empty one (else the count left as it was: a script destroyed 50000 Entities of garbage)
+    if(rs<=0 && (name.compare(at,5,"V?$bT")==0 || name.compare(at,7,"?AV?$bT")==0) && name.find("Array",at)!=std::string::npos) rs = 12;
     if(k=='V' || k=='U' || k=='T') { hiddenRet = true; if(classRetSize) *classRetSize = rs; }   // the engine's classes all have constructors
     (void)at; (void)rs;
     }

@@ -491,6 +491,36 @@ i nasze wersje funkcji silnika (`src/gamedll.cpp`).
 - **Pamięć gościa**: strony po 64 KiB, stos 1 MiB pod 0x7F000000, TIB (`fs:`) pod 0x7F000000 (łańcuch SEH pusty),
   sterta od 0x20000000.
 
+### Drugi zestaw funkcji silnika (Fix 487)
+
+Według rankingu `scriptdll: coverage` dowiązane: `PSNpc::GetEnclave` (miasto postaci), `Entity::GetNPCs` (żywe
+postacie w promieniu 40 m od bohatera, najbliższe pierwsze – promień zgadnięty), `SortEntityListByDistanceTo`,
+`PSParty` `PartyMemberType` (`gEPartyMemberType`: 0 None, 1 Party, 2 Mob, 3 Slave, 4 Controlled, 5 Summoned – kolejność
+nazw w `Game.dll`) i `GetMembers`, `GetCurrentTarget`/`GetCurrentAttacker` (bohater, gdy postać z nim walczy;
+walki postaci między sobą skrypty widzą jako brak celu – zgadnięte), `PropertyLevel`, `PSPlayerMemory`
+`Get/SetHitPoints`, `…StaminaPoints`, `…ManaPoints` (bohater: jego punkty; postać: jej życie), `PSRoutine`
+`GetCurrentTask`, `SetState`/`SetTask`/`ContinueRoutine`/`AIMode`/`AmbientAction` (tylko zapis w `did`: nasz plan dnia
+robi to sam), `PSNavigation::GetCurrentDestinationPoint` (punkt pracy – zgadnięte dla innych punktów),
+`eCLocString`, `bCUnicodeString` (wskaźnik na tekst UTF-16, jak `bCString`), `GUI2::PrintGameMessage`, settery
+`AttitudeToPlayer2`, `AttackReason`, `LastPlayerAR`, `CombatState`, `SetCurrentTarget`, `Kill`, `SetCollisionGroup`,
+`SetAlignmentTarget`, `SetLookAtTarget` (postać się odwraca), `GetFocusName`, `eCApplication::IsInitialised`/`GetInstance`.
+
+- **Tablice silnika** (`bTValArray`, `bTObjArray`): `{dane, liczba, pojemność}` (liczba pod +4 – odczytane z
+  `0x1000cc90`, zmiany rozmiaru tablicy `Entity` po 0xa8 bajtów). Brakująca funkcja zwracająca tablicę przez wartość
+  oddaje teraz pustą (12 bajtów zer). Wcześniej zerowane były 4 bajty, a liczba zostawała losowa (`ZS_Woodwork_Repair`
+  niszczył 50 tys. `Entity` po `Entity::GetEntities`).
+- **Obiekt aplikacji**: `ContinueRoutine` woła wirtualną funkcję 155 (`+0x26c`) z `eCApplication::GetInstance`. W
+  vtable `eCApplication` z `Engine.dll` to zaślepka zwracająca false (ten sam adres co pozycja 156). U nas każda
+  pozycja wskazuje na `xor eax,eax; ret` – dobre dla funkcji bez argumentów, dla reszty zgadnięte.
+- **Pokrycie** (`x86check`, sztuczne postacie): dowiązane importy 103 → 150, brakujące funkcje silnika 327 → 288,
+  do końca 864 → 865 z 874. Zostało 9 zatrzymań: 6× pamięć przy 0 (pierwsze `MagicAreaDamageTick` po `GetSpell`),
+  3× skok w obszar importów (pierwsze `BS_BookOfFlood`, to kod CRT przy `GetProcAddress`, błędnie przypisany do
+  skryptu). Zatrzymanie podaje teraz funkcje silnika wołane najczęściej przed nim.
+- **Pierwsza funkcja gry wykonywana z DLL w grze**: `IsGateGuard` (`0x10010e20`) decyduje w `guardsUpdate`, czy
+  strażnik pilnuje bramy. Test na telefonie: 16 z 16 zgodnych z naszą wersją. Nasza wersja (status straży różny od
+  None) zostaje, gdy DLL nie ma albo skrypt się zatrzyma. Ślad: `scriptdll: IsGateGuard <postać> = N
+  (Script_Game.dll, used; ours M, guard status S)`, przy różnicy `DIFFERENT`.
+
 ### Rodzaje skryptów i ich wywołanie (Fix 366–368)
 
 Rodzaj skryptu wynika z rejestratora, z którym skrypt się zgłasza (wzorce: `IsGateGuard`, `ZS_Arena`, `_AI_Action`,

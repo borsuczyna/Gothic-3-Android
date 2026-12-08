@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Tempest/CommandBuffer>
+#include <chrono>
 #include <Tempest/Device>
 #include <Tempest/Event>
 #include <Tempest/Fence>
@@ -86,6 +87,12 @@ class Viewer final : public Tempest::Window {
     float                    clock = 0;   // seconds, for the waves
     float                    hour  = 9.f; // time of day (0..24): one hour of the game per minute
     int                      gameDay = 1; // the day of the game (saved games: "6. dzień")
+    // the profile log: where the time of a frame goes (sums over the window of profileFrames, microseconds): the wait
+    // for the GPU (fence: the GPU is behind), the people and the game (updateNpcs, fight...), the recording of the
+    // draws, the submit and present (vsync waits there), the sleep of the frame limit
+    struct { uint64_t wait = 0, logic = 0, draw = 0, present = 0, pace = 0, n = 0; } profSplit;
+    std::unordered_set<int>  gateLogged;   // IsGateGuard of the DLL: the people and results already in the log
+    std::chrono::steady_clock::time_point frameDeadline{};  // the frame limit: when the next frame may be shown
     float                    fps = 0, fpsTime = 0;
     int                      fpsFrames = 0;
     uint64_t                 lastFpsLog = 0;
@@ -277,6 +284,7 @@ class Viewer final : public Tempest::Window {
       int shadows = 2;   // 0 off, 1 medium, 2 high
       int day     = 0;   // 0: an hour per minute, 1: an hour per 2 minutes, 2: the time stands
       int fps     = 1;   // counter on/off
+      int fpsLimit = 0;  // frame limit: 0 none, 1 30, 2 45, 3 60 (ours: the PC game has no such option)
       int look    = 1;   // camera sensitivity 0..3
       int music   = 1;   // music of the menu on/off
       int ui      = 1;   // size of the controls: 0 small, 1 medium, 2 large, 3 very large
@@ -457,6 +465,9 @@ class Viewer final : public Tempest::Window {
     std::string              saveDir;
     void                     saveSettings() const;
     void                     applySettings();
+    // the frame limit of the options (30/45/60): waits until the frame's time has come before it is shown
+    void                     paceFrame();
+    static int               fpsLimitOf(int setting) { static const int l[] = {0,30,45,60}; return l[std::clamp(setting,0,3)]; }
     struct MenuItem { float x, y, w, h; int action; };
     std::vector<MenuItem>    menuItems;
     int                      menuPressed = -1;

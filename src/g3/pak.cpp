@@ -212,6 +212,22 @@ std::string Vfs::archiveName(std::string_view name) const {
   return it==index.end() ? std::string() : lowerName(it->second.pak->name());
   }
 
+std::vector<std::string> Vfs::findPrefix(std::string_view prefix) const {
+  const std::string c = lowerName(prefix);
+  std::lock_guard<std::mutex> g(sortedLock);
+  if(sortedOf!=index.size()) {
+    sorted.clear();
+    sorted.reserve(index.size());
+    for(auto& i:index) sorted.push_back(i.first);
+    std::sort(sorted.begin(),sorted.end());
+    sortedOf = index.size();
+    }
+  std::vector<std::string> out;
+  for(auto it = std::lower_bound(sorted.begin(),sorted.end(),c); it!=sorted.end() && it->starts_with(c); ++it)
+    out.push_back(*it);
+  return out;
+  }
+
 std::vector<std::string> Vfs::find(std::string_view contains) const {
   std::string c = lowerName(contains);
   std::vector<std::string> out;

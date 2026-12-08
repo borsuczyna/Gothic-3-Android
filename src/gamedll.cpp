@@ -154,6 +154,47 @@ bool ScriptDll::posOf(uint32_t h, V3& p) const {
   return false;
   }
 
+std::string ScriptDll::ustr(uint32_t obj) const {
+  return ustrAt(obj ? m.mem.r32(obj) : 0);
+  }
+
+std::string ScriptDll::ustrAt(uint32_t p) const {
+  std::string out;
+  if(p==0 || !m.mem.mapped(p)) return out;
+  for(uint32_t k=0; k<2048; ++k) {
+    uint32_t c = m.mem.r8(p+2*k) | (uint32_t(m.mem.r8(p+2*k+1))<<8);
+    if(c==0) break;
+    if(c<0x80) out.push_back(char(c));
+    else if(c<0x800) { out.push_back(char(0xC0|(c>>6))); out.push_back(char(0x80|(c&0x3F))); }
+    else { out.push_back(char(0xE0|(c>>12))); out.push_back(char(0x80|((c>>6)&0x3F))); out.push_back(char(0x80|(c&0x3F))); }
+    }
+  return out;
+  }
+
+void ScriptDll::newUStr(uint32_t obj, const std::string& s) {
+  std::vector<uint16_t> w;
+  for(size_t i=0; i<s.size();) {
+    const uint8_t c = uint8_t(s[i]);
+    uint32_t u = c; size_t len = 1;
+    if(c>=0xE0 && i+2<s.size())      { u = ((c&0x0Fu)<<12)|((uint8_t(s[i+1])&0x3Fu)<<6)|(uint8_t(s[i+2])&0x3Fu); len = 3; }
+    else if(c>=0xC0 && i+1<s.size()) { u = ((c&0x1Fu)<<6)|(uint8_t(s[i+1])&0x3Fu); len = 2; }
+    w.push_back(uint16_t(u));
+    i += len;
+    }
+  w.push_back(0);
+  const uint32_t p = m.heapAlloc(uint32_t(w.size()*2));
+  for(size_t k=0; k<w.size(); ++k) { m.mem.w8(p+uint32_t(2*k),uint8_t(w[k]&0xFF)); m.mem.w8(p+uint32_t(2*k+1),uint8_t(w[k]>>8)); }
+  m.mem.w32(obj,p);
+  }
+
+std::string ScriptDll::who(uint32_t h) const {
+  size_t n;
+  if(h==kHero) return "PC_Hero";
+  if(isNpc(h,n)) return host.name ? host.name(n) : std::to_string(n);
+  const std::string e = enclaveName(h);
+  return e.empty() ? hex(h) : e;
+  }
+
 // The engine functions the scripts call, done on our world. An Entity (Script.dll) is a value object of 0xa8 bytes
 // on the stack of the script: here its dwords all hold the handle of the entity (see npcHandle). A bCString holds a
 // pointer to its text (our heap); a bCVector is 3 floats, a bCMatrix 16 (rows: right, up, forward, position)
@@ -505,6 +546,240 @@ void ScriptDll::bindEngine() {
       }
     c.ret(uint32_t(amount));
     });
+
+  // ==== the second set (Fix 487): the engine functions most scripts asked for (scriptdll: coverage ranking) ====
+  auto self = [this](Machine& c) { return entityOf(c.self()); };
+  auto npcOf = [this](Machine& c, size_t& n) { return isNpc(entityOf(c.self()),n); };
+  // a value object returned by a hidden pointer (Entity, bCString ...): the first argument
+  // bTObjArray<Entity> / bTValArray: { data, count, capacity } (bTValArray as read from the scripts; the same for
+  // bTObjArray is a guess), the Entities of 0xa8 bytes one after the other, on our heap (the scripts free it)
+  auto entityArray = [this](uint32_t out, const std::vector<uint32_t>& hs) {
+    const uint32_t data = hs.empty() ? 0 : m.heapAlloc(uint32_t(hs.size())*0xa8);
+    for(size_t k=0; k<hs.size(); ++k) fillEntity(data+uint32_t(k)*0xa8,hs[k]);
+    m.mem.w32(out,data); m.mem.w32(out+4,uint32_t(hs.size())); m.mem.w32(out+8,uint32_t(hs.size()));
+    };
+
+  // --- the application: the game runs (the scripts check it before they touch the GUI and the world) ---
+  M.bind("?IsInitialised@eCApplication@@SG_NXZ", [](Machine& c) { c.ret(1); });
+  // the application object: the scripts call its virtual functions (ContinueRoutine: entry 155, 0x26c, which in the
+  // vtable of eCApplication in Engine.dll is a stub giving false). Here every entry points at "xor eax,eax; ret":
+  // false / 0 / null for all of them (right for the ones without arguments; a guess for the others)
+  M.bind("?GetInstance@eCApplication@@SGAAV1@XZ", [this](Machine& c) {
+    if(app==0) {
+      const uint32_t stub = m.alloc(16,16);
+      m.mem.w8(stub,0x33); m.mem.w8(stub+1,0xC0); m.mem.w8(stub+2,0xC3);
+      const uint32_t vt = m.alloc(0x800,16);
+      for(uint32_t k=0; k<0x800; k+=4) m.mem.w32(vt+k,stub);
+      app = m.alloc(0x400,16);
+      m.mem.w32(app,vt);
+      }
+    c.ret(app);
+    });
+
+  // --- PSNpc: its town, its target and attacker, level, what the scripts set of it ---
+  M.bind("?GetEnclave@PSNpc@@QBE?AVEntity@@XZ", [this](Machine& c) {
+    size_t n;
+    uint32_t h = kNone;
+    const std::string town = isNpc(entityOf(c.self()),n) && host.npcTown ? host.npcTown(n) : std::string();
+    V3 p;
+    if(!town.empty() && host.enclavePos && host.enclavePos(town,p)) {
+      size_t i = 0;
+      while(i<enclaves.size() && lower(enclaves[i])!=lower(town)) ++i;
+      if(i==enclaves.size()) enclaves.push_back(town);
+      h = enclaveHandle(i);
+      }
+    fillEntity(c.arg(0),h);
+    c.ret(c.arg(0));
+    });
+  // the target / the attacker: the hero when the person fights him (our fight has one enemy for each: a guess for
+  // the fights of people among themselves, which the scripts see as none)
+  auto foe = [this](Machine& c) {
+    size_t n;
+    const bool f = isNpc(entityOf(c.self()),n) && host.fightsHero && host.fightsHero(n);
+    fillEntity(c.arg(0),f ? kHero : kNone);
+    c.ret(c.arg(0));
+    };
+  M.bind("?GetCurrentTarget@PSNpc@@QBE?AVEntity@@XZ",   foe);
+  M.bind("?GetCurrentAttacker@PSNpc@@QBE?AVEntity@@XZ", foe);
+  M.bind("?SetCurrentTarget@PSNpc@@QAEXABVEntity@@@Z", [this,self](Machine& c) {
+    change("SetCurrentTarget " + who(self(c)) + " " + who(entityOf(c.arg(0))));
+    });
+  // (the hero: his level from the host, stat 6)
+  M.bind("??BPropertyLevel@PSNpc@@QBEKXZ", [this,npcOf](Machine& c) {
+    size_t n;
+    if(entityOf(c.self())==kHero) { c.ret(host.stat ? uint32_t(std::max(host.stat(kHero,6),1)) : 1u); return; }
+    c.ret(npcOf(c,n) && host.npcLevel ? uint32_t(std::max(host.npcLevel(n),1)) : 1u);
+    });
+  M.bind("??4PropertyAttitudeToPlayer2@PSNpc@@QAEAAV01@ABW4gEAttitude@@@Z", [this,self](Machine& c) {
+    change("AttitudeToPlayer2 " + who(self(c)) + " " + std::to_string(m.mem.r32(c.arg(0))));
+    c.ret(c.self());
+    });
+  M.bind("??4PropertyAttackReason@PSNpc@@QAEAAV01@ABW4gEAttackReason@@@Z", [this,self](Machine& c) {
+    change("AttackReason " + who(self(c)) + " " + std::to_string(m.mem.r32(c.arg(0))));
+    c.ret(c.self());
+    });
+  M.bind("??4PropertyLastPlayerAR@PSNpc@@QAEAAV01@ABW4gEAttackReason@@@Z", [this,self](Machine& c) {
+    change("LastPlayerAR " + who(self(c)) + " " + std::to_string(m.mem.r32(c.arg(0))));
+    c.ret(c.self());
+    });
+  M.bind("??4PropertyCombatState@PSNpc@@QAEAAV01@ABK@Z", [this,self](Machine& c) {
+    change("CombatState " + who(self(c)) + " " + std::to_string(m.mem.r32(c.arg(0))));
+    c.ret(c.self());
+    });
+
+  // --- PSParty: the kind of member (gEPartyMemberType 0 None, 1 Party, 2 Mob, 3 Slave, 4 Controlled, 5 Summoned:
+  // the order of its names in Game.dll); the followers of the hero ---
+  M.bind("??BPropertyPartyMemberType@PSParty@@QBE?AW4gEPartyMemberType@@XZ", [this,npcOf](Machine& c) {
+    size_t n; c.ret(npcOf(c,n) && host.followsHero && host.followsHero(n) ? 1u : 0u);
+    });
+  M.bind("?GetMembers@PSParty@@QBE?AV?$bTValArray@PAVeCEntity@@@@_N@Z", [this](Machine& c) {
+    std::vector<uint32_t> hs;
+    if(entityOf(c.self())==kHero && host.partyMembers)
+      for(size_t n:host.partyMembers()) hs.push_back(npcHandle(n));
+    // (a bTValArray of eCEntity*: here the handles themselves, which every wrapper of an Entity takes)
+    const uint32_t out = c.arg(0);
+    const uint32_t data = hs.empty() ? 0 : m.heapAlloc(uint32_t(hs.size())*4);
+    for(size_t k=0; k<hs.size(); ++k) m.mem.w32(data+uint32_t(4*k),hs[k]);
+    m.mem.w32(out,data); m.mem.w32(out+4,uint32_t(hs.size())); m.mem.w32(out+8,uint32_t(hs.size()));
+    c.ret(out);
+    });
+
+  // --- Entity: the people the engine runs, sorted by distance; what the scripts set of a body ---
+  M.bind("?GetNPCs@Entity@@SG?AV?$bTObjArray@VEntity@@@@XZ", [this,entityArray](Machine& c) {
+    std::vector<uint32_t> hs;
+    if(host.npcsNear) for(size_t n:host.npcsNear()) hs.push_back(npcHandle(n));
+    entityArray(c.arg(0),hs);
+    c.ret(c.arg(0));
+    });
+  M.bind("?SortEntityListByDistanceTo@Entity@@SGXAAV?$bTObjArray@VEntity@@@@ABV1@@Z", [this](Machine& c) {
+    const uint32_t list = c.arg(0), data = m.mem.r32(list), count = m.mem.r32(list+4);
+    V3 to;
+    if(data==0 || count<2 || count>4096 || !posOf(entityOf(c.arg(1)),to)) return;
+    std::vector<std::pair<float,uint32_t>> d;
+    for(uint32_t k=0; k<count; ++k) {
+      const uint32_t h = m.mem.r32(data+k*0xa8);
+      V3 p; const bool has = posOf(h,p);
+      const float dx = p.x-to.x, dy = p.y-to.y, dz = p.z-to.z;
+      d.push_back({has ? dx*dx+dy*dy+dz*dz : 1e30f,h});
+      }
+    std::stable_sort(d.begin(),d.end(),[](auto& a, auto& b) { return a.first<b.first; });
+    for(uint32_t k=0; k<count; ++k) fillEntity(data+k*0xa8,d[k].second);
+    });
+  M.bind("?Kill@Entity@@QAEXXZ", [this,self](Machine& c) { change("Kill " + who(self(c))); });   // (recorded only)
+  M.bind("?SetCollisionGroup@Entity@@QAEXW4eECollisionGroup@@@Z", [this,self](Machine& c) {
+    change("SetCollisionGroup " + who(self(c)) + " " + std::to_string(c.arg(0)));
+    });
+  M.bind("?SetAlignmentTarget@Entity@@QAEXABV1@@Z", [this,self](Machine& c) {
+    change("SetAlignmentTarget " + who(self(c)) + " " + who(entityOf(c.arg(0))));
+    });
+  M.bind("?SetLookAtTarget@Entity@@QAEXABV1@@Z", [this,self](Machine& c) {
+    size_t n; V3 p;
+    const uint32_t to = entityOf(c.arg(0));
+    change("SetLookAtTarget " + who(self(c)) + " " + who(to));
+    if(!dry && host.lookAt && isNpc(self(c),n) && posOf(to,p)) host.lookAt(n,p);
+    });
+  M.bind("?GetFocusName@Entity@@QBE?AVbCUnicodeString@@XZ", [this,self](Machine& c) {
+    newUStr(c.arg(0),who(self(c)));
+    c.ret(c.arg(0));
+    });
+
+  // --- PSRoutine, PSNavigation: the state and the task of the day (recorded; our day runs them itself) ---
+  // SetState / SetTask (bCString by value: its text pointer on the stack, destroyed by the callee)
+  M.bind("?SetState@PSRoutine@@QAEXVbCString@@@Z", [this,self](Machine& c) {
+    const uint32_t p = c.arg(0);
+    change("SetState " + who(self(c)) + " " + (p ? m.mem.cstr(p,256) : std::string()));
+    m.heapFree(p);
+    });
+  M.bind("?SetTask@PSRoutine@@QAEXVbCString@@@Z", [this,self](Machine& c) {
+    const uint32_t p = c.arg(0);
+    change("SetTask " + who(self(c)) + " " + (p ? m.mem.cstr(p,256) : std::string()));
+    m.heapFree(p);
+    });
+  M.bind("?GetCurrentTask@PSRoutine@@QBE?AVbCString@@XZ", [=,this](Machine& c) {
+    size_t n;
+    m.mem.w32(c.arg(0),0);
+    newStr(c.arg(0),isNpc(entityOf(c.self()),n) && host.npcTask ? host.npcTask(n) : std::string());
+    c.ret(c.arg(0));
+    });
+  M.bind("?ContinueRoutine@PSRoutine@@QAEXXZ", [this,self](Machine& c) { change("ContinueRoutine " + who(self(c))); });
+  M.bind("??4PropertyAIMode@PSRoutine@@QAEAAV01@ABW4gEAIMode@@@Z", [this,self](Machine& c) {
+    change("AIMode " + who(self(c)) + " " + std::to_string(m.mem.r32(c.arg(0))));
+    c.ret(c.self());
+    });
+  M.bind("??4PropertyAmbientAction@PSRoutine@@QAEAAV01@ABW4gEAmbientAction@@@Z", [this,self](Machine& c) {
+    change("AmbientAction " + who(self(c)) + " " + std::to_string(m.mem.r32(c.arg(0))));
+    c.ret(c.self());
+    });
+  // the point it goes to: its working point (our day walks to it; a guess for the other points of a routine)
+  M.bind("?GetCurrentDestinationPoint@PSNavigation@@QBE?AVEntity@@XZ", [this](Machine& c) {
+    size_t n;
+    fillEntity(c.arg(0),isNpc(entityOf(c.self()),n) ? workPointHandle(n) : kNone);
+    c.ret(c.arg(0));
+    });
+
+  // --- PSPlayerMemory: hit points, stamina (the hero's; a person's own life) ---
+  auto statGet = [this](int which) {
+    return [this,which](Machine& c) { c.ret(host.stat ? uint32_t(std::max(host.stat(entityOf(c.self()),which),0)) : 0u); };
+    };
+  auto statSet = [this](int which, const char* what) {
+    return [this,which,what](Machine& c) {
+      const uint32_t h = entityOf(c.self());
+      const int v = int(c.arg(0));
+      change(std::string(what) + " " + who(h) + " " + std::to_string(v));
+      if(!dry && host.setStat) host.setStat(h,which,v);
+      };
+    };
+  M.bind("?GetHitPoints@PSPlayerMemory@@QBEHXZ",        statGet(0));
+  M.bind("?GetHitPointsMax@PSPlayerMemory@@QBEHXZ",     statGet(1));
+  M.bind("?GetStaminaPoints@PSPlayerMemory@@QBEHXZ",    statGet(2));
+  M.bind("?GetStaminaPointsMax@PSPlayerMemory@@QBEHXZ", statGet(3));
+  M.bind("?GetManaPoints@PSPlayerMemory@@QBEHXZ",       statGet(4));
+  M.bind("?GetManaPointsMax@PSPlayerMemory@@QBEHXZ",    statGet(5));
+  M.bind("?SetHitPoints@PSPlayerMemory@@QAEXH@Z",       statSet(0,"SetHitPoints"));
+  M.bind("?SetStaminaPoints@PSPlayerMemory@@QAEXH@Z",   statSet(2,"SetStaminaPoints"));
+  M.bind("?SetManaPoints@PSPlayerMemory@@QAEXH@Z",      statSet(4,"SetManaPoints"));
+  M.bind("?PrintAddValue@PSPlayerMemory@@QAEXABVbCString@@H@Z", [this](Machine& c) {
+    change("PrintAddValue " + str(c.arg(0)) + " " + std::to_string(int(c.arg(1))));
+    });
+
+  // --- texts: bCUnicodeString (here a pointer to its UTF-16 text, as bCString), eCLocString (a key of the
+  // game's tables; its text from the host), the messages of the GUI ---
+  M.bind("??0bCUnicodeString@@QAE@ABV0@@Z", [this](Machine& c) { m.mem.w32(c.self(),0); newUStr(c.self(),ustr(c.arg(0))); c.ret(c.self()); });
+  M.bind("??1bCUnicodeString@@QAE@XZ",      [this](Machine& c) { m.heapFree(m.mem.r32(c.self())); m.mem.w32(c.self(),0); });
+  M.bind("??BbCUnicodeString@@QAEPA_WXZ",   [this](Machine& c) {
+    if(m.mem.r32(c.self())==0) newUStr(c.self(),"");
+    c.ret(m.mem.r32(c.self()));
+    });
+  M.bind("?Replace@bCUnicodeString@@QAEHPB_W0@Z", [this](Machine& c) {
+    std::string s = ustr(c.self());
+    const std::string a = ustrAt(c.arg(0)), b = ustrAt(c.arg(1));
+    int count = 0;
+    if(!a.empty())
+      for(size_t at = s.find(a); at!=std::string::npos; at = s.find(a,at+b.size())) { s.replace(at,a.size(),b); ++count; }
+    m.heapFree(m.mem.r32(c.self()));
+    newUStr(c.self(),s);
+    c.ret(uint32_t(count));
+    });
+  M.bind("??0eCLocString@@QAE@ABVbCString@@@Z", [=,this](Machine& c) { m.mem.w32(c.self(),0); newStr(c.self(),str(c.arg(0))); c.ret(c.self()); });
+  M.bind("??1eCLocString@@QAE@XZ",              [=](Machine& c) { freeStr(c.self()); });
+  M.bind("??BeCLocString@@QBE?BVbCUnicodeString@@XZ", [this](Machine& c) {
+    const std::string key = str(c.self());
+    const std::string t = host.locText ? host.locText(key) : std::string();
+    newUStr(c.arg(0),t.empty() ? key : t);
+    c.ret(c.arg(0));
+    });
+  M.bind("?PrintGameMessage@GUI2@@QAEXABVbCUnicodeString@@W4gEGameMessageType@@@Z", [this](Machine& c) {
+    const std::string t = ustr(c.arg(0));
+    change("PrintGameMessage " + t);
+    if(!dry && host.gameMessage) host.gameMessage(t,int(c.arg(1)));
+    });
+  M.bind("??8@YG_NPBDABVbCString@@@Z", [this](Machine& c) { c.ret(m.mem.cstr(c.arg(0),1024)==str(c.arg(1))); });
+  M.bind("??0Template@@QAE@ABV0@@Z", [=,this](Machine& c) {
+    const std::string t = str(c.arg(0));
+    for(uint32_t k=0; k<0x14; k+=4) m.mem.w32(c.self()+k,0);
+    newStr(c.self(),t);
+    c.ret(c.self());
+    });
   }
 
 bool ScriptDll::callFunction(const std::string& name, uint32_t self, uint32_t other, int param, int& result) {
@@ -551,6 +826,8 @@ void ScriptDll::coverageReport(const std::vector<size_t>& people) {
     selfNow = self; otherNow = kHero;
     const uint64_t s0 = m.steps;
     did.clear();
+    std::vector<uint64_t> callsBefore;
+    for(auto& im:m.importList()) callsBefore.push_back(im.calls);
     try {
       callAs(n,300'000);
       ++ran;
@@ -559,7 +836,17 @@ void ScriptDll::coverageReport(const std::vector<size_t>& people) {
       ++stopped;
       std::string kind = f.what;
       if(kind=="memory not mapped") kind += f.addr<0x10000 ? " (near 0)" : " (high)";
-      if(faults[kind]++==0) faultExample[kind] = n + ": " + hex(f.addr) + " by the instruction at " + hex(m.insnAt);
+      if(faults[kind]++==0) {
+        // the engine functions it called most before it stopped (a loop waiting for something of the engine)
+        std::vector<std::pair<uint64_t,std::string>> most;
+        const auto& il = m.importList();
+        for(size_t q=0; q<il.size() && q<callsBefore.size(); ++q)
+          if(il[q].calls>callsBefore[q]) most.push_back({il[q].calls-callsBefore[q],il[q].name});
+        std::sort(most.rbegin(),most.rend());
+        std::string top;
+        for(size_t q=0; q<most.size() && q<8; ++q) top += " " + most[q].second + " x" + std::to_string(most[q].first);
+        faultExample[kind] = n + ": " + hex(f.addr) + " by the instruction at " + hex(m.insnAt) + (top.empty() ? "" : "; called most:" + top);
+        }
       }
     steps += m.steps-s0;
     for(auto& [imp,cnt]:m.missing) {

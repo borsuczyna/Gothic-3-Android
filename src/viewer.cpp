@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <thread>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -604,7 +605,15 @@ void Viewer::render() {
                    " drawn=" + std::to_string(world->stats().drawn) +
                    " player_xz=" + std::to_string(int(heroPos.x)) + "," + std::to_string(int(heroPos.z)) +
                    " distance_setting=" + std::to_string(settings.distance) +
-                   " shadows_setting=" + std::to_string(settings.shadows));
+                   " shadows_setting=" + std::to_string(settings.shadows) +
+                   " fps_limit=" + std::to_string(fpsLimitOf(settings.fpsLimit)));
+      if(profSplit.n>0) {
+        auto ms = [&](uint64_t us) { char b[32]; std::snprintf(b,sizeof(b),"%.1f",double(us)/1000.0/double(profSplit.n)); return std::string(b); };
+        world->onLog("profile: split_ms gpu_wait=" + ms(profSplit.wait) + " logic=" + ms(profSplit.logic) +
+                     " draw=" + ms(profSplit.draw) + " present=" + ms(profSplit.present) + " limit_sleep=" + ms(profSplit.pace) +
+                     " collision_tris=" + std::to_string(world->collisionTriangles()));
+        }
+      profSplit = {};
       world->onLog(performance::deviceReport());
       profileFrames = {};
       }
@@ -727,7 +736,11 @@ void Viewer::render() {
 
     auto& fence = fences[frame];
     auto& cmd   = commands[frame];
+    using pclk = std::chrono::steady_clock;
+    auto usSince = [](pclk::time_point t) { return uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(pclk::now()-t).count()); };
+    auto tPhase = pclk::now();
     fence.wait();
+    profSplit.wait += usSince(tPhase); tPhase = pclk::now();
     // the people near the hero (or the camera): built, standing, breathing
     if(world!=nullptr && screen!=Screen::Loading) {
       world->hourNow = hour;
@@ -771,6 +784,7 @@ void Viewer::render() {
       world->animateHero(dt,st,frame);
       }
 
+    profSplit.logic += usSince(tPhase); tPhase = pclk::now();
     const float aspect = float(std::max(1,w()))/float(std::max(1,h()));
     Mat4 view = Mat4::lookTo(camPos,forward(),Float3{0,1,0});
     Mat4 proj = Mat4::perspective(1.0f,aspect,20.f,drawDistance()*1.5f);
@@ -821,8 +835,13 @@ void Viewer::render() {
     surfaceMesh[frame].update(device,surface);
     surfaceMesh[frame].draw(enc);
     }
+    profSplit.draw += usSince(tPhase); tPhase = pclk::now();
+    paceFrame();
+    profSplit.pace += usSince(tPhase); tPhase = pclk::now();
     fence = device.submit(cmd);
     device.present(swapchain);
+    profSplit.present += usSince(tPhase);
+    ++profSplit.n;
     if(screen==Screen::Video && (!video || !video->playing()))
       nextVideo();
     frame = uint8_t((frame+1)%MaxFramesInFlight);
@@ -1448,6 +1467,7 @@ void Viewer::setSettingsFile(const std::string& file) {
     if(k=="textures") settings.textures = std::clamp(v,0,2);
     if(k=="day")     settings.day     = std::clamp(v,0,2);
     if(k=="fps")     settings.fps     = std::clamp(v,0,1);
+    if(k=="fpslimit") settings.fpsLimit = std::clamp(v,0,3);
     if(k=="look")    settings.look    = std::clamp(v,0,3);
     if(k=="music")   settings.music   = std::clamp(v,0,1);
     if(k=="ui")      settings.ui      = std::clamp(v,0,3);
@@ -1491,6 +1511,7 @@ void Viewer::saveSettings() const {
       << "textures=" << settings.textures << "\n"
       << "day="     << settings.day     << "\n"
       << "fps="     << settings.fps     << "\n"
+      << "fpslimit=" << settings.fpsLimit << "\n"
       << "look="    << settings.look    << "\n"
       << "music="   << settings.music   << "\n"
       << "ui="      << settings.ui      << "\n"
@@ -1522,6 +1543,24 @@ void Viewer::applySettings() {
   shadowMap = device.zbuffer(TextureFormat::Depth32F,res,res);
   }
 
+void Viewer::paceFrame() {
+  using clk = std::chrono::steady_clock;
+  const int limit = fpsLimitOf(settings.fpsLimit);
+  const auto now = clk::now();
+  if(limit<=0) {
+    frameDeadline = now;
+    return;
+    }
+  const auto period = std::chrono::nanoseconds(1000000000ll/limit);
+  // the deadlines follow each other by the period (no drift); a frame late by more than a period starts anew
+  if(frameDeadline.time_since_epoch().count()==0 || now-frameDeadline>period)
+    frameDeadline = now;
+  else
+    frameDeadline += period;
+  if(frameDeadline>now)
+    std::this_thread::sleep_until(frameDeadline);
+  }
+
 // ---- menus ----------------------------------------------------------------------------------------------------
 
 void Viewer::orbitCamera(float dt) {
@@ -1540,7 +1579,7 @@ void Viewer::orbitCamera(float dt) {
 namespace {
 enum MenuAction {
   ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack, ActSaveMenu, ActLoadMenu,
-  ActGrass, ActShadows, ActDay, ActFps, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos, ActWait, ActAltBalance,
+  ActGrass, ActShadows, ActDay, ActFps, ActFpsLimit, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos, ActWait, ActAltBalance,
   ActDistance, ActRelief, ActTextures, ActHints, ActConsole, ActQuality, ActBright, ActContrast, ActUiScale,
   ActOptGroup = 100      // + the group (5 of them): before, the next action after it was taken for a group
   };
@@ -1811,6 +1850,11 @@ void Viewer::menuAction(int a) {
     case ActUiScale:  settings.uiScale  = (settings.uiScale+1)%4;  saveSettings(); break;
     case ActDay:      settings.day     = (settings.day+1)%3;     saveSettings(); break;
     case ActFps:      settings.fps     = (settings.fps+1)%2;     saveSettings(); break;
+    case ActFpsLimit:
+      settings.fpsLimit = (settings.fpsLimit+1)%4; saveSettings();
+      if(world && world->onLog)
+        world->onLog("fps limit: "+std::to_string(fpsLimitOf(settings.fpsLimit))+" (0 = none)");
+      break;
     case ActLook:     settings.look    = (settings.look+1)%4;    saveSettings(); break;
     case ActMusic:    settings.music   = (settings.music+1)%2;   saveSettings(); break;
     case ActUi:       settings.ui      = (settings.ui+1)%4;      saveSettings(); break;
@@ -3770,6 +3814,61 @@ void Viewer::scriptSelfTest() {
     log("scriptdll: AssureItems " + item + " x" + std::to_string(amount) + " (the inventories of people are not kept yet)");
     };
   host.setGameEvent  = [this](const std::string& e, bool on) { if(on) talkState.known.insert(e); else talkState.known.erase(e); };
+  // the second set of engine functions (Fix 487)
+  host.npcTown       = [this](size_t n) { return world->npcTown(n); };
+  host.npcsNear      = [this]() {
+    // GetNPCs: the people the engine runs; here those alive within 40 m of the hero (the range of the engine's
+    // processing is not read: a guess), the nearest first, at most 64
+    std::vector<std::pair<float,size_t>> near;
+    for(size_t i=0; i<world->npcCount(); ++i) {
+      if(!world->npcAlive(i)) continue;
+      const Float3 p = world->npcPos(i);
+      const float dx = p.x-heroPos.x, dz = p.z-heroPos.z, d = dx*dx+dz*dz;
+      if(d<4000.f*4000.f) near.push_back({d,i});
+      }
+    std::sort(near.begin(),near.end());
+    std::vector<size_t> out;
+    for(size_t k=0; k<near.size() && k<64; ++k) out.push_back(near[k].second);
+    return out;
+    };
+  host.partyMembers  = [this]() {
+    std::vector<size_t> out;
+    for(size_t i=0; i<world->npcCount(); ++i) if(world->npcPartyMember(i)) out.push_back(i);
+    return out;
+    };
+  host.fightsHero    = [this](size_t n) { return world->npcHostile(n); };
+  host.npcLevel      = [this](size_t n) { return world->npcLevel(n); };
+  host.npcTask       = [this](size_t n) { return world->npcTask(n); };
+  host.stat          = [this](uint32_t h, int which) -> int {
+    size_t n;
+    if(h==ScriptDll::kHero) {
+      switch(which) {
+        case 0: return int(stats.hp);   case 1: return int(stats.hpMax);
+        case 2: return int(stats.sta);  case 3: return int(stats.staMax);
+        case 4: return int(stats.mana); case 5: return int(stats.manaMax);
+        case 6: return attr.level;
+        }
+      return 0;
+      }
+    if(ScriptDll::isNpc(h,n)) {
+      if(which==0) return int(world->npcHp(n));
+      if(which==1) return int(world->npcHpMax(n));
+      if(which==6) return world->npcLevel(n);
+      }
+    return 0;
+    };
+  // (changes of the hero's points only; those of people stay with our fight)
+  host.setStat       = [this](uint32_t h, int which, int v) {
+    if(h!=ScriptDll::kHero) return;
+    if(which==0) stats.hp   = std::clamp(float(v),0.f,stats.hpMax);
+    if(which==2) stats.sta  = std::clamp(float(v),0.f,stats.staMax);
+    if(which==4) stats.mana = std::clamp(float(v),0.f,stats.manaMax);
+    };
+  host.gameMessage   = [this,log](const std::string& t, int type) {
+    toast = t;
+    log("scriptdll: PrintGameMessage (" + std::to_string(type) + "): " + t);
+    };
+  host.lookAt        = [this](size_t n, ScriptDll::V3 p) { world->npcFace(n,Float3{p.x,p.y,p.z}); };
   // Script_Game.dll: in the folder of the game (next to Gothic3.exe), its name in any case; else in a folder below
   // it (not Data); what .dll files were seen goes to the log when it is not found
   namespace fs = std::filesystem;
@@ -3858,7 +3957,19 @@ void Viewer::guardsUpdate() {
     Float3 gp;
     if(!world->npcGuardPoint(i,gp) || !world->npcAlive(i) || world->npcHostile(i)) continue;
     int st = guardStatusOf(i);
-    if(st==3) continue;
+    // whether it guards a gate: IsGateGuard of Script_Game.dll when it is loaded (16 of 16 the same as ours in the
+    // test of the log), ours (guard status not None) when not or when the script stopped
+    const bool oursGate = st!=3;
+    bool gate = oursGate;
+    if(scriptDll) {
+      int r = 0;
+      if(scriptDll->callFunction("IsGateGuard",ScriptDll::npcHandle(i),ScriptDll::kHero,0,r)) gate = r!=0;
+      const int key = int(i)*4 + (gate ? 2 : 0) + (oursGate ? 1 : 0);
+      if(gateLogged.insert(key).second && world->onLog)
+        world->onLog("scriptdll: IsGateGuard " + world->npcEntity(i) + " = " + std::to_string(gate ? 1 : 0) + " (Script_Game.dll, used; ours " +
+                     std::to_string(oursGate ? 1 : 0) + ", guard status " + std::to_string(st) + ")" + (gate!=oursGate ? " DIFFERENT" : ""));
+      }
+    if(!gate) continue;
     const std::string who = world->npcEntity(i), lo = g3::lowerName(who);
     const Float3 np = world->npcPos(i);
     auto dist = [](const Float3& a, const Float3& b) { const float x = a.x-b.x, y = a.y-b.y, z = a.z-b.z; return std::sqrt(x*x+y*y+z*z); };
@@ -5373,6 +5484,10 @@ void Viewer::paintMenu(Painter& p) {
             break;
           case 3:
             item(std::string("Licznik klatek: ")+onoff[settings.fps],y,ActFps); y += dy;
+            {
+              static const char* lim[] = {"bez limitu","30","45","60"};
+              item(std::string("Limit klatek: ")+lim[settings.fpsLimit],y,ActFpsLimit); y += dy;
+            }
             break;
           case 4:
             item(std::string("Czułość kamery: ")+look[settings.look],y,ActLook); y += dy;

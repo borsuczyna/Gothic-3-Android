@@ -260,6 +260,11 @@ class World {
     int            npcType(size_t i) const { return i<npcs.size() ? npcs[i].e.npcType : 0; }
     int            npcAlignment(size_t i) const { return i<npcs.size() ? npcs[i].alignment : -1; }
     int            npcSpecies(size_t i) const { return i<npcs.size() ? npcs[i].species : -1; }
+    // for the scripts of the game (src/gamedll): its town, life, level
+    std::string    npcTown(size_t i) const { return i<npcs.size() ? npcs[i].town : std::string(); }
+    float          npcHp(size_t i) const { return i<npcs.size() ? npcs[i].hp : 0.f; }
+    float          npcHpMax(size_t i) const { return i<npcs.size() ? npcs[i].hpMax : 0.f; }
+    int            npcLevel(size_t i) const { return i<npcs.size() ? npcs[i].level : -1; }
     // the crimes of the hero (gEPlayerCrime: 1 Livestock, 2 Attack, 3 Theft, 4 Murder) on whom, since the last call
     struct Crime { size_t npc; int type; };
     std::vector<Crime> takeCrimes() { auto c = std::move(crimes); crimes.clear(); return c; }

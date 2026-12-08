@@ -44,7 +44,7 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
     };
   auto first = [&](const std::vector<std::string>& prefixes, std::string* name = nullptr) -> int {
     for(auto& p:prefixes)
-      for(auto& f:vfs.find(p))
+      for(auto& f:vfs.findPrefix(p))
         if(f.starts_with(p) && f.ends_with(".xmot")) {
           const int i = load(f);
           if(i>=0) { if(name) *name = f; return i; }
@@ -68,7 +68,7 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
   std::vector<std::string> ws = {"1h","2h","fist","none"};
   for(size_t w=0; w<ws.size(); ++w) {
     bool has = false;
-    for(auto& f:vfs.find(k+"_stand_none_"+ws[w]+"_p0_attack_hit_n_fwd_")) if(f.ends_with(".xmot")) { has = true; break; }
+    for(auto& f:vfs.findPrefix(k+"_stand_none_"+ws[w]+"_p0_attack_hit_n_fwd_")) if(f.ends_with(".xmot")) { has = true; break; }
     if(has) { std::rotate(ws.begin(),ws.begin()+long(w),ws.begin()+long(w)+1); break; }
     }
   auto stand  = [&](const std::string& act) { std::vector<std::string> v; for(auto& w:ws) v.push_back(k+"_stand_none_"+w+"_p0_"+act); return v; };
@@ -107,17 +107,20 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
   ms.stumbleR      = data(first(stand("stumbler_hit_n_fwd_")));
   // the jump back: by a word in the name (which motion the game plays for it is not read - GUESSED)
   std::string dodgeName = "-";
+  // (the files of this kind once, by the beginning of their names: no pass over every file of the game per word)
+  const auto own = vfs.findPrefix(k+"_");
   for(const char* word:{"jumpback","jump_back","backstep","sidestep","_dodge","_evade","jumpb_"}) {
     if(ms.dodge.valid) break;
-    for(auto& f:vfs.find(word))
-      if(f.starts_with(k+"_") && f.ends_with(".xmot")) { const int i = load(f); if(i>=0) { ms.dodge = data(i); dodgeName = f; break; } }
+    for(auto& f:own)
+      if(f.find(word)!=std::string::npos && f.ends_with(".xmot")) { const int i = load(f); if(i>=0) { ms.dodge = data(i); dodgeName = f; break; } }
     }
   // knocked to sitting (ZS_SitKnockDown): from standing down, from sitting up, with the weapon of the blows first
   std::string sitDownName = "-", sitUpName = "-";
   for(const auto& w:ws) {
     std::string downName, upName;
     int down = -1, up = -1;
-    for(const auto& f:vfs.find("sitknockdown")) {
+    for(const auto& f:own) {
+      if(f.find("sitknockdown")==std::string::npos) continue;
       if(!f.ends_with(".xmot") || f.find("_"+w+"_")==std::string::npos) continue;
       if(down<0 && f.starts_with(k+"_stand_")) { down = load(f); if(down>=0) downName = f; }
       if(up<0 && f.starts_with(k+"_sitknockdown_") && f.find("_stand_")!=std::string::npos) {

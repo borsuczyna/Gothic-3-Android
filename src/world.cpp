@@ -572,7 +572,7 @@ void World::loadHeroMotions() {
     };
   // <base><action>_00_%_00_p0_<speed>.xmot: found by its beginning, the speed (cm/s) from the end of the name
   auto motion = [&](const std::string& prefix, bool once) -> int {
-    for(auto& f:vfs.find(prefix)) {
+    for(auto& f:vfs.findPrefix(prefix)) {
       if(!f.starts_with(prefix) || !f.ends_with(".xmot"))
         continue;
       const auto us = f.rfind('_');
@@ -595,7 +595,7 @@ void World::loadHeroMotions() {
     set.fall    = motion(base+"fall_loop_n_fwd_",false);
     set.land    = motion(base+"fall_end_n_fwd_",true);
     // the idle motions of standing (scratching, stretching...)
-    for(auto& f:vfs.find(base+"ambient_ambient_n_fwd_"))
+    for(auto& f:vfs.findPrefix(base+"ambient_ambient_n_fwd_"))
       if(f.starts_with(base) && f.ends_with(".xmot")) {
         const int i = add(f,0,true);
         if(i>=0)
@@ -2101,8 +2101,14 @@ bool World::takeItem(const Focus& f, g3::ItemTemplate& out) {
   auto  it = c.items[f.item];
   out = *it.tmpl;
   taken.insert(it.id);
-  if(it.instance<c.instances.size())
+  // the collision is built anew only when the item was part of it (solid, no fade distance): a whole rebuild of the
+  // square around the hero is 0.4..0.7 million triangles in Ardea, and each item picked up did it
+  bool solid = false;
+  if(it.instance<c.instances.size()) {
+    const auto& in = c.instances[it.instance];
+    solid = in.maxDist<=0 && in.mesh!=nullptr && !in.mesh->solidIdx.empty();
     c.instances.erase(c.instances.begin()+std::ptrdiff_t(it.instance));
+    }
   c.items.erase(c.items.begin()+std::ptrdiff_t(f.item));
   for(auto& o:c.items)
     if(o.instance>it.instance)
@@ -2112,7 +2118,8 @@ bool World::takeItem(const Focus& f, g3::ItemTemplate& out) {
       --o.inst;
   if(chestAnim.phase>=0 && chestAnim.cell==f.cell && chestAnim.inst!=SIZE_MAX && chestAnim.inst>it.instance)
     --chestAnim.inst;
-  collisionDirty = true;
+  if(solid)
+    collisionDirty = true;
   return true;
   }
 
@@ -2689,7 +2696,7 @@ void World::loadNpcs() {
   npcGestureEnd = npcMotions.size();
   // the motions of the day: walking to a place, sitting on a bench or the ground, sleeping
   auto day = [&](const std::string& pre) {
-    for(auto& f:vfs.find(pre))
+    for(auto& f:vfs.findPrefix(pre))
       if(f.starts_with(pre) && f.ends_with(".xmot")) {
         const size_t before = npcMotions.size();
         add(f);
@@ -2889,6 +2896,7 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
   if(it!=kindMotions.end())
     return it->second.list.empty() ? nullptr : &it->second;
   MotionSet& set = kindMotions[kind];
+  const auto motionsStart = std::chrono::steady_clock::now();
   auto add = [&](const std::string& f) {
     auto data = vfs.read(f);
     if(data.empty()) return;
@@ -2902,7 +2910,7 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
   const std::string pre = kind + "_stand_none_none_p0_";
   add(pre + "move_stand_n_fwd_00_%_00_p0_0.xmot");
   if(!set.list.empty())
-    for(auto& f:vfs.find(pre + "ambient_"))
+    for(auto& f:vfs.findPrefix(pre + "ambient_"))
       if(f.starts_with(pre) && f.ends_with(".xmot")) add(f);
   set.idleEnd = set.list.size();
   // the first motion found by each of the beginnings of names
@@ -2910,7 +2918,7 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
   auto role = [&](std::initializer_list<std::string> starts) {
     lastFound = "-";
     for(auto& st:starts)
-      for(auto& f:vfs.find(st))
+      for(auto& f:vfs.findPrefix(st))
         if(f.starts_with(st) && f.ends_with(".xmot")) {
           const size_t before = set.list.size();
           add(f);
@@ -2938,7 +2946,7 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
     std::string fallName = lastFound;
     if(set.fall<0) {
       // any fall of the kind: from standing into lying or dead
-      for(auto& f:vfs.find(k+"_stand_"))
+      for(auto& f:vfs.findPrefix(k+"_stand_"))
         if(f.starts_with(k+"_stand_") && f.ends_with(".xmot") &&
            (f.find("lieknockdown_begin")!=std::string::npos || f.find("lieknockout_begin")!=std::string::npos ||
             f.find("liedead_begin")!=std::string::npos || f.find("_die_")!=std::string::npos)) {
@@ -2981,6 +2989,9 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
       },fl);
     if(onLog) onLog("fight motions of " + kind + ":" + fl);
     }
+  if(onLog)
+    onLog("profile: kind_motions kind=" + kind + " files=" + std::to_string(set.list.size()) + " total_us=" +
+          std::to_string(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-motionsStart).count()));
   if(onLog)
     onLog("motions of " + kind + ": " + std::to_string(set.list.size()) + " (run " + std::to_string(set.run) +
           ", death " + std::to_string(set.fall) + "+" + std::to_string(set.die) + "/" + std::to_string(set.dead) + ")");
@@ -5893,6 +5904,7 @@ void World::prepareCollision(const Float3& p) {
   }
 
 void World::buildCollision(const Float3& p) {
+  const auto buildStart = std::chrono::steady_clock::now();
   collisionDirty = false;
   col.center  = p;
   col.n       = int(2*kColHalf/kColBucket);
@@ -5937,7 +5949,8 @@ void World::buildCollision(const Float3& p) {
   col.valid = true;
   if(onLog)
     onLog("collision: " + std::to_string(col.tris.size()/3) + " triangles around " +
-          std::to_string(int(p.x)) + "," + std::to_string(int(p.z)));
+          std::to_string(int(p.x)) + "," + std::to_string(int(p.z)) + " build_ms=" +
+          std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-buildStart).count()));
   placementCheck(p);
   }
 

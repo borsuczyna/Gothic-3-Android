@@ -4,7 +4,8 @@
 // bCString, bCVector ...) to our world, finds its script functions by name and calls them.
 //
 // What runs from the DLL now: OnEnclaveSectorRefresh (the towns after their liberation: the friends sent to their
-// places after Ardea, the people of a town changed); a test of IsGateGuard / GetPlayerCrime; and a report of all
+// places after Ardea, the people of a town changed); IsGateGuard for the guards of the gates (Viewer::guardsUpdate);
+// a test of IsGateGuard / GetPlayerCrime; and a report of all
 // script functions run "dry" (nothing in the world changes): which engine functions they still need.
 
 #include "x86/x86.h"
@@ -59,6 +60,16 @@ class ScriptDll {
       std::function<bool(const std::string&)> enclaveSwitched;
       std::function<int(const std::string&)>  questState;      // 0 not started, 1 running, 2 success, 3 closed
       std::function<float()>                  playingTime;     // seconds
+      std::function<std::string(size_t)>      npcTown;         // the town of a person (its enclave), "" none
+      std::function<std::vector<size_t>()>    npcsNear;        // GetNPCs: the people the engine runs (near the hero)
+      std::function<std::vector<size_t>()>    partyMembers;    // the followers of the hero
+      std::function<bool(size_t)>             fightsHero;      // fighting the hero (its target and attacker)
+      std::function<int(size_t)>              npcLevel;
+      std::function<std::string(size_t)>      npcTask;         // the task of its routine (GetCurrentTask)
+      // hit points and stamina (PSPlayerMemory: the hero's own; on a person, its life): which 0 hp, 1 hp max,
+      // 2 stamina, 3 stamina max, 4 mana, 5 mana max, 6 level
+      std::function<int(uint32_t, int)>       stat;
+      std::function<std::string(const std::string&)> locText; // the text of a key of the game's tables ("" none)
       // changes (not called in a dry run)
       std::function<void(const std::string&, int)>  setEnclaveAlignment;
       std::function<void(const std::string&, bool)> setEnclaveSwitched;
@@ -70,6 +81,9 @@ class ScriptDll {
       std::function<void(const std::string&, bool)> setSector;
       std::function<void(size_t, const std::string&, int)> giveItem;
       std::function<void(const std::string&, bool)> setGameEvent;
+      std::function<void(uint32_t, int, int)> setStat;         // (handle, which as for stat, value)
+      std::function<void(const std::string&, int)> gameMessage; // PrintGameMessage of GUI2 (text, gEGameMessageType)
+      std::function<void(size_t, V3)>         lookAt;          // SetLookAtTarget: the person turns to it
       };
 
     // Script_Game.dll: false when it cannot be loaded (the log says why)
@@ -103,12 +117,17 @@ class ScriptDll {
     void     fillEntity(uint32_t addr, uint32_t handle);
     uint32_t entityOf(uint32_t addr) const { return m.mem.r32(addr); }
     std::string str(uint32_t bcstring) const;               // the text of a bCString object
+    std::string ustr(uint32_t bcunicodestring) const;       // the text of a bCUnicodeString (UTF-16 -> UTF-8)
+    std::string ustrAt(uint32_t text) const;               // a UTF-16 text at an address
+    void     newUStr(uint32_t obj, const std::string& utf8);  // a bCUnicodeString made of a text
+    std::string who(uint32_t handle) const;                 // a name for the log
     std::string enclaveName(uint32_t h) const;
     bool     posOf(uint32_t h, V3& p) const;
     void     change(const std::string& what) { did.push_back(what); }
 
     bool     ok = false;
     Host     host;
+    uint32_t app = 0;                                      // the application object (eCApplication::GetInstance)
     uint32_t spu = 0;                                      // the gCScriptProcessingUnit the scripts get (zeroed)
     uint32_t selfNow = 0, otherNow = 0;
     std::unordered_map<std::string,uint32_t> scripts;      // name -> address
