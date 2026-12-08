@@ -1294,6 +1294,9 @@ void World::drawFires(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, co
   std::memcpy(push.vp,viewProj.m,64);
   push.right[0] = camRight.x; push.right[1] = camRight.y; push.right[2] = camRight.z; push.right[3] = time;
   push.up[1] = 1;
+  // the effects of the effect map draw the flames (gCEffect_PS, Fix 502): the port's flames only without it
+  if(effectMapState==1)
+    return;
   enc.setPipeline(pso);
   for(auto& [k,c]:cells) {
     if(!c.loaded)
@@ -1391,7 +1394,8 @@ const g3::ParticleTemplate* World::vfxTemplate(const std::string& guid, int& tex
   return it->second.get();
   }
 
-bool World::startEffect(const std::string& name, const Float3& at, const std::string& why, bool logEach) {
+bool World::startEffect(const std::string& name, const Float3& at, const std::string& why, bool logEach,
+                        std::vector<uint32_t>* persistent) {
   if(name.empty())
     return false;
   if(effectMapState==0) {
@@ -1419,6 +1423,7 @@ bool World::startEffect(const std::string& name, const Float3& at, const std::st
   std::string what;
   // gCEffectCommandPlaySound: one file by its weight (played by its stem: the archive's .ogg for a .wav named)
   for(auto& s:e.sounds) {
+    if(persistent) break;              // the world's effects: their sounds not played (looping ones: not done yet)
     float total = 0;
     for(auto& f:s.files) total += std::max(0.f,f.second);
     if(s.files.empty()) continue;
@@ -1441,15 +1446,52 @@ bool World::startEffect(const std::string& name, const Float3& at, const std::st
       const float o = sp.offset[k]+(sp.offset[k+3]-sp.offset[k])*rnd();
       (k==0 ? p.x : k==1 ? p.y : p.z) += o;
       }
-    const int count = particles.spawn(*t,tex,p,partSeed,sp.timeOffset);
-    what += " spawn " + t->name + " (" + std::to_string(count) + " particles)";
+    const uint32_t id = particles.start(*t,tex,p,partSeed,sp.timeOffset,persistent!=nullptr);
+    if(id==0) { what += " spawn " + t->name + " (no texture: not drawn)"; continue; }
+    if(persistent) persistent->push_back(id);
+    what += " spawn " + t->name + " (" + std::to_string(t->maxParticles) + " max, " +
+            std::to_string(int(t->particlesPerSecond)) + "/s)";
     }
   if(onLog && logIt)
     onLog("fx: effect " + name + " at " + std::to_string(int(at.x)) + " " + std::to_string(int(at.y)) + " " +
           std::to_string(int(at.z)) + " (" + why + "):" + (what.empty() ? std::string(" nothing played") : what) +
           (e.otherCommands.empty() ? std::string() : ", not played: " + std::to_string(e.otherCommands.size())) +
-          ", live " + std::to_string(particles.size()));
+          ", emitters " + std::to_string(particles.emitterCount()));
   return true;
+  }
+
+// The effects of the entities (gCEffect_PS, Game.dll CreateEffect 0x10061210): started when the entity comes into
+// the processing range, killed when it leaves it. The game's range is the entity ROI of its configuration
+// (Engine.dll console property EntityROI, not in the DLLs): the port's 60 m, as far as it drew its flames
+static constexpr float kWorldFxIn = 6000.f, kWorldFxOut = 6500.f;
+
+void World::updateWorldEffects(const Float3& at) {
+  int started = 0, stopped = 0, on = 0;
+  for(auto& [k,c]:cells) {
+    if(!c.loaded)
+      continue;
+    for(auto& f:c.effects) {
+      const float d = (f.pos-at).length();
+      if(!f.on && d<kWorldFxIn) {
+        f.on = true;
+        startEffect(f.effect,f.pos,"gCEffect_PS, entity in range",false,&f.ids);
+        ++started;
+        }
+      else if(f.on && d>kWorldFxOut) {
+        for(auto id:f.ids) particles.stop(id);
+        f.ids.clear();
+        f.on = false;
+        ++stopped;
+        }
+      if(f.on) ++on;
+      }
+    }
+  if(onLog && (started>0 || stopped>0) && worldFxLog<=0.f) {
+    worldFxLog = 5.f;
+    onLog("fx: world effects started " + std::to_string(started) + ", stopped " + std::to_string(stopped) + ", on " +
+          std::to_string(on) + ", emitters " + std::to_string(particles.emitterCount()) + ", particles " +
+          std::to_string(particles.size()));
+    }
   }
 
 void World::loadItems() {
@@ -2319,6 +2361,8 @@ void World::setTakenItems(const std::unordered_set<uint64_t>& t) {
     if(chestAnim.phase>=0 && chestAnim.cell==k) stopChestAnim();
     c.instances.clear();
     c.fires.clear();
+    for(auto& f:c.effects) for(auto id:f.ids) particles.stop(id);
+    c.effects.clear();
     c.items.clear();
     c.chests.clear();      // registered again with the cell (else each reload added them once more)
     c.loaded = false;
@@ -5715,7 +5759,9 @@ void World::ragdoll(Npc& n, float dt) {
 
 void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   frameDt = std::max(dt,0.f);
-  if(dt>0 && particles.size()>0)
+  updateWorldEffects(hero);
+  worldFxLog = std::max(0.f,worldFxLog-dt);
+  if(dt>0 && particles.emitterCount()>0)
     particles.update(dt,[this](float x, float z, float from, float& y) { return groundHeight(x,z,from,y); });
   int built = 0;
   overlapLog  = std::max(0.f,overlapLog-dt);
@@ -7577,6 +7623,12 @@ void World::loadCell(int64_t key, Cell& c) {
       if(o.useType==106 && c.instances.size()>before && !c.chests.empty() && c.chests.back().loc==size_t(&o-c.locations.data()))
         c.chests.back().inst = before;      // its model: the lid moves when it is opened
       }
+    if(!o.effect.empty()) {
+      Cell::Fx f;
+      f.pos    = Mat4::fromRaw(o.m).transformPoint(Float3{o.effectOffset[0],o.effectOffset[1],o.effectOffset[2]});
+      f.effect = o.effect;
+      c.effects.push_back(std::move(f));
+      }
     if(!o.light && o.effect.empty())
       continue;
     // fires and lights: by the kind of the effect; the flame on the top of the mesh (torch, candle) or in the
@@ -7637,6 +7689,8 @@ bool World::update(const Float3& cam) {
       c.instances.clear();
       c.instances.shrink_to_fit();
       c.fires.clear();
+      for(auto& f:c.effects) for(auto id:f.ids) particles.stop(id);
+      c.effects.clear();
       c.items.clear();
       c.chests.clear();
       c.bookstands.clear();

@@ -1460,3 +1460,57 @@ Wszystko według DLL; zgadywane rzeczy wymienione osobno.
 **Log:** `fx: effect eff_step_human_walk_left_earth_01 … (step, material N)` (każda nazwa raz),
 `fx: effect eff_ani_fight_draw_1hsword_01 … (draw NAZWA, damage type N, use type N)`,
 `fx: effect eff_event_levelup_01 … (GiveXP: level up)`.
+
+## Efekty wszędzie, część 2: emitery cząsteczek jak w Engine.dll i efekty świata (Fix 500–502)
+
+**Emiter `eCParticle_PS`** (`Engine.dll`, odczytane z dekompilacji; `src/particles.cpp`):
+
+- **ProcessParticles** 0x1014ffd0:
+  - każda cząsteczka przez `Update`; martwa, gdy wiek > życie;
+  - `RespawnDeadParticles` (0x1c): martwe zwalniają miejsce, inaczej zostają, więc emiter wyrzuca łącznie
+    `MaxNumParticles`;
+  - nowe: `AutomaticSpawning` (0x1d) wypełnia od razu wszystkie wolne miejsca, inaczej `acc += dt × ParticlesPerSecond`,
+    rodzi się `int(acc)` (najwyżej wolne miejsca), `acc -= urodzone`;
+  - wszystkie martwe i `AutoKill` (0x1f): emiter (encja) zabity.
+- **SpawnParticle** 0x10150480: życie z `LifetimeRange`, wiek z `InitialAge`, miejsce z `StartBoxLocation` (kształt 0)
+  albo punktu kuli `StartSphereRadius` (kształt 1) plus `StartLocationOffset`, prędkość `StartVelocity`, obrót
+  `StartSpin`, szybkość obrotu `SpinsPerSecond` (każda oś odwrócona, gdy losowa liczba ≥ `SpinDirection`), rozmiar
+  `StartSize` (`UniformSize`: wszystko jak x), klatka losowa (`GetRandomFrame` 0x1014f440) albo `CalcFrame`.
+- **Update** 0x101509f0:
+  - `pos += vel × współczynnik prędkości × dt`, `vel += Acceleration × dt`;
+  - `MaxAbsoluteVelocity` ogranicza oś tylko, gdy nie jest 0;
+  - `vel -= vel × losowa(VelocityLossRange) × dt`;
+  - zderzenie: licznik + 1, śmierć, gdy licznik > losowa liczba całkowita z `MaxCollisions` (`UseMaxCollisions`),
+    inaczej odbicie (×−1, stała 0x1048847c) i `vel -= vel × losowa(DampingFactor)`; `MinSquaredVelocity` > 0 zabija
+    wolniejsze;
+  - obrót `+= SpinsPerSecond × 360° × dt`.
+- **Krzywe**: wartość = krzywa(część ułamkowa((Repeats + 1) × u)), u = wiek / życie (`…ScaleRepeats`).
+- **CalcFrame** 0x1014f4e0: klatek (NumU+1) × (NumV+1); początek ≥ 0, koniec ≤ ostatnia;
+  `klatka = min(koniec, początek + (koniec − początek + 1) × u)`, z `UseSubdivisionScale` – wartość krzywej.
+- **CalcColorFactor** 0x1014f790: FadeIn do `FadeInEndTime`: k = 1 − wiek/koniec, rgb = 1 − k(1 − FaceInFactor.rgb),
+  a = 1 − k·FaceInFactor.a; FadeOut od `FadeOutStartTime`: k = (wiek − start)/(życie − start), rgb = 1 − (1 −
+  FaceOutFactor.rgb)k, a = 1 − k·FaceOutFactor.a; oba mnożone; kolor bez `UseColorScale` biały.
+- **UpdateVertices** 0x10153630: rogi w (pivot ± 1.0) × rozmiar (stała 0x10426158 = 1.0) – `StartSize` to połowa boku
+  (Fix 496 dzielił go jeszcze raz na pół: błąd), siatka UV (NumU+1) × (NumV+1) (wcześniej NumU × NumV: zły wycinek
+  tekstury). `FacingDirection`: 0 kamera, 1 wzdłuż lotu (−prędkość), 2 płasko na `ProjectionNormal`, 3 na
+  `ProjectionNormal` wzdłuż lotu, 4 w poprzek lotu.
+- **ApplyRenderStatesFF** 0x10153000: `DepthTest` 0 (krew) rysuje bez testu głębi. Port zostawia test (Fix 496), bo
+  krew była widać przez ściany domów – świadome odstępstwo.
+
+**Efekty encji świata** (`gCEffect_PS`, `Game.dll` `CreateEffect` 0x10061210): efekt `Effect` w macierzy encji
+przesuniętej o `Offset` (`bCVector`, w układzie encji), start przy `OnEnterProcessingRange`, zabicie przy
+`OnExitProcessingRange`/`OnCacheOut`. Pochodnie, świece, ogniska, paleniska, misy, żar, robaczki, muchy.
+
+**Nasze (nie z plików):**
+- zasięg przetwarzania: gra bierze `EntityROI` z konfiguracji (właściwość konsoli w `Engine.dll`, bez wartości w DLL);
+  port: start do 60 m, koniec od 65 m (jak dotąd rysował płomienie);
+- jednorazowy efekt (trafienie, krok) kończy się po `MaxNumParticles` cząsteczkach i ich śmierci (w grze encja
+  efektu żyje dalej);
+- dźwięki efektów świata nie grają (zapętlone dźwięki otoczenia `g3.ams` – później);
+- `Torch_HeatHaze_01` i inne szablony bez tekstury (zniekształcenie powietrza) nie są rysowane;
+- zderzenia tylko z ziemią pod cząsteczką; `RelativeSpinPivot`, `VelocityDirectionFrom`, `Revolution`,
+  `BlendBetweenSubdivisions`, rozgrzewka emitera nie są odgrywane; obrót quada z osi x `SpinsPerSecond`.
+- zgadywane płomienie portu (`drawFires`) nie są rysowane, gdy jest mapa efektów; światła zostają.
+
+**Log:** `fx: world effects started N, stopped N, on N, emitters N, particles N` (co najwyżej co 5 s),
+`fx: effect eff_item_torch_01 at … (gCEffect_PS, entity in range): spawn VFX_… (25 max, 5/s)` (każda nazwa raz).

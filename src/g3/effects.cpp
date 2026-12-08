@@ -180,6 +180,16 @@ bool g3::loadParticleTemplate(const std::vector<uint8_t>& d, ParticleTemplate& t
       else if(n=="UseMaxCollisions") t.useMaxCollisions = b();
       else if(n=="MaxCollisions") floats(pr,t.maxCollisions,2);
       else if(n=="DampingFactor") floats(pr,t.damping,6);
+      else if(n=="FaceInFactor" && pr.size>=16) std::memcpy(t.faceIn,pr.data+pr.size-16,16);
+      else if(n=="FaceOutFactor" && pr.size>=16) std::memcpy(t.faceOut,pr.data+pr.size-16,16);
+      else if(n=="UseSubdivisionScale") t.useSubdivisionScale = b();
+      else if(n=="SubdivisionScaleRepeats") t.subdivisionRepeats = f();
+      else if(n=="VelocityScaleRepeats") t.velocityRepeats = f();
+      else if(n=="ColorScaleRepeats") t.colorRepeats = f();
+      else if(n=="SizeScaleRepeats") t.sizeRepeats = f();
+      else if(n=="MinSquaredVelocity") t.minSquaredVelocity = f();
+      else if(n=="SpinDirection") t.spinDirection = f();
+      else if(n=="AutoKill") t.autoKill = b();
       }
     });
   if(!found) { log = "no eCParticle_PS"; return false; }

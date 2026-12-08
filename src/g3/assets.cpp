@@ -428,7 +428,7 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
     }
 
   // effects (gCEffect_PS: Effect) and lights (eCStaticPointLight_PS: Color, bCFloatColor)
-  struct Extra { size_t at; std::string effect; bool light = false; float color[3] = {1,1,1};
+  struct Extra { size_t at; std::string effect; float effectOffset[3] = {}; bool light = false; float color[3] = {1,1,1};
                  int useType = -1, lockStatus = -1, lockDifficulty = -1, keyAmount = -1; std::string key;
                  std::string useFunc; bool hasUseFunc = false, usedByPlayer = false, hasUsedByPlayer = false;
                  std::vector<std::string> treasure; int shapeMaterial = -1; };
@@ -450,6 +450,10 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
         e.effect = S[id];
         any = true;
         }
+      // gCEffect_PS Offset (bCVector after Effect): where on the entity the effect is started (Game.dll
+      // gCEffect_PS::CreateEffect 0x10061210: the matrix of the entity moved by it)
+      if(pr.name=="Offset" && pr.type=="bCVector" && pr.size>=12)
+        std::memcpy(e.effectOffset,pr.data+(pr.size-12),12);
       if(pr.name=="Color" && pr.type=="bCFloatColor" && pr.size>=12) {
         std::memcpy(e.color,pr.data+(pr.size-12),12);   // after a version: r, g, b
         e.light = true;
@@ -499,8 +503,10 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
       if(scan!=nullptr) ++scan->placed;
       }
     for(size_t k=xi; k<extras.size() && extras[k].at<next; ++k) {
-      if(!extras[k].effect.empty())
+      if(!extras[k].effect.empty()) {
         o.effect = extras[k].effect;
+        std::memcpy(o.effectOffset,extras[k].effectOffset,12);
+        }
       if(extras[k].light) {
         o.light = true;
         std::memcpy(o.lightColor,extras[k].color,12);

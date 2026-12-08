@@ -1,13 +1,16 @@
 #pragma once
 
-// The particles of the effects of the game (Fix 494, in place of the guessed sparks and blood of Fix 492): an emitter
-// made from a template's eCParticle_PS (g3/effects.h) throws its particles where the effect is started, they fly,
-// fall, collide with the ground and fade as the template says. Engine-free: the simulation and the quads; the caller
-// uploads and draws them in batches (one texture and way of blending each, shader/particle.*).
-//
-// The meaning of the properties follows the particle emitters of the Unreal engine, which eCParticle_PS copies name
-// for name (StartVelocity, VelocityLoss, UseMaxCollisions, DrawStyle, FacingDirection...): an interpretation, the
-// engine code of Gothic 3 (Engine.dll eCParticle_PS) not read. See docs/formats.md.
+// The particles of the effects of the game: emitters made from a template's eCParticle_PS (g3/effects.h), played as
+// Engine.dll plays them (Fix 500, read from its decompilation; before it Fix 494 followed the Unreal emitters the
+// class copies name for name):
+//   ProcessParticles 0x1014ffd0 - the emission (ParticlesPerSecond or AutomaticSpawning, RespawnDeadParticles,
+//                                 AutoKill / AutoReset when all are dead)
+//   SpawnParticle 0x10150480    - where, how fast, how large, which way it spins, its frame
+//   Update 0x101509f0           - flight, VelocityLoss, MaxAbsoluteVelocity, collisions, spin, the curves
+//   CalcFrame 0x1014f4e0, GetRandomFrame 0x1014f440, CalcColorFactor 0x1014f790 (FadeIn/FadeOut)
+//   UpdateVertices 0x10153630   - the quad: ±1 x size about the pivot, (NumU+1) x (NumV+1) frames, FacingDirection
+// Engine-free: the simulation and the quads; the caller uploads and draws them in batches (one texture and way of
+// blending each, shader/particle.*). See docs/formats.md ("Cząsteczki").
 
 #include "g3/effects.h"
 #include "g3/mesh.h"
@@ -32,15 +35,30 @@ float length(const V3& a);
 V3    normalize(const V3& a, const V3& fallback = {0,1,0});
 
 struct Particle {
-  const g3::ParticleTemplate* t = nullptr;
-  int   texture = 0;                 // the caller's slot of its texture
-  V3    pos, vel, loss;
+  V3    pos, vel;
+  V3    velFactor = {1,1,1};         // the velocity curve now (UseVelocityScale)
   float age = 0, life = 1;
-  float size[2] = {1,1};
-  float spin = 0, spinRate = 0;
-  int   frame = 0;
+  float size[3] = {1,1,1};           // StartSize (half the side of the quad)
+  float sizeFactor[3] = {1,1,1};
+  float spin = 0, spinRate = 0;      // radians, radians per second
+  float frame = 0;
+  float color[4] = {1,1,1,1};
   int   collisions = 0, maxCollisions = 0;
   bool  dead = false;
+  };
+
+struct Emitter {
+  const g3::ParticleTemplate* t = nullptr;
+  int      texture = 0;              // the caller's slot of its texture
+  V3       pos;                      // where it was started
+  uint32_t id = 0;
+  bool     persistent = false;       // of the world (gCEffect_PS): until stopped; else ends with its particles
+  float    delay = 0;                // InitialDelay (and the time offset of the effect command) still to wait
+  float    acc = 0;                  // the particles owed by ParticlesPerSecond
+  int      emitted = 0;
+  std::vector<Particle> slots;       // MaxNumParticles at most; dead ones keep their slot unless respawned
+  bool     ended = false;
+  int alive() const;
   };
 
 class Particles {
@@ -48,11 +66,13 @@ class Particles {
     // ground under a point (x, z, from height y down): false where none is known
     using Ground = std::function<bool(float x, float z, float fromY, float& y)>;
 
-    static constexpr size_t kMax = 1500;     // live at once (the oldest go first)
+    static constexpr size_t kMax = 3000;     // drawn at once (the port's buffer)
 
-    // an emitter of template t at p: its particles at once (AutomaticSpawning off: MaxNumParticles at
-    // ParticlesPerSecond, all within a few milliseconds - thrown together); returns how many
-    int  spawn(const g3::ParticleTemplate& t, int texture, const V3& p, uint32_t seed, float delay = 0.f);
+    // starts an emitter of template t at p (its particles come in update); returns its id (0: not started - a
+    // template with no texture or no particles, as Torch_HeatHaze_01: a distortion the port does not draw)
+    uint32_t start(const g3::ParticleTemplate& t, int texture, const V3& p, uint32_t seed, float delay = 0.f,
+                   bool persistent = false);
+    void stop(uint32_t id);            // gone with its particles (OnExitProcessingRange: the entity's effect killed)
 
     void update(float dt, const Ground& ground);
 
@@ -62,15 +82,18 @@ class Particles {
     // coordinates (the frame of its subdivision), ao = alpha
     void build(const V3& camPos, std::vector<g3::Vertex>& out, std::vector<Batch>& batches) const;
 
-    size_t size() const { return list.size(); }
-    const std::vector<Particle>& all() const { return list; }
+    size_t size() const;               // live particles
+    size_t emitterCount() const { return list.size(); }
+    const std::vector<Emitter>& emitters() const { return list; }
     void clear() { list.clear(); }
 
   private:
-    std::vector<Particle> list;
-    uint32_t rng = 0x9e3779b9u;
+    std::vector<Emitter> list;
+    uint32_t rng = 0x9e3779b9u, nextId = 1;
     float rnd();                       // 0..1
     float range(const float* r, int axis, int stride);   // a value of bCRange (min at r[axis], max at r[axis+stride])
+    void  spawn(Emitter& e, Particle& p);
+    void  step(const g3::ParticleTemplate& t, Particle& p, float dt, const Ground& ground);
   };
 
 }

@@ -399,7 +399,9 @@ class World {
                        const Mat4& viewProj, const Float3& camPos, uint8_t frame);
     // an effect of the effect map (Library/g3.efm) at a point, as EffectSystem::StartEffect of the scripts: its
     // sounds (to fightSounds) and the particles of the entities it spawns. False: no such effect (or no map)
-    bool startEffect(const std::string& name, const Float3& at, const std::string& why, bool logEach = true);
+    // persistent: the emitters of the world (gCEffect_PS) started for good, their ids added there (no sounds)
+    bool startEffect(const std::string& name, const Float3& at, const std::string& why, bool logEach = true,
+                     std::vector<uint32_t>* persistent = nullptr);
     // a step of the hero (Game.dll 0x100dd0a0..0x100dd870): EFF_Step_Human_<Walk|Run|Sprint>_<Left|Right>_<material>_01
     // by the eEShapeMaterial under his feet; false where the effect map has no such effect (the game: nothing)
     bool heroStepEffect(int gait, bool right, const Float3& feet);
@@ -872,6 +874,8 @@ class World {
     std::vector<const Tempest::Texture2d*> partTextures;    // a particle's texture slot -> texture
     std::unordered_map<std::string,int> partTextureSlot;
     const g3::ParticleTemplate*       vfxTemplate(const std::string& guid, int& texSlot);
+    void                              updateWorldEffects(const Float3& at);
+    float                             worldFxLog = 0;     // seconds to the next line of the world's effects
     const g3::Vfs&    vfs;
     Tempest::Texture2d white;
     Tempest::Texture2d flatNormal;     // a normal map that changes nothing (128,128,255)
@@ -926,6 +930,10 @@ class World {
       std::vector<Instance>            instances;
       struct Fire { Float3 pos; float color[3]; float radius; float flame; };  // flame: height (cm), 0 none
       std::vector<Fire>                fires;      // fires, torches, candles and other lights
+      // the effects of the entities (gCEffect_PS): at the matrix of the entity moved by Offset; started while near
+      // (OnEnterProcessingRange), killed when far (OnExitProcessingRange) - Game.dll 0x10061210
+      struct Fx { Float3 pos; std::string effect; std::vector<uint32_t> ids; bool on = false; };
+      std::vector<Fx>                  effects;
       struct Item { size_t instance; const g3::ItemTemplate* tmpl; Float3 pos; uint64_t id; };
       std::vector<Item>                items;      // items lying there (their instances can be taken away)
       // loc: its object in locations; inst: its model in instances (none: SIZE_MAX)

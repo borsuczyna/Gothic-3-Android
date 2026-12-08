@@ -60,7 +60,7 @@ struct ParticleTemplate {
   float startVelocity[6] = {};         // bCRange3
   float velocityLoss[6] = {};
   float acceleration[3] = {};
-  float maxVelocity[3] = {1e9f,1e9f,1e9f};
+  float maxVelocity[3] = {};          // MaxAbsoluteVelocity per axis, 0: no limit (Engine 0x101509f0)
   bool  useVelocityScale = false;
   int   facing = 0;                    // eEFacingDirection: 0 the camera, 1 up along the flight, 4 ProjectionNormal
   float projectionNormal[3] = {0,1,0};
@@ -75,11 +75,18 @@ struct ParticleTemplate {
   bool  randomSubdivision = false;
   bool  fadeIn = false, fadeOut = false;
   float fadeInEnd = 0, fadeOutStart = 0;
+  float faceIn[4] = {}, faceOut[4] = {};   // FaceInFactor, FaceOutFactor (bCFloatAlphaColor, the game's spelling)
+  bool  useSubdivisionScale = false;
+  // ...ScaleRepeats: the curves played (repeats + 1) times over a life (Engine 0x1014f4e0..0x1014f720)
+  float subdivisionRepeats = 0, velocityRepeats = 0, colorRepeats = 0, sizeRepeats = 0;
+  float minSquaredVelocity = 0;        // slower after a collision: dead
+  float spinDirection = 0.5f;          // a random number below it keeps the spin, else turned the other way
+  bool  autoKill = false;
   bool  useColorScale = false;
   bool  depthTest = true;
   bool  useCollision = false, useMaxCollisions = false;
   float maxCollisions[2] = {};
-  float damping[6] = {1,1,1,1,1,1};
+  float damping[6] = {};             // after a collision vel -= vel*DampingFactor (Engine 0x101509f0)
   // the curves after the properties, in the order they are written: subdivision (1), revolution (3), velocity (3),
   // colour (4: r g b a), size (3)
   ParticleCurve subdivisionScale, revolutionScale, velocityScale, colorScale, sizeScale;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 namespace fx {
 
@@ -11,6 +12,21 @@ float length(const V3& a) { return std::sqrt(dot(a,a)); }
 V3    normalize(const V3& a, const V3& fallback) {
   const float l = length(a);
   return l>1e-5f ? a*(1.f/l) : fallback;
+  }
+
+static constexpr float kTwoPi = 6.2831853f;
+
+// a curve played (Repeats + 1) times over the life: CalcValue(frac((Repeats + 1) * u)), Engine 0x1014f4e0..0x1014f720
+static float curveAt(const g3::ParticleCurve& c, float repeats, float u, int comp) {
+  float x = (repeats+1.f)*u;
+  x -= float(int(x));
+  return c.at(x,comp);
+  }
+
+int Emitter::alive() const {
+  int n = 0;
+  for(auto& p:slots) if(!p.dead) ++n;
+  return n;
   }
 
 float Particles::rnd() {
@@ -23,156 +39,265 @@ float Particles::range(const float* r, int axis, int stride) {
   return a+(b-a)*rnd();
   }
 
-int Particles::spawn(const g3::ParticleTemplate& t, int texture, const V3& p, uint32_t seed, float delay) {
-  rng ^= seed*2654435761u;
-  const int count = std::clamp(t.maxParticles,0,int(kMax));
-  const int frames = std::max(1,t.numU)*std::max(1,t.numV);
-  for(int i=0; i<count; ++i) {
-    if(list.size()>=kMax)
-      list.erase(list.begin());
-    Particle q;
-    q.t = &t;
-    q.texture = texture;
-    // where: a box (StartBoxLocation) or a sphere (StartSphereRadius) about the point, moved by StartLocationOffset
-    V3 at = p+V3{t.startOffset[0],t.startOffset[1],t.startOffset[2]};
-    if(t.startLocationShape==1) {
-      const V3 dir = normalize(V3{rnd()*2.f-1.f,rnd()*2.f-1.f,rnd()*2.f-1.f});
-      at = at+dir*range(t.startSphere,0,1);
-      }
-    else
-      at = at+V3{range(t.startBox,0,3),range(t.startBox,1,3),range(t.startBox,2,3)};
-    q.pos  = at;
-    q.vel  = {range(t.startVelocity,0,3),range(t.startVelocity,1,3),range(t.startVelocity,2,3)};
-    q.loss = {range(t.velocityLoss,0,3),range(t.velocityLoss,1,3),range(t.velocityLoss,2,3)};
-    q.life = std::max(0.01f,range(t.lifetime,0,1));
-    q.age  = std::max(0.f,range(t.initialAge,0,1));
-    // a burst of MaxNumParticles at ParticlesPerSecond: each a little later than the one before
-    if(t.particlesPerSecond>0.f) q.age -= float(i)/t.particlesPerSecond;
-    q.age -= std::max(0.f,range(t.initialDelay,0,1))+std::max(0.f,delay);
-    q.size[0] = range(t.startSize,0,3);
-    q.size[1] = t.uniformSize ? q.size[0] : range(t.startSize,1,3);
-    if(t.spin) {
-      q.spin     = range(t.startSpin,0,3)*6.2831853f;
-      q.spinRate = range(t.spinsPerSecond,0,3)*6.2831853f*(rnd()<0.5f ? -1.f : 1.f);
-      }
-    // the frame of the texture: at random between SubdivisionStart and SubdivisionEnd (its last one, at most the
-    // frames there are), else the first
-    const int lo = std::clamp(t.subStart,0,frames-1);
-    const int hi = std::clamp(t.subEnd>t.subStart ? t.subEnd-1 : frames-1,lo,frames-1);
-    q.frame = t.randomSubdivision ? lo+int(rnd()*float(hi-lo+1))%(hi-lo+1) : lo;
-    q.maxCollisions = int(range(t.maxCollisions,0,1)+0.5f);
-    list.push_back(q);
-    }
-  return count;
+size_t Particles::size() const {
+  size_t n = 0;
+  for(auto& e:list) n += size_t(e.alive());
+  return n;
   }
 
+uint32_t Particles::start(const g3::ParticleTemplate& t, int texture, const V3& p, uint32_t seed, float delay,
+                          bool persistent) {
+  if(t.maxParticles<=0 || t.texture.empty())
+    return 0;
+  rng ^= seed*2654435761u;
+  Emitter e;
+  e.t = &t;
+  e.texture = texture;
+  e.pos = p;
+  e.id = nextId++;
+  if(nextId==0) nextId = 1;
+  e.persistent = persistent;
+  e.delay = std::max(0.f,range(t.initialDelay,0,1))+std::max(0.f,delay);
+  e.slots.reserve(size_t(std::min(t.maxParticles,4096)));
+  list.push_back(std::move(e));
+  return list.back().id;
+  }
+
+void Particles::stop(uint32_t id) {
+  list.erase(std::remove_if(list.begin(),list.end(),[id](const Emitter& e) { return e.id==id; }),list.end());
+  }
+
+// SpawnParticle (0x10150480): Lifetime, InitialAge; where (StartBoxLocation or a point of the sphere of
+// StartSphereRadius, moved by StartLocationOffset); StartVelocity; StartSpin and SpinsPerSecond, each axis of the
+// rate turned the other way when a random number is not below SpinDirection; StartSize (UniformSize: all as x);
+// the frame at random (GetRandomFrame) or by CalcFrame
+void Particles::spawn(Emitter& e, Particle& q) {
+  const auto& t = *e.t;
+  q = Particle();
+  q.life = range(t.lifetime,0,1);
+  q.age  = std::max(0.f,range(t.initialAge,0,1));
+  V3 at;
+  if(t.startLocationShape==1) {
+    const V3 dir = normalize(V3{rnd()*2.f-1.f,rnd()*2.f-1.f,rnd()*2.f-1.f});
+    at = dir*range(t.startSphere,0,1);
+    }
+  else if(t.startLocationShape==0)
+    at = {range(t.startBox,0,3),range(t.startBox,1,3),range(t.startBox,2,3)};
+  q.pos = e.pos+at+V3{t.startOffset[0],t.startOffset[1],t.startOffset[2]};
+  q.vel = {range(t.startVelocity,0,3),range(t.startVelocity,1,3),range(t.startVelocity,2,3)};
+  if(t.spin) {
+    q.spin     = range(t.startSpin,0,3)*kTwoPi;
+    q.spinRate = range(t.spinsPerSecond,0,3)*kTwoPi;
+    if(rnd()>=t.spinDirection) q.spinRate = -q.spinRate;
+    }
+  q.size[0] = range(t.startSize,0,3);
+  q.size[1] = range(t.startSize,1,3);
+  q.size[2] = range(t.startSize,2,3);
+  if(t.uniformSize) q.size[1] = q.size[2] = q.size[0];
+  // the frames: (NumU+1) x (NumV+1), SubdivisionStart at least 0, SubdivisionEnd at most the last
+  const int total = (t.numU+1)*(t.numV+1);
+  const int lo = std::max(0,t.subStart);
+  const int hi = std::max(lo,std::min(t.subEnd,total-1));
+  if(t.randomSubdivision)
+    q.frame = float(std::min(hi,lo+int(rnd()*float(hi-lo+1))));
+  else
+    q.frame = float(lo);
+  q.maxCollisions = int(range(t.maxCollisions,0,1));
+  ++e.emitted;
+  }
+
+// Update (0x101509f0) of one particle
+void Particles::step(const g3::ParticleTemplate& t, Particle& p, float dt, const Ground& ground) {
+  p.age += dt;
+  if(p.age>p.life) { p.dead = true; return; }
+  const float u = p.life>0.f ? std::clamp(p.age/p.life,0.f,1.f) : 1.f;
+  // flight: the position by the velocity scaled by its curve, then the acceleration; MaxAbsoluteVelocity per axis
+  // where it is not 0; VelocityLoss taken off (vel -= vel * loss * dt, the loss a random value of its range)
+  const V3 before = p.pos;
+  p.pos = p.pos+V3{p.vel.x*p.velFactor.x,p.vel.y*p.velFactor.y,p.vel.z*p.velFactor.z}*dt;
+  p.vel = p.vel+V3{t.acceleration[0],t.acceleration[1],t.acceleration[2]}*dt;
+  float* v[3] = {&p.vel.x,&p.vel.y,&p.vel.z};
+  for(int k=0; k<3; ++k) {
+    if(t.maxVelocity[k]!=0.f) *v[k] = std::clamp(*v[k],-std::fabs(t.maxVelocity[k]),std::fabs(t.maxVelocity[k]));
+    *v[k] -= *v[k]*range(t.velocityLoss,k,3)*dt;
+    }
+  // the ground (the port's collision: the ground under it, not the meshes): counted; dead past a random number of
+  // MaxCollisions (UseMaxCollisions), else bounced and DampingFactor taken off the velocity; MinSquaredVelocity
+  // (above 0) kills the slow ones
+  float gy = 0;
+  if(t.useCollision && ground && p.vel.y<0.f && ground(p.pos.x,p.pos.z,before.y+5.f,gy) && p.pos.y<=gy) {
+    ++p.collisions;
+    if(t.useMaxCollisions && p.collisions>p.maxCollisions) { p.dead = true; return; }
+    p.pos.y = gy;
+    p.vel.y = -p.vel.y;
+    for(int k=0; k<3; ++k) *v[k] -= *v[k]*range(t.damping,k,3);
+    if(t.minSquaredVelocity>0.f && dot(p.vel,p.vel)<t.minSquaredVelocity) { p.dead = true; return; }
+    }
+  // spin: SpinsPerSecond turns a second
+  p.spin += p.spinRate*dt;
+  // the curves of its life
+  if(t.useVelocityScale && !t.velocityScale.empty())
+    p.velFactor = {curveAt(t.velocityScale,t.velocityRepeats,u,0),curveAt(t.velocityScale,t.velocityRepeats,u,1),
+                   curveAt(t.velocityScale,t.velocityRepeats,u,2)};
+  if(t.useSizeScale && !t.sizeScale.empty())
+    for(int k=0; k<3; ++k) p.sizeFactor[k] = curveAt(t.sizeScale,t.sizeRepeats,u,std::min(k,t.sizeScale.dims-1));
+  // CalcFrame: by its curve (UseSubdivisionScale), else from SubdivisionStart to SubdivisionEnd over its life
+  if(!t.randomSubdivision) {
+    const int total = (t.numU+1)*(t.numV+1);
+    const int lo = std::max(0,t.subStart);
+    const int hi = std::min(t.subEnd,total-1);
+    if(t.useSubdivisionScale && !t.subdivisionScale.empty())
+      p.frame = curveAt(t.subdivisionScale,t.subdivisionRepeats,u,0);
+    else if(hi<=lo)
+      p.frame = float(lo);
+    else
+      p.frame = std::min(float(hi),float(hi-lo+1)*u+float(lo));
+    }
+  // CalcColor (UseColorScale, else white) times CalcColorFactor (FadeIn until FadeInEndTime from FaceInFactor,
+  // FadeOut from FadeOutStartTime to FaceOutFactor)
+  float col[4] = {1,1,1,1};
+  if(t.useColorScale && !t.colorScale.empty())
+    for(int c=0; c<4; ++c) col[c] = curveAt(t.colorScale,t.colorRepeats,u,std::min(c,t.colorScale.dims-1));
+  float f[4] = {1,1,1,1};
+  if(t.fadeIn && t.fadeInEnd>0.f && p.age<t.fadeInEnd) {
+    const float k = 1.f-p.age/t.fadeInEnd;
+    for(int c=0; c<3; ++c) f[c] = 1.f-k*(1.f-t.faceIn[c]);
+    f[3] = 1.f-k*t.faceIn[3];
+    }
+  if(t.fadeOut && p.age>=t.fadeOutStart && p.life>t.fadeOutStart) {
+    const float k = (p.age-t.fadeOutStart)/(p.life-t.fadeOutStart);
+    for(int c=0; c<3; ++c) f[c] *= 1.f-(1.f-t.faceOut[c])*k;
+    f[3] *= 1.f-k*t.faceOut[3];
+    }
+  for(int c=0; c<4; ++c) p.color[c] = std::clamp(col[c]*f[c],0.f,1.f);
+  }
+
+// ProcessParticles (0x1014ffd0): every particle updated; the dead ones freed when RespawnDeadParticles, else they
+// keep their slot (so an emitter throws MaxNumParticles in all); new ones: AutomaticSpawning fills every free slot
+// at once, else ParticlesPerSecond (the fraction owed kept for the next frame); all dead with AutoKill: the
+// emitter killed
 void Particles::update(float dt, const Ground& ground) {
   if(dt<=0.f)
     return;
-  for(auto& p:list) {
-    if(p.dead)
-      continue;
-    const float before = p.age;
-    p.age += dt;
-    if(p.age<=0.f)
-      continue;                        // not out yet
-    const float step = before<0.f ? p.age : dt;
-    if(p.age>=p.life) { p.dead = true; continue; }
-    const auto& t = *p.t;
-    p.vel = p.vel+V3{t.acceleration[0],t.acceleration[1],t.acceleration[2]}*step;
-    p.vel = p.vel-V3{p.vel.x*p.loss.x,p.vel.y*p.loss.y,p.vel.z*p.loss.z}*step;
-    p.vel.x = std::clamp(p.vel.x,-t.maxVelocity[0],t.maxVelocity[0]);
-    p.vel.y = std::clamp(p.vel.y,-t.maxVelocity[1],t.maxVelocity[1]);
-    p.vel.z = std::clamp(p.vel.z,-t.maxVelocity[2],t.maxVelocity[2]);
-    V3 v = p.vel;
-    if(t.useVelocityScale && !t.velocityScale.empty()) {
-      const float u = p.age/p.life;
-      v = {v.x*t.velocityScale.at(u,0),v.y*t.velocityScale.at(u,1),v.z*t.velocityScale.at(u,2)};
+  for(auto& e:list) {
+    const auto& t = *e.t;
+    for(auto& p:e.slots)
+      if(!p.dead) step(t,p,dt,ground);
+    if(t.respawnDead)
+      e.slots.erase(std::remove_if(e.slots.begin(),e.slots.end(),[](const Particle& p) { return p.dead; }),e.slots.end());
+    float now = dt;
+    if(e.delay>0.f) {
+      e.delay -= dt;
+      if(e.delay>0.f) continue;
+      now = -e.delay;
+      e.delay = 0;
       }
-    const V3 next = p.pos+v*step;
-    p.spin += p.spinRate*step;
-    float gy = 0;
-    if(t.useCollision && ground && v.y<0.f && ground(next.x,next.z,p.pos.y+5.f,gy) && next.y<=gy) {
-      // on the ground: UseMaxCollisions ends it after MaxCollisions, else it bounces by DampingFactor
-      ++p.collisions;
-      if(t.useMaxCollisions && p.collisions>=std::max(1,p.maxCollisions)) { p.dead = true; continue; }
-      p.pos = {next.x,gy,next.z};
-      p.vel = {p.vel.x*t.damping[0],-p.vel.y*t.damping[1],p.vel.z*t.damping[2]};
-      continue;
+    // a one-shot effect (not of the world) throws MaxNumParticles and no more (the port's end: the entity the
+    // effect command spawns lives on in the game)
+    const bool done = !e.persistent && e.emitted>=t.maxParticles;
+    if(!done) {
+      int n = 0;
+      const int room = t.maxParticles-int(e.slots.size());
+      if(t.automaticSpawning) {
+        n = room;
+        e.acc = 0;
+        }
+      else {
+        e.acc += now*t.particlesPerSecond;
+        n = std::min(int(e.acc),room);
+        }
+      if(!e.persistent) n = std::min(n,t.maxParticles-e.emitted);
+      n = std::max(0,n);
+      for(int i=0; i<n; ++i) {
+        e.slots.emplace_back();
+        spawn(e,e.slots.back());
+        step(t,e.slots.back(),0.f,nullptr);     // its curves and colour at its start
+        }
+      if(!t.automaticSpawning) e.acc -= float(n);
       }
-    p.pos = next;
+    const int alive = e.alive();
+    if(alive==0 && !e.slots.empty() && t.autoKill)
+      e.ended = true;
+    if(alive==0 && !e.persistent && e.emitted>=t.maxParticles)
+      e.ended = true;
     }
-  list.erase(std::remove_if(list.begin(),list.end(),[](const Particle& p) { return p.dead; }),list.end());
+  list.erase(std::remove_if(list.begin(),list.end(),[](const Emitter& e) { return e.ended; }),list.end());
   }
 
+// UpdateVertices (0x10153630): a quad about the particle, its corners at (pivot ± 1) x size along the two axes of its
+// way of facing (FacingDirection: 0 the camera, 1 along the flight turned to the camera, 2 flat on ProjectionNormal,
+// 3 on ProjectionNormal along the flight, 4 across the flight), turned by its spin; the frame of
+// (NumU+1) x (NumV+1)
 void Particles::build(const V3& camPos, std::vector<g3::Vertex>& out, std::vector<Batch>& batches) const {
   out.clear();
   batches.clear();
-  // the batches: blended first, then added; by texture and depth test within
-  std::vector<const Particle*> order;
-  order.reserve(list.size());
-  for(auto& p:list) if(!p.dead && p.age>=0.f) order.push_back(&p);
-  auto key = [](const Particle* p) {
-    return std::make_tuple(p->t->drawStyle==6 ? 1 : 0,p->texture);
-    };
-  std::stable_sort(order.begin(),order.end(),[&](const Particle* a, const Particle* b) { return key(a)<key(b); });
-  for(const Particle* pp:order) {
-    const Particle& p = *pp;
-    const auto& t = *p.t;
+  struct Item { const Emitter* e; const Particle* p; };
+  std::vector<Item> order;
+  for(auto& e:list)
+    for(auto& p:e.slots)
+      if(!p.dead) order.push_back({&e,&p});
+  auto key = [](const Item& i) { return std::make_tuple(i.e->t->drawStyle==6 ? 1 : 0,i.e->texture); };
+  std::stable_sort(order.begin(),order.end(),[&](const Item& a, const Item& b) { return key(a)<key(b); });
+  if(order.size()>kMax) order.resize(kMax);
+  for(const Item& it:order) {
+    const Particle& p = *it.p;
+    const auto& t = *it.e->t;
     const bool added = t.drawStyle==6;
-    if(batches.empty() || batches.back().texture!=p.texture || batches.back().added!=added ||
-       !batches.back().depthTest) {
-      // always tested against the depth of the world (Fix 496): DepthTest 0 of the blood taken as "the depth not
-      // written" - read as "not tested" (Fix 494) the blood showed through the walls of the houses
-      Batch b; b.texture = p.texture; b.added = added; b.depthTest = true; b.first = out.size();
+    if(batches.empty() || batches.back().texture!=it.e->texture || batches.back().added!=added) {
+      // always tested against the depth of the world (Fix 496; ApplyRenderStatesFF 0x10153000 draws DepthTest 0 -
+      // the blood - with no test: the port keeps the test, the blood showed through the walls of the houses)
+      Batch b; b.texture = it.e->texture; b.added = added; b.depthTest = true; b.first = out.size();
       batches.push_back(b);
       }
-    const float u = std::clamp(p.age/p.life,0.f,1.f);
-    float sx = p.size[0], sy = p.size[1];
-    if(t.useSizeScale && !t.sizeScale.empty()) { sx *= t.sizeScale.at(u,0); sy *= t.sizeScale.at(u,1); }
-    if(sx<=0.f || sy<=0.f) continue;
-    float col[4] = {1,1,1,1};
-    if(t.useColorScale && !t.colorScale.empty())
-      for(int c=0; c<4; ++c) col[c] = t.colorScale.at(u,c);
-    if(t.fadeIn && t.fadeInEnd>0.f && p.age<t.fadeInEnd) col[3] *= p.age/t.fadeInEnd;
-    if(t.fadeOut && p.age>t.fadeOutStart && p.life>t.fadeOutStart)
-      col[3] *= std::max(0.f,1.f-(p.age-t.fadeOutStart)/(p.life-t.fadeOutStart));
-    // the way it faces: 1 its up along its flight, 4 flat on ProjectionNormal, else turned to the camera
+    const float sx = p.size[0]*p.sizeFactor[0], sy = p.size[1]*p.sizeFactor[1];
+    if(sx<=0.f || sy<=0.f || p.color[3]<=0.f) continue;
     const V3 toCam = normalize(camPos-p.pos,{0,0,1});
+    const V3 n = normalize(V3{t.projectionNormal[0],t.projectionNormal[1],t.projectionNormal[2]});
+    const V3 fly = normalize(p.vel*-1.f,{0,-1,0});
+    auto plane = [](const V3& nn, V3& right, V3& up) {
+      right = normalize(cross(std::fabs(nn.y)>0.999f ? V3{0,0,1} : V3{0,1,0},nn),{1,0,0});
+      up    = cross(nn,right);
+      };
     V3 right, up;
-    if(t.facing==1 && length(p.vel)>1e-3f) {
-      up    = normalize(p.vel);
-      right = normalize(cross(up,toCam),{1,0,0});
-      }
-    else if(t.facing==4) {
-      const V3 n = normalize(V3{t.projectionNormal[0],t.projectionNormal[1],t.projectionNormal[2]});
-      right = normalize(cross(n,std::fabs(n.y)<0.9f ? V3{0,1,0} : V3{1,0,0}));
-      up    = cross(n,right);
-      }
-    else {
-      right = normalize(cross({0,1,0},toCam),{1,0,0});
-      up    = cross(toCam,right);
+    switch(t.facing) {
+      case 1:
+        up    = fly;
+        right = normalize(cross(up,toCam),{1,0,0});
+        break;
+      case 2:
+        plane(n,right,up);
+        break;
+      case 3:
+        up    = normalize(fly-n*dot(fly,n),{0,0,1});
+        right = normalize(cross(up,n),{1,0,0});
+        break;
+      case 4:
+        plane(fly,right,up);
+        break;
+      default:
+        right = normalize(cross({0,1,0},toCam),{1,0,0});
+        up    = cross(toCam,right);
       }
     if(p.spin!=0.f) {
       const float c = std::cos(p.spin), s = std::sin(p.spin);
       const V3 r2 = right*c+up*s, u2 = up*c-right*s;
       right = r2; up = u2;
       }
-    // StartSize as the whole side of the quad (Fix 496; as half of it, Fix 494, every particle was twice as large
-    // as on the PC)
-    const V3 rx = right*(sx*0.5f), uy = up*(sy*0.5f);
+    // StartSize is half the side (the corners at ±1 x size: Fix 496 had halved it again)
+    const V3 rx = right*sx, uy = up*sy;
     const V3 c[4] = {p.pos-rx-uy, p.pos+rx-uy, p.pos+rx+uy, p.pos-rx+uy};
-    const int nu = std::max(1,t.numU), nv = std::max(1,t.numV);
-    const float u0 = float(p.frame%nu)/float(nu), v0 = float((p.frame/nu)%nv)/float(nv);
+    const int nu = t.numU+1, nv = t.numV+1;
+    const int frame = std::clamp(int(p.frame),0,nu*nv-1);
     const float du = 1.f/float(nu), dv = 1.f/float(nv);
+    const float u0 = float(frame%nu)*du, v0 = float(frame/nu)*dv;
     const float uv[4][2] = {{u0,v0+dv},{u0+du,v0+dv},{u0+du,v0},{u0,v0}};
     const int ix[6] = {0,1,2,0,2,3};
     for(int k:ix) {
       g3::Vertex x = {};
       x.pos[0] = c[k].x; x.pos[1] = c[k].y; x.pos[2] = c[k].z;
-      x.nrm[0] = col[0]; x.nrm[1] = col[1]; x.nrm[2] = col[2];
+      x.nrm[0] = p.color[0]; x.nrm[1] = p.color[1]; x.nrm[2] = p.color[2];
       x.uv[0] = uv[k][0]; x.uv[1] = uv[k][1];
-      x.ao = col[3];
+      x.ao = p.color[3];
       x.blend = 0;
       out.push_back(x);
       }

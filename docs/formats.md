@@ -579,5 +579,9 @@ FacingDirection, ProjectionNormal, UniformSize, StartSize, UseSizeScale, Spinnin
 ImageOrMaterialFileName, DrawStyle, NumU, NumV, SubdivisionStart, SubdivisionEnd, UseRandomSubdivision, FadeIn/FadeOut,
 UseColorScale, DepthTest, UseCollision, UseMaxCollisions, MaxCollisions, DampingFactor). Za blokiem: `u16` 2, potem
 5 krzywych, każda: `u32` 1, `u32` bajty, `u32` liczba kluczy, klucze (czas 0..1 i wartości). Wymiary 1, 3, 3, 4, 3:
-podział tekstury, obrót, prędkość, kolor (r g b a), rozmiar. Znaczenie wyliczeń – interpretacja, `docs/walka.md`
-(„Efekty trafień”).
+podział tekstury, obrót, prędkość, kolor (r g b a), rozmiar. Znaczenie właściwości odczytane z `Engine.dll`
+(Fix 500–501): `docs/walka.md`, „Efekty wszędzie, część 2” (przesunięcia pól, adresy funkcji, wzory). Czytane też:
+FaceInFactor/FaceOutFactor (`bCFloatAlphaColor`, ostatnie 16 bajtów: r g b a), UseSubdivisionScale, …ScaleRepeats,
+MinSquaredVelocity, SpinDirection, AutoKill.
+
+**gCEffect_PS** (encje świata): `Effect` (napis, nazwa w `g3.efm`), `Offset` (`bCVector`, ostatnie 12 bajtów).

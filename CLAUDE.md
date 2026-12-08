@@ -6,6 +6,10 @@ nie kopiowana.
 
 ## Zasady
 
+- **ZŁOTA ZASADA: wszystkie zmienne, skrypty, funkcje, statystyki i inne wartości bierzemy tylko z plików gry –
+  z DLL (`Script_Game.dll`, `Game.dll`, `Engine.dll`, dekompilacja Ghidry) oraz z danych `.pak`.** Nie wymyślamy
+  własnych liczb ani zachowań. Gdy czegoś nie da się odczytać, piszemy to wprost (komentarz, `docs/`, odpowiedź)
+  i szukamy dalej w DLL, zamiast zgadywać.
 - **Odpowiadamy po polsku.** Kod i komentarze w kodzie po angielsku (styl istniejących komentarzy: opis tego, co
   robi gra i dlaczego), dokumentacja (`docs/`, `CHANGELOG.md`, `README.md`) po polsku.
 - **Żadnych danych gry w repozytorium ani w odpowiedziach**: archiwa, tekstury, dźwięki, teksty dialogów,
