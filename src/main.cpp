@@ -189,7 +189,8 @@ int main(int argc, char** argv) {
     }
     try {
       step = "reading the archives";
-      vfs.addDataFolder(data.string(),{"Projects_compiled","_compiledMesh","_compiledMaterial","_compiledImage","Speedtrees","gui","Music","_compiledAnimation","Sound","Templates","Strings","Speech*","Infos*","Quests*"});
+      vfs.addDataFolder(data.string(),{"Projects_compiled","_compiledMesh","_compiledMaterial","_compiledImage","Speedtrees","gui","Music","_compiledAnimation","Sound","Templates","Strings","Speech*","Infos*","Quests*",
+                                         "Library"});   // Library: g3.efm, the effects (Fix 495)
       log("archives: ",vfs.archives(),", files: ",vfs.files(),", voices (polish): ",vfs.find("_polish.ogg").size());
       // _compiledPhysic.pak: not decoded yet (the collision shapes of the fight come from the port: the capsules of
       // the people, the meshes of the world). What it holds, by the endings of its files, for the reader to come

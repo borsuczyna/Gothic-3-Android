@@ -1352,6 +1352,7 @@ void World::drawParticles(Encoder<CommandBuffer>& enc, const RenderPipeline (&ps
 const g3::ParticleTemplate* World::vfxTemplate(const std::string& guid, int& texSlot) {
   if(!vfxIndexed) {
     vfxIndexed = true;
+    const auto t0 = std::chrono::steady_clock::now();
     size_t files = 0;
     for(auto& f:vfs.find(".tple")) {
       if(!f.ends_with(".tple") || g3::lowerName(f).find("vfx")==std::string::npos) continue;
@@ -1359,7 +1360,9 @@ const g3::ParticleTemplate* World::vfxTemplate(const std::string& guid, int& tex
       ++files;
       for(auto& g:g3::templateGuids(d,0,std::min<size_t>(d.size(),1200))) vfxFiles.emplace(g,f);
       }
-    if(onLog) onLog("fx: " + std::to_string(files) + " VFX templates indexed, " + std::to_string(vfxFiles.size()) + " GUIDs");
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-t0).count();
+    if(onLog) onLog("fx: " + std::to_string(files) + " VFX templates indexed, " + std::to_string(vfxFiles.size()) + " GUIDs, " +
+                    std::to_string(ms) + " ms");
     }
   auto it = vfxParticles.find(guid);
   if(it==vfxParticles.end()) {

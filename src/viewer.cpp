@@ -5805,7 +5805,8 @@ void Viewer::playSfx(const std::string& prefix, const Float3& at) {
     if(!near) loud *= 0.6f;
     }
   last = now;
-  playFrom(prefix,".ogg",at,loud,fight);
+  // a whole name up to its dot (the sound of an effect of g3.efm): .ogg or .wav, as the archive holds it
+  playFrom(prefix,prefix.ends_with('.') ? "" : ".ogg",at,loud,fight);
   }
 
 void Viewer::startBookSpeech(std::vector<std::string> keys) {
