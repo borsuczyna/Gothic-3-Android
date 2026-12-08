@@ -1016,6 +1016,24 @@ int main() {
     expect(d.cs.resources(d.orc)->hp()==200.f,"the parade stops the blow");
     expect(d.cs.resources(d.orc)->sp()<100.f,"holding it cost stamina");
   }
+  std::printf("-- pushed back holding the parade: ParadeStumble played (Fix 493)\n");
+  {
+    MoveSet om;
+    om.paradeHold.valid = true;    om.paradeHold.clip = 41;    om.paradeHold.duration = 0.05f;
+    om.paradeStumble.valid = true; om.paradeStumble.clip = 40; om.paradeStumble.duration = 0.5f;
+    om.paradeStumble.moveLength = 40.f;
+    Duel d(200,80.f,false,om);
+    d.cs.input(d.orc,Action::BlockPress);
+    d.run(0.5f);
+    d.cs.input(d.hero,Action::Attack);
+    bool stumbled = false;
+    for(int i=0; i<90 && !stumbled; ++i) { d.cs.update(1.f/60.f); stumbled = !d.oa.clips.empty() && d.oa.clips.back()==40; }
+    expect(d.saw(Outcome::Blocked) && stumbled,"the blocked blow plays ParadeStumble");
+    const float z0 = d.ob.p.z;
+    d.run(0.7f);
+    expect(d.ob.p.z>z0+8.f,"it steps back with it (no push: its own carry, an orc 35% of it)");
+    expect(d.cs.view(d.orc).state==State::Block && d.oa.clips.back()==41,"then holds the parade again");
+  }
   std::printf("-- a parade without stamina\n");
   {
     Duel d;

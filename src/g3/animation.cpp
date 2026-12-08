@@ -1,6 +1,7 @@
 #include "animation.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <unordered_map>
@@ -343,6 +344,72 @@ void g3::Skeleton::overlay(const Bound& face, float ta, float tb, float wb, std:
     global[size_t(n)] = pn>=0 ? mul(pg,make(p,q)) : make(p,q);
     skin[size_t(n)]   = mul(global[size_t(n)],bindInverse[size_t(n)]);
     done[size_t(n)]   = 1;
+    }
+  }
+
+std::vector<char> g3::Skeleton::upperBody() const {
+  std::vector<char> mask;
+  int root = -1, rootDepth = 1<<20;
+  for(size_t i=0; i<nodes.size(); ++i) {
+    std::string n = nodes[i].name;
+    for(auto& ch:n) ch = char(std::tolower(uint8_t(ch)));
+    if(n.find("spine")==std::string::npos)
+      continue;
+    int d = 0;
+    for(int p=parent[i]; p>=0 && d<256; p=parent[size_t(p)]) ++d;
+    if(d<rootDepth) { rootDepth = d; root = int(i); }
+    }
+  if(root<0)
+    return mask;
+  mask.assign(nodes.size(),0);
+  mask[size_t(root)] = 1;
+  for(int i:order)                               // parents first: a child of a marked node is marked
+    if(parent[size_t(i)]>=0 && mask[size_t(parent[size_t(i)])])
+      mask[size_t(i)] = 1;
+  return mask;
+  }
+
+void g3::Skeleton::overlayMasked(const Bound& b, float t, const std::vector<char>& mask, float w,
+                                 std::vector<Affine>& skin) const {
+  if(b.motion==nullptr || skin.size()!=nodes.size() || mask.size()!=nodes.size() || w<=0.f)
+    return;
+  w = std::min(w,1.f);
+  const auto& m = *b.motion;
+  std::vector<int> track(nodes.size(),-1);
+  for(size_t k=0; k<b.node.size(); ++k)
+    if(b.node[k]>=0 && !m.tracks[k].rotKeys.empty())
+      track[size_t(b.node[k])] = int(k);
+  std::vector<Affine> oldG(nodes.size()), newG(nodes.size());
+  for(size_t i=0; i<nodes.size(); ++i)
+    oldG[i] = mul(skin[i],bindGlobal[i]);
+  newG = oldG;
+  for(int i:order) {
+    if(!mask[size_t(i)])
+      continue;
+    const int k = track[size_t(i)];
+    int pn = parent[size_t(i)];
+    Affine local;
+    if(k>=0) {
+      Vec3 p; Quat q;
+      sampleTrack(m.tracks[size_t(k)],t,p,q);
+      local = make(p,q);
+      const int pt = b.parentTrack[size_t(k)];
+      if(pt>=0 && b.node[size_t(pt)]>=0) pn = b.node[size_t(pt)];     // (relative to its parent in the motion)
+      }
+    else
+      local = pn>=0 ? mul(inverse(oldG[size_t(pn)]),oldG[size_t(i)]) : oldG[size_t(i)];
+    newG[size_t(i)] = pn>=0 ? mul(newG[size_t(pn)],local) : local;
+    }
+  for(size_t i=0; i<nodes.size(); ++i) {
+    if(!mask[i])
+      continue;
+    const Affine n = mul(newG[i],bindInverse[i]);
+    Affine& r = skin[i];
+    for(int a=0; a<3; ++a) {
+      for(int c=0; c<3; ++c)
+        r.r[a][c] += (n.r[a][c]-r.r[a][c])*w;
+      r.t[a] += (n.t[a]-r.t[a])*w;
+      }
     }
   }
 

@@ -29,6 +29,7 @@
 #include "g3/pak.h"
 #include "mat.h"
 #include "combat/combat_system.h"
+#include "particles.h"
 
 // Per frame data of shader/mesh.frag (binding 2)
 struct SceneUbo {
@@ -236,6 +237,8 @@ class World {
     void           heroFightAttackHeld(bool held);
     bool           heroFightBusy() const;          // in a blow, reeling, down: he does not walk
     bool           heroFightBlocking() const;
+    // how fast the hero walks holding the parade (way 0 fwd, 1 back, 2 left, 3 right): its walking motion
+    float          heroParadeWalkSpeed(int way) const;
     bool           heroFightDead() const;
     bool           heroInFight() const;            // an enemy fights him (stamina comes back by the fight)
     // the enemy he fights (the HUD: its name over its head, its life in a bar at the top)
@@ -390,6 +393,11 @@ class World {
     // the flames of the fires near the camera (additive, after the solid world)
     void drawFires(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& pso,
                    const Mat4& viewProj, const Float3& camPos, const Float3& camRight, float time);
+    // sparks and blood of the fight (src/particles.h, Fix 492): blood blended, then the sparks added (after the
+    // flames, tested against the depth, not written)
+    void drawParticles(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline& blended,
+                       const Tempest::RenderPipeline& additive, const Mat4& viewProj, const Float3& camPos,
+                       uint8_t frame);
     // footsteps of the hero: grows by one with each foot set down; gait of the last one (0 walk, 1 run, 2 sprint)
     uint32_t heroSteps() const { return heroAnim ? heroAnim->steps : 0; }
     int      heroStepGait() const { return heroAnim ? heroAnim->stepGait : 0; }
@@ -584,6 +592,9 @@ class World {
       float                                 fightRate = 1.f;
       uint32_t                              fightSeq = 0, fightShown = 0;
       float                                 fightHold = 0;   // hitstop: the fight motion stands still (s)
+      float                                 paradeUpperW = 0;   // the arms of the parade over walking (0..1)
+      std::vector<char>                     upperMask;          // the nodes of the upper body (Skeleton::upperBody)
+      int                                   paradeWalkLogged = 0;
       uint32_t                              rng = 12345;
       std::vector<g3::Affine>               mats;
       std::vector<g3::Vertex>               out;
@@ -635,6 +646,10 @@ class World {
       std::vector<combat::BoneCapsuleDef>   capDefs;
       bool                                  capsFitted = false;
       combat::SkeletonHitReaction           flinch;
+      bool                                  paradeUpper = false;  // walking under the arms of the parade (this frame)
+      float                                 paradeUpperW = 0;
+      std::vector<char>                     upperMask;            // the nodes of the upper body
+      int                                   paradeWalkLogged = 0;
       };
     struct Npc {
       g3::NpcEntry                          e;
@@ -746,6 +761,7 @@ class World {
       Float3                                prevPos;            // where it was the frame before (its real speed)
       bool                                  prevSet = false;
       float                                 moveSpd = 0;        // how fast it really moves (cm/s, smoothed)
+      float                                 moveVx = 0, moveVz = 0;   // which way (cm/s, smoothed as moveSpd)
       float                                 dayStuck = 0;       // walking its day without getting on
       int                                   dayStuckN = 0;      // how often in a row
       float                                 groundCheck = 0;    // the next look whether it is under the ground (s)
@@ -834,6 +850,11 @@ class World {
     static int                cellCentre(float v);
 
     Tempest::Device&  device;
+    fx::Particles                     particles;          // sparks and blood where blades meet
+    std::vector<g3::Vertex>           partBlend, partAdd;
+    std::array<std::array<Tempest::VertexBuffer<g3::Vertex>,2>,2> partVbo;   // [frame in flight][blended, added]
+    uint32_t                          partSeed = 1;
+    void                              fightParticles(const combat::HitEvent& e, int kind);
     const g3::Vfs&    vfs;
     Tempest::Texture2d white;
     Tempest::Texture2d flatNormal;     // a normal map that changes nothing (128,128,255)

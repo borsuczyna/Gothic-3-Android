@@ -91,6 +91,7 @@ struct MoveData {
   float moveLength = 0;          // cm the motion carries the body (forward for a blow, back for a reel)
   char  side       = 0;          // 'L', 'R' or 0
   float hitFrom    = 0.f, hitTo = 1.f;   // the harmful part of a _Hit_ motion (fractions)
+  float speed      = 0;          // cm/s the motion walks at (the number at the end of its file name; 0: in place)
   float time() const { return duration/std::max(0.05f,rate); }
   };
 
@@ -102,6 +103,10 @@ struct MoveSet {
   struct Blow { MoveData raise, hit, recover; };
   std::array<std::array<Blow,3>,3> blows;     // [attack kind][combo step]
   MoveData paradeBegin, paradeHold, paradeStumble;
+  // walking holding the parade: <Kind>_Parade_None_<W>_P0_Move_Walk_N_<Fwd|Back|Left|Right>, per way (fwd back left
+  // right); where the kind has none, the legs of walking in the stance (Stand_None_<W>_P0_Move_Walk_N_*) under the
+  // arms of holding the parade (the caller mixes them)
+  std::array<MoveData,4> paradeWalk, stanceWalk;
   MoveData dodge;                              // the jump back
   MoveData quickStumble, stumbleL, stumbleR, sitDown, sitHold, sitUp;
   MoveData fall, dead;

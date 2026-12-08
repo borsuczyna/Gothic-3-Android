@@ -51,7 +51,7 @@ add_library(g3combat STATIC
   src/combat/game_data.cpp)
 target_include_directories(g3combat PUBLIC src)
 
-set(APP_SOURCES src/main.cpp src/viewer.cpp src/console.cpp src/gamescript.cpp src/world.cpp src/fight.cpp src/ambience.cpp src/dialog.cpp src/video.cpp
+set(APP_SOURCES src/main.cpp src/particles.cpp src/viewer.cpp src/console.cpp src/gamescript.cpp src/world.cpp src/fight.cpp src/ambience.cpp src/dialog.cpp src/video.cpp
                 src/gamedll.cpp src/performance.cpp
                 lib/bink/video.cpp lib/bink/frame.cpp)
 if(ANDROID)
@@ -86,6 +86,9 @@ if(NOT ANDROID)
   target_include_directories(performance_check PRIVATE src)
   add_executable(quest_check tests/quest_check.cpp src/dialog.cpp)
   target_include_directories(quest_check PRIVATE src)
+  # sparks and blood of the fight: particles_check
+  add_executable(particles_check tests/particles_check.cpp src/particles.cpp)
+  target_include_directories(particles_check PRIVATE src)
 endif()
 
 if(ANDROID)

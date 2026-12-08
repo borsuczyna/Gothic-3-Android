@@ -115,6 +115,16 @@ Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw
   auto fvs = device.shader(AppShader::fire_vert_sprv.data,AppShader::fire_vert_sprv.len);
   auto ffs = device.shader(AppShader::fire_frag_sprv.data,AppShader::fire_frag_sprv.len);
   psoFire = device.pipeline(Topology::Triangles,sf,fvs,ffs);
+  // sparks and blood (src/particles.h): sparks added like the flames, blood blended over; neither writes the depth
+  {
+    auto pvs = device.shader(AppShader::particle_vert_sprv.data,AppShader::particle_vert_sprv.len);
+    auto pfs = device.shader(AppShader::particle_frag_sprv.data,AppShader::particle_frag_sprv.len);
+    RenderState sp = sf;
+    sp.setCullFaceMode(RenderState::CullMode::NoCull);
+    psoSpark = device.pipeline(Topology::Triangles,sp,pvs,pfs);
+    sp.setBlendDest(RenderState::BlendMode::OneMinusSrcAlpha);
+    psoBlood = device.pipeline(Topology::Triangles,sp,pvs,pfs);
+  }
 
   // the frames of the videos: YUV planes to RGB, a triangle over the image
   {
@@ -392,6 +402,11 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     float        top  = heroDir==0 ? (heroSprint ? kRunSpeed : kWalkSpeed) : (heroDir==1 ? kWalkSpeed : 300.f);
     if(runToggle && !heroSprint)
       top = 160.f;     // walking slowly: the speed of the walk motions
+    // holding the parade: walking, at the speed of its motion (the steps of the parade, Fix 493)
+    if(world->heroFightBlocking()) {
+      top = std::min(top,world->heroParadeWalkSpeed(heroDir));
+      heroSprint = false;
+      }
     const float  step = top*len*dt;
     // walls: rays at the height of the knees and of the chest; only steep surfaces stop the hero (slopes and
     // stairs are walked on), and he slides along them. Surfaces he already stands in (t ~ 0) do not hold him.
@@ -820,6 +835,7 @@ void Viewer::render() {
     if(world!=nullptr && !film) {
       const Float3 fw = forward();
       world->drawFires(enc,psoFire,vp,camPos,normalize(cross(Float3{0,1,0},fw)),clock);
+      world->drawParticles(enc,psoBlood,psoSpark,vp,camPos,frame);
       }
     // the water reads the depth of the solid world: how deep it is, where the shore is
     enc.setFramebuffer({{swapchain[swapchain.currentImage()],Tempest::Preserve,Tempest::Preserve}},

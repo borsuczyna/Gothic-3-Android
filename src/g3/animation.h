@@ -99,6 +99,14 @@ class Skeleton {
     // over a pose: the nodes the motion 'face' moves (the face: jaw, lips, brows) as in it, at time ta blended towards
     // tb by wb, under their posed parents; the nodes it does not move stay
     void                  overlay(const Bound& face, float ta, float tb, float wb, std::vector<Affine>& skin) const;
+    // the upper body: the lowest node with "spine" in its name and all under it (arms, neck, head, the slots of the
+    // hands); empty when there is none
+    std::vector<char>     upperBody() const;
+    // over a pose: the nodes of mask posed as in motion m at time t, under their parents as posed (those of the mask
+    // as overlaid); nodes of the mask the motion does not move keep their place to their parent. w blends the result
+    // over the pose (0 none, 1 all). For walking holding the parade: the legs of walking, the arms of the parade.
+    void                  overlayMasked(const Bound& m, float t, const std::vector<char>& mask, float w,
+                                        std::vector<Affine>& skin) const;
 
   private:
     std::vector<ActorNode> nodes;

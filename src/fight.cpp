@@ -102,6 +102,27 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
   ms.paradeBegin   = data(first(stand("parade_begin_n_fwd_")));
   ms.paradeHold    = data(first(parade("move_stand_n_fwd_")));
   ms.paradeStumble = data(first(parade("paradestumblel_hit_n_fwd_")));
+  // walking holding the parade, and the walking of the stance (its legs where the first is missing)
+  {
+    const char* ways[4][2] = {{"fwd","fwd"},{"back","bwd"},{"left","left"},{"right","right"}};
+    auto walkOf = [&](const std::function<std::vector<std::string>(const std::string&)>& of, int d) {
+      std::vector<std::string> pre = of(std::string("move_walk_n_")+ways[d][0]+"_");
+      for(auto& x:of(std::string("move_walk_n_")+ways[d][1]+"_")) pre.push_back(x);
+      std::string name;
+      combat::MoveData m = data(first(pre,&name));
+      if(m.valid) {
+        // the speed: the number at the end of the name (<...>_P0_<cm/s>.xmot), else the way it carries
+        const auto us = name.rfind('_');
+        m.speed = us==std::string::npos ? 0.f : float(std::atof(name.c_str()+us+1));
+        if(m.speed<=0.f && m.moveLength>0.f) m.speed = m.moveLength/std::max(0.05f,m.duration);
+        }
+      return m;
+      };
+    for(int d=0; d<4; ++d) {
+      ms.paradeWalk[size_t(d)] = walkOf(parade,d);
+      ms.stanceWalk[size_t(d)] = walkOf(stand,d);
+      }
+  }
   ms.quickStumble  = data(first(stand("quickstumble_hit_n_fwd_")));
   ms.stumbleL      = data(first(stand("stumblel_hit_n_fwd_")));
   ms.stumbleR      = data(first(stand("stumbler_hit_n_fwd_")));
@@ -175,7 +196,10 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
     };
   log += " weapon " + ws[0] + ", blows " + std::to_string(blows) + "/3, power " + has(ms.blows[1][0].hit) +
          ", quick " + has(ms.blows[2][0].hit) + has(ms.blows[2][1].hit) + ", recover " + has(ms.blows[0][0].recover) +
-         ", parade " + has(ms.paradeBegin) + has(ms.paradeHold) + has(ms.paradeStumble) + ", reel " + has(ms.quickStumble) +
+         ", parade " + has(ms.paradeBegin) + has(ms.paradeHold) + has(ms.paradeStumble) +
+         ", parade walk " + has(ms.paradeWalk[0]) + has(ms.paradeWalk[1]) + has(ms.paradeWalk[2]) + has(ms.paradeWalk[3]) +
+         ", stance walk " + has(ms.stanceWalk[0]) + has(ms.stanceWalk[1]) + has(ms.stanceWalk[2]) + has(ms.stanceWalk[3]) +
+         ", reel " + has(ms.quickStumble) +
          has(ms.stumbleL) + has(ms.stumbleR) + ", sit " + sitDownName + " / " + sitUpName +
          (sitUsesFall ? " (lie-knockdown fallback)" : "") + ", hold " + has(ms.sitHold) + ", down " + has(ms.fall) +
          has(ms.dead) + ", jump back " + dodgeName +
@@ -183,7 +207,8 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
          " / " + fileOf(ms.blows[0][2].hit) + ", power " + fileOf(ms.blows[1][0].hit) +
          ", quick " + fileOf(ms.blows[2][0].hit) + " / " + fileOf(ms.blows[2][1].hit) +
          ", parry " + fileOf(ms.paradeBegin) + " / " + fileOf(ms.paradeHold) + " / " +
-         fileOf(ms.paradeStumble) + ", hit reaction " + fileOf(ms.quickStumble) + " / " +
+         fileOf(ms.paradeStumble) + ", parade walk " + fileOf(ms.paradeWalk[0]) + " / " + fileOf(ms.paradeWalk[1]) +
+         " / " + fileOf(ms.paradeWalk[2]) + " / " + fileOf(ms.paradeWalk[3]) + ", hit reaction " + fileOf(ms.quickStumble) + " / " +
          fileOf(ms.stumbleL) + " / " + fileOf(ms.stumbleR) + ", dodge " + fileOf(ms.dodge);
   return ms;
   }
@@ -569,6 +594,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
         knockVictim = e.victim;
         }
     sound("sfx_col_fight_wh_me_fl_",e.point);      // metal on flesh
+    w.fightParticles(e,0);
     logContact(e,"hit");
     if(e.outcome!=combat::Outcome::Killed && e.reel!=combat::Reel::None)
       shout(e.victim,e.reel==combat::Reel::SitDown ? "down" : "aargh");
@@ -614,8 +640,8 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
       n.knockTimer = 0;
       }
     }
-  void onBlocked(const combat::HitEvent& e) override { sound("sfx_col_fight_wh_me_me_",e.point); logContact(e,"block"); }
-  void onParried(const combat::HitEvent& e) override { sound("sfx_col_fight_wh_me_me_",e.point); logContact(e,"parry"); }
+  void onBlocked(const combat::HitEvent& e) override { sound("sfx_col_fight_wh_me_me_",e.point); w.fightParticles(e,1); logContact(e,"block"); }
+  void onParried(const combat::HitEvent& e) override { sound("sfx_col_fight_wh_me_me_",e.point); w.fightParticles(e,2); logContact(e,"parry"); }
   void onKill(const combat::HitEvent& e) override {
     shout(e.victim,"dead");
     if(auto* s = slotOf(e.victim)) {
@@ -779,6 +805,53 @@ void World::fightReset() {
   if(heroAnim) heroAnim->fightClip = -1;
   }
 
+// Sparks and blood where the blade met (Fix 492; NOT the game's effects, which are not read - see particles.h).
+// kind 0 a wound: blood by the share of life taken (a kill more); the undead, golems and the like no blood, a
+// few sparks off bone and stone (GUESSED). 1 blocked, 2 parried: metal on metal, sparks by the speed of the blade
+// (a parry more).
+void World::fightParticles(const combat::HitEvent& e, int kind) {
+  const fx::V3 p{e.point.x,e.point.y,e.point.z};
+  if(p.x==0.f && p.y==0.f && p.z==0.f)
+    return;                                          // no point known
+  const fx::V3 n = fx::normalize(fx::V3{e.normal.x,e.normal.y,e.normal.z},fx::V3{-e.dir.x,0.2f,-e.dir.z});
+  fx::V3 sw{e.swing.x,e.swing.y,e.swing.z};
+  if(fx::length(sw)<50.f) sw = fx::V3{e.dir.x,0,e.dir.z}*300.f;
+  const float speed = std::clamp(fx::length(sw)/900.f,0.2f,1.f);
+  ++partSeed;
+  bool bleeds = true;
+  float hpMax = 100.f;
+  std::string who = "hero";
+  if(fightImpl) hpMax = std::max(1.f,fightImpl->cs->view(e.victim).hpMax);
+  if(fightImpl && e.victim!=fightImpl->hero)
+    if(auto* s = fightImpl->slotOf(e.victim)) {
+      const auto& v = npcs[s->npc];
+      who = v.e.name;
+      const std::string k = g3::lowerName(v.e.kind);
+      bleeds = !v.undead && k.find("golem")==std::string::npos && k.find("skeleton")==std::string::npos &&
+               k.find("ghost")==std::string::npos;
+      }
+  int count = 0;
+  const char* what = "";
+  if(kind==0 && bleeds) {
+    float amount = std::clamp(float(e.damage)/(hpMax*0.25f),0.15f,1.f);
+    if(e.outcome==combat::Outcome::Killed) amount += 0.5f;
+    count = particles.blood(p,n,sw,amount,partSeed);
+    what = "blood";
+    }
+  else if(kind==0) {
+    count = particles.sparks(p,n,sw,speed*0.4f,partSeed);
+    what = "sparks (no blood)";
+    }
+  else {
+    count = particles.sparks(p,n,sw,kind==2 ? std::min(1.f,speed+0.3f) : speed,partSeed);
+    what = kind==2 ? "sparks (parry)" : "sparks (block)";
+    }
+  if(onLog)
+    onLog("fx: " + std::to_string(count) + " " + what + " at " + std::to_string(int(p.x)) + " " + std::to_string(int(p.y)) +
+          " " + std::to_string(int(p.z)) + " on " + who + (e.bone>=0 ? " bone #" + std::to_string(e.bone) : std::string()) +
+          ", blade " + std::to_string(int(fx::length(sw))) + " cm/s, live " + std::to_string(particles.size()));
+  }
+
 void World::heroFightInput(combat::Action a) {
   if(fightImpl && fightImpl->hero!=combat::kNone) fightImpl->cs->input(fightImpl->hero,a);
   }
@@ -796,6 +869,17 @@ bool World::heroFightBusy() const {
 
 bool World::heroFightBlocking() const {
   return fightImpl && fightImpl->hero!=combat::kNone && fightImpl->cs->view(fightImpl->hero).state==combat::State::Block;
+  }
+
+// Walking holding the parade: the speed of its walking motion (the number in the name of the file), else that of the
+// walking of the stance; with neither 160 cm/s, the slow walk of the hero (GUESSED: the cap of the game not read).
+float World::heroParadeWalkSpeed(int way) const {
+  const size_t d = size_t(std::clamp(way,0,3));
+  if(heroMoves.paradeWalk[d].valid && heroMoves.paradeWalk[d].speed>0.f) return heroMoves.paradeWalk[d].speed;
+  if(heroAnim && heroAnim->walk[d]>=0 && size_t(heroAnim->walk[d])<heroAnim->speed.size() &&
+     heroAnim->speed[size_t(heroAnim->walk[d])]>0.f)
+    return heroAnim->speed[size_t(heroAnim->walk[d])];
+  return 160.f;
   }
 
 bool World::heroFightDead() const { return fightImpl && fightImpl->heroDead; }
@@ -1352,6 +1436,34 @@ void World::fightNpcMotion(Npc& n, NpcChar& c, float dt) {
   const auto& motions = *c.motions;
   const bool held = n.fHold>0.f;
   n.fHold = std::max(0.f,n.fHold-dt);
+  c.paradeUpper = false;
+  // moving holding the parade (walking to its foe, pushed back): the steps of Parade_..._Move_Walk_N_<way> by the
+  // way it goes against where it faces, else the legs of walking in the stance under the arms of the parade (the
+  // pose of updateNpcs). Before, the held pose of the parade slid over the ground.
+  const MotionSet* own = c.person ? &personFight : setOf(c);
+  if(own && own->moves.paradeHold.valid && n.fClip==own->moves.paradeHold.clip && n.moveSpd>20.f) {
+    const float fx = std::sin(n.yaw), fz = std::cos(n.yaw);          // forward; right is (fz, 0, -fx)
+    const float along = n.moveVx*fx+n.moveVz*fz, aside = n.moveVx*fz-n.moveVz*fx;
+    const int way = std::fabs(along)>=std::fabs(aside) ? (along>=0 ? 0 : 1) : (aside>0 ? 3 : 2);
+    const auto& pw = own->moves.paradeWalk[size_t(way)];
+    const auto& sw = own->moves.stanceWalk[size_t(way)].valid ? own->moves.stanceWalk[size_t(way)] : own->moves.stanceWalk[0];
+    const combat::MoveData& m = pw.valid ? pw : sw;
+    if(m.valid && size_t(m.clip)<motions.size()) {
+      c.paradeUpper = !pw.valid;
+      if(c.cur!=m.clip) { c.cur = m.clip; c.t = 0; }
+      const float rate = m.speed>0.f ? std::clamp(n.moveSpd/m.speed,0.5f,1.6f) : 1.f;
+      c.t += dt*(rate-1.f);
+      c.t = std::fmod(std::max(0.f,c.t),std::max(0.05f,motions[size_t(m.clip)]->duration));
+      n.fShown = n.fSeq;
+      if(onLog && c.paradeWalkLogged!=(pw.valid ? 1 : 2)) {
+        c.paradeWalkLogged = pw.valid ? 1 : 2;
+        onLog("fight: " + n.e.name + " walks holding the parade: " + (pw.valid ? std::string("Parade Move_Walk motion") :
+              std::string("stance walk under the arms of the parade")) + ", way " + std::to_string(way) + ", " +
+              std::to_string(int(n.moveSpd)) + " cm/s");
+        }
+      return;
+      }
+    }
   if(n.fClip>=0 && size_t(n.fClip)<motions.size()) {
     if(n.fSeq!=n.fShown || c.cur!=n.fClip) { c.cur = n.fClip; c.t = 0; n.fShown = n.fSeq; }
     c.t += dt*(n.fRate-1.f);          // (c.t went on by dt already)

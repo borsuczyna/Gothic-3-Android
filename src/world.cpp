@@ -638,6 +638,9 @@ void World::loadHeroMotions() {
       if(b.recover.valid) b.recover.rate = std::clamp(b.recover.duration/0.25f,0.5f,3.f);
       fl += " x" + std::to_string(rate).substr(0,4);
       }
+    // walking holding the parade: its steps follow the speed as the other gaits (the speed from the name)
+    for(auto& pw:heroMoves.paradeWalk)
+      if(pw.valid && size_t(pw.clip)<a.speed.size() && pw.speed>0.f) a.speed[size_t(pw.clip)] = pw.speed;
     heroLog += "hero fight motions:" + fl + "\n";
   }
   a.drawBegin  = motion(sword+"holdright_begin_n_fwd_",true);
@@ -940,7 +943,26 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   const bool fightMotion = a.fightClip>=0 && size_t(a.fightClip)<a.motions.size() && a.drawing==0;
   const bool fightHeld = a.fightHold>0.f;
   a.fightHold = std::max(0.f,a.fightHold-dt);
-  if(fightMotion && !st.air) {
+  // walking holding the parade: the steps of Parade_..._Move_Walk_N_<way> where the game has them, else the legs of
+  // walking in the stance under the arms of holding the parade (overlaid after the pose). Before, the held pose of
+  // the parade slid over the ground.
+  const bool paradeWalk = fightMotion && !st.air && st.speed>20.f && heroMoves.paradeHold.valid &&
+                          a.fightClip==heroMoves.paradeHold.clip;
+  bool paradeUpper = false;
+  if(paradeWalk) {
+    const int d = std::clamp(st.dir,0,3);
+    const auto& pw = heroMoves.paradeWalk[size_t(d)];
+    if(pw.valid) want = pw.clip;
+    else { want = pick(a.walk[d],a.walk[0]); paradeUpper = want>=0; }
+    a.fightShown = a.fightSeq;
+    if(onLog && a.paradeWalkLogged!=(pw.valid ? 1 : 2)) {
+      a.paradeWalkLogged = pw.valid ? 1 : 2;
+      onLog(std::string("hero parade walk: ") + (pw.valid ? "Parade Move_Walk motion" :
+            "legs of the stance walk under the arms of the parade (no Parade Move_Walk motion)") +
+            ", way " + std::to_string(d) + ", " + std::to_string(int(st.speed)) + " cm/s");
+      }
+    }
+  else if(fightMotion && !st.air) {
     // the fight (src/combat) plays its motion: a blow, the parade, reeling, falling; each asked anew from its start
     want = a.fightClip;
     if(a.fightSeq!=a.fightShown) { restart = true; a.fightShown = a.fightSeq; }
@@ -1175,6 +1197,12 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     a.skeleton.pose(a.bound[size_t(a.cur)],tc,&a.bound[size_t(a.prev)],tp,1.f-a.fade,a.mats);
   else
     a.skeleton.pose(a.bound[size_t(a.cur)],tc,nullptr,0,0,a.mats);
+  // the arms of holding the parade over the legs of walking (faded in and out in a sixth of a second)
+  a.paradeUpperW = std::clamp(a.paradeUpperW+(paradeUpper ? dt : -dt)/0.15f,0.f,1.f);
+  if(a.paradeUpperW>0.f && heroMoves.paradeHold.valid && size_t(heroMoves.paradeHold.clip)<a.bound.size()) {
+    if(a.upperMask.size()!=a.skeleton.size()) a.upperMask = a.skeleton.upperBody();
+    a.skeleton.overlayMasked(a.bound[size_t(heroMoves.paradeHold.clip)],0.f,a.upperMask,a.paradeUpperW,a.mats);
+    }
   if(a.speaking && a.lip) {
     a.lipT = float(speechClock()-a.lipStart);
     const auto& k = a.lipKeys;
@@ -1291,6 +1319,31 @@ void World::drawFires(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, co
       enc.setPushData(push);
       enc.draw(nullptr,0,6);
       }
+    }
+  }
+
+void World::drawParticles(Encoder<CommandBuffer>& enc, const RenderPipeline& blended, const RenderPipeline& additive,
+                          const Mat4& viewProj, const Float3& camPos, uint8_t frame) {
+  if(particles.size()==0)
+    return;
+  particles.build({camPos.x,camPos.y,camPos.z},partBlend,partAdd);
+  auto& bufs = partVbo[frame%partVbo.size()];
+  struct { float vp[16]; } push = {};
+  std::memcpy(push.vp,viewProj.m,64);
+  const std::vector<g3::Vertex>* lists[2] = {&partBlend,&partAdd};
+  const RenderPipeline* psos[2] = {&blended,&additive};
+  for(size_t k=0; k<2; ++k) {
+    const auto& v = *lists[k];
+    if(v.empty())
+      continue;
+    // one buffer per frame in flight and pass, as large as the most there can be (made once)
+    if(bufs[k].size()<fx::Particles::kMax*6)
+      bufs[k] = device.vbo(Tempest::BufferHeap::Upload,std::vector<g3::Vertex>(fx::Particles::kMax*6));
+    const size_t n = std::min(v.size(),bufs[k].size());
+    bufs[k].update(v.data(),0,n*sizeof(g3::Vertex));
+    enc.setPipeline(*psos[k]);
+    enc.setPushData(push);
+    enc.draw(bufs[k],0,n);
     }
   }
 
@@ -5557,6 +5610,8 @@ void World::ragdoll(Npc& n, float dt) {
 
 void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   frameDt = std::max(dt,0.f);
+  if(dt>0 && particles.size()>0)
+    particles.update(dt,[this](float x, float z, float from, float& y) { return groundHeight(x,z,from,y); });
   int built = 0;
   overlapLog  = std::max(0.f,overlapLog-dt);
   if(dt>0)
@@ -5727,9 +5782,12 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     // spot against a crowd or a crate)
     if(dt>0) {
       float v = 0;
-      if(n.prevSet) { const float mx = n.pos.x-n.prevPos.x, mz = n.pos.z-n.prevPos.z; v = std::sqrt(mx*mx+mz*mz)/dt; }
-      if(v>2500.f) v = 0;                         // put somewhere at once: no running
+      float vx = 0, vz = 0;
+      if(n.prevSet) { const float mx = n.pos.x-n.prevPos.x, mz = n.pos.z-n.prevPos.z; v = std::sqrt(mx*mx+mz*mz)/dt; vx = mx/dt; vz = mz/dt; }
+      if(v>2500.f) v = vx = vz = 0;               // put somewhere at once: no running
       n.moveSpd += (v-n.moveSpd)*std::min(1.f,dt*8.f);
+      n.moveVx  += (vx-n.moveVx)*std::min(1.f,dt*8.f);
+      n.moveVz  += (vz-n.moveVz)*std::min(1.f,dt*8.f);
       n.prevPos = n.pos; n.prevSet = true;
       }
     if(n.ally && !n.armed) armNpc(n);      // the friends carry their weapon on the back from the start
@@ -5907,6 +5965,16 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       c.skeleton.pose(c.bound[size_t(c.cur)],c.tShown,&c.bound[size_t(c.prev)],c.tPrev,1.f-c.fade,c.mats);
     else
       c.skeleton.pose(c.bound[size_t(c.cur)],c.tShown,nullptr,0,0,c.mats);
+    // walking holding the parade with no motion of it: the arms of the parade over the legs (fightNpcMotion)
+    c.paradeUpperW = std::clamp(c.paradeUpperW+((n.fight==1 && c.paradeUpper) ? dt : -dt)/0.15f,0.f,1.f);
+    if(c.paradeUpperW>0.f) {
+      const MotionSet* pfs = c.person ? &personFight : setOf(c);
+      const int hold = pfs && pfs->moves.paradeHold.valid ? pfs->moves.paradeHold.clip : -1;
+      if(hold>=0 && size_t(hold)<c.bound.size()) {
+        if(c.upperMask.size()!=c.skeleton.size()) c.upperMask = c.skeleton.upperBody();
+        c.skeleton.overlayMasked(c.bound[size_t(hold)],0.f,c.upperMask,c.paradeUpperW,c.mats);
+        }
+      }
     if(c.speaking) {
       // the mouth: the poses of the line one after another (frames of the lip motion, 25 a second), blended
       c.lipT = float(speechClock()-c.lipStart);

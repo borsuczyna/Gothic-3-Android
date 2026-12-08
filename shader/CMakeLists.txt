@@ -8,7 +8,7 @@ if(NOT GLSLANGVALIDATOR)
 endif()
 
 set(SPRV "")
-foreach(SRC mesh.vert mesh.frag sky.vert sky.frag ui.vert ui.frag shadow.frag water.frag fire.vert fire.frag thumb.vert thumb.frag bink.vert bink.frag)
+foreach(SRC mesh.vert mesh.frag sky.vert sky.frag ui.vert ui.frag shadow.frag water.frag fire.vert fire.frag particle.vert particle.frag thumb.vert thumb.frag bink.vert bink.frag)
   set(OUT "${CMAKE_CURRENT_BINARY_DIR}/sprv/${SRC}.sprv")
   add_custom_command(
     OUTPUT  ${OUT}

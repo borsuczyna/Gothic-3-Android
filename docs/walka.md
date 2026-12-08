@@ -1356,3 +1356,38 @@ liczby są zgadywane; `Tuning::boneHits = false` przywraca jedną kapsułę cia�
   Przy bloku ostrze się odbija: cios kończy się od razu ruchem powrotu (`bounce`, zgadywane: w grze cios biegnie dalej),
   a przy parowaniu napastnik się zatacza. O samym bloku nadal decyduje `CanParade`, jak w grze.
 - Bohater jako cel ma nadal jedną kapsułę (jego szkielet jest lustrzany i osobny).
+
+## Iskry i krew (Fix 492)
+
+**Gry tego nie ma w tej postaci.** Gothic 3 odgrywa przy trafieniu własne efekty (`gCEffect`, skompilowane pliki efektów
+z archiwów), a port ich jeszcze nie czyta. To nasz mały system cząsteczek na CPU (`src/particles.h/.cpp`,
+`shader/particle.*`). Wszystkie liczby są zgadywane, dobrane „na oko” do nagrań z PC.
+
+- **Gdzie:** w punkcie kontaktu ostrza (`HitEvent::point`, z kapsuł kości z Fix 491), w zdarzeniach walki
+  `onHit` / `onBlocked` / `onParried` (`World::fightParticles`).
+- **Iskry** (blok, parowanie: metal o metal): 10–32 sztuk zależnie od prędkości ostrza (pełna przy 900 cm/s,
+  parowanie mocniej). Lecą z powierzchni trafienia i dalej wzdłuż ostrza z prędkością 250–800 cm/s, żyją 0,18–0,45 s.
+  Spadają (70% grawitacji), raz odbijają się od ziemi. Rysowane jako smugi wzdłuż lotu, dodawane do obrazu jak płomienie,
+  stygną z żółtobiałego do pomarańczowego.
+- **Krew** (trafienie): 6–26 kropli w kierunku cięcia i na zewnątrz ciała (120–420 cm/s, 0,6–1,1 s) i 2–5 obłoczków
+  przy ranie. Ilość zależy od zabranego życia (pełna przy 25% życia celu, zabicie więcej). Krople spadają na ziemię
+  (wysokość gruntu jak dla postaci), leżą chwilę i znikają. Rysowane z przezroczystością (nie dodawane).
+- **Bez krwi:** nieumarli (`undead`), golemy, szkielety, duchy – zamiast krwi kilka iskier (zgadywane).
+- **Limit:** 600 naraz (najstarsze odpadają), jeden bufor wierzchołków na klatkę w locie i przebieg.
+- **Log:** `fx: N blood|sparks (block|parry|no blood) at X Y Z on NAZWA bone #id, blade N cm/s, live N`.
+
+## Kroki przy paradzie (Fix 493)
+
+- **Pchnięty w paradzie:** przyjęty blok odgrywa teraz ruch `ParadeStumble` (`<Rodzaj>_Parade_None_<W>_P0_
+  ParadeStumbleL_Hit_N_Fwd`), a odsunięcie idzie razem z nim (droga jak dotąd z długości ruchu). Wcześniej postać
+  przesuwała się w nieruchomej pozie trzymania parady. Po nim wraca trzymanie parady. W czasie tego ruchu nie ma
+  parowania (okno parowania liczy się tylko od podniesienia parady). Log: `fight: X steps back with ParadeStumble (N ms)`.
+- **Chód z paradą:** bohater i NPC, którzy idą z podniesioną paradą (bohater sterowany, NPC podchodzący albo
+  odpychany), stawiają kroki. Kolejność:
+  1. ruch gry `<Rodzaj>_Parade_None_<W>_P0_Move_Walk_N_<Fwd|Back|Left|Right>`, jeśli jest w archiwach;
+  2. inaczej nogi z chodu postawy (`Stand_None_<W>_P0_Move_Walk_N_*`), a górna część ciała (od najniższej kości
+     ze „spine” w nazwie w górę) z pozy trzymania parady (`Skeleton::overlayMasked`, przejście 0,15 s).
+  Kierunek: bohater według drążka, NPC według swojej prędkości względem twarzy. Tempo kroków według prędkości.
+- **Prędkość bohatera z paradą:** ograniczona do prędkości ruchu chodu (liczba w nazwie pliku), bez sprintu; gdy jej
+  brak, 160 cm/s (zgadywane: limitu gry nie odczytano).
+- Log: `hero fight motions: … parade walk ++++/----`, `hero parade walk: …`, `fight: X walks holding the parade: …`.

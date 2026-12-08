@@ -349,7 +349,8 @@ void CombatSystem::advance(Fighter& f, float dt) {
     case State::Block: {
       if(!f.in.blockHeld()) { enter(f,State::Idle,nullptr); break; }
       // raised: held (the pose of holding the parade, looped)
-      if(f.move==&f.moves.paradeBegin && f.t>=f.dur && f.anim && f.moves.paradeHold.valid) {
+      if((f.move==&f.moves.paradeBegin || f.move==&f.moves.paradeStumble) && f.t>=f.dur && f.anim &&
+         f.moves.paradeHold.valid) {
         f.move = &f.moves.paradeHold;
         f.anim->play(f.moves.paradeHold.clip,f.moves.paradeHold.rate,true);
         }
@@ -805,7 +806,8 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   // the parade (CanParade: the one striking in its field of view): in its first moment a parry, else the blow is
   // held on the weapon for stamina; too little of it and the parade breaks
   if(vic.state==State::Block && canParade(vic.data,vic.body->yaw(),pv,pa,tuning_.paradeArc)) {
-    if(vic.t<=tuning_.parryWindow) {
+    // (the parry: the first moment of raising the parade; not out of being pushed back holding it)
+    if(vic.t<=tuning_.parryWindow && vic.move!=&vic.moves.paradeStumble) {
       vic.res.spendUpTo(tuning_.costParry);
       e.outcome = Outcome::Parried;
       events_.onParried(e);
@@ -827,12 +829,18 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
       pushVictim(Outcome::Blocked);
       events_.onBlocked(e);
       hitstop(att,vic,tuning_.hitstopBlock);
-      // pushed back holding the parade (ParadeStumble: as far as its motion carries)
+      // pushed back holding the parade (ParadeStumble: its motion played, the steps back with it, as far as it
+      // carries). Before, only the carry: the one parrying slid back standing in its held pose.
       const auto& ps = vic.moves.paradeStumble;
+      if(ps.valid) {
+        enter(vic,State::Block,&ps);
+        log("fight: " + vic.data.name + " steps back with ParadeStumble (" + std::to_string(int(ps.time()*1000.f)) + " ms)");
+        }
       vic.carryDir = e.dir; vic.carryEase = true;
       const float carryScale = tuning_.reelCarryScale*(vic.data.species==5 ? tuning_.orcReelCarryScale : 1.f);
       vic.carryTotal = (ps.valid && ps.moveLength>0 ? ps.moveLength : 30.f)*carryScale;
-      vic.carryDone = 0; vic.t = std::max(vic.t,tuning_.parryWindow+1e-3f);
+      vic.carryDone = 0;
+      if(!ps.valid) vic.t = std::max(vic.t,tuning_.parryWindow+1e-3f);
       if(vic.dur<=0.f) vic.dur = ps.valid ? ps.time() : 0.4f;
       if(thresholdKnockdown && !vic.data.noKnockdown)
         stagger(vic,Reel::SitDown,e.dir,att.move ? att.move->side : 0,heroThresholdHit);
