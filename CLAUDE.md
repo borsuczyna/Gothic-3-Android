@@ -22,6 +22,9 @@ nie kopiowana.
 - **Bez widocznych teleportów**: postacie, które utkną, obchodzą przeszkodę normalnym krokiem.
 - **Walka i SI**: cel to dynamika jak na PC (nagrania z Winlatora) – NPC reaguje od razu, nikt nie stoi bezczynnie.
 
+- **`DoIT.md`**: lista tego, czego port jeszcze nie robi, zgadywanych wartości i naszych dodatków. Przed poprawką
+  systemu zajrzeć tam; co wyłapiemy – dopisać; co zrobione – usunąć z listy.
+
 ## Git
 
 - Pracujemy na gałęzi `dev`. Wysyłanie: `git -c push.negotiate=true push -q origin dev`.

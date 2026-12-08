@@ -1,0 +1,92 @@
+# Do zrobienia (DoIT)
+
+Lista rzeczy, których port jeszcze nie robi albo robi po swojemu (zgadywane wartości, nasze dodatki). Dopisujemy tu
+wszystko, co wyłapiemy w trakcie pracy. Przed poprawianiem danego systemu zajrzyj tutaj. Po zrobieniu punkt usuń
+(albo przenieś do `CHANGELOG.md` jako poprawkę).
+
+Oznaczenia: **[brak]** – nie ma tego w porcie; **[zgad]** – jest, ale wartości lub zachowanie zgadywane (nie z DLL ani
+`.pak`); **[nasze]** – dodatek portu, którego oryginał nie ma (do sprawdzenia, czy usunąć); **[dane]** – czekamy na
+plik lub log od użytkownika.
+
+## Oświetlenie i pogoda
+
+- **[dane]** `WeatherStates.g3ws` – nazwa potwierdzona (`lista_pogoda.txt`), potrzebny sam plik. Czyta go
+  `Engine.dll` `eCWeatherAdmin::LoadWeatherStates` (0x28c870, nagłówek GENOMFLE + `GEWS`), `eCWeatherStates::Read`
+  0x2918a0 (skale kolorów i liczb według pory dnia na offsetach 0x50…0x104, `FogEnd` 0xbc).
+- **[zgad]** Całe `Viewer::lighting()` (viewer.cpp) jest wymyślone: zmierzch od 18:00, kolory nocy na sztywno.
+  W grze 18:00 to jeszcze dzień (wieczór 20–21). Skutek: w Reddock o 18 jest za ciemno.
+- **[brak]** Ekspozycja HDR i inne ustawienia HDR z `ge3.ini` (ekspozycja 2,85).
+- **[brak]** Klimat miejsca z pogody (środowisko o największej wadze, +0xd4 na środowisko) – dziś klimat dźwięków i
+  kroków to przybliżenie według regionu (Nordmar 1, Varant 2, reszta 0).
+- **[brak]** Pogoda w ogóle: deszcz, śnieg, burza piaskowa, zmiana stanów pogody.
+
+## Dźwięk
+
+- **[brak]** Szum wody przy brzegu i rzekach: `Game.dll` `UpdateWaterSounds` 0x101bab90 (`water_coast_01.ogg`
+  według odległości od oceanu z nawigacji).
+- **[zgad]** Głośność dźwięków otoczenia: `Volume × MinDistance / odległość` – nasza interpretacja wygaszania FMOD.
+- **[brak]** Kroki NPC (są tylko kroki bohatera).
+- **[nasze]** Stare tła portu (dzień, noc, wiatr) i losowe ptaki – grają tylko bez `g3.ams`; do usunięcia, gdy
+  `g3.ams` zawsze działa.
+
+## Efekty i cząsteczki
+
+- **[brak]** Iskry i krew przy trafieniu w walce (punkt trafienia jest tylko w logu `fight: contact …`), jeśli efekty
+  `g3.efm` dla trafień nie zostały jeszcze podpięte wszędzie.
+- **[zgad]** `drawFires` – zgadywane płomienie, używane tylko gdy brak mapy efektów.
+
+## Walka – śmierć, ogłuszenie, dobijanie
+
+- **[brak]** Dobijanie leżących: `HasAttackReasonToKill` (0x100103b0) i `_AI_FinishingAttack`; akcja
+  `FinishingAttack` (15) w `IsDeadlyDamage`.
+- **[brak]** Pełne `Defeat` (0x10027510) po ogłuszeniu: zresetowanie celu, odzyskiwanie broni, okrzyk `BattleWon`.
+- **[brak]** `OnNPCKilled`, `DefeatedByPlayer`, korekta lidera drużyny, wyjątek Talchefa przy `Kill`.
+- **[brak]** Czas leżenia na Arenie (`LastPlayerAR` 0x12: 20 s, +15 życia na sekundę).
+- **[brak]** Osobne animacje `ZS_Unconscious` (LieKnockOut), `ZS_LieKnockDown`, `ZS_PiercedKO` – port używa jednego
+  powalenia (siadanie i wstawanie).
+- **[brak]** Czary i pociski w walce (łuk, kusza, magia), a z nimi gałęzie `IsDeadlyDamage` dla czaru (zawsze zabija)
+  i pocisku (Impact na człekokształtnym tylko ogłusza); mnożniki trudności Hard dla pocisków w `AssessHit`.
+- **[zgad]** Nastawienie (`GetAttitude` 0x1000e3b0): port nie ma systemu nastawień. Przybliżenie: wróg portu = 4
+  Hostile, reszta 2 Neutral; członek drużyny 0. Brak `GetAttitudeToPlayer`, `GetPoliticalAttitude`,
+  `GetSpeciesAttitude`, `GetOutlawAttitude`, Panic (6).
+- **[zgad]** Boss = `gENPCType` 2 + miasto postaci (zamiast enklawy).
+- **[zgad]** Nieprzytomny ma 1 punkt życia (w porcie 0 = martwy; w grze 0).
+- **[zgad]** Po śmierci bohatera po 6 s otwiera się wybór zapisu – jak robi to oryginał, nie odczytano.
+- **[brak]** Przemiana bohatera (`IsTransformed`) – wyłącza ochronę początkującego.
+- **[nasze]** Ochrona towarzyszy i pokojowych ludzi przed orkami (Fix 450) – ostatni cios orka ich tylko ogłusza.
+- **[nasze]** Pierwsze trafienie pokojowego człowieka przez bohatera zgłasza `Attack` bez sprawdzania zasłonięcia.
+
+## Walka – wartości zgadywane (`src/combat/data.h`, `Tuning`)
+
+- **[zgad]** Koszty wytrzymałości: cios na paradzie 10, parowanie 4, odskok 12; powrót wytrzymałości (opóźnienie 0,8 s,
+  ¼ przy paradzie); okno parowania 0,2 s; okno kontry 0,6 s; okno odskoku 5–45% ruchu, odległość 150 cm.
+- **[zgad]** „Odczucie walki” (Fix 410): zatrzymania przy trafieniu, odrzut żywych (`livingHitImpulse`, oryginał
+  tego nie ma – Fix 490 na życzenie gracza), wygięcie kości przy trafieniu (`bone_hits.h`), impuls do lalki.
+- **[zgad]** Okno szkody ciosu 15–85% ruchu (gra bierze dotyk broni `gCTouchDamage_PS` przez cały ruch `_Hit_`).
+- **[zgad]** Kształt tarczy (kula), długość ostrza z siatki (przybliżenie, nie kształt PhysX), masa ciała bez
+  `TotalMass` z objętości kapsuły.
+- **[zgad]** Ruch odskoku wybierany po słowie w nazwie; prędkość chodu w paradzie bez ruchu 160 cm/s.
+- **[zgad]** Bieg w walce 450 cm/s (ludzie, orkowie), 500 (zwierzęta); kolejka atakujących (nasze, dla czytelności –
+  w grze biją wszyscy).
+- **[brak]** NPC grają każdy cios jako zwykły atak – `g3::rules::blowByMove` gotowe, nieużywane.
+
+## SI i rutyny
+
+- **[zgad]** Rutyny dnia (`World::planDay`): tabela godzin 0–6 sen, 6–20 praca, 20–24 odpoczynek; jednostka czasu
+  czekania (2160 jako sekundy gry) zgadywana.
+- **[brak]** Losowy wolny punkt kotwicy, pełne wiązanie punktów według `RoutineNames`, rutyny zwierząt.
+- **[brak]** Pełne stany i animacje `CurrentTask` dla postaci z mniej niż dwoma punktami.
+- **[brak]** Picie mikstur przez NPC w walce (`SelectRoutineTask` 0x100a9440: życie < 40%, `It_Potion_Health`).
+
+## Interfejs i ustawienia
+
+- **[zgad]** Wybór poziomu trudności jest w menu Inne portu, nie w oknie trudności gry (`HUD_Difficulty_*`), a nazwy
+  są po polsku na sztywno zamiast z tablicy napisów.
+- **[zgad]** Wymagania nauki u nauczyciela (`ReqSkill1`, `ReqAttrib*`, punkty, złoto) sprawdzane przy wyborze –
+  zgadywane.
+
+## Do sprawdzenia w następnym teście (log z telefonu)
+
+- Fix 506–508: śmierć ostateczna, ogłuszenie (`ZS_Unconscious` w logu), ochrona początkującego, `Immortal` przy
+  wczytywaniu postaci.
+- Fix 504–505: dźwięki otoczenia z `g3.ams`.
