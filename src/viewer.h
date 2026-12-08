@@ -18,6 +18,7 @@
 #include <Tempest/Sound>
 
 #include "ambience.h"
+#include "g3/weather.h"
 #include "gamescript.h"
 #include "gamedll.h"
 #include "performance.h"
@@ -107,6 +108,15 @@ class Viewer final : public Tempest::Window {
       float  day = 1;
       };
     Light                    lighting() const;
+    // the weather of the game (Library/WeatherStates.g3ws, Engine.dll eCWeatherAdmin): the states, the environment
+    // of the place (Myrtana, Varant, Nordmar), the state going on and the values of this moment
+    std::unique_ptr<g3::WeatherLibrary> weatherLib;
+    g3::WeatherSequencer     weatherSeq;
+    g3::WeatherState         weatherNow;
+    bool                     weatherTried = false, weatherOn = false;
+    int                      weatherLoggedHour = -1;
+    int                      weatherClimate = 0;     // eEAmbientClimate of the environment (the ambient sounds)
+    void                     updateWeather();
     // the shadow pass around the hero (walking) or the camera; fills the matrix and the camera of 'scene'
     void drawShadows(Tempest::Encoder<Tempest::CommandBuffer>& enc, SceneUbo& scene);
     const Tempest::UniformBuffer<SceneUbo>* shadowUbo = nullptr;   // the buffer of the frame being recorded

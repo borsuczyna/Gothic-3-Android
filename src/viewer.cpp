@@ -228,14 +228,92 @@ void Viewer::setDataDir(const std::string& dir) {
   }
 
 // Colours of the light and the sky through the day: day, sunrise/sunset, night (the moon as light)
+// eCWeatherAdmin::Process (Engine.dll 0x1028d070) and eCWeatherEnvironment::Process (0x1028f780): the day time of
+// the game (gCClock_PS::OnProcess, Game.dll 0x100d6d40: year*365 + day + seconds/86400) - its fraction is the key of the scales; the
+// environment of the place (the port: by its land, as the weather zones eCWeatherZone_PS of the world are not read);
+// its state chosen by chance and blended into the next one over the time drawn for it.
+void Viewer::updateWeather() {
+  if(!weatherTried && world!=nullptr) {
+    weatherTried = true;
+    for(auto& f:world->findFiles("weatherstates.g3ws")) {
+      auto lib = std::make_unique<g3::WeatherLibrary>();
+      std::string log;
+      const bool ok = g3::loadWeatherLibrary(world->readFile(f),*lib,log);
+      if(world->onLog) world->onLog("weather: " + f + ": " + log);
+      if(ok) { weatherLib = std::move(lib); weatherOn = true; }
+      break;
+      }
+    if(!weatherOn && world->onLog) world->onLog("weather: no Library/WeatherStates.g3ws - the port's own light");
+    }
+  if(!weatherOn || world==nullptr) return;
+  const std::string land = world->regionAt(walk ? heroPos : camPos);
+  const char* name = land=="nordmar" ? "Nordmar" : land=="varant" ? "Varant" : "Myrtana";
+  const g3::WeatherEnvironment* env = weatherLib->environment(name);
+  if(env==nullptr && !weatherLib->environments.empty()) env = &weatherLib->environments[0];
+  if(env==nullptr) return;
+  weatherClimate = env->climate;
+  const double time = double(gameDay)+double(hour)/24.0;
+  if(weatherSeq.process(*weatherLib,*env,time,[]{ return float(std::rand())/float(RAND_MAX); }) && world->onLog &&
+     weatherSeq.current!=nullptr)
+    world->onLog("weather: " + env->name + ": " + weatherSeq.current->name + " -> " +
+                 (weatherSeq.next ? weatherSeq.next->name : std::string("-")) + " over " +
+                 std::to_string(int(weatherSeq.duration*24.f+0.5f)) + " h");
+  if(weatherSeq.current==nullptr) return;
+  const float t = hour/24.f - std::floor(hour/24.f);
+  weatherNow = weatherSeq.current->at(t);
+  if(weatherSeq.next!=nullptr && weatherSeq.next!=weatherSeq.current)
+    weatherNow.blend(weatherSeq.next->at(t),weatherSeq.blend);
+  if(int(hour)!=weatherLoggedHour && world->onLog) {
+    weatherLoggedHour = int(hour);
+    const auto& w = weatherNow;
+    char buf[320];
+    std::snprintf(buf,sizeof(buf),"weather: %02d:00 %s%s: sun %.2f %.2f %.2f x%.2f, ambient %.2f %.2f %.2f x%.2f, "
+                  "haze %.2f %.2f %.2f, sky %.2f %.2f %.2f, fog %.0f-%.0f",int(hour),weatherSeq.current->name.c_str(),
+                  weatherSeq.next!=weatherSeq.current && weatherSeq.next ? (" (blend " + std::to_string(int(weatherSeq.blend*100)) + "%)").c_str() : "",
+                  w.lightDiffuse[0],w.lightDiffuse[1],w.lightDiffuse[2],w.lightIntensity,
+                  w.ambientGeneral[0],w.ambientGeneral[1],w.ambientGeneral[2],w.ambientIntensity,
+                  w.hazeColor[0],w.hazeColor[1],w.hazeColor[2],w.skyColor[0],w.skyColor[1],w.skyColor[2],w.fogStart,w.fogEnd);
+    world->onLog(buf);
+    }
+  }
+
 Viewer::Light Viewer::lighting() const {
   Light L;
+  auto mix3 = [](float* o, const float* x, const float* y, float t) { for(int i=0;i<3;++i) o[i] = x[i]+(y[i]-x[i])*t; };
+  auto sstep = [](float a0, float a1, float x) { float t = std::clamp((x-a0)/(a1-a0),0.f,1.f); return t*t*(3.f-2.f*t); };
+  if(weatherOn) {
+    // eCWeatherAdmin::Process: the sun is up from 0.25 to 0.9167 of the day (6:00-22:00), going over its half
+    // circle with (t-0.25)/0.6667; the moon from 22:00 to 6:00 with ((t+1-0.9167) mod 1)/0.3333. The shape of the
+    // arc (rising in the east, from the south) is the port's.
+    const float t = hour/24.f - std::floor(hour/24.f);
+    const float a = (t-0.25f)/0.6666667f*3.14159265f;
+    L.sun = normalize(Float3{std::cos(a), std::sin(a)*0.95f, 0.35f});
+    const float e = L.sun.y;
+    const bool sunUp = t>0.25f && t<0.9166667f;
+    float um = t+1.f-0.9166667f; um -= std::floor(um);
+    const float am = um/0.3333333f*3.14159265f;
+    const Float3 moon = normalize(Float3{std::cos(am), std::sin(am)*0.95f, 0.35f});
+    L.light = sunUp ? normalize(Float3{L.sun.x,std::max(e,0.08f),L.sun.z}) : normalize(Float3{moon.x,std::max(moon.y,0.15f),moon.z});
+    // the directional light: LightDiffuse x LightIntensity; the hemisphere: AmbientGeneral x AmbientIntensity;
+    // the sky: SkyColor above, HazeColor at the horizon (and the port's fog). The game renders in HDR (ge3.ini
+    // exposure) - the port's shader is not, so both are scaled by 0.4 (OURS: noon gives the sun of the old light)
+    const float k = 0.4f;
+    const auto& w = weatherNow;
+    for(int i=0; i<3; ++i) {
+      L.sunColor[i] = w.lightDiffuse[i]*w.lightIntensity*k;
+      L.ambient[i]  = w.ambientGeneral[i]*w.ambientIntensity*k;
+      L.horizon[i]  = w.hazeColor[i];
+      L.zenith[i]   = w.skyColor[i];
+      }
+    // day: for the lights of the night and the stars - the sun above the horizon (ours, as before)
+    L.day = sunUp ? sstep(-0.05f,0.15f,e) : 0.f;
+    return L;
+    }
+  // the port's own light (no WeatherStates.g3ws)
   // the sun goes up in the east (+x) at 6, highest at 12 (from the south), down in the west at 18
   const float a = (hour-6.f)/12.f*3.14159265f;
   L.sun = normalize(Float3{std::cos(a), std::sin(a)*0.95f, 0.35f});
   const float e = L.sun.y;
-  auto mix3 = [](float* o, const float* x, const float* y, float t) { for(int i=0;i<3;++i) o[i] = x[i]+(y[i]-x[i])*t; };
-  auto sstep = [](float a0, float a1, float x) { float t = std::clamp((x-a0)/(a1-a0),0.f,1.f); return t*t*(3.f-2.f*t); };
   const float daySun[3]  = {1.20f,1.06f,0.88f}, dayAmb[3]  = {0.46f,0.50f,0.56f}, dayHor[3]  = {0.62f,0.72f,0.85f}, dayZen[3]  = {0.24f,0.42f,0.74f};
   const float setSun[3]  = {1.15f,0.60f,0.30f}, setAmb[3]  = {0.34f,0.30f,0.34f}, setHor[3]  = {0.88f,0.58f,0.40f}, setZen[3]  = {0.20f,0.28f,0.50f};
   const float nightSun[3]= {0.20f,0.24f,0.36f}, nightAmb[3]= {0.09f,0.11f,0.17f}, nightHor[3]= {0.07f,0.09f,0.15f}, nightZen[3]= {0.01f,0.02f,0.06f};
@@ -767,6 +845,7 @@ void Viewer::render() {
     // the people near the hero (or the camera): built, standing, breathing
     if(world!=nullptr && screen!=Screen::Loading) {
       world->hourNow = hour;
+      updateWeather();
       world->talkNpc = (screen==Screen::Dialog || screen==Screen::Trade) ? int(talk.npc) : -1;
       world->heroLevel  = attr.level;
       world->altBalance = settings.altBalance!=0;
@@ -5705,10 +5784,10 @@ void Viewer::updateSounds(float dt) {
       ambientWhere.clear();
       for(auto& p:where) ambientWhere.push_back({p.x,p.y,p.z});
       }
-    // the climate: of the weather environment (eCWeatherAdmin +0x290, from WeatherStates.g3ws, not read yet) - till
-    // then by the land: Nordmar Arctic, Varant Desert, else Mediterranean (ours)
+    // the climate: of the weather environment (eCWeatherAdmin +0x290: its Climate in WeatherStates.g3ws); without
+    // the file by the land: Nordmar Arctic, Varant Desert, else Mediterranean (ours)
     const std::string land = world->regionAt(c);
-    const int climate = land=="nordmar" ? 1 : land=="varant" ? 2 : 0;
+    const int climate = weatherOn ? weatherClimate : land=="nordmar" ? 1 : land=="varant" ? 2 : 0;
     ambience->ambientSounds(dt,climate,ambientCounts,ambientWhere,hour,lis,worldOn && screen!=Screen::Pause);
     }
   // the steps of the hero, on what he walks on

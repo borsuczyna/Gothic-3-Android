@@ -1,0 +1,191 @@
+#include "g3/weather.h"
+#include "g3/genome.h"
+
+#include <cstring>
+#include <type_traits>
+
+using namespace g3;
+
+namespace {
+
+struct Reader {
+  const std::vector<uint8_t>& d;
+  size_t p = 0;
+  bool   bad = false;
+  bool need(size_t n) { if(p+n>d.size()) { bad = true; return false; } return true; }
+  uint8_t  u8()  { if(!need(1)) return 0; return d[p++]; }
+  uint16_t u16() { if(!need(2)) return 0; uint16_t v; std::memcpy(&v,&d[p],2); p+=2; return v; }
+  uint32_t u32() { if(!need(4)) return 0; uint32_t v; std::memcpy(&v,&d[p],4); p+=4; return v; }
+  float    f32() { if(!need(4)) return 0; float v; std::memcpy(&v,&d[p],4); p+=4; return v; }
+  };
+
+// eCFloatScale::Read (0x1015f850) / eCColorScale::Read (0x1015f470): u32 version 1, u32 size of the rest, then
+// (when size) u32 count and count records: the key and the value (float, or r g b a)
+template<class Scale>
+void readScale(Reader& r, Scale& s, int values) {
+  const uint32_t ver = r.u32(), size = r.u32();
+  if(ver!=1) { r.p += size; return; }          // "Detected unknown version ... Skipping content"
+  if(size==0) return;
+  const uint32_t n = r.u32();
+  for(uint32_t i=0; i<n && !r.bad; ++i) {
+    s.key.push_back(r.f32());
+    for(int k=0; k<values; ++k) {
+      if constexpr(std::is_same_v<Scale,FloatScale>) s.val.push_back(r.f32());
+      else s.rgba.push_back(r.f32());
+      }
+    }
+  }
+
+// the records of CalcValue: the first key >= t; an equal key -> its value; a greater one -> between it and the one
+// before (the first key: its value); none -> the last value
+void segment(const std::vector<float>& key, float t, size_t& a, size_t& b, float& w) {
+  const size_t n = key.size();
+  size_t i = 0;
+  while(i<n && !(key[i]==t || t<key[i])) ++i;
+  if(i==n)          { a = b = n-1; }
+  else if(key[i]==t){ a = b = i; }
+  else              { b = i; a = i>0 ? i-1 : 0; }
+  const float span = key[b]-key[a];
+  w = (a!=b && span!=0.f) ? (t-key[a])/span : 0.f;
+}
+
+}
+
+float FloatScale::at(float t) const {
+  if(key.empty()) return 1.f;                      // DAT_1042612c: 1 with no keys
+  size_t a, b; float w;
+  segment(key,t,a,b,w);
+  return val[a]+(val[b]-val[a])*w;
+  }
+
+void ColorScale::at(float t, float out[4]) const {
+  if(key.empty()) { for(int k=0; k<4; ++k) out[k] = 1.f; return; }
+  size_t a, b; float w;
+  segment(key,t,a,b,w);
+  for(int k=0; k<4; ++k) out[k] = rgba[a*4+k]+(rgba[b*4+k]-rgba[a*4+k])*w;
+  }
+
+void WeatherState::blend(const WeatherState& o, float w) {
+  auto c = [w](float* x, const float* y) { for(int k=0; k<4; ++k) x[k] += (y[k]-x[k])*w; };
+  auto f = [w](float& x, float y) { x += (y-x)*w; };
+  c(lightDiffuse,o.lightDiffuse); c(lightSpecular,o.lightSpecular); f(lightIntensity,o.lightIntensity);
+  f(shadowDensity,o.shadowDensity); c(ambientBackLight,o.ambientBackLight); c(ambientGeneral,o.ambientGeneral);
+  f(ambientIntensity,o.ambientIntensity); c(fogColor,o.fogColor); f(fogStart,o.fogStart); f(fogEnd,o.fogEnd);
+  c(skyColor,o.skyColor); c(hazeColor,o.hazeColor); f(cloudThickness,o.cloudThickness); c(cloudColor,o.cloudColor);
+  f(glowIntensity,o.glowIntensity); f(temperature,o.temperature);
+  }
+
+WeatherState WeatherStates::at(float t) const {
+  WeatherState s;
+  lightDiffuse.at(t,s.lightDiffuse);   lightSpecular.at(t,s.lightSpecular);
+  s.lightIntensity = lightIntensity.at(t); s.shadowDensity = shadowDensity.at(t);
+  ambientBackLight.at(t,s.ambientBackLight); ambientGeneral.at(t,s.ambientGeneral);
+  s.ambientIntensity = ambientIntensity.at(t);
+  fogColor.at(t,s.fogColor); s.fogStart = fogStart.at(t); s.fogEnd = fogEnd.at(t);
+  skyColor.at(t,s.skyColor); hazeColor.at(t,s.hazeColor);
+  s.cloudThickness = cloudThickness.at(t); cloudColor.at(t,s.cloudColor);
+  s.glowIntensity = glowIntensity.at(t); s.temperature = temperature.at(t);
+  return s;
+  }
+
+const WeatherStates* WeatherLibrary::find(const std::string& name) const {
+  for(auto& s:states) if(s.name==name) return &s;
+  return nullptr;
+  }
+
+const WeatherEnvironment* WeatherLibrary::environment(const std::string& name) const {
+  for(auto& e:environments) if(e.name==name) return &e;
+  return nullptr;
+  }
+
+// GENOMFLE, then "GEWS", u16 version (2), u32 count and as many property objects eCWeatherStates (the header of the
+// object, its properties - the particles and the loop sound of rain and snow - then eCWeatherStates::Read), then u32
+// count and as many eCWeatherEnvironment (u16 version 3, name, the map of probabilities: u8 1, u32 count, name +
+// chance, min, max; the music location; u32 climate). Strings are u16 indices into the table at the end.
+bool g3::loadWeatherLibrary(const std::vector<uint8_t>& d, WeatherLibrary& out, std::string& log) {
+  std::vector<std::string> S;
+  size_t table = 0;
+  if(!readStringTable(d,S,table)) { log = "not a GENOMFLE file"; return false; }
+  // the strings of the table may carry garbage after a NUL: cut there
+  for(auto& s:S) { const auto z = s.find('\0'); if(z!=std::string::npos) s.resize(z); }
+  auto str = [&](uint16_t i) { return i<S.size() ? S[i] : std::string(); };
+  Reader r{d};
+  r.p = 14;
+  if(r.u32()!=0x53574547) { log = "no GEWS"; return false; }          // 'GEWS'
+  const uint16_t ver = r.u16();
+  if(ver<2) { log = "GEWS version " + std::to_string(ver) + " (old, not read)"; return false; }
+  const uint32_t n = r.u32();
+  for(uint32_t k=0; k<n && !r.bad; ++k) {
+    // the property object: u16 1, u8 1, u16 class name, u16 1, u16 0, u16 1, u8 0, u16 version, u16 version,
+    // u32 size of the rest
+    r.p += 15;
+    const uint32_t size = r.u32();
+    const size_t end = r.p+size;
+    if(end>table) { r.bad = true; break; }
+    WeatherStates ws;
+    // its properties: u16 0x1E, u32 count, then name, type, u16 0x1E, u32 size, value
+    r.u16();
+    const uint32_t np = r.u32();
+    for(uint32_t i=0; i<np && !r.bad; ++i) {
+      const std::string nm = str(r.u16()), ty = str(r.u16());
+      r.u16();
+      const uint32_t sz = r.u32();
+      const size_t at = r.p;
+      if(nm=="LoopSample" && ty=="bCString" && sz>=2) { Reader q{d,at}; ws.loopSample = str(q.u16()); }
+      if(nm=="LoopVolume" && sz==4) { Reader q{d,at}; ws.loopVolume = q.f32(); }
+      r.p = at+sz;
+      }
+    // eCWeatherStates::Read
+    const uint16_t sv = r.u16();
+    ws.name = str(r.u16());
+    readScale(r,ws.lightDiffuse,4);
+    readScale(r,ws.lightSpecular,4);
+    readScale(r,ws.lightIntensity,1);
+    readScale(r,ws.ambientBackLight,4);
+    readScale(r,ws.ambientGeneral,4);
+    readScale(r,ws.ambientIntensity,1);
+    readScale(r,ws.fogColor,4);
+    readScale(r,ws.fogStart,1);
+    readScale(r,ws.skyColor,4);
+    readScale(r,ws.hazeColor,4);
+    if(sv>1) readScale(r,ws.fogEnd,1);
+    if(sv>2) {
+      if(sv<5) { FloatScale dummy; readScale(r,dummy,1); }
+      readScale(r,ws.cloudThickness,1);
+      readScale(r,ws.cloudColor,4);
+      }
+    if(sv>=4) readScale(r,ws.glowIntensity,1); else { ws.glowIntensity.key = {0.f}; ws.glowIntensity.val = {0.f}; }
+    if(sv>=6) readScale(r,ws.shadowDensity,1);
+    if(sv>6)  readScale(r,ws.temperature,1);
+    if(r.bad) break;
+    r.p = end;
+    out.states.push_back(std::move(ws));
+    }
+  const uint32_t ne = r.u32();
+  for(uint32_t k=0; k<ne && !r.bad; ++k) {
+    WeatherEnvironment e;
+    const uint16_t ev = r.u16();
+    if(ev!=0) {
+      e.name = str(r.u16());
+      r.u8();
+      const uint32_t c = r.u32();
+      for(uint32_t i=0; i<c && !r.bad; ++i) {
+        WeatherEnvironment::Probability p;
+        p.states = str(r.u16());
+        p.chance = r.f32(); p.minTime = r.f32(); p.maxTime = r.f32();
+        e.probabilities.push_back(p);
+        }
+      }
+    if(ev>1) e.musicLocation = str(r.u16());
+    if(ev>2) e.climate = int(r.u32());
+    out.environments.push_back(std::move(e));
+    }
+  if(r.bad) { log = "cut short"; return false; }
+  log = std::to_string(out.states.size()) + " weather states (";
+  for(size_t i=0; i<out.states.size(); ++i) log += (i ? ", " : "") + out.states[i].name;
+  log += "), " + std::to_string(out.environments.size()) + " environments (";
+  for(size_t i=0; i<out.environments.size(); ++i)
+    log += (i ? ", " : "") + out.environments[i].name + " climate " + std::to_string(out.environments[i].climate);
+  log += ")";
+  return !out.states.empty();
+  }

@@ -10,15 +10,16 @@ plik lub log od użytkownika.
 
 ## Oświetlenie i pogoda
 
-- **[dane]** `WeatherStates.g3ws` – nazwa potwierdzona (`lista_pogoda.txt`), potrzebny sam plik. Czyta go
-  `Engine.dll` `eCWeatherAdmin::LoadWeatherStates` (0x28c870, nagłówek GENOMFLE + `GEWS`), `eCWeatherStates::Read`
-  0x2918a0 (skale kolorów i liczb według pory dnia na offsetach 0x50…0x104, `FogEnd` 0xbc).
-- **[zgad]** Całe `Viewer::lighting()` (viewer.cpp) jest wymyślone: zmierzch od 18:00, kolory nocy na sztywno.
-  W grze 18:00 to jeszcze dzień (wieczór 20–21). Skutek: w Reddock o 18 jest za ciemno.
-- **[brak]** Ekspozycja HDR i inne ustawienia HDR z `ge3.ini` (ekspozycja 2,85).
-- **[brak]** Klimat miejsca z pogody (środowisko o największej wadze, +0xd4 na środowisko) – dziś klimat dźwięków i
-  kroków to przybliżenie według regionu (Nordmar 1, Varant 2, reszta 0).
-- **[brak]** Pogoda w ogóle: deszcz, śnieg, burza piaskowa, zmiana stanów pogody.
+- **[brak]** Strefy pogody świata (`eCWeatherZone_PS`, `eCWeatherAdmin::Process`): środowisko wybieramy według
+  krainy, jaskinie (środowisko Cave) i Magic_HailStorm nieobsłużone.
+- **[zgad]** Skala 0,4 jasności słońca i otoczenia – port nie ma HDR gry; ekspozycja i inne ustawienia HDR z
+  `ge3.ini` (ekspozycja 2,85) nieprzeniesione.
+- **[brak]** Z `WeatherStates.g3ws` nieużywane: BackLight półkuli, kolor odbić (specular), ShadowDensity,
+  FogStart/FogEnd (mgła portu dalej od zasięgu rysowania), chmury (grubość, kolor), Glow.
+- **[zgad]** Kształt łuku słońca i księżyca portu (gra: nachylenie 60°/50° względem encji `World_MCP`); czas zgodny.
+- **[brak]** Deszcz, śnieg, burza piaskowa: cząsteczki (właściwości stanów) i dźwięki pętli (`LoopSample`).
+- **[brak]** Zapis stanu pogody w zapisie gry (po wczytaniu losuje się od nowa).
+- **[zgad]** Klimat materiału kroków (efekty `eff_step_*`) dalej według krainy, nie z pogody.
 
 ## Dźwięk
 
@@ -90,3 +91,4 @@ plik lub log od użytkownika.
 - Fix 506–508: śmierć ostateczna, ogłuszenie (`ZS_Unconscious` w logu), ochrona początkującego, `Immortal` przy
   wczytywaniu postaci.
 - Fix 504–505: dźwięki otoczenia z `g3.ams`.
+- Fix 509–510: linie `weather:` (wczytany plik, zmiana stanu, co godzinę kolory słońca i otoczenia); Reddock o 18.

@@ -592,3 +592,53 @@ rekordy `gCAmbientEnvironment` (MinNumSounds, MaxNumSounds `int`, MinSpawnDelay,
 `float`) w kolejności klimat × 6 + środowisko. Drzewa: `eCSpeedTree_PS` `AmbientEnvironment` (`bTPropertyContainer`).
 
 **gCEffect_PS** (encje świata): `Effect` (napis, nazwa w `g3.efm`), `Offset` (`bCVector`, ostatnie 12 bajtów).
+
+## Pogoda (`Library/WeatherStates.g3ws`) – Fix 509
+
+Czyta `Engine.dll` `eCWeatherAdmin::LoadWeatherStates` (0x1028c870). Napisy to indeksy u16 do tablicy na końcu
+pliku GENOMFLE (część napisów ma po NUL śmieci – ucinamy).
+
+```
+"GENOMFLE" u16 1, u32 offset tablicy napisów
+"GEWS" u16 wersja (2), u32 liczba stanów
+  stan = obiekt właściwości eCWeatherStates:
+    15 bajtów nagłówka (u16 1, u8 1, u16 klasa, u16 1, u16 0, u16 1, u8 0, u16 wersja, u16 wersja), u32 rozmiar reszty
+    u16 0x1E, u32 liczba właściwości; każda: u16 nazwa, u16 typ, u16 0x1E, u32 rozmiar, wartość
+      (cząsteczki deszczu i śniegu: ParticlesPerSecond, SpeedMinMax, Size, DirectionScale, ..., LoopSample, LoopVolume)
+    eCWeatherStates::Read (0x102918a0): u16 wersja (7), u16 nazwa, skale (offset w obiekcie):
+      LightDiffuseColor 0x50, LightSpecularColor 0x5c, LightIntensity 0x68, AmbientBackLightColor 0x80,
+      AmbientGeneralColor 0x8c, AmbientIntensity 0x98, FogColor 0xa4, FogStart 0xb0, SkyColor 0xc8, HazeColor 0xd4,
+      [w>1] FogEnd 0xbc, [w>2] ([w<5] skala pominięta) CloudThickness 0xe0, CloudColor 0xec,
+      [w>=4] GlowIntensity 0xf8, [w>=6] ShadowDensity 0x74, [w>6] Temperature 0x104
+u32 liczba środowisk; środowisko (eCWeatherEnvironment::Read 0x1028fdf0):
+  u16 wersja (3), u16 nazwa, u8 1, u32 n, n × (u16 stan, f32 szansa, f32 min, f32 max czasu w dniach),
+  u16 MusicLocation, u32 Climate (eEAmbientClimate)
+```
+
+Skala (`eCFloatScale::Read` 0x1015f850, `eCColorScale::Read` 0x1015f470): u32 wersja 1, u32 rozmiar, gdy rozmiar:
+u32 liczba, rekordy (klucz, wartość) albo (klucz, r, g, b, a). `CalcValue`: pierwszy klucz ≥ t; równy – jego wartość;
+większy – liniowo między nim a poprzednim; brak – ostatnia wartość; pusta skala – 1.
+
+Klucz to pora doby 0–1 (0 = północ): `gCClock_PS::OnProcess` (Game.dll 0x100d6d40) ustawia
+`eCWeatherAdmin::SetCurrentDayTime(rok×365 + dzień + sekundy/86400)`, a `eCWeatherStates::SetCurrentDayTime`
+(0x102915c0) bierze część ułamkową.
+
+Plik gry: 8 stanów (Sunny, Rainy, Foggy, Sunny/Snowy/Snowstorm(Nordmar), Sunny/Sandstormy(Varant)), 5 środowisk:
+Myrtana (klimat 0: Sunny 0,75, Rainy 0,2, Foggy 0,05), Magic_HailStorm, Varant (2), Nordmar (1), Cave (3).
+
+`eCWeatherEnvironment::Process` (0x1028f780): na początku stan o największej szansie, na jego najdłuższy czas. Gdy
+przejście się skończy: każdy inny stan o szansie > 0 losuje r = rand/32767; przy r ≤ szansa wygrywa największe
+r/szansa, czas przejścia losowy z [min, max]. Stan = bieżący × (1 − w) + następny × w, w = (czas − początek)/czas
+przejścia.
+
+`eCWeatherAdmin::Process` (0x1028d070): środowisko ze stref `eCWeatherZone_PS` świata (bez strefy – pierwsze);
+światło kierunkowe: `Color` = LightDiffuse, `SpecularColor`, `ShadowDensity`; `eCHemisphere_PS`: AmbientGeneral,
+`BackLight` (mieszanka z kątem słońca), `Intensity` = AmbientIntensity, `SunLight`; mgła: FogColor, FogStart, FogEnd
+(przycięte do zasięgu widzenia); niebo: SkyColor, HazeColor, chmury. Słońce świeci od 0,25 do 0,9167 doby (6:00–22:00),
+łuk (t − 0,25)/0,6667 × π − π/2, nachylenie 60°; księżyc od 22:00 do 6:00, ((t + 1 − 0,9167) mod 1)/0,3333, 50°.
+
+**Port (Fix 509):** `g3::loadWeatherLibrary`, `g3::WeatherSequencer`, `Viewer::updateWeather`/`lighting`.
+Środowisko według krainy (nordmar → Nordmar, varant → Varant, reszta Myrtana) – strefy pogody świata nieczytane.
+Słońce = LightDiffuse × LightIntensity × 0,4, otoczenie = AmbientGeneral × AmbientIntensity × 0,4 (0,4 – nasze:
+shader portu nie ma HDR gry), niebo: SkyColor w zenicie, HazeColor przy horyzoncie (też mgła portu). Kształt łuku
+słońca – portu. Nieużywane jeszcze: BackLight, specular, ShadowDensity, FogStart/End, chmury, Glow, deszcz i śnieg.

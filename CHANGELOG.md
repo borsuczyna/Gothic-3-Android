@@ -13,6 +13,8 @@
 
 ## Historia
 
+- Fix 510: klimat dźwięków otoczenia z pogody (`Climate` środowiska z `WeatherStates.g3ws`), nie z nazwy krainy.
+- Fix 509: oświetlenie z pliku gry `Library/WeatherStates.g3ws` jak w `Engine.dll` (`eCWeatherAdmin`): kolor i siła słońca, kolor i siła otoczenia, kolor nieba i horyzontu według pory doby, osobno dla Myrtany, Varantu i Nordmaru; pogoda zmienia się losowo według szans z pliku (słonecznie, deszczowo, mgliście…). Słońce świeci od 6:00 do 22:00, jak w grze. Dotąd całe światło było zgadywane (zmierzch od 18:00), przez co np. w Reddock o 18 było ciemno, a w grze to jeszcze pełny dzień.
 - Fix 508: poziom trudności jak w grze (łatwy, średni, trudny; `settings.ini` `difficulty=`, menu Inne), domyślnie średni jak w `GetCurrentDifficulty`. Od niego zależy ochrona początkującego `CanBeKilled`: na łatwym i średnim, póki bohater ma poziom 1–2, cios zadaje mu najwyżej 30 i nie zabiera ostatniego życia. Port czyta z szablonów postaci `Immortal` i `Type` (`gENPCType`).
 - Fix 507: ostatni cios jak w `AssessHit`/`IsDeadlyDamage` (`Script_Game.dll`): zwierzę zabija i ginie; człowiek lub ork ginie tylko od wroga (nastawienie Hostile), a pobity przez niewrogiego traci przytomność, leży (bohater i towarzysze 5 s, inni 30 s), co sekundę odzyskuje 10 życia i 10 wytrzymałości, potem wstaje. Zastępuje to zgadywany próg 25% życia między bohaterem a ludźmi i zgadywaną ochronę bohatera przed orkami. Nastawienie port przybliża flagą wroga.
 - Fix 506: śmierć bohatera jest ostateczna. Dotąd po zabiciu w walce (np. przez goblina) port po 6 s podnosił bohatera z połową życia (nasz dodatek, oryginał tego nie robi). Teraz zostaje martwy, gra „Nie żyjesz” i muzykę śmierci, a po 6 s otwiera wybór zapisu do wczytania. Tak samo po skryptowym `Kill`.
