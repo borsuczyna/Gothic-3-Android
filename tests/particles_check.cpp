@@ -74,7 +74,7 @@ int main() {
     std::vector<Particles::Batch> batches;
     ps.build({0,150,-300},v,batches);
     expect(batches.size()==2 && !batches[0].added && batches[1].added,"blended batch first, then the added one");
-    expect(batches.size()==2 && !batches[0].depthTest && batches[1].depthTest,"DepthTest of each template kept");
+    expect(batches.size()==2 && batches[0].depthTest && batches[1].depthTest,"all tested against the depth (Fix 496)");
     expect(v.size()==size_t(65)*6,"six corners each");
     bool frames = true;
     for(size_t i=0; i<batches[0].count; ++i) if(v[i].uv[0]<0.f || v[i].uv[0]>1.f || v[i].uv[1]<0.f || v[i].uv[1]>1.f) frames = false;

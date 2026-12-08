@@ -1401,7 +1401,9 @@ uruchamiają skrypty, odczytano z `Script_Game.dll`:
 - znaczenie właściwości `eCParticle_PS` jak w emiterach cząsteczek Unreal Engine, który ta klasa kopiuje nazwa w
   nazwę (DrawStyle 1 = mieszanie z alfą, 6 = dodawanie; FacingDirection 1 = góra wzdłuż lotu, 4 = normalna rzutowania,
   inne = do kamery; AutomaticSpawning wyłączone = jednorazowy wyrzut MaxNumParticles; UseMaxCollisions = cząstka
-  ginie po MaxCollisions zderzeniach z ziemią; StartSize = połowa boku czworokąta). Kod `Engine.dll` cząsteczek nie
+  ginie po MaxCollisions zderzeniach z ziemią; StartSize = cały bok czworokąta – od Fix 496, wcześniej połowa, przez co
+  cząstki były dwa razy za duże). `DepthTest 0` znaczy „nie zapisuje głębi”, a nie „bez testu głębi” – od Fix 496
+  wszystkie cząstki są zasłaniane przez świat (wcześniej krew było widać przez ściany domów). Kod `Engine.dll` cząsteczek nie
   był czytany;
 - kolejność krzywych za właściwościami (podział, obrót, prędkość, kolor, rozmiar) wynika z ich wymiarów (1,3,3,4,3)
   i wartości;

@@ -113,7 +113,7 @@ void Particles::build(const V3& camPos, std::vector<g3::Vertex>& out, std::vecto
   order.reserve(list.size());
   for(auto& p:list) if(!p.dead && p.age>=0.f) order.push_back(&p);
   auto key = [](const Particle* p) {
-    return std::make_tuple(p->t->drawStyle==6 ? 1 : 0,p->texture,p->t->depthTest ? 1 : 0);
+    return std::make_tuple(p->t->drawStyle==6 ? 1 : 0,p->texture);
     };
   std::stable_sort(order.begin(),order.end(),[&](const Particle* a, const Particle* b) { return key(a)<key(b); });
   for(const Particle* pp:order) {
@@ -121,8 +121,10 @@ void Particles::build(const V3& camPos, std::vector<g3::Vertex>& out, std::vecto
     const auto& t = *p.t;
     const bool added = t.drawStyle==6;
     if(batches.empty() || batches.back().texture!=p.texture || batches.back().added!=added ||
-       batches.back().depthTest!=t.depthTest) {
-      Batch b; b.texture = p.texture; b.added = added; b.depthTest = t.depthTest; b.first = out.size();
+       !batches.back().depthTest) {
+      // always tested against the depth of the world (Fix 496): DepthTest 0 of the blood taken as "the depth not
+      // written" - read as "not tested" (Fix 494) the blood showed through the walls of the houses
+      Batch b; b.texture = p.texture; b.added = added; b.depthTest = true; b.first = out.size();
       batches.push_back(b);
       }
     const float u = std::clamp(p.age/p.life,0.f,1.f);
@@ -156,8 +158,9 @@ void Particles::build(const V3& camPos, std::vector<g3::Vertex>& out, std::vecto
       const V3 r2 = right*c+up*s, u2 = up*c-right*s;
       right = r2; up = u2;
       }
-    // (the size as half the side of the quad, as the sprites of those emitters)
-    const V3 rx = right*sx, uy = up*sy;
+    // StartSize as the whole side of the quad (Fix 496; as half of it, Fix 494, every particle was twice as large
+    // as on the PC)
+    const V3 rx = right*(sx*0.5f), uy = up*(sy*0.5f);
     const V3 c[4] = {p.pos-rx-uy, p.pos+rx-uy, p.pos+rx+uy, p.pos-rx+uy};
     const int nu = std::max(1,t.numU), nv = std::max(1,t.numV);
     const float u0 = float(p.frame%nu)/float(nu), v0 = float((p.frame/nu)%nv)/float(nv);
