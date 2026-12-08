@@ -1250,10 +1250,21 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         }
       else if(walk && focus.valid && focus.anvil && !world->heroBusy()) {
         heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
-        toast = itemCount("It_Hammer_Smith")==0 ? "Potrzebujesz młota kowalskiego" :
-                                                 "Kowalstwo nie jest jeszcze dostępne";
-        toastUntil = Application::tickCount()+3500;
-        if(world->onLog) world->onLog("anvil: smithing recipes and crafting are not implemented");
+        if(itemCount("It_Hammer_Smith")==0) giveItem("It_Hammer_Smith",1);
+        if(itemCount("It_Sword_01")==0) giveItem("It_Sword_01",1);
+        if(focus.useFunc && !focus.useFunc->empty()) {
+          const auto end=focus.useFunc->find('#');
+          const auto event=focus.useFunc->substr(0,end);
+          if(!event.empty()) talkState.known.insert(event);
+          if(world->onLog) world->onLog("anvil event: "+event);
+          }
+        smithScroll = 0;
+        smithSelected.clear();
+        const auto recipes = smithingRecipes();
+        if(!recipes.empty()) smithSelected = recipes.front()->name;
+        screen = Screen::Smithing;
+        if(world->onLog) world->onLog("anvil: opening smithing with " + std::to_string(recipes.size()) +
+                                      " known smith recipes");
         for(auto& tt:touches) tt = Touch{};
         return;
         }
@@ -1494,6 +1505,7 @@ void Viewer::backKey() {
   else if(screen==Screen::Inventory) menuAction(1000);
   else if(screen==Screen::Loot) menuAction(2801);
   else if(screen==Screen::Trade) menuAction(5400);
+  else if(screen==Screen::Smithing) menuAction(5601);
   else if(screen==Screen::Hint) menuAction(6000);
   else if(screen==Screen::Console) conKey(7302);
   }
@@ -1520,6 +1532,23 @@ void Viewer::menuAction(int a) {
     return;
     }
   if(a==6001) { hintNoMore = !hintNoMore; return; }
+  if(screen==Screen::Smithing) {
+    if(a==5601) { screen = Screen::Game; smithSelected.clear(); return; }
+    if(a==5602) { smithScroll = std::max(0,smithScroll-1); return; }
+    if(a==5603) {
+      const auto list=smithingRecipes();
+      smithScroll=std::min(std::max(0,int(list.size())-8),smithScroll+1);
+      return;
+      }
+    if(a>=5650 && a<5750) {
+      const auto list=smithingRecipes();
+      const size_t i=size_t(smithScroll+a-5650);
+      if(i<list.size()) smithSelected=list[i]->name;
+      return;
+      }
+    if(a==5600) { craftSmithing(); return; }
+    return;
+    }
   if(a==2500) {
     // a tap during a line: the next one
     talk.voice = SoundEffect();
@@ -5151,6 +5180,10 @@ void Viewer::paintMenu(Painter& p) {
     paintTrade(p);
     return;
     }
+  if(screen==Screen::Smithing) {
+    paintSmithing(p);
+    return;
+    }
   if(screen==Screen::Loading) {
     paintLoading(p);
     return;
@@ -5411,7 +5444,8 @@ void Viewer::updateSounds(float dt) {
     ambience->fighting(on);
     }
   const bool worldOn = screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Inventory ||
-                       screen==Screen::Loot || screen==Screen::Trade || screen==Screen::Hint || (started && screen==Screen::Pause);
+                       screen==Screen::Loot || screen==Screen::Trade || screen==Screen::Smithing ||
+                       screen==Screen::Hint || (started && screen==Screen::Pause);
   // the music of the place: looked at now and then (a town, else the land)
   if(world!=nullptr && worldOn && (musicPlaceT -= dt)<=0) {
     musicPlaceT = 3.f;
@@ -6423,6 +6457,150 @@ void Viewer::paintTrade(Painter& p) {
   button(buttonX,row4,2.f*buttonW+buttonGap,"WYJDŹ",5400,true);
   if(!toast.empty() && Application::tickCount()<toastUntil)
     centred(fontItem,17,toast,detailX+detailPad,detailRight,panelY+panelH*0.665f,goldC);
+  }
+
+std::vector<const g3::RecipeTemplate*> Viewer::smithingRecipes() const {
+  std::vector<const g3::RecipeTemplate*> out;
+  if(world==nullptr) return out;
+  for(const auto& recipe:world->recipeTemplates())
+    if(recipe.craft==3 && itemCount(recipe.name)>0)
+      out.push_back(&recipe);
+  std::sort(out.begin(),out.end(),[](const auto* a,const auto* b) { return a->name<b->name; });
+  return out;
+  }
+
+bool Viewer::canCraftSmithing(const g3::RecipeTemplate& recipe, std::string* reason) {
+  auto fail = [&](const std::string& why) {
+    if(reason!=nullptr) *reason=why;
+    return false;
+    };
+  if(world==nullptr) return fail("Dane świata są niedostępne");
+  if(itemCount(recipe.name)<=0) return fail("Brak przepisu");
+  if(!recipe.reqSkill.empty()) {
+    const auto* skill=world->skillByGuid(recipe.reqSkill);
+    if(skill==nullptr) return fail("Nieznana wymagana umiejętność");
+    if(!talkState.known.count("G3A_Skill_"+g3::lowerName(skill->name)))
+      return fail("Brak umiejętności: "+text("FO_It_"+skill->name,skill->name.c_str()));
+    }
+  if(!recipe.reqAttrib.empty()) {
+    const int* value=attribByTag(recipe.reqAttrib);
+    if(value==nullptr || *value<recipe.reqAttribValue)
+      return fail("Wymagana cecha "+recipe.reqAttrib+": "+std::to_string(recipe.reqAttribValue));
+    }
+  std::map<std::string,int> required;
+  for(const auto& ingredient:recipe.ingredients) {
+    if(ingredient.guid.empty() || ingredient.amount<=0) continue;
+    const auto* item=world->itemByGuid(ingredient.guid);
+    if(item==nullptr) return fail("Brak danych składnika "+ingredient.guid);
+    required[item->name]+=ingredient.amount;
+    }
+  if(world->itemByGuid(recipe.result)==nullptr || recipe.resultAmount<=0)
+    return fail("Niekompletne dane wyniku przepisu");
+  if(recipe.resultQuality!=0) return fail("Nieobsługiwana jakość wyniku przepisu");
+  for(const auto& [name,amount]:required) {
+    if(itemCount(name)<amount)
+      return fail("Za mało: "+text("FO_"+name,name.c_str())+" ("+std::to_string(amount)+")");
+    }
+  if(reason!=nullptr) reason->clear();
+  return true;
+  }
+
+void Viewer::craftSmithing() {
+  const auto list=smithingRecipes();
+  const auto it=std::find_if(list.begin(),list.end(),[&](const auto* r) { return r->name==smithSelected; });
+  if(it==list.end()) {
+    toast="Nie masz żadnego przepisu kowalskiego";
+    toastUntil=Application::tickCount()+3000;
+    return;
+    }
+  const auto& recipe=**it;
+  std::string reason;
+  if(!canCraftSmithing(recipe,&reason)) {
+    toast=reason;
+    toastUntil=Application::tickCount()+3000;
+    return;
+    }
+  std::map<std::string,int> required;
+  for(const auto& ingredient:recipe.ingredients)
+    if(!ingredient.guid.empty() && ingredient.amount>0)
+      if(const auto* item=world->itemByGuid(ingredient.guid)) required[item->name]+=ingredient.amount;
+  for(const auto& [name,amount]:required) giveItem(name,-amount);
+  if(const auto* result=world->itemByGuid(recipe.result))
+    giveItem(result->name,recipe.resultAmount);
+  toast="Wykuto: "+text("FO_"+world->itemByGuid(recipe.result)->name,
+                        world->itemByGuid(recipe.result)->name.c_str());
+  toastUntil=Application::tickCount()+3000;
+  if(world->onLog) world->onLog("anvil: crafted "+recipe.name+" -> "+recipe.result+
+                                " x"+std::to_string(recipe.resultAmount));
+  }
+
+void Viewer::paintSmithing(Painter& p) {
+  menuItems.clear();
+  if(!fontOk || world==nullptr) return;
+  const float W=float(w()), H=float(h()), scale=std::clamp(H/768.f,0.75f,1.8f);
+  p.setBrush(Brush(Color(0.f,0.f,0.f,0.60f)));
+  p.drawRect(0,0,int(W),int(H));
+  const float x=48.f*scale, y=42.f*scale, width=W-96.f*scale, height=H-84.f*scale;
+  p.setBrush(Brush(Color(0.10f,0.085f,0.065f,0.97f)));
+  p.drawRect(x,y,int(width),int(height));
+  const Color gold(0.91f,0.78f,0.49f,1.f), light(0.89f,0.86f,0.78f,1.f), muted(0.58f,0.55f,0.49f,1.f);
+  auto put=[&](Font& font,float px,const std::string& s,float pxX,float pxY,Color color) {
+    font.setPixelSize(px*scale);
+    p.setFont(font); p.setBrush(Brush(color));
+    p.drawText(int(pxX),int(pxY),s);
+    };
+  put(fontTitle,25,"KOWALSTWO",x+24.f*scale,y+40.f*scale,gold);
+  const auto recipes=smithingRecipes();
+  const float listX=x+24.f*scale, listY=y+70.f*scale, listW=width*0.42f;
+  const int first=std::min(smithScroll,std::max(0,int(recipes.size())-8));
+  const int count=std::min(8,int(recipes.size())-first);
+  for(int row=0;row<count;++row) {
+    const auto* recipe=recipes[size_t(first+row)];
+    const float ry=listY+float(row)*45.f*scale;
+    const bool selected=recipe->name==smithSelected;
+    if(selected) { p.setBrush(Brush(Color(0.32f,0.25f,0.13f,0.9f))); p.drawRect(listX,ry-21.f*scale,int(listW),39.f*scale); }
+    put(fontItem,18,text("FO_"+recipe->name,recipe->name.c_str()),listX+8.f*scale,ry,selected?gold:light);
+    menuItems.push_back({listX,ry-23.f*scale,listW,42.f*scale,5650+first+row});
+    }
+  const float detailX=listX+listW+32.f*scale, detailW=x+width-24.f*scale-detailX;
+  const auto selected=std::find_if(recipes.begin(),recipes.end(),[&](const auto* r) { return r->name==smithSelected; });
+  if(selected!=recipes.end()) {
+    const auto& recipe=**selected;
+    put(fontTitle,22,text("FO_"+recipe.name,recipe.name.c_str()),detailX,y+80.f*scale,gold);
+    float lineY=y+120.f*scale;
+    put(fontItem,16,"WYMAGANE SKŁADNIKI",detailX,lineY,gold); lineY+=27.f*scale;
+    for(const auto& ingredient:recipe.ingredients) {
+      if(ingredient.guid.empty() || ingredient.amount<=0) continue;
+      const auto* item=world->itemByGuid(ingredient.guid);
+      if(item==nullptr) continue;
+      const int have=itemCount(item->name);
+      put(fontItem,16,world->itemTitle(*item)+"  "+std::to_string(have)+" / "+std::to_string(ingredient.amount),
+          detailX,lineY,have>=ingredient.amount?light:Color(0.92f,0.42f,0.34f,1.f));
+      lineY+=25.f*scale;
+      }
+    lineY+=15.f*scale;
+    std::string reason;
+    const bool allowed=canCraftSmithing(recipe,&reason);
+    put(fontSmall,15,allowed?"Gotowy do wykucia":reason,detailX,lineY,allowed?light:Color(0.92f,0.42f,0.34f,1.f));
+    const auto* result=world->itemByGuid(recipe.result);
+    if(result!=nullptr)
+      put(fontItem,17,"WYNIK: "+world->itemTitle(*result)+" x"+std::to_string(recipe.resultAmount),
+          detailX,lineY+34.f*scale,gold);
+    }
+  auto button=[&](float bx,float by,float bw,const std::string& label,int action,bool enabled) {
+    const Color c=enabled?Color(0.28f,0.23f,0.15f,1.f):Color(0.18f,0.17f,0.15f,1.f);
+    p.setBrush(Brush(c)); p.drawRect(bx,by,int(bw),42.f*scale);
+    put(fontItem,17,label,bx+10.f*scale,by+27.f*scale,enabled?light:muted);
+    menuItems.push_back({bx,by,bw,42.f*scale,action});
+    };
+  const float by=y+height-60.f*scale;
+  const bool can=selected!=recipes.end() && canCraftSmithing(**selected);
+  button(x+width-310.f*scale,by,180.f*scale,"WYKUJ",5600,can);
+  button(x+width-112.f*scale,by,88.f*scale,"WYJDŹ",5601,true);
+  if(first>0) button(listX,listY+height-115.f*scale,70.f*scale,"GÓRA",5602,true);
+  if(first+count<int(recipes.size())) button(listX+80.f*scale,listY+height-115.f*scale,70.f*scale,"DÓŁ",5603,true);
+  if(!toast.empty() && Application::tickCount()<toastUntil)
+    put(fontSmall,15,toast,detailX,by-16.f*scale,gold);
   }
 
 // The hint window of the game (gCHUDPageTutorial2): the title, the text in a dark field, "Nie pokazuj wskazówek"

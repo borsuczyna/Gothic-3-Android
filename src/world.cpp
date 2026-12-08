@@ -1299,6 +1299,7 @@ void World::loadItems() {
   // the world first
   size_t n = 0;
   std::unordered_map<std::string,int> rankOf;
+  std::unordered_set<std::string> recipeNames;
   for(auto& f:vfs.find(".tple")) {
     if(f.find("_it_")==std::string::npos)
       continue;
@@ -1306,6 +1307,11 @@ void World::loadItems() {
     g3::ItemTemplate t;
     if(!g3::loadItemTemplate(data,f,t))
       continue;
+    if(g3::lowerName(f).find("recipe")!=std::string::npos) {
+      g3::RecipeTemplate recipe;
+      if(g3::loadRecipeTemplate(data,f,recipe) && recipeNames.insert(g3::lowerName(recipe.name)).second)
+        recipes.push_back(std::move(recipe));
+      }
     if(t.map && g3::lowerName(t.name)=="it_map_world" && t.mapArea[0]!=t.mapArea[2] && t.mapArea[1]!=t.mapArea[3]) {
       std::memcpy(worldMapArea,t.mapArea,sizeof(worldMapArea));
       hasWorldMap = true;
@@ -2166,6 +2172,11 @@ const g3::ItemTemplate* World::itemByName(const std::string& name) const {
     if(g3::lowerName(it.name)==n)
       return &it;
   return nullptr;
+  }
+
+const g3::ItemTemplate* World::itemByGuid(const std::string& guid) const {
+  const auto it=itemsByGuid.find(guid);
+  return it==itemsByGuid.end() ? nullptr : &it->second;
   }
 
 std::vector<std::pair<std::string,int>> World::lootNpc(size_t i) {

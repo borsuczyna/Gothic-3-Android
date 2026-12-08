@@ -92,6 +92,18 @@ struct SkillTemplate {
 bool loadSkillTemplate(const std::vector<uint8_t>& data, const std::string& fileName, SkillTemplate& out);
 // a teacher in its template: TeachAttribs and TeachSkills (GUIDs), TeachEnabled
 void templateTeach(const std::vector<uint8_t>& data, bool& teach, std::vector<std::string>& attribs, std::vector<std::string>& skills);
+struct RecipeTemplate {
+  struct Ingredient { std::string guid; int amount = 0; };
+  std::string name;
+  std::vector<std::string> guids;
+  int craft = -1;
+  Ingredient ingredients[4];
+  std::string reqSkill, reqAttrib;
+  int reqAttribValue = 0;
+  std::string result;
+  int resultAmount = 0, resultQuality = 0;
+  };
+bool loadRecipeTemplate(const std::vector<uint8_t>& data, const std::string& fileName, RecipeTemplate& out);
 // the items of a treasure set: GUIDs after the bytes 17 00 00 00 01 00 01
 std::vector<std::string> treasureGuids(const std::vector<uint8_t>& data);
 

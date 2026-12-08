@@ -81,11 +81,15 @@ i umiejętności są wyszukiwane w szablonie o nazwie modelu chramu. Jeśli szab
 lub listy nie są dostępne, brakujące dane są zgłaszane w logu, a nieznane
 umiejętności nie są odblokowywane. Nie odczytuje się jeszcze nadpisań instancji.
 
-`PS_Interact_Anvil` (0x10070e90) otwiera okno kowalstwa; receptury
-`gCRecipe_PS` określają między innymi `Craft`, składniki, wymagane umiejętności
-i atrybuty oraz wynik. Port nie czyta jeszcze receptur ani nie wytwarza
-przedmiotów: sprawdza jedynie obecność `It_Hammer_Smith` i informuje o braku
-funkcji. Nie odtwarza też wyposażenia i animacji kucia ani zdarzeń `UseFunc`.
+`PS_Interact_Anvil` (0x10070e90) otwiera okno kowalstwa. Parser
+`gCRecipe_PS` odczytuje `Craft`, do czterech składników (GUID i ilość),
+`ReqSkill1`, `ReqAttrib1Tag/Value`, wynik, ilość i jakość. Kowadło pokazuje
+posiadane przepisy z `Craft=3`; wytwarzanie sprawdza umiejętność, cechę i
+sumaryczne ilości składników, zużywa je i dodaje wynik. Zdarzenie z `UseFunc`
+jest zapisywane. Nie są jeszcze odtwarzane wyposażenie narzędzi ani animacja
+kucia; jakość wyniku różna od zera jest jawnie blokowana, bo przedmioty portu
+nie przechowują jakości. Szablony można sprawdzić poleceniem
+`g3check recipe plik.tple`.
 
 ## `.xcmsh` – siatka statyczna (`eCResourceMeshComplex_PS`)
 

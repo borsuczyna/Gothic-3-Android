@@ -295,6 +295,53 @@ std::vector<std::string> g3::npcTemplateTreasure(const std::vector<uint8_t>& d) 
   return out;
   }
 
+bool g3::loadRecipeTemplate(const std::vector<uint8_t>& d, const std::string& fileName, RecipeTemplate& out) {
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end)) return false;
+  out = RecipeTemplate{};
+  out.guids = templateGuids(d,0,std::min<size_t>(d.size(),1200));
+  static const char* hx = "0123456789abcdef";
+  auto proxyGuid = [&](const Property& pr, std::string& guid) {
+    if(pr.type!="eCTemplateEntityProxy" || pr.size!=0x17) return false;
+    for(int k=0; k<16; ++k) {
+      const uint8_t v=pr.data[3+k];
+      guid += hx[v>>4]; guid += hx[v&15];
+      }
+    return true;
+    };
+  bool found = false;
+  scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props) {
+    for(const auto& pr:props) {
+      uint16_t id = 0;
+      if(pr.name=="Craft" && pr.size==6) { out.craft=int(pr.enumValue()); found=true; }
+      else if(pr.name=="ReqSkill1") proxyGuid(pr,out.reqSkill);
+      else if(pr.name=="ReqAttrib1Tag" && pr.type=="bCString" && pr.u16(id) && id<S.size())
+        out.reqAttrib=S[id];
+      else if(pr.name=="ReqAttrib1Value" && pr.size==4)
+        std::memcpy(&out.reqAttribValue,pr.data,4);
+      else if(pr.name=="ResultItem") proxyGuid(pr,out.result);
+      else if(pr.name=="ResultAmount" && pr.size==4) std::memcpy(&out.resultAmount,pr.data,4);
+      else if(pr.name=="ResultQuality" && pr.size==4) std::memcpy(&out.resultQuality,pr.data,4);
+      else for(size_t i=0; i<4; ++i) {
+        const std::string suffix=std::to_string(i+1);
+        if(pr.name=="Ingredient"+suffix+"Item")
+          proxyGuid(pr,out.ingredients[i].guid);
+        else if(pr.name=="Ingredient"+suffix+"Amount" && pr.size==4)
+          std::memcpy(&out.ingredients[i].amount,pr.data,4);
+        }
+      }
+    });
+  if(!found || out.craft<0 || out.result.empty() || out.resultAmount<=0) return false;
+  std::string base=fileName;
+  if(auto sl=base.find_last_of("/\\"); sl!=std::string::npos) base=base.substr(sl+1);
+  if(base.size()>5 && base.ends_with(".tple")) base.resize(base.size()-5);
+  const std::string low=lowerAscii(base);
+  const size_t it=low.find("_it_");
+  out.name=it==std::string::npos ? base : base.substr(it+1);
+  return true;
+  }
+
 std::vector<std::string> g3::treasureGuids(const std::vector<uint8_t>& d) {
   std::vector<std::string> out;
   static const uint8_t pre[7] = {0x17,0,0,0,1,0,1};

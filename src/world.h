@@ -355,6 +355,8 @@ class World {
     const std::unordered_set<uint64_t>& takenItems() const { return taken; }
     void  setTakenItems(const std::unordered_set<uint64_t>& t);   // the cells load again (update / loading screen)
     const g3::ItemTemplate* itemByName(const std::string& name) const;
+    const g3::ItemTemplate* itemByGuid(const std::string& guid) const;
+    const std::vector<g3::RecipeTemplate>& recipeTemplates() const { return recipes; }
     // the things on a fallen enemy (its treasure sets: plunder, weapon; of the trophies of beasts only the meat
     // until the skills of hunting are there); once
     std::vector<std::pair<std::string,int>> lootNpc(size_t i);
@@ -949,6 +951,7 @@ class World {
     friend struct FightImpl;
     std::vector<Shout>                shouts;
     std::unordered_map<std::string,g3::ItemTemplate> itemsByGuid;
+    std::vector<g3::RecipeTemplate> recipes;
     void                              armNpc(Npc& n);
     std::vector<Crime>                crimes;
     const MotionSet*                  setOf(const NpcChar& c) const;

@@ -7,6 +7,7 @@
 //   g3check lod  file.xlmsh    meshes of the levels of detail
 //   g3check npc  file.lrentdat people: entity name, body, head, hair, beard
 //   g3check info file.bin [owner]  dialogues (compiledinfos_*.bin), those of one person with their lines
+#include "g3/items.h"
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -24,7 +25,7 @@ static std::vector<uint8_t> readFile(const char* f) {
 
 int main(int argc, char** argv) {
   if(argc<3) {
-    std::printf("usage: g3check pak|mesh|mat|img|node|npc file...\n");
+    std::printf("usage: g3check pak|mesh|mat|img|node|npc|recipe file...\n");
     return 1;
     }
   std::string mode = argv[1];
@@ -95,6 +96,19 @@ int main(int argc, char** argv) {
         std::printf("%s: %zu objects (%zu vegetation)\n",argv[i],objs.size(),veg);
         for(size_t k=0; k<objs.size() && k<3; ++k)
           std::printf("  %s at %.1f %.1f %.1f\n",objs[k].mesh.c_str(),objs[k].m[12],objs[k].m[13],objs[k].m[14]);
+        }
+      else if(mode=="recipe") {
+        g3::RecipeTemplate r;
+        if(!g3::loadRecipeTemplate(readFile(argv[i]),argv[i],r)) {
+          std::printf("%s: not a recipe template\n",argv[i]);
+          ++errors;
+          continue;
+          }
+        std::printf("%s: %s craft=%d result=%s x%d skill=%s attrib=%s:%d\n",argv[i],r.name.c_str(),r.craft,
+                    r.result.c_str(),r.resultAmount,r.reqSkill.c_str(),r.reqAttrib.c_str(),r.reqAttribValue);
+        for(const auto& ingredient:r.ingredients)
+          if(!ingredient.guid.empty())
+            std::printf("  %s x%d\n",ingredient.guid.c_str(),ingredient.amount);
         }
       }
     catch(const std::exception& e) {

@@ -258,7 +258,7 @@ class Viewer final : public Tempest::Window {
     void                     paintEditor(Tempest::Painter& p);
 
     // menus: the main menu at the start (the world turns slowly behind it), the pause menu, the options
-    enum class Screen { Main, Game, Pause, Options, About, Inventory, Save, Load, Loading, Dialog, Video, Loot, Trade, Hint, Console };
+    enum class Screen { Main, Game, Pause, Options, About, Inventory, Save, Load, Loading, Dialog, Video, Loot, Trade, Smithing, Hint, Console };
     Screen   screen    = Screen::Main;
     Screen   conBack   = Screen::Game;      // where the console goes back to
     Screen   optionsBack = Screen::Main;
@@ -326,6 +326,12 @@ class Viewer final : public Tempest::Window {
     std::string              tradeSelected;                // item shown in the trade detail panel
     bool                     tradeSelectedFromHero = false;
     bool                     tradeAfter = false;   // the line "show me your goods" told: the goods then
+    std::string              smithSelected;
+    int                      smithScroll = 0;
+    std::vector<const g3::RecipeTemplate*> smithingRecipes() const;
+    bool                     canCraftSmithing(const g3::RecipeTemplate& recipe, std::string* reason = nullptr);
+    void                     craftSmithing();
+    void                     paintSmithing(Tempest::Painter& p);
     std::vector<std::string> tradeSellable() const;
     // beaten (1: knocked down, gets up) or killed (2: then the saved games); how long so far
     std::map<std::string,std::vector<std::string>> shoutFiles;   // SVM files per voice and key
