@@ -65,7 +65,12 @@ Zaimplementowano `BS_Smith`, `BS_Alchemy` oraz `BS_AncientWisdom` i trzy
 stany ksiąg (`BS_BookOfFlood`, `BS_BookOfRhobar`, `BS_BookOfZuben`):
 raz na pulpit +5 odpowiedniego atrybutu, +3 przy alternatywnym balansie.
 Księgi zwiększają pradawną wiedzę i używają trwałych liczników kwestii
-(limity odpowiednio 18, 8, 8); tekst i głos tych kwestii nie są jeszcze odtwarzane.
+(limity odpowiednio 18, 8, 8). Kwestie SVM bohatera z plików gry są odtwarzane
+kolejno, a dostępne napisy z tablicy tekstów wyświetlane podczas czytania.
+Numer księgi jest formatowany jako dwie cyfry (`%02d` w DLL); dla alchemii,
+kowalstwa i braku nowych informacji używane są ich klucze SVM. Przy braku dźwięku
+napis pozostaje przez czas zależny od długości tekstu; brak pliku lub tekstu jest
+zgłaszany w logu. Dopasowanie nazw napisów i plików wymaga potwierdzenia na danych gry.
 Napis `UseFunc` zawierający `#` ustawia zdarzenie poprzedzające separator.
 Użycie zapisuje się po identyfikatorze wyliczonym z modelu i pozycji zaokrąglonej
 do centymetra; jest to przybliżenie, a nie GUID encji. Inne stany, w tym

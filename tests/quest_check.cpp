@@ -21,6 +21,19 @@ int main() {
     check(g3::bookReading("bs_ancientwisdom",{18,8,8}).exhausted,"ancient wisdom exceeded its limits");
     check(g3::bookReading("bs_bookofflood",{18,0,0}).exhausted,"direct book state ignored its limit");
     check(g3::bookReading("bs_bookofrhobar",{0,2,0}).firstLine==2,"direct book state lost its counter");
+    const auto lines = g3::bookLines(g3::bookReading("bs_bookofflood",{8,0,0}));
+    check(lines==std::vector<std::string>{"bookofflood_08","bookofflood_09"},
+          "book lines did not use the script's two-digit sequential keys");
+    check(g3::bookLines(g3::bookReading("bs_ancientwisdom",{18,8,8})).empty(),
+          "exhausted book produced lines");
+    check(g3::bookVoiceFile("svm_player_bookofflood_08_polish.ogg","bookofflood_08","polish"),
+          "exact player SVM was not matched");
+    check(g3::bookVoiceFile("svm_player_bookofflood_08_01_polish.ogg","bookofflood_08","polish"),
+          "numbered player SVM variant was not matched");
+    check(!g3::bookVoiceFile("svm_player_bookofflood_080_polish.ogg","bookofflood_08","polish") &&
+          !g3::bookVoiceFile("svm_player_bookofflood_09_polish.ogg","bookofflood_08","polish") &&
+          !g3::bookVoiceFile("svm_player_bookofflood_08_english.ogg","bookofflood_08","polish"),
+          "unrelated SVM was matched");
     }
 
   Dialogs dialogs;

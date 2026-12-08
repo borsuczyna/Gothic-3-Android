@@ -330,6 +330,17 @@ class Viewer final : public Tempest::Window {
     // beaten (1: knocked down, gets up) or killed (2: then the saved games); how long so far
     std::map<std::string,std::vector<std::string>> shoutFiles;   // SVM files per voice and key
     std::vector<Tempest::SoundEffect> shoutsPlaying;
+    struct BookSpeech {
+      std::vector<std::string> keys;
+      size_t next = 0;
+      std::string text;
+      Tempest::SoundEffect voice;
+      float elapsed = 0, duration = 0;
+      bool active = false, speaking = false, paused = false, hadContent = false;
+      } bookSpeech;
+    void startBookSpeech(std::vector<std::string> keys);
+    void updateBookSpeech(float dt);
+    void stopBookSpeech(bool finishAnimation);
     std::vector<Tempest::SoundEffect> fightPlaying;   // the blows and swishes sounding now
     std::unordered_map<std::string,std::unique_ptr<Tempest::Sound>> sfxCache;   // the short sounds, decoded once
     Tempest::SoundEffect     deathMusic;

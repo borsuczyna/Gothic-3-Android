@@ -424,10 +424,11 @@ class World {
     // the hero bends down and takes something: false when the motions are missing (take at once then)
     // height: of the item above his feet (cm): low ones he bends down for, higher ones he reaches with his hand
     bool startHeroTake(float height, bool plant = false);
-    // kneeling (or standing) at a use: 0 chest, 1 a body searched, 2 a bookstand; ended by endHeroKneel (a bookstand
-    // ends by itself)
+    // kneeling (or standing) at a use: 0 chest, 1 a body searched, 2 a bookstand; a bookstand ends by itself
+    // unless held while its lines are spoken
     bool startHeroKneel(int kind);
     void endHeroKneel(int onlyKind = -1);
+    void holdBookstand(bool hold) { bookstandHeld = hold; }
     bool focusIsPlant(const Focus& f) const;
     bool heroBusy() const { return heroAnim && (heroAnim->taking!=0 || heroAnim->drawing!=0 || heroAnim->kneel!=0); }
     // the weapon of the hero (an .xcmsh; empty: none): on his back, drawn into the right hand
@@ -778,6 +779,7 @@ class World {
                                                          float& cutoff, std::string& log);
     const Tempest::Texture2d*               actorNormal(const g3::ActorMesh& m);
     std::unique_ptr<HeroAnim> heroAnim;
+    bool bookstandHeld = false;
     const GpuMesh*            heroWeapon = nullptr;
     bool                      heroWeaponInstance(Instance& out) const;
     bool                      heroShieldInstance(Instance& out) const;

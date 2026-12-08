@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 483: podczas czytania pulpitów odtwarzane są kolejno dostępne kwestie SVM bohatera i napisy z danych gry; animacja czytania trwa do końca kwestii. Brak plików lub tekstów jest zgłaszany w logu.
 - Fix 482: pulpity obsługują księgi pradawnej wiedzy i zdarzenia `UseFunc` z `#`, z trwałymi licznikami ksiąg. Chram próbuje odczytać listy nauczania z szablonu. Tekst ksiąg, niektóre stany i kowalstwo nadal nie są zaimplementowane.
 - Fix 481: przywrócono opcję handlu również kupcom bez pozostałych dialogów i z brakującym lub inaczej zapisanym ogólnym dialogiem handlu. Sprzedaż dopisuje złoto graczowi. Nowa gra wczytuje przedmioty encji `PC_Hero` z pliku świata i rozwiązuje ich szablony z archiwów; gdy nie uda się odczytać żadnego przedmiotu, zachowuje dotychczasowy miecz zapasowy. Wczytywanie zapisów nie dodaje ekwipunku ponownie.
 - Fix 480: handel umożliwia sprzedaż jednej sztuki lub całego stosu z ekwipunku, zachowując zakup, ramki i powrót; przedmiot trafia do zapasu kupca, a sprzedaż respektuje dostępne u niego złoto. Przytrzymanie ataku automatycznie kolejkuje serię trzech istniejących ciosów; finisher mocniej rani i powoduje co najmniej ogłuszenie, a odskok anuluje serię w oknie odzyskiwania.

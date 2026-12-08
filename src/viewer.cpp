@@ -581,6 +581,7 @@ void Viewer::render() {
     updateSounds((screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint) ? dt : 0.f);
     if(screen==Screen::Dialog)
       talkUpdate(dt);
+    updateBookSpeech(std::clamp(float(frameMs)/1000.f,0.f,0.1f));
     // one hour of the game per real minute (faster with the whole game when fast-forwarded)
     const float rate = settings.day==0 ? 1.f/60.f : (settings.day==1 ? 1.f/120.f : 0.f);
     if(screen==Screen::Game || screen==Screen::Main || screen==Screen::Dialog) {
@@ -1172,6 +1173,10 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
         const bool ok = world->startHeroKneel(2);
         if(ok) {
+          auto nothingNew = [&]() {
+            shoutPick = shoutPick*1664525u+1013904223u;
+            startBookSpeech({"nothingnew_0"+std::to_string((shoutPick>>8)%3)});
+            };
           const std::string use = focus.useFunc ? g3::lowerName(*focus.useFunc) : std::string();
           const std::string used = "G3A_Bookstand_" + focus.useId;
           if(!focus.useFunc) {
@@ -1185,10 +1190,12 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
             if(world->onLog) world->onLog("bookstand event: " + (event.empty() ? std::string("<empty>") : event));
             toast = "Nic nowego";
             toastUntil = Application::tickCount()+2500;
+            nothingNew();
             }
           else if(focus.usedByPlayer || talkState.known.count(used)) {
             toast = "Nic nowego";
             toastUntil = Application::tickCount()+2500;
+            nothingNew();
             }
           else if(use=="bs_smith" || use=="bs_alchemy") {
             const int bonus = settings.altBalance ? 3 : 5;
@@ -1197,6 +1204,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
             toast = (use=="bs_smith" ? text("ATTRIB_SMITHING","Kowalstwo") :
                                        text("ATTRIB_ALCHEMY","Alchemia")) + " +" + std::to_string(bonus);
             toastUntil = Application::tickCount()+3500;
+            startBookSpeech({use=="bs_smith" ? "smithbook" : "alchemybook"});
             }
           else if(use=="bs_ancientwisdom" || use=="bs_bookofflood" ||
                   use=="bs_bookofrhobar" || use=="bs_bookofzuben") {
@@ -1206,6 +1214,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
             const auto book = g3::bookReading(use,counts);
             if(book.exhausted) {
               toast = "Nic nowego";
+              nothingNew();
               }
             else {
               talkState.nums[counters[book.series]] = book.firstLine+2;
@@ -1216,6 +1225,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
               if(world->onLog) world->onLog(std::string("bookstand: ") + counters[book.series] +
                                             " lines " + std::to_string(book.firstLine) + " and " +
                                             std::to_string(book.firstLine+1));
+              startBookSpeech(g3::bookLines(book));
               }
             toastUntil = Application::tickCount()+3500;
             }
@@ -1226,6 +1236,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
           else {
             toast = "Nic nowego";
             toastUntil = Application::tickCount()+2500;
+            nothingNew();
             }
           }
         else {
@@ -2461,6 +2472,7 @@ bool Viewer::saveGame(int i) {
   }
 
 void Viewer::resetGame() {
+  stopBookSpeech(true);
   gold = 0;
   gameDay = 1;
   attr = Attributes{};
@@ -2687,6 +2699,7 @@ bool Viewer::loadGame(int i) {
       else       world->stayAt(size_t(i),p);
       }
   storyAt = 0;
+  stopBookSpeech(true);
   gathered = false;
   toastUntil = 0;
   deathMusic = SoundEffect();
@@ -3309,6 +3322,35 @@ void Viewer::paintHud(Painter& p) {
     p.setFont(fontSmall);
     p.setBrush(Brush(goldC));
     p.drawText(int(bp.x-textW(fontSmall,g)*0.5f),int(bp.y+bp.z+H*0.04f),g);
+    }
+  if(bookSpeech.active && bookSpeech.speaking && !bookSpeech.text.empty()) {
+    fontSmall.setPixelSize(H*0.034f*uiScale());
+    std::vector<std::string> lines;
+    std::string line, word;
+    auto flush = [&]() {
+      if(word.empty()) return;
+      const auto combined = line.empty() ? word : line+" "+word;
+      if(!line.empty() && textW(fontSmall,combined)>W*0.70f) { lines.push_back(line); line = word; }
+      else line = combined;
+      word.clear();
+      };
+    for(char ch:bookSpeech.text) {
+      if(ch==' ' || ch=='\n') {
+        flush();
+        if(ch=='\n' && !line.empty()) { lines.push_back(line); line.clear(); }
+        }
+      else word += ch;
+      }
+    flush();
+    if(!line.empty()) lines.push_back(line);
+    const float lineH = H*0.043f*uiScale();
+    const float top = H*0.11f;
+    p.setBrush(Brush(Color(0.f,0.f,0.f,0.65f)));
+    p.drawRect(int(W*0.13f),int(top-lineH*0.8f),int(W*0.74f),int(lineH*(float(lines.size())+0.4f)));
+    p.setFont(fontSmall);
+    p.setBrush(Brush(light));
+    for(size_t i=0; i<lines.size(); ++i)
+      p.drawText(int((W-textW(fontSmall,lines[i]))*0.5f),int(top+lineH*float(i)),lines[i]);
     }
   if(!toast.empty() && Application::tickCount()<toastUntil) {
     const float left = float(toastUntil-Application::tickCount())/1000.f;
@@ -5515,6 +5557,112 @@ void Viewer::playSfx(const std::string& prefix, const Float3& at) {
     }
   last = now;
   playFrom(prefix,".ogg",at,loud,fight);
+  }
+
+void Viewer::startBookSpeech(std::vector<std::string> keys) {
+  stopBookSpeech(true);
+  if(world==nullptr || keys.empty()) return;
+  bookSpeech = BookSpeech{};
+  bookSpeech.keys = std::move(keys);
+  bookSpeech.elapsed = -0.5f;
+  bookSpeech.active = true;
+  world->holdBookstand(true);
+  }
+
+void Viewer::stopBookSpeech(bool finishAnimation) {
+  if(!bookSpeech.active) return;
+  bookSpeech.voice = SoundEffect();
+  bookSpeech.active = false;
+  bookSpeech.speaking = false;
+  bookSpeech.text.clear();
+  if(world!=nullptr) {
+    world->holdBookstand(false);
+    if(finishAnimation) world->endHeroKneel(2);
+    world->heroSpeak({});
+    }
+  }
+
+void Viewer::updateBookSpeech(float dt) {
+  if(!bookSpeech.active || world==nullptr) return;
+  if(screen!=Screen::Game) {
+    if(!bookSpeech.paused && !bookSpeech.voice.isEmpty() && !bookSpeech.voice.isFinished()) bookSpeech.voice.pause();
+    bookSpeech.paused = true;
+    return;
+    }
+  if(world->heroFightBusy() || world->heroFightDead()) {
+    if(world->onLog) world->onLog("bookstand speech: interrupted by combat");
+    stopBookSpeech(true);
+    return;
+    }
+  if(bookSpeech.paused) {
+    if(!bookSpeech.voice.isEmpty() && !bookSpeech.voice.isFinished()) bookSpeech.voice.play();
+    bookSpeech.paused = false;
+    }
+  bookSpeech.elapsed += dt;
+  if(bookSpeech.elapsed<0) return;
+  if(bookSpeech.speaking) {
+    const bool voiced = !bookSpeech.voice.isEmpty();
+    if(voiced ? (!bookSpeech.voice.isFinished() || bookSpeech.elapsed<0.4f) :
+                bookSpeech.elapsed<bookSpeech.duration) return;
+    bookSpeech.voice = SoundEffect();
+    bookSpeech.speaking = false;
+    bookSpeech.text.clear();
+    world->heroSpeak({});
+    }
+  while(bookSpeech.next<bookSpeech.keys.size()) {
+    const std::string key = bookSpeech.keys[bookSpeech.next++];
+    const std::string pre = "svm_player_"+key;
+    const std::string lang = g3::lowerName(world->gameLanguage());
+    std::string file;
+    for(const auto& f:world->findFiles(pre)) {
+      if(!g3::bookVoiceFile(f,key,lang)) continue;
+      if(file.empty() || f==pre+"_"+lang+".ogg" || f<file) file = f;
+      if(file==pre+"_"+lang+".ogg") break;
+      }
+    const std::string tail = "_"+lang+".ogg";
+    const std::string base = file.empty() ? std::string() : file.substr(0,file.size()-tail.size());
+    std::string textKey;
+    for(const auto& candidate : {base,pre,"svm_"+key,key}) {
+      if(!candidate.empty() && !world->gameText(candidate).empty()) { textKey = candidate; break; }
+      }
+    bookSpeech.text = textKey.empty() ? std::string() : world->gameText(textKey);
+    if(sound && !file.empty()) {
+      try {
+        const auto data = world->readFile(file);
+        if(!data.empty()) {
+          MemReader rd(data.data(),data.size());
+          Sound snd(rd);
+          bookSpeech.voice = sound->load(snd);
+          if(bookSpeech.voice.isEmpty() && world->onLog)
+            world->onLog("bookstand speech: could not play " + file);
+          }
+        else if(world->onLog) world->onLog("bookstand speech: empty file " + file);
+        }
+      catch(const std::exception& e) {
+        if(world->onLog) world->onLog("bookstand speech " + file + ": " + e.what());
+        }
+      }
+    if(world->onLog) world->onLog("bookstand speech " + key + ": " +
+                                  (file.empty() ? "no audio" : file) +
+                                  (textKey.empty() ? ", no subtitle" : ", subtitle " + textKey));
+    if(bookSpeech.voice.isEmpty() && bookSpeech.text.empty()) continue;
+    bookSpeech.hadContent = true;
+    bookSpeech.speaking = true;
+    bookSpeech.elapsed = 0;
+    bookSpeech.duration = std::clamp(float(bookSpeech.text.size())*0.065f,1.8f,9.f);
+    if(!file.empty()) {
+      const std::string lip = file.substr(0,file.size()-4)+".xlip";
+      for(const auto& f:world->findFiles(lip)) {
+        if(f!=lip) continue;
+        auto keys = g3::loadLipSync(world->readFile(f));
+        if(!keys.empty()) world->heroSpeak(std::move(keys));
+        break;
+        }
+      }
+    if(!bookSpeech.voice.isEmpty()) bookSpeech.voice.play();
+    return;
+    }
+  stopBookSpeech(bookSpeech.hadContent);
   }
 
 // A shout of the fight: SVM_<voice>_<key>[_NN]_<Language>.ogg, one of them at random, quieter far away

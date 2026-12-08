@@ -979,7 +979,7 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     // at a chest: kneeling down, kneeling while its window is open, getting up when it is closed
     // (the same for a body searched and a bookstand, with their motions; reading ends by itself after a while)
     if(a.kneel==2) a.kneelTime += dt;
-    if(a.kneel==2 && a.kneelKind==2 && a.kneelTime>kBookstandRead) a.kneel = 3;
+    if(a.kneel==2 && a.kneelKind==2 && !bookstandHeld && a.kneelTime>kBookstandRead) a.kneel = 3;
     if(a.kneel==1 && a.cur==a.kB && done())          { a.kneel = 2; a.kneelTime = 0; want = a.kL; restart = true; }
     else if(a.kneel==1 && a.cur!=a.kB)               { want = a.kB; restart = true; }
     else if(a.kneel==3 && a.kE<0)                    { a.kneel = 0; want = a.stand; }
