@@ -4,6 +4,7 @@
 // motions of .xact/.xmot, the HUD of the viewer); a test implements them with plain numbers (tests/combat_check.cpp).
 
 #include "combat/types.h"
+#include "combat/bone_hits.h"
 
 #include <string>
 #include <vector>
@@ -50,6 +51,13 @@ class IAnimationDriver {
     virtual void hold(float /*seconds*/) {}
     // Whether the pose used by weaponSegment has caught up with the most recently requested motion.
     virtual bool poseCurrent() const { return true; }
+    // the capsules of its bones in the world now (posed by its motion and its bend); false / empty: the one upright
+    // capsule of the body (bone_hits.h, ours)
+    virtual bool boneCapsules(std::vector<BoneHitCapsule>& /*out*/) const { return false; }
+    // a shield held (the parade on it): its shape in the world now; false: none
+    virtual bool shieldShape(GuardShape& /*out*/) const { return false; }
+    // the blade met this bone: the short bend of it and its parent (SkeletonHitReaction, laid over its pose)
+    virtual void boneHit(int /*bone*/, int /*parent*/, BodyPart /*part*/, const Vec3& /*swing*/, float /*strength*/) {}
   };
 
 // One blow that came to something (all the events carry the same)
@@ -64,6 +72,11 @@ struct HitEvent {
   Vec3      dir;                      // the way the blow carries the body (level, unit)
   Vec3      impulse;                  // the push given to the victim (cm/s, level; zero: none) - impulse.h
   bool      bladeContact = false;     // contact traced from the animated weapon, not the reach fallback
+  int       bone = -1;                // the bone of the victim the blade met (-1: the body capsule, a guard)
+  BodyPart  part = BodyPart::Body;
+  Vec3      swing;                    // the velocity of the blade at the contact (cm/s, world; zero: not known)
+  bool      guardContact = false;     // the blade met the weapon or the shield of the parade
+  bool      shield = false;
   };
 
 // What happens, for the sound (sfx_col_fight_*, the shouts), the pictures (the motions are already played through

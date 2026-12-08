@@ -62,6 +62,11 @@ struct Anim : IAnimationDriver {
     a = bladeA; b = bladeB;
     return true;
     }
+  // the bones (Fix 491): empty -> the one capsule of the body, as before
+  std::vector<BoneHitCapsule> caps;
+  std::vector<int> bent;
+  bool boneCapsules(std::vector<BoneHitCapsule>& out) const override { out = caps; return !caps.empty(); }
+  void boneHit(int bone, int, BodyPart, const Vec3&, float) override { bent.push_back(bone); }
   };
 
 struct Events : ICombatEvents {
@@ -80,7 +85,8 @@ struct Events : ICombatEvents {
   void onHitstop(FighterId, float) override    { ++hitstops; }
   void onTargetChanged(FighterId, FighterId t) override { lastTarget = t; }
   void onHit(const HitEvent& e) override       { outcomes.push_back(e.outcome); last = e; damages.push_back(e.damage); }
-  void onBlocked(const HitEvent& e) override   { outcomes.push_back(e.outcome); }
+  HitEvent lastBlock;
+  void onBlocked(const HitEvent& e) override   { outcomes.push_back(e.outcome); lastBlock = e; }
   void onParried(const HitEvent& e) override   { outcomes.push_back(e.outcome); }
   void onDodged(const HitEvent& e) override    { outcomes.push_back(e.outcome); }
   void onStagger(FighterId, Reel r, const Vec3&) override { ++staggers; lastReel = r; }
@@ -1313,6 +1319,76 @@ int main() {
     std::printf("  orc2 moved %.0f cm, bodies %.0f cm apart\n",b2.p.z-205.f,gap);
     expect(b2.p.z>206.f,"the one behind is shoved");
     expect(gap>=80.f-0.5f,"they do not go into each other");
+  }
+
+  std::printf("-- the blade against the bones (Fix 491)\n");
+  {
+    // a fast swing at 30 fps: the blade goes from 1 m left to 1 m right of a thin arm in one frame
+    WeaponBlade bl; bl.radius = 3.f;
+    bl.advance({-100,100,0},{-100,100,60},1.f/30.f,1);
+    bl.advance({ 100,100,0},{ 100,100,60},1.f/30.f,1);
+    std::vector<BoneHitCapsule> arm{{7,2,BodyPart::Arm,{0,80,30},{0,120,30},5.f}};
+    const HitContactResult c = sweepBlade(bl,arm);
+    expect(c.hit && c.hitBoneId==7 && c.parentBone==2 && std::fabs(c.time-0.5f)<0.1f,
+           "a fast swing does not jump over a thin bone (swept, substeps)");
+    expect(c.swingDirection.x>5000.f && std::fabs(c.hitPoint.x)<10.f,"contact: point on the blade, its velocity there");
+    // a new swing does not sweep from the blade of the last one
+    bl.advance({-100,100,0},{-100,100,60},1.f/30.f,2);
+    expect(!sweepBlade(bl,arm).hit,"a new attackInstanceId starts the sweep anew");
+  }
+  {
+    // fitting: a spine of 40 vertices from 100 to 150 cm, the head above it from 160 to 185
+    SkeletonFitInput in;
+    in.parent = {-1,0,1}; in.name = {"Root","Hero_Spine_Spine_1","Hero_Head_Head_1"};
+    in.joint  = {{0,0,0},{0,100,0},{0,160,0}};
+    for(int i=0; i<40; ++i) { in.vertex.push_back({ (i%2 ? 15.f : -15.f),100.f+50.f*float(i)/39.f,0}); in.vertexBone.push_back(1); }
+    for(int i=0; i<30; ++i) { in.vertex.push_back({ (i%2 ? 10.f : -10.f),160.f+25.f*float(i)/29.f,0}); in.vertexBone.push_back(2); }
+    std::string why;
+    const auto defs = fitBoneCapsules(in,&why);
+    std::printf("  %s\n",why.c_str());
+    bool chain = false, parts = false;
+    for(auto& d:defs) { if(d.bone==2 && d.parent==1) chain = true; if(d.bone==1 && d.part==BodyPart::Chest) parts = true; }
+    expect(defs.size()==2 && chain && parts,"capsules fitted to the bones that carry the mesh, chained to their parents");
+  }
+  {
+    SkeletonHitReaction r;
+    r.hit(5,3,BodyPart::Chest,{0,0,600},1.f);
+    float peak = 0;
+    for(int i=0; i<6; ++i) { r.update(1.f/60.f); for(auto& k:r.kicks) if(k.bone==5) peak = std::max(peak,r.angleNow(k)); }
+    for(int i=0; i<30; ++i) r.update(1.f/60.f);
+    expect(peak>0.2f && !r.active(),"the bend of the bone rises fast and dies out within half a second");
+  }
+  {
+    Duel d(200,80.f,true);
+    WeaponData sword; sword.fist = false; sword.damage = 30; sword.bladeKnown = true;
+    d.cs.setWeapon(d.hero,sword);
+    d.ha.blade = true; d.ha.bladeA = {-60,110,110}; d.ha.bladeB = {60,110,110};
+    d.oa.caps = {{3,1,BodyPart::Chest,{0,90,120},{0,140,120},20.f},{9,3,BodyPart::Head,{0,160,120},{0,170,120},12.f}};
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    int hits = 0; for(auto o:d.ev.outcomes) if(o==Outcome::Hit) ++hits;
+    expect(hits==1 && d.ev.last.bone==3 && d.ev.last.part==BodyPart::Chest,"the blade meets the bone of the chest, once in the swing");
+    expect(d.oa.bent.size()==1 && d.oa.bent[0]==3,"the bone struck bends (boneHit)");
+    expect(length(d.ev.last.impulse)>0.f,"and the body is pushed (knockback)");
+  }
+  {
+    // the parade met at the weapon of the one holding it: blocked there, the blade bounces
+    Duel d(200,80.f,true);
+    WeaponData sword; sword.fist = false; sword.damage = 30; sword.bladeKnown = true;
+    d.cs.setWeapon(d.hero,sword); d.cs.setWeapon(d.orc,sword);
+    d.ha.blade = true; d.ha.bladeA = {-60,110,95}; d.ha.bladeB = {60,110,95};
+    d.oa.blade = true; d.oa.bladeA = {0,80,100}; d.oa.bladeB = {0,150,100};
+    d.oa.caps = {{3,1,BodyPart::Chest,{0,90,120},{0,140,120},20.f}};
+    d.cs.input(d.orc,Action::BlockPress);
+    d.run(0.4f);
+    d.cs.input(d.hero,Action::Attack);
+    for(int i=0; i<120 && d.ev.outcomes.empty(); ++i) d.cs.update(1.f/60.f);
+    expect(d.saw(Outcome::Blocked) && d.ev.lastBlock.guardContact && !d.ev.lastBlock.shield,
+           "the blade is held on the weapon of the parade");
+    d.cs.update(1.f/60.f);
+    const State s = d.cs.view(d.hero).state;
+    expect(s!=State::Strike,"the blade bounces: the blow ends");
+    expect(d.oa.bent.empty(),"no bone bends behind the parade");
   }
   std::printf(failures ? "%d failed\n" : "all passed\n",failures);
   return failures ? 1 : 0;

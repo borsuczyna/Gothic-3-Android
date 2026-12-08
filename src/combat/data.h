@@ -178,6 +178,10 @@ struct Tuning {
   // the push of a living fighter: NOT in the game (Fix 427 had it off for that), back on at the request of the
   // player (Fix 490: the blow has to be seen on the orc); false: only the reeling motion of the game
   bool  livingHitImpulse = true;
+  // the blade against capsules of the bones of the target, the bend of the bone struck, the parade met at the weapon
+  // or shield (bone_hits.h): NOT in the game, ours (Fix 491); false: the one capsule of the body
+  bool  boneHits = true;
+  float boneHitFullSpeed = 900.f;      // cm/s of the blade at the contact for the full bend (GUESSED)
   float fixedStep        = 1.f/60.f;  // the step of the bodies (pushes, keeping apart), s
   float impulseBaseSpeed = 200.f;     // cm/s a normal blow of an 80 kg body gives an 80 kg body
   float impulseRefMass   = 80.f;

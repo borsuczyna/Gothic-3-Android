@@ -104,6 +104,8 @@ class CombatSystem {
       FighterId        target = kNone;
       std::unordered_set<FighterId> struck; // the bodies this blow met already
       Vec3             bladeA, bladeB;     // the blade the frame before
+      WeaponBlade      blade;              // the swept blade of this frame (bone_hits.h)
+      uint32_t         attackInstance = 0; // grows with each blow: one body struck once in it
       bool             bladePrev = false;
       bool             poseWaitLogged = false;
       // the step of the motion: total distance along carryDir over dur, eased (a reel: hardest at its start)
@@ -148,7 +150,10 @@ class CombatSystem {
     void  commitMove(Fighter& f, float dt);        // the step of the frame (motion + push) through the collision
     void  push(Fighter& f, const Vec3& vel, const char* why);
     void  strikes(Fighter& f);
-    Outcome resolve(Fighter& att, Fighter& vic, const Vec3& point, bool bladeContact);
+    Outcome resolve(Fighter& att, Fighter& vic, const Vec3& point, bool bladeContact, const HitContactResult* contact = nullptr);
+    // the blade of f this frame against the bones (or the parade) of v: the contact, or none
+    bool  boneContact(const Fighter& f, const Fighter& v, HitContactResult& c) const;
+    void  bounce(Fighter& att);                     // the blade held on the parade: its blow ends at once
     void  stagger(Fighter& f, Reel r, const Vec3& dir, char side, bool requiredKnockdown = false);
     void  die(Fighter& f, FighterId killer);
     float reach(const Fighter& f) const;
@@ -165,6 +170,7 @@ class CombatSystem {
     AttackTokens       tokens_;
     float              clock_ = 0;
     float              physAcc_ = 0;
+    float              frameDt_ = 1.f/60.f;
   };
 
 }

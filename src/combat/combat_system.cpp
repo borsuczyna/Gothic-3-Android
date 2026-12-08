@@ -217,6 +217,7 @@ bool CombatSystem::startAction(Fighter& f, Action a) {
     f.action = a;
     f.struck.clear();
     f.bladePrev = false;
+    ++f.attackInstance;            // a new swing: its blade is not swept from the last one
     f.poseWaitLogged = false;
     // the soft lock: the player's target chosen anew in the cone of his aim; the turning goes on while raising
     if(f.id==player_ && autoTarget_) softLock(f);
@@ -614,6 +615,13 @@ void CombatSystem::strikes(Fighter& f) {
   const MoveData* m = f.move;
   const float frac = f.dur>0 ? f.t/f.dur : 1.f;
   const bool harmful = blade || (frac>=(m ? m->hitFrom : 0.f) && frac<=(m ? m->hitTo : 1.f));
+  // the swept blade of this frame (hilt -> tip): the frame before to now, within one swing
+  if(blade) {
+    f.blade.radius = f.weapon.bladeRadius;
+    if(!f.bladePrev) f.blade.hasPrev = false;
+    f.blade.advance(a,b,frameDt_,f.attackInstance);
+    }
+  HitContactResult contact;
   if(harmful && f.body) {
     const Vec3 pos = f.body->position();
     const float yaw = f.body->yaw(), r = reach(f);
@@ -626,9 +634,11 @@ void CombatSystem::strikes(Fighter& f) {
         const Capsule cap{t->body->position(),t->data.radius,t->data.height};
         targetInReach = inReachAndArc(pos,yaw,r+f.data.radius,tuning_.hitArc,cap);
         if(targetInReach && !blade) targetInReach = bodiesOverlapVertically(pos,f.data.height,cap);
-        Vec3 contact;
+        Vec3 met;
+        HitContactResult c;
         if(targetInReach && blade)
-          targetInReach = bladeMeets(f.bladePrev ? f.bladeA : a,f.bladePrev ? f.bladeB : b,a,b,f.weapon.bladeRadius,cap,contact);
+          targetInReach = boneContact(f,*t,c) ? c.hit
+                        : bladeMeets(f.bladePrev ? f.bladeA : a,f.bladePrev ? f.bladeB : b,a,b,f.weapon.bladeRadius,cap,met);
         }
     for(auto& vp:fighters_) {
       Fighter& v = *vp;
@@ -648,12 +658,19 @@ void CombatSystem::strikes(Fighter& f) {
       if(!blade && !bodiesOverlapVertically(pos,f.data.height,cap)) continue;
       Vec3 point = cap.feet+Vec3{0,cap.height*0.6f,0};
       bool met = true;
-      if(blade)
-        met = bladeMeets(f.bladePrev ? f.bladeA : a,f.bladePrev ? f.bladeB : b,a,b,f.weapon.bladeRadius,cap,point);
+      bool byBones = false;
+      if(blade) {
+        // the bones (and the parade) of the target when its skeleton gives them, else its one capsule
+        byBones = boneContact(f,v,contact);
+        met = byBones ? contact.hit
+                      : bladeMeets(f.bladePrev ? f.bladeA : a,f.bladePrev ? f.bladeB : b,a,b,f.weapon.bladeRadius,cap,point);
+        if(byBones && met) point = contact.hitPoint;
+        }
       if(!met) continue;
       f.struck.insert(v.id);
       if(single && v.id!=f.target) setTargetOf(f,v.id);
-      resolve(f,v,point,blade);
+      if(byBones) contact.hitEntity = v.id;
+      resolve(f,v,point,blade,byBones ? &contact : nullptr);
       if(f.state!=State::Strike || !tuning_.cleave) break;
       }
     }
@@ -661,10 +678,48 @@ void CombatSystem::strikes(Fighter& f) {
   if(blade) { f.bladeA = a; f.bladeB = b; }
   }
 
-Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, bool bladeContact) {
+// The blade of f against v: the parade first (v holding it, CanParade: the weapon or shield of v met earlier in the
+// sweep than its body), then the capsules of its bones. False: v has no bones to give (the one capsule decides)
+bool CombatSystem::boneContact(const Fighter& f, const Fighter& v, HitContactResult& c) const {
+  c = {};
+  if(!tuning_.boneHits || !v.anim || !f.blade.hasPrev) return false;
+  std::vector<BoneHitCapsule> caps;
+  if(!v.anim->boneCapsules(caps) || caps.empty()) return false;
+  HitContactResult body = sweepBlade(f.blade,caps);
+  if(v.state==State::Block && v.body && f.body &&
+     canParade(v.data,v.body->yaw(),v.body->position(),f.body->position(),tuning_.paradeArc)) {
+    std::vector<GuardShape> guards;
+    Vec3 ga, gb;
+    if(v.anim && v.weapon.bladeKnown && !v.weapon.fist && v.anim->weaponSegment(v.weapon.bladeFrom,v.weapon.bladeTo,ga,gb))
+      guards.push_back({ga,gb,std::max(3.f,v.weapon.bladeRadius),false});
+    GuardShape sh;
+    if(v.anim->shieldShape(sh)) guards.push_back(sh);
+    HitContactResult g = sweepBladeGuard(f.blade,guards);
+    if(g.hit && (!body.hit || g.time<=body.time)) { c = g; return true; }
+    }
+  c = body;
+  return true;
+  }
+
+// The blade held on the parade (blocked, not parried: the parry staggers it): it bounces, the blow ends in its
+// recovering at once (GUESSED: the game lets the blow run on, ParadeStumble moves only the one holding the parade)
+void CombatSystem::bounce(Fighter& att) {
+  if(att.state!=State::Strike) return;
+  att.comboInput.clear();                            // no next blow of the combo from a blade thrown back
+  const auto& b = att.moves.blow(att.action,att.combo);
+  if(b.recover.valid) enter(att,State::Recover,&b.recover);
+  else { att.combo = 0; att.action = Action::None; enter(att,State::Idle,nullptr); }
+  log("fight: the blade of " + att.data.name + " bounces off the parade");
+  }
+
+Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, bool bladeContact, const HitContactResult* contact) {
   HitEvent e;
   e.attacker = att.id; e.victim = vic.id; e.action = att.action; e.point = point;
   e.bladeContact = bladeContact;
+  if(contact) {
+    e.bone = contact->hitBoneId; e.part = contact->part; e.swing = contact->swingDirection;
+    e.guardContact = contact->guard; e.shield = contact->shield;
+    }
   const Vec3 pa = att.body->position(), pv = vic.body->position();
   e.dir = normalize(flat(pv-pa));
   if(length(e.dir)<0.5f) e.dir = forwardOf(att.body->yaw());
@@ -683,6 +738,15 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   const char side = att.move ? att.move->side : 0;
   const Vec3 right = Vec3{e.dir.z,0,-e.dir.x};            // right of the attacker looking at the victim
   ii.swing = side=='L' ? right*-1.f : side=='R' ? right : Vec3{};
+  // the blade's own way at the contact when it is known (the bones): the push along it and away from the attacker
+  if(length(flat(e.swing))>50.f) ii.swing = normalize(flat(e.swing));
+  // the bend of the bone struck (and its parent), by the speed of the blade there
+  auto bend = [&]() {
+    if(!contact || contact->guard || contact->hitBoneId<0 || !vic.anim) return;
+    const float speed = length(e.swing);
+    vic.anim->boneHit(contact->hitBoneId,contact->parentBone,contact->part,
+                      speed>50.f ? e.swing : e.dir*300.f,std::clamp(speed/std::max(1.f,tuning_.boneHitFullSpeed),0.f,1.f));
+    };
   ii.action = att.action;
   ii.attackerStrength = att.data.strength;
   ii.attackerMass = att.data.phys.mass;
@@ -745,7 +809,8 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
       vic.res.spendUpTo(tuning_.costParry);
       e.outcome = Outcome::Parried;
       events_.onParried(e);
-      log("fight: " + vic.data.name + " parries " + att.data.name + " (" + std::to_string(int(vic.t*1000.f)) + " ms into its parade)");
+      log("fight: " + vic.data.name + " parries " + att.data.name + " (" + std::to_string(int(vic.t*1000.f)) + " ms into its parade)" +
+          (e.guardContact ? (e.shield ? ", blade on its shield" : ", blade on its weapon") : ""));
       vic.counterT = tuning_.counterWindow;
       hitstop(att,vic,tuning_.hitstopParry);
       // the blade bounces off: the attacker thrown back a little (its mass against a man's)
@@ -771,7 +836,9 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
       if(vic.dur<=0.f) vic.dur = ps.valid ? ps.time() : 0.4f;
       if(thresholdKnockdown && !vic.data.noKnockdown)
         stagger(vic,Reel::SitDown,e.dir,att.move ? att.move->side : 0,heroThresholdHit);
-      log("fight: " + vic.data.name + " holds the blow of " + att.data.name + " on its parade (sp " + std::to_string(int(vic.res.sp())) + ")");
+      log("fight: " + vic.data.name + " holds the blow of " + att.data.name + " on its parade (sp " + std::to_string(int(vic.res.sp())) + ")" +
+          (e.guardContact ? (e.shield ? ", blade on its shield" : ", blade on its weapon") : ""));
+      if(e.guardContact) bounce(att);
       if(!vic.res.alive()) die(vic,att.id);
       return e.outcome;
       }
@@ -787,6 +854,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
     e.outcome = Outcome::Killed;
     ii.outcome = Outcome::Killed;
     e.impulse = hitImpulse(ii,tuning_);       // for the ragdoll of the caller (the dead are not moved here)
+    bend();
     events_.onHit(e);
     events_.onKill(e);
     hitstop(att,vic,tuning_.hitstopKill);
@@ -817,6 +885,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   e.reel    = r;
   e.outcome = broken ? Outcome::GuardBroken : Outcome::Hit;
   pushVictim(e.outcome);
+  bend();
   if(vic.data.hero && (vic.state==State::Stagger || vic.state==State::KnockDown))
     log("fight: hero hit again by " + att.data.name + " during " + stateName(vic.state) +
         (vic.data.invulnerable ? " (god mode)" : ""));
@@ -889,6 +958,7 @@ void CombatSystem::die(Fighter& f, FighterId killer) {
 void CombatSystem::update(float dt) {
   dt = std::clamp(dt,0.f,0.1f);
   clock_ += dt;
+  if(dt>0.f) frameDt_ = dt;
   assignTokens();
   for(auto& f:fighters_) {
     if(f->state==State::Dead) { advance(*f,dt); continue; }

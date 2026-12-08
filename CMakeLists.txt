@@ -47,6 +47,7 @@ add_library(g3combat STATIC
   src/combat/targeting.cpp
   src/combat/attack_tokens.cpp
   src/combat/impulse.cpp
+  src/combat/bone_hits.cpp
   src/combat/game_data.cpp)
 target_include_directories(g3combat PUBLIC src)
 

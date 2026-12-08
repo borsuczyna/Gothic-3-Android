@@ -244,6 +244,15 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     bool poseCurrent() const override {
       return w.heroAnim && w.heroAnim->fightShown==w.heroAnim->fightSeq;
       }
+    // the shield on his forearm (the weapon in the hand): a ball over its mesh (GUESSED: the shape of the shield not read)
+    bool shieldShape(combat::GuardShape& out) const override {
+      World::Instance in;
+      if(!w.heroAnim || !w.heroAnim->inHand || !w.heroShieldInstance(in)) return false;
+      out.a = out.b = cv(in.center);
+      out.radius = in.radius*0.85f;
+      out.shield = true;
+      return true;
+      }
     bool weaponSegment(const combat::Vec3& localA, const combat::Vec3& localB,
                        combat::Vec3& a, combat::Vec3& b) const override {
       if(!w.heroAnim || !w.heroWeapon || !w.heroAnim->inHand || w.heroAnim->handSlot<0 || w.heroAnim->drawFrame<0)
@@ -290,6 +299,19 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     bool poseCurrent() const override {
       const auto& n = w.npcs[i];
       return n.fShown==n.fSeq;
+      }
+    bool boneCapsules(std::vector<combat::BoneHitCapsule>& out) const override {
+      out = w.npcs[i].hitCaps;
+      return !out.empty();
+      }
+    void boneHit(int bone, int parent, combat::BodyPart part, const combat::Vec3& swing, float strength) override {
+      auto& n = w.npcs[i];
+      if(!n.ch) return;
+      n.ch->flinch.hit(bone,parent,part,swing,strength);
+      if(w.onLog)
+        w.onLog("fight: bone " + n.ch->skeleton.nodeName(bone) + " of " + n.e.name + " (" + combat::bodyPartName(part) +
+                ") bends with the blow, " + std::to_string(int(combat::length(swing))) + " cm/s" +
+                (parent>=0 ? ", parent " + n.ch->skeleton.nodeName(parent) : std::string()));
       }
     bool weaponSegment(const combat::Vec3& localA, const combat::Vec3& localB,
                        combat::Vec3& a, combat::Vec3& b) const override {
@@ -534,7 +556,10 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     if(w.onLog)
       w.onLog("fight: contact " + nameOf(e.attacker) + " -> " + nameOf(e.victim) + " " + outcome +
               (e.bladeContact ? " animated blade" : " reach fallback") + " at " +
-              std::to_string(int(e.point.x)) + " " + std::to_string(int(e.point.y)) + " " + std::to_string(int(e.point.z)));
+              std::to_string(int(e.point.x)) + " " + std::to_string(int(e.point.y)) + " " + std::to_string(int(e.point.z)) +
+              (e.guardContact ? (e.shield ? " on the shield" : " on the weapon") :
+               e.bone>=0 ? std::string(" bone ") + combat::bodyPartName(e.part) + " #" + std::to_string(e.bone) : std::string()) +
+              (combat::length(e.swing)>0.f ? ", blade " + std::to_string(int(combat::length(e.swing))) + " cm/s" : std::string()));
     }
   void onHit(const combat::HitEvent& e) override {
     knockAttacker = knockVictim = combat::kNone;

@@ -4346,6 +4346,88 @@ bool World::stepNpc(Npc& n, float dx, float dz, float step) {
   return false;
   }
 
+// The capsules of the bones, once per character: each vertex of the bind mesh to its bone of the largest weight,
+// the bones with enough of them get a capsule along the bone over their span (combat::fitBoneCapsules)
+void World::fitHitCapsules(Npc& n, NpcChar& c) {
+  c.capsFitted = true;
+  const size_t count = c.skeleton.size();
+  if(count==0 || c.bind.size()!=c.influences.size()) return;
+  combat::SkeletonFitInput in;
+  in.parent.resize(count); in.name.resize(count); in.joint.resize(count);
+  const std::vector<g3::Affine> identity(count);
+  for(size_t i=0; i<count; ++i) {
+    in.parent[i] = c.skeleton.parentOf(int(i));
+    in.name[i]   = c.skeleton.nodeName(int(i));
+    const g3::Vec3 p = c.skeleton.position(identity,int(i));
+    in.joint[i]  = {p.x,p.y,p.z};
+    }
+  in.vertex.resize(c.bind.size()); in.vertexBone.resize(c.bind.size());
+  for(size_t v=0; v<c.bind.size(); ++v) {
+    in.vertex[v] = {c.bind[v].pos[0],c.bind[v].pos[1],c.bind[v].pos[2]};
+    const auto& f = c.influences[v];
+    int best = -1; float bw = 0.f;
+    for(int k=0; k<g3::Influence::kMax; ++k)
+      if(f.weight[k]>bw) { bw = f.weight[k]; best = f.bone[k]; }
+    in.vertexBone[v] = bw>=0.4f ? best : -1;
+    }
+  std::string why;
+  c.capDefs = combat::fitBoneCapsules(in,&why);
+  if(onLog && bonesLogged.insert(n.e.kind.empty() ? std::string("human") : n.e.kind).second)
+    onLog("fight: bones of " + n.e.name + ": " + why);
+  }
+
+// The bend of the struck bones: for each kick (ancestors first) a rotation about its joint as it is posed now,
+// laid over the skinning matrices of the bone and everything under it (axis from the world into the model)
+void World::applyFlinch(Npc& n, NpcChar& c, float dt) {
+  c.flinch.update(dt);
+  const size_t count = std::min(c.skeleton.size(),c.mats.size());
+  auto depth = [&](int b) { int d = 0; while(b>=0) { b = c.skeleton.parentOf(b); ++d; } return d; };
+  auto under = [&](int i, int b) { while(i>=0) { if(i==b) return true; i = c.skeleton.parentOf(i); } return false; };
+  std::vector<const combat::SkeletonHitReaction::Kick*> ks;
+  for(auto& k:c.flinch.kicks) if(k.bone>=0 && size_t(k.bone)<count) ks.push_back(&k);
+  std::sort(ks.begin(),ks.end(),[&](auto* a, auto* b) { return depth(a->bone)<depth(b->bone); });
+  // the rows of the model (row vectors, uniform scale): a direction of the world into the model
+  const Float3 r0{n.model.m[0],n.model.m[1],n.model.m[2]}, r1{n.model.m[4],n.model.m[5],n.model.m[6]}, r2{n.model.m[8],n.model.m[9],n.model.m[10]};
+  for(auto* k:ks) {
+    const float angle = c.flinch.angleNow(*k);
+    if(std::fabs(angle)<1e-3f) continue;
+    Float3 ax{dot(Float3{k->axis.x,k->axis.y,k->axis.z},r0),dot(Float3{k->axis.x,k->axis.y,k->axis.z},r1),dot(Float3{k->axis.x,k->axis.y,k->axis.z},r2)};
+    ax = normalize(ax);
+    const float s = std::sin(angle), co = std::cos(angle), t = 1.f-co;
+    g3::Affine d;
+    const float x = ax.x, y = ax.y, z = ax.z;
+    const float R[3][3] = {{t*x*x+co,   t*x*y-s*z, t*x*z+s*y},
+                           {t*x*y+s*z,  t*y*y+co,  t*y*z-s*x},
+                           {t*x*z-s*y,  t*y*z+s*x, t*z*z+co }};
+    const g3::Vec3 p = c.skeleton.position(c.mats,k->bone);
+    const float pv[3] = {p.x,p.y,p.z};
+    for(int i=0; i<3; ++i) {
+      for(int j=0; j<3; ++j) d.r[i][j] = R[i][j];
+      d.t[i] = pv[i]-(R[i][0]*pv[0]+R[i][1]*pv[1]+R[i][2]*pv[2]);
+      }
+    for(size_t i=0; i<count; ++i)
+      if(under(int(i),k->bone)) c.mats[i] = g3::affineMul(d,c.mats[i]);
+    }
+  }
+
+void World::poseHitCapsules(Npc& n, NpcChar& c) {
+  if(!c.capsFitted) fitHitCapsules(n,c);
+  n.hitCaps.clear();
+  const float sc = std::max(0.1f,n.scale);
+  for(auto& d:c.capDefs) {
+    if(size_t(d.bone)>=c.mats.size()) continue;
+    const g3::Affine& m = c.mats[size_t(d.bone)];
+    auto pose = [&](const combat::Vec3& p) {
+      const Float3 q{m.r[0][0]*p.x+m.r[0][1]*p.y+m.r[0][2]*p.z+m.t[0],
+                     m.r[1][0]*p.x+m.r[1][1]*p.y+m.r[1][2]*p.z+m.t[1],
+                     m.r[2][0]*p.x+m.r[2][1]*p.y+m.r[2][2]*p.z+m.t[2]};
+      const Float3 w = n.model.transformPoint(q);
+      return combat::Vec3{w.x,w.y,w.z};
+      };
+    n.hitCaps.push_back({d.bone,d.parent,d.part,pose(d.a),pose(d.b),d.radius*sc});
+    }
+  }
+
 Float3 World::slideNpc(Npc& n, float dx, float dz) {
   Float3 step{dx,0,dz};
   float len = step.length();
@@ -5840,6 +5922,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
         c.skeleton.overlay(c.lipBound,float(k[i].second)*0.04f,float(k[j].second)*0.04f,w,c.mats);
         }
       }
+    // the bend of the bones the blade struck, over the motion; then where its bone capsules are now (in a fight)
+    if(c.flinch.active()) applyFlinch(n,c,fightHeld ? 0.f : dt);
+    if(n.fight==1) poseHitCapsules(n,c); else n.hitCaps.clear();
     if(n.deathRagdoll && (n.fight==5 || n.fight==6) && (c.rag.on || (n.deathHitKnown && !c.rag.tried)))
       ragdoll(n,dt);
     g3::skin(c.bind,c.influences,c.mats,c.out);

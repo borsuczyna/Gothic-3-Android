@@ -630,9 +630,15 @@ class World {
       const std::vector<std::unique_ptr<g3::Motion>>* motions = nullptr;
       size_t                                idleEnd = 0;
       bool                                  person = true;
+      // the blade against the bones (combat/bone_hits.h, Fix 491): the capsules of its bones in the bind pose,
+      // fitted once to its mesh, and the bend of the bones struck laid over its pose
+      std::vector<combat::BoneCapsuleDef>   capDefs;
+      bool                                  capsFitted = false;
+      combat::SkeletonHitReaction           flinch;
       };
     struct Npc {
       g3::NpcEntry                          e;
+      std::vector<combat::BoneHitCapsule>   hitCaps;    // its bone capsules in the world, posed this frame (fighting)
       Mat4                                  model;
       Float3                                pos;
       std::string                           title;      // its name in the language of the game (FO_<entity>)
@@ -815,6 +821,7 @@ class World {
     // the log: how the items, chests and people around p stand on the collision (once per cell of p)
     void                      placementCheck(const Float3& p);
     std::unordered_set<int64_t> placementChecked;
+    std::unordered_set<std::string> bonesLogged;   // the kinds whose bone capsules are in the log (Fix 491)
     struct Cell;
     void                      addObject(Cell& cell, const std::string& mesh, const float* m, float maxDist = 0);
     void                      loadCell(int64_t key, Cell& cell);
@@ -988,6 +995,11 @@ class World {
     // the step of a body in a fight (its motion and the push of a blow): straight, along walls and round the other
     // people and the hero (not turned aside as the walking of stepNpc); what it moved (x, z)
     Float3                            slideNpc(Npc& n, float dx, float dz);
+    // the bones and the blade (Fix 491): the capsules fitted to the skeleton once, the bend of the struck bones
+    // laid over the pose, the capsules posed in the world
+    void                              fitHitCapsules(Npc& n, NpcChar& c);
+    void                              applyFlinch(Npc& n, NpcChar& c, float dt);
+    void                              poseHitCapsules(Npc& n, NpcChar& c);
   public:
     // the hero stepping from 'from' to 'to': a body in the way he would come nearer to (out of one he may walk);
     // away: the side of it facing him, to slide along; who: its name (for the log)

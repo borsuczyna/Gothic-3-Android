@@ -1319,3 +1319,40 @@ wszystkich tych wyjątków ani fizyki PhysX.
 - Po zakończeniu animacji upadku postać leży przez 5 sekund, a potem odtwarza animację wstawania. Kolejne trafienie
   nie zeruje tego czasu ani nie rozpoczyna ponownie upadku. Reguła dotyczy zwykłej walki; `Kill`, `_AI_Die` i stany
   śmierci nadal używają bezpośredniej ścieżki zabicia NPC.
+
+## Ostrze kontra kości (Fix 491)
+
+**Gry tego nie ma.** Gothic 3 łączy dotyk broni (`gCTouchDamage_PS`) z bryłą ciała w PhysX i odgrywa ruch
+zachwiania. Kapsuły na kościach, odgięcie kości i kontakt z bronią parady to nasze dodatki na prośbę gracza. Wszystkie
+liczby są zgadywane; `Tuning::boneHits = false` przywraca jedną kapsułę ciała.
+
+- **`WeaponBlade`** (`src/combat/bone_hits.h`): rękojeść i czubek w świecie teraz i w poprzedniej klatce, z gniazda
+  dłoni (`Slot_RightHand_Weapon` szkieletu `.xact` w pozie `.xmot`) i ostrza szablonu (`WeaponData::bladeFrom/To`).
+  Ma też promień i `attackInstanceId`, który rośnie z każdym ciosem (`Fighter::attackInstance`): ciało jest trafiane
+  raz na zamach, a nowy zamach nie jest przeciągany od ostrza poprzedniego.
+- **Przeciągnięcie** (`sweepBlade`): odcinek ostrza między klatkami w krokach nie dłuższych niż najcieńsza kapsuła
+  plus ostrze (co najmniej 4, najwyżej 96). Szybki zamach przy 30 FPS nie przeskakuje ręki. Wygrywa najwcześniejszy
+  kontakt. Wynik `HitContactResult`: `hitEntity`, `hitBoneId`, kość rodzica, część ciała, `hitPoint` na ostrzu,
+  `swingDirection` (prędkość tego punktu ostrza, cm/s), czas w przeciągnięciu, miejsce na ostrzu.
+- **`BoneHitCapsule`**: kapsuły dopasowane raz do szkieletu postaci (`fitBoneCapsules`, `World::fitHitCapsules`).
+  - Każdy wierzchołek pozy wiązania należy do kości o największej wadze (co najmniej 0,4).
+  - Kość z co najmniej 24 wierzchołkami dostaje kapsułę wzdłuż kości (w stronę dziecka z największą częścią siatki,
+    inaczej wzdłuż najdłuższego rozrzutu). Promień to 70. percentyl odległości wierzchołków.
+  - Najwyżej 24 kapsuły; gniazda (`Slot_*`) pomijane. Rodzic to najbliższy przodek z kapsułą.
+  - Część ciała wynika z nazwy kości (`head`/`neck`, `spine`/`chest`, `pelvis`, `arm`/`hand`, `leg`/`foot`).
+  - Co klatkę walki kapsuły są pozowane macierzą skórowania kości i macierzą postaci (`World::poseHitCapsules`).
+  - Działa dla ludzi, orków i stworzeń bez listy nazw kości. Log raz na rodzaj: `fight: bones of …: N bone capsules: …`.
+- **`SkeletonHitReaction`** (odgięcie): obrót wokół stawu kości trafionej i jej rodzica, wokół osi `góra × swingDirection`,
+  czyli kość odchyla się w stronę cięcia. Najwięcej: głowa 0,45 rad, ręka 0,55, tułów 0,30, noga 0,20, miednica 0,15;
+  rodzic dostaje połowę. Siła rośnie z prędkością ostrza (pełna przy 900 cm/s). Narastanie trwa 0,05 s, potem
+  wygasanie `exp(−t/0,12 s)`, koniec po 0,5 s. Obrót jest nakładany na macierze skórowania kości i całego poddrzewa,
+  przodkowie pierwsi (`World::applyFlinch`), przed skórowaniem i rysowaniem broni.
+- **Reakcja ciała**: pchnięcie z Fix 490 idzie wzdłuż prawdziwej drogi ostrza w chwili kontaktu (w 30% zgiętej od
+  kierunku atakującego). Hitstop trafienia 0,06 s (2–3 klatki). `HitEvent` niesie `point`, `bone`, `part`, `swing`
+  pod efekty. Iskier i krwi jeszcze nie ma: port nie ma systemu cząsteczek, punkt trafia do logu `fight: contact …`.
+- **Parada na broni** (`GuardShape`, `sweepBladeGuard`): gdy cel trzyma paradę i `CanParade` przepuszcza, ostrze
+  jest najpierw sprawdzane z bronią broniącego (jego odcinek ostrza) i z tarczą bohatera (kula na siatce tarczy –
+  zgadnięty kształt). Gdy dotknie jej wcześniej niż ciała: blok albo parowanie w tym punkcie, bez odgięcia kości.
+  Przy bloku ostrze się odbija: cios kończy się od razu ruchem powrotu (`bounce`, zgadywane: w grze cios biegnie dalej),
+  a przy parowaniu napastnik się zatacza. O samym bloku nadal decyduje `CanParade`, jak w grze.
+- Bohater jako cel ma nadal jedną kapsułę (jego szkielet jest lustrzany i osobny).
