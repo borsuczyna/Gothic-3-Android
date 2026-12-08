@@ -467,6 +467,9 @@ class Viewer final : public Tempest::Window {
     void                     applySettings();
     // the frame limit of the options (30/45/60): waits until the frame's time has come before it is shown
     void                     paceFrame();
+    void                     requestFrameRate();   // Android: the refresh rate the game wants (the limit)
+    uint64_t                 frameRateGen = ~0ull;
+    int                      frameRateAsked = -1;
     static int               fpsLimitOf(int setting) { static const int l[] = {0,30,45,60}; return l[std::clamp(setting,0,3)]; }
     struct MenuItem { float x, y, w, h; int action; };
     std::vector<MenuItem>    menuItems;

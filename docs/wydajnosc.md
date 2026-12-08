@@ -62,3 +62,10 @@ Opcje → Licznik klatek → **Limit klatek**: bez limitu, 30, 45, 60 (`settings
 zaczyna odliczanie od nowa. Równe 30 albo 45 klatek jest płynniejsze niż skoki 40–60 i mniej grzeje telefon. Wybrany
 limit stoi w linii `profile: frames=… fps_limit=` i `fps limit: N` po zmianie. To nasza opcja: gra na PC ma tylko
 synchronizację pionową.
+
+Test Fix 488 (limit 45): wyszło stałe 40 FPS. `split_ms`: GPU 6 ms, logika 5–8 ms, rysowanie 5–8 ms, sen limitu 6 ms,
+razem 25 ms. Ekran 120 Hz pokazuje klatki co 8,3 ms, więc osiągalne są tylko 120, 60, 40, 30, 24 FPS, a 45
+spada do 40. Fix 489 prosi Androida o częstotliwość ekranu równą limitowi
+(`ANativeWindow_setFrameRateWithChangeStrategy`, zgodność `FIXED_SOURCE`, zmiana zawsze). Przy 45 system może
+przełączyć ekran na 90 Hz, jeśli ten tryb istnieje. Wynik: `fps limit: display asked for 45 Hz …: … 0` (0 =
+przyjęte). Czy ekran naprawdę się przełączył, pokaże `fps` w liniach `profile:`.

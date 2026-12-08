@@ -28,6 +28,10 @@
 #include <Tempest/Utf8Iterator>
 #include <Tempest/MemReader>
 #include <Tempest/Pixmap>
+#if defined(__ANDROID__)
+#include <Tempest/AndroidApi>
+#include <dlfcn.h>
+#endif
 
 #include "appicons.h"
 
@@ -1543,8 +1547,36 @@ void Viewer::applySettings() {
   shadowMap = device.zbuffer(TextureFormat::Depth32F,res,res);
   }
 
+// The screen of the phone shows a frame only at its refresh (120 Hz: every 8.3 ms), so a limit that is not a
+// divisor of it falls to the next one below: 45 at 120 Hz became 40 (25 ms = 3 refreshes; the log of the test). Android
+// is told the rate of the game (ANativeWindow_setFrameRate, API 30; ..WithChangeStrategy, API 31, "always": the
+// display may change its mode even when it is not seamless), and may switch the display to 90 Hz (45 = every second
+// refresh). Asked again for each new surface (after the background). The answer goes to the log
+void Viewer::requestFrameRate() {
+#if defined(__ANDROID__)
+  void* win = Tempest::AndroidApi::nativeWindow();
+  const uint64_t gen = Tempest::AndroidApi::nativeWindowGeneration();
+  const int limit = fpsLimitOf(settings.fpsLimit);
+  if(win==nullptr || (gen==frameRateGen && limit==frameRateAsked))
+    return;
+  frameRateGen = gen; frameRateAsked = limit;
+  using SetRate  = int32_t(*)(void*, float, int8_t);
+  using SetRate2 = int32_t(*)(void*, float, int8_t, int8_t);
+  static void* lib = dlopen("libandroid.so",RTLD_NOW);
+  static auto  set2 = lib ? reinterpret_cast<SetRate2>(dlsym(lib,"ANativeWindow_setFrameRateWithChangeStrategy")) : nullptr;
+  static auto  set1 = lib ? reinterpret_cast<SetRate>(dlsym(lib,"ANativeWindow_setFrameRate")) : nullptr;
+  // compatibility FIXED_SOURCE (1): the game's own rate; 0 Hz: no preference (no limit)
+  std::string how = "not available (Android older than 11)";
+  if(set2)      { const int32_t r = set2(win,float(limit),int8_t(limit>0 ? 1 : 0),int8_t(1)); how = "setFrameRateWithChangeStrategy " + std::to_string(r); }
+  else if(set1) { const int32_t r = set1(win,float(limit),int8_t(limit>0 ? 1 : 0));           how = "setFrameRate " + std::to_string(r); }
+  if(world && world->onLog)
+    world->onLog("fps limit: display asked for " + std::to_string(limit) + " Hz (0 = no preference): " + how + " (0 = accepted)");
+#endif
+  }
+
 void Viewer::paceFrame() {
   using clk = std::chrono::steady_clock;
+  requestFrameRate();
   const int limit = fpsLimitOf(settings.fpsLimit);
   const auto now = clk::now();
   if(limit<=0) {
