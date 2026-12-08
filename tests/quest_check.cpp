@@ -1,5 +1,6 @@
 #include "dialog.h"
 #include "g3/rules.h"
+#include "g3/bookstand.h"
 
 #include <cstdio>
 #include <limits>
@@ -9,6 +10,18 @@ int main() {
   auto check = [&](bool ok, const char* message) {
     if(!ok) { std::fprintf(stderr,"%s\n",message); ++errors; }
     };
+
+  {
+    auto b = g3::bookReading("bs_ancientwisdom",{0,0,0});
+    check(b.series==0 && b.firstLine==0 && !b.exhausted,"ancient wisdom did not start with the Flood");
+    b = g3::bookReading("bs_ancientwisdom",{18,0,0});
+    check(b.series==1 && b.firstLine==0,"ancient wisdom did not continue with Rhobar");
+    b = g3::bookReading("bs_ancientwisdom",{18,8,6});
+    check(b.series==2 && b.firstLine==6,"ancient wisdom did not continue with Zuben");
+    check(g3::bookReading("bs_ancientwisdom",{18,8,8}).exhausted,"ancient wisdom exceeded its limits");
+    check(g3::bookReading("bs_bookofflood",{18,0,0}).exhausted,"direct book state ignored its limit");
+    check(g3::bookReading("bs_bookofrhobar",{0,2,0}).firstLine==2,"direct book state lost its counter");
+    }
 
   Dialogs dialogs;
   dialogs.loadQuest("[Quest]\nName=TestQuest\nType=2\nExperiencePoints=2000\n"
@@ -31,6 +44,23 @@ int main() {
     }
 
   Dialogs::State state;
+  {
+    Dialogs::State shrine;
+    shrine.teachOwner = "Shrine";
+    shrine.known.insert("G3A_Teach_shrine");
+    g3::Info lesson;
+    lesson.owner = "Shrine"; lesson.cond = 16; lesson.teachSkill = "skill-guid";
+    check(!dialogs.open(lesson,shrine,{}),"shrine taught a skill absent from its list");
+    shrine.teachSkills.insert("skill-guid");
+    check(dialogs.open(lesson,shrine,{}),"shrine did not offer its listed skill");
+    shrine.known.insert("G3A_Learned_skill-guid");
+    check(!dialogs.open(lesson,shrine,{}),"shrine offered an already learned skill");
+    shrine.known.erase("G3A_Learned_skill-guid");
+    lesson.knows.push_back("quest-event");
+    check(!dialogs.open(lesson,shrine,{}),"shrine ignored a lesson's story condition");
+    shrine.known.insert("quest-event");
+    check(dialogs.open(lesson,shrine,{}),"shrine rejected an unlocked lesson");
+    }
   {
     Dialogs merchant;
     g3::Info end;

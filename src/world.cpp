@@ -1472,6 +1472,24 @@ bool World::teacher(size_t i, bool& enabled, std::vector<std::string>& attribs, 
   return enabled || !attribs.empty() || !skills.empty();
   }
 
+bool World::shrineTeacher(const std::string& owner, std::vector<std::string>& attribs, std::vector<std::string>& skills) const {
+  const std::string suffix = g3::lowerName(owner) + ".tple";
+  for(const auto& f:vfs.find(suffix)) {
+    if(!f.ends_with(suffix)) continue;
+    const size_t start = f.size()-suffix.size();
+    if(start>0 && f[start-1]!='/' && f[start-1]!='_') continue;
+    bool enabled = false;
+    std::vector<std::string> a, s;
+    g3::templateTeach(vfs.read(f),enabled,a,s);
+    if(!a.empty() || !s.empty()) {
+      attribs = std::move(a);
+      skills = std::move(s);
+      return true;
+      }
+    }
+  return false;
+  }
+
 bool World::entityPos(const std::string& name, const std::string& town, Float3& out) const {
   const std::string ck = g3::lowerName(name);
   if(auto it = entityPosCache.find(ck); it!=entityPosCache.end()) { out = it->second.second; return it->second.first; }

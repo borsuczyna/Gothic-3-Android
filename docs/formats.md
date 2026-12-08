@@ -61,11 +61,20 @@ Brak `UseFunc` jest więc odróżniany od jawnie pustego pola.
 
 `PS_Interact_Bookstand` (Script_Game 0x10073030) kieruje do stanu wskazanego
 w `UseFunc` lub ustawia zdarzenie wskazane przez napis zawierający `#`.
-Zaimplementowano tylko `BS_Smith` (0x10066ce0) i `BS_Alchemy` (0x10066a00):
+Zaimplementowano `BS_Smith`, `BS_Alchemy` oraz `BS_AncientWisdom` i trzy
+stany ksiąg (`BS_BookOfFlood`, `BS_BookOfRhobar`, `BS_BookOfZuben`):
 raz na pulpit +5 odpowiedniego atrybutu, +3 przy alternatywnym balansie.
+Księgi zwiększają pradawną wiedzę i używają trwałych liczników kwestii
+(limity odpowiednio 18, 8, 8); tekst i głos tych kwestii nie są jeszcze odtwarzane.
+Napis `UseFunc` zawierający `#` ustawia zdarzenie poprzedzające separator.
 Użycie zapisuje się po identyfikatorze wyliczonym z modelu i pozycji zaokrąglonej
-do centymetra; jest to przybliżenie, a nie GUID encji. Inne stany i zdarzenia
-nie są jeszcze realizowane.
+do centymetra; jest to przybliżenie, a nie GUID encji. Inne stany, w tym
+`BS_Chronicles`, nie są jeszcze realizowane.
+
+Chram włącza nauczanie przy rozpoczęciu rozmowy; listy dozwolonych atrybutów
+i umiejętności są wyszukiwane w szablonie o nazwie modelu chramu. Jeśli szablon
+lub listy nie są dostępne, brakujące dane są zgłaszane w logu, a nieznane
+umiejętności nie są odblokowywane. Nie odczytuje się jeszcze nadpisań instancji.
 
 `PS_Interact_Anvil` (0x10070e90) otwiera okno kowalstwa; receptury
 `gCRecipe_PS` określają między innymi `Craft`, składniki, wymagane umiejętności

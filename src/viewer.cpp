@@ -6,6 +6,7 @@
 #include <tuple>
 #include "viewer.h"
 #include "g3/rules.h"
+#include "g3/bookstand.h"
 
 #include <Tempest/Application>
 #include <Tempest/Log>
@@ -1177,6 +1178,14 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
             toast = "Brak danych działania pulpitu";
             toastUntil = Application::tickCount()+3500;
             }
+          else if(focus.useFunc->find('#')!=std::string::npos) {
+            const auto end = focus.useFunc->find('#');
+            const auto event = focus.useFunc->substr(0,end);
+            if(!event.empty()) talkState.known.insert(event);
+            if(world->onLog) world->onLog("bookstand event: " + (event.empty() ? std::string("<empty>") : event));
+            toast = "Nic nowego";
+            toastUntil = Application::tickCount()+2500;
+            }
           else if(focus.usedByPlayer || talkState.known.count(used)) {
             toast = "Nic nowego";
             toastUntil = Application::tickCount()+2500;
@@ -1187,6 +1196,27 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
             talkState.known.insert(used);
             toast = (use=="bs_smith" ? text("ATTRIB_SMITHING","Kowalstwo") :
                                        text("ATTRIB_ALCHEMY","Alchemia")) + " +" + std::to_string(bonus);
+            toastUntil = Application::tickCount()+3500;
+            }
+          else if(use=="bs_ancientwisdom" || use=="bs_bookofflood" ||
+                  use=="bs_bookofrhobar" || use=="bs_bookofzuben") {
+            static const char* counters[] = {"book.flood","book.rhobar","book.zuben"};
+            const std::array<int,3> counts = {talkState.nums[counters[0]],talkState.nums[counters[1]],
+                                              talkState.nums[counters[2]]};
+            const auto book = g3::bookReading(use,counts);
+            if(book.exhausted) {
+              toast = "Nic nowego";
+              }
+            else {
+              talkState.nums[counters[book.series]] = book.firstLine+2;
+              talkState.known.insert(used);
+              const int bonus = settings.altBalance ? 3 : 5;
+              attr.intel += bonus;
+              toast = text("ATTRIB_INT","Prastara wiedza") + " +" + std::to_string(bonus);
+              if(world->onLog) world->onLog(std::string("bookstand: ") + counters[book.series] +
+                                            " lines " + std::to_string(book.firstLine) + " and " +
+                                            std::to_string(book.firstLine+1));
+              }
             toastUntil = Application::tickCount()+3500;
             }
           else if(!use.empty() && use!="bs_nothingnew") {
@@ -4168,6 +4198,15 @@ void Viewer::talkBegin(size_t npc, const std::string& title, const std::string& 
   // the teacher of this talk: what it teaches (its TeachAttribs / TeachSkills) and whether from the start
   talkState.teachOwner = talk.owner;
   talkState.teachAttribs.clear(); talkState.teachSkills.clear();
+  if(npc==SIZE_MAX) {
+    talkState.known.insert("G3A_Teach_"+g3::lowerName(talk.owner));
+    std::vector<std::string> a, s;
+    if(world->shrineTeacher(talk.owner,a,s)) {
+      for(auto& x:a) talkState.teachAttribs.insert(g3::lowerName(x));
+      for(auto& x:s) talkState.teachSkills.insert(x);
+      }
+    else if(world->onLog) world->onLog("shrine " + talk.owner + ": teaching lists unavailable in template");
+    }
   if(npc!=SIZE_MAX && world->npcTradesFromStart(npc) && !talkState.known.count("G3A_TradeOff_"+g3::lowerName(talk.owner)))
     talkState.known.insert("G3A_Trade_"+g3::lowerName(talk.owner));     // TradeEnabled of its gCDialog_PS
   if(npc!=SIZE_MAX) {

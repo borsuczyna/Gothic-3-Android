@@ -153,6 +153,7 @@ class World {
     // ReqAttrib*), looked for once in the templates
     bool           npcTradesFromStart(size_t i) const { return i<npcs.size() && npcs[i].e.trade; }
     bool           teacher(size_t i, bool& enabled, std::vector<std::string>& attribs, std::vector<std::string>& skills) const;
+    bool           shrineTeacher(const std::string& owner, std::vector<std::string>& attribs, std::vector<std::string>& skills) const;
     const g3::SkillTemplate* skillByGuid(const std::string& guid) const;
     const g3::SkillTemplate* skillByName(const std::string& name) const;
     // where an entity of that name stands (FP_Reddock: the destination of a guide), looked for in the files of a town
