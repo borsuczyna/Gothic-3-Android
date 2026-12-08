@@ -693,26 +693,16 @@ void World::loadHeroMotions() {
     a.prayBegin = useMotion("kneel","begin",true);
     heroLog += "hero use motions (bookstand, praying):" + (names.empty() ? std::string(" none") : names) + "\n";
   }
-  // the moments a foot is set down in the gaits (for the steps): where a foot is lowest, once per foot and cycle
+  // the moments of the steps in the gaits (Game.dll 0x100dc5d0, on the motions whose file has _Walk_, _Run_ or
+  // _Sprint_ in its name): the share of the cycle played - past 0.1 the left foot (EFF_Step_..._Left_), past 0.6
+  // the right one (constants 0x10308130 = 0.1, 0x10308308 = 0.6)
   {
-    const int feet[2] = {a.skeleton.find("Hero_Left_Foot_Foot_1"),a.skeleton.find("Hero_Right_Foot_Foot_1")};
     auto gaitOf = [&](int m, int g) {
-      if(m<0 || feet[0]<0 || feet[1]<0 || a.gait[size_t(m)]>=0)
+      if(m<0 || a.gait[size_t(m)]>=0)
         return;
       a.gait[size_t(m)] = g;
       const float d = a.motions[size_t(m)]->duration;
-      constexpr int N = 48;
-      for(int f:feet) {
-        float lo = 1e9f, at = 0;
-        for(int i=0; i<N; ++i) {
-          const float t = d*float(i)/float(N);
-          a.skeleton.pose(a.bound[size_t(m)],t,nullptr,0,0,a.mats);
-          const float y = a.skeleton.position(a.mats,f).y;
-          if(y<lo) { lo = y; at = t; }
-          }
-        a.contacts[size_t(m)].push_back(at);
-        }
-      std::sort(a.contacts[size_t(m)].begin(),a.contacts[size_t(m)].end());
+      a.contacts[size_t(m)] = {d*0.1f,d*0.6f};
       };
     for(auto& set:a.sets) {
       for(int d=0; d<4; ++d) {
@@ -1120,12 +1110,14 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     }
   const float tOld = a.t;
   a.t = std::max(0.f,a.t+dt*rate);
-  for(float c:a.contacts[size_t(a.cur)]) {
-    // crossed the moment (also over the end of the loop)
+  for(size_t k=0; k<a.contacts[size_t(a.cur)].size(); ++k) {
+    // crossed the moment (also over the end of the loop): [0] the left foot, [1] the right
+    const float c = a.contacts[size_t(a.cur)][k];
     const float d = dur(a.cur);
     if((tOld<c && a.t>=c) || (a.t>=d && c<a.t-d)) {
       ++a.steps;
-      a.stepGait = a.gait[size_t(a.cur)];
+      a.stepGait  = a.gait[size_t(a.cur)];
+      a.stepRight = k==1;
       }
     }
   if(!a.once[size_t(a.cur)] && dur(a.cur)>0)
@@ -1399,7 +1391,7 @@ const g3::ParticleTemplate* World::vfxTemplate(const std::string& guid, int& tex
   return it->second.get();
   }
 
-bool World::startEffect(const std::string& name, const Float3& at, const std::string& why) {
+bool World::startEffect(const std::string& name, const Float3& at, const std::string& why, bool logEach) {
   if(name.empty())
     return false;
   if(effectMapState==0) {
@@ -1414,8 +1406,10 @@ bool World::startEffect(const std::string& name, const Float3& at, const std::st
     if(effectMapState<0 && onLog) onLog("fx: no effect map (Library/g3.efm) - no effects");
     }
   auto it = effectMap.find(g3::lowerName(name));
+  // (logEach false: each name in the log once, the steps would fill it)
+  const bool logIt = logEach || effectsLogged.insert(g3::lowerName(name)).second;
   if(it==effectMap.end()) {
-    if(onLog) onLog("fx: no effect " + name + " (" + why + ")");
+    if(onLog && logIt) onLog("fx: no effect " + name + " (" + why + ")");
     return false;
     }
   const g3::Effect& e = it->second;
@@ -1450,7 +1444,7 @@ bool World::startEffect(const std::string& name, const Float3& at, const std::st
     const int count = particles.spawn(*t,tex,p,partSeed,sp.timeOffset);
     what += " spawn " + t->name + " (" + std::to_string(count) + " particles)";
     }
-  if(onLog)
+  if(onLog && logIt)
     onLog("fx: effect " + name + " at " + std::to_string(int(at.x)) + " " + std::to_string(int(at.y)) + " " +
           std::to_string(int(at.z)) + " (" + why + "):" + (what.empty() ? std::string(" nothing played") : what) +
           (e.otherCommands.empty() ? std::string() : ", not played: " + std::to_string(e.otherCommands.size())) +
@@ -6253,7 +6247,7 @@ void World::buildCollision(const Float3& p) {
         bx0 = std::max(bx0,0); bz0 = std::max(bz0,0); bx1 = std::min(bx1,col.n-1); bz1 = std::min(bz1,col.n-1);
         const uint32_t t = uint32_t(col.tris.size()/3);
         col.tris.push_back(a); col.tris.push_back(b); col.tris.push_back(cc);
-        col.surf.push_back(i/3<in.mesh->solidSurf.size() ? in.mesh->solidSurf[i/3] : uint8_t(0));
+        col.surf.push_back(uint8_t(in.material));
         for(int z=bz0; z<=bz1; ++z)
           for(int x=bx0; x<=bx1; ++x)
             col.buckets[size_t(z*col.n+x)].push_back(t);
@@ -7049,32 +7043,30 @@ const Texture2d* World::uiTexture(const std::string& name) {
   return t==&white ? nullptr : t;
   }
 
-namespace {
-// what a surface is made of, by the names of its texture and mesh (for the sound of the steps)
-uint8_t surfaceOf(const std::string& names) {
-  const std::string n = g3::lowerName(names);
-  auto has = [&](std::initializer_list<const char*> w) {
-    for(auto x:w) if(n.find(x)!=std::string::npos) return true;
-    return false;
-    };
-  if(has({"wood","plank","board","beam","timber","barrel","crate","bridge","jetty","pier","floor_wood"}))
-    return World::Wood;
-  if(has({"sand","beach","desert"}))
-    return World::Sand;
-  if(has({"stone","rock","cobble","brick","pave","tile","marble","cliff","wall","castle","stair","step","ruin"}))
-    return World::Stone;
-  if(has({"grass","meadow","moss","lawn"}))
-    return World::Grass;
-  return World::Earth;
+bool World::heroStepEffect(int gait, bool right, const Float3& feet) {
+  // Game.dll 0x100dd870: the name of the eEShapeMaterial; None (and the values without a name) by the climate of
+  // the weather (eCWeatherAdmin::GetCurrentClimate: 1 Snow, 2 Sand, else Earth). The climate of a place is not in
+  // the world files (only the ambient sounds .ams have one): Varant taken as 2, Nordmar as 1 - ours
+  static const char* names[21] = {nullptr,"wood","metal","water","stone","earth","ice","leather","clay","glass","flesh",
+                                  "snow","debris","foliage","magic","grass",nullptr,nullptr,nullptr,"damage","sand"};
+  const uint8_t m = groundMaterial(feet);
+  const char* mat = m<21 ? names[m] : nullptr;
+  if(mat==nullptr) {
+    const std::string r = regionAt(feet);
+    mat = r=="nordmar" ? "snow" : r=="varant" ? "sand" : "earth";
+    }
+  static const char* gaits[3] = {"walk","run","sprint"};
+  const std::string name = std::string("eff_step_human_") + gaits[std::clamp(gait,0,2)] + (right ? "_right_" : "_left_") +
+                           mat + "_01";
+  return startEffect(name,feet,"step, material " + std::to_string(int(m)),false);
   }
-}
 
-World::Surface World::groundSurface(const Float3& feet) const {
+uint8_t World::groundMaterial(const Float3& feet) const {
   float   t = 0;
   uint8_t s = 0;
   if(raycast(feet+Float3{0,30.f,0},Float3{0,-1,0},80.f,t,nullptr,&s))
-    return Surface(s);
-  return Earth;
+    return s;
+  return 0;
   }
 
 const World::GpuMesh* World::mesh(const std::string& name) {
@@ -7239,7 +7231,6 @@ const World::GpuMesh* World::mesh(const std::string& name) {
         // collision: everything solid (not water, not alpha-tested foliage, fences, banners)
         if(!plant && !part.water && part.cutoff<=0 && part.blend==0) {
           gm->solidIdx.insert(gm->solidIdx.end(),ibo.begin()+part.first,ibo.end());
-          gm->solidSurf.resize(gm->solidIdx.size()/3,surfaceOf(mt->second.texture+" "+key));
           }
         }
       // each piece of terrain once: how many parts the file announces and how many came through, by material
@@ -7282,7 +7273,7 @@ int World::cellCentre(float v) {
   return int(std::floor(v/10000.f))*10000+5000;
   }
 
-void World::addObject(Cell& cell, const std::string& name, const float* m, float maxDist) {
+void World::addObject(Cell& cell, const std::string& name, const float* m, float maxDist, int material) {
   if(name.empty())
     return;           // an entity with only a light or an effect
   const GpuMesh* gm = mesh(name);
@@ -7294,6 +7285,7 @@ void World::addObject(Cell& cell, const std::string& name, const float* m, float
   in.center = in.model.transformPoint(gm->center);
   in.radius  = gm->radius*in.model.maxScale();
   in.maxDist = maxDist;
+  in.material = int8_t(std::clamp(material,0,127));
   cell.instances.push_back(in);
   ++st.objects;
   }
@@ -7481,7 +7473,7 @@ void World::loadCell(int64_t key, Cell& c) {
     std::string odd;
     int oddN = 0;
     for(auto& o:objects) {
-      addObject(c,o.mesh,o.m,o.vegetation ? kVegetationRange : 0.f);
+      addObject(c,o.mesh,o.m,o.vegetation ? kVegetationRange : 0.f,std::max(0,o.shapeMaterial));
       if(o.useType==64)
         addBookstand(c,o);
       if(o.useType==57)
@@ -7581,7 +7573,7 @@ void World::loadCell(int64_t key, Cell& c) {
         continue;
         }
       const size_t before = c.instances.size();
-      addObject(c,o.mesh,o.m);
+      addObject(c,o.mesh,o.m,0.f,std::max(0,o.shapeMaterial));
       if(o.useType==106 && c.instances.size()>before && !c.chests.empty() && c.chests.back().loc==size_t(&o-c.locations.data()))
         c.chests.back().inst = before;      // its model: the lid moves when it is opened
       }

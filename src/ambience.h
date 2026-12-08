@@ -34,7 +34,7 @@ class Ambience {
 
     // hour 0..24; listener: camera position (cm) and its forward direction; on: in the game (not in a menu)
     void update(float dt, float hour, const float listener[3], const float forward[3], bool on, bool music);
-    // a step of the hero: gait 0 walk, 1 run, 2 sprint; surface: World::Surface; feet position (cm)
+    // a step of the hero (only without the effect map of the game): gait 0 walk, 1 run, 2 sprint; surface 0..4; feet (cm)
     void step(int gait, int surface, const float feet[3]);
     // the crackle of the nearest fire (has = false: none near)
     void fire(bool has, const float at[3], float distance);

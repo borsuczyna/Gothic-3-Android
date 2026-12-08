@@ -47,6 +47,7 @@ struct PlacedObject {
   float       m[16];
   bool        vegetation = false;  // grass, herbs, small stones of eCVegetation_PS: drawn only nearby
   std::string effect;              // gCEffect_PS: the effect on it (eff_env_fire_campfire_02, eff_item_torch_01...)
+  int         shapeMaterial = -1;  // eCCollisionShape Material (eEShapeMaterial: 1 Wood, 4 Stone, 5 Earth, 15 Grass...)
   bool        light = false;       // eCStaticPointLight_PS
   float       lightColor[3] = {1,1,1};
   // an interactive object (gCInteraction_PS UseType; Game.dll gEUseType_Chest = 106) with its inventory and lock:

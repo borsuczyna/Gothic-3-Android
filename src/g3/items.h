@@ -40,6 +40,8 @@ struct ItemTemplate {
   std::string spell;
   // the kind of its blow (gCDamage_PS DamageType, gEDamageType: 0 None, 1 Impact, 2 Blade, 3 Missile...); -1 none
   int         damageType = -1;
+  // gCInteraction_PS UseType (gEUseType: 8 Fist, 24 Torch ... - the order of the names in Game.dll); -1 none
+  int         useType = -1;
   };
 // false when the template is not an item
 bool loadItemTemplate(const std::vector<uint8_t>& data, const std::string& fileName, ItemTemplate& out);

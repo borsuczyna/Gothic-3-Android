@@ -41,6 +41,8 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         static const char* hx = "0123456789abcdef";
         for(int k=0; k<16; ++k) { const uint8_t v = pr.data[3+k]; out.spell += hx[v>>4]; out.spell += hx[v&15]; }
         }
+      else if(pr.name=="UseType" && pr.size==6 && out.useType<0)
+        out.useType = int(pr.enumValue());
       else if(pr.name=="Category" && pr.size==6)
         out.category = pr.enumValue();
       else if((pr.name=="OffsetLeft" || pr.name=="OffsetRight") && pr.type=="bCVector" && pr.size==12) {

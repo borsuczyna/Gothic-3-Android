@@ -1428,3 +1428,35 @@ uruchamiają skrypty, odczytano z `Script_Game.dll`:
 - **Prędkość bohatera z paradą:** ograniczona do prędkości ruchu chodu (liczba w nazwie pliku), bez sprintu; gdy jej
   brak, 160 cm/s (zgadywane: limitu gry nie odczytano).
 - Log: `hero fight motions: … parade walk ++++/----`, `hero parade walk: …`, `fight: X walks holding the parade: …`.
+
+## Efekty wszędzie, część 1: kroki, broń, wytrych, awans (Fix 497–499)
+
+Wszystko według DLL; zgadywane rzeczy wymienione osobno.
+
+- **Kroki** (`Game.dll` 0x100dc5d0, nazwy 0x100dd0a0/0x100dd1e0/0x100dd320, materiał 0x100dd870):
+  - dotyczy ruchów, których plik ma w nazwie `_Walk_`, `_Run_` albo `_Sprint_` (napisy 0x102f6ed8/…ed4/…ecc);
+  - faza = czas odtworzenia / długość ruchu: po 0,1 (`0x10308130`) lewa stopa, po 0,6 (`0x10308308`) prawa;
+  - nazwa `EFF_Step_<Human|Orc|Default>_<Walk|Run|Sprint>_<Left|Right>_<materiał>_01`; `Human` dla aktorów
+    `Hero`, `Slave`, `Fat` (pierwsze słowo nazwy aktora), `Orc` dla orków, reszta `Default`. W `g3.efm` są tylko
+    efekty `Human`, więc orkowie i zwierzęta nie mają tu kroków (gra też nic nie gra, gdy efektu nie ma);
+  - materiał (`eEShapeMaterial`): 1 Wood, 2 Metal, 3 Water, 4 Stone, 5 Earth, 6 Ice, 7 Leather, 8 Clay, 9 Glass,
+    10 Flesh, 11 Snow, 12 Debris, 13 Foliage, 14 Magic, 15 Grass, 19 Damage, 20 Sand; 0 i pozostałe według klimatu
+    pogody (`eCWeatherAdmin::GetCurrentClimate`, Engine 0x10249140, pole +0x290): 1 Snow, 2 Sand, inaczej Earth;
+  - materiał pod stopami gra bierze z kształtu kolizji, na którym stoi postać (pole ruchu +0xf8). W porcie: właściwość
+    `Material` kształtu kolizji encji (`eCCollisionShape`, pierwszy kształt) przypisana trójkątom jej modelu.
+- **Dobywanie i chowanie broni** (`Script_Game.dll` 0x10043720): dla przedmiotu w każdej ręce `DamageType` 2
+  (ostrze) → `eff_ani_fight_<draw|undraw>_1hsword_01`, `DamageType` 1 (obuch) → `…_1hwood_01`, chyba że `UseType`
+  to 8 (pięść) albo – w prawej ręce – 24 (pochodnia).
+- **Wytrych** (`_AI_Unlock` 0x1004ca20): zużyty wytrych → `eff_event_lockpick_01`; otwarcie kluczem drzwi (`UseType`
+  0x65) → `eff_ani_chest_unlock_01` (port nie ma drzwi).
+- **Awans** (`GiveXP` 0x1004e160): `eff_event_levelup_01`.
+
+**Interpretacje (nie z plików):**
+- klimat miejsca nie występuje w plikach świata (właściwość `Climate` mają tylko dźwięki otoczenia `.ams`), więc
+  Varant = 2 (piasek), Nordmar = 1 (śnieg), reszta 0;
+- kroki tylko bohatera (NPC jeszcze nie);
+- modele bez encji z kształtem kolizji (teren z siatek sektorów) mają materiał 0, czyli według klimatu.
+
+**Log:** `fx: effect eff_step_human_walk_left_earth_01 … (step, material N)` (każda nazwa raz),
+`fx: effect eff_ani_fight_draw_1hsword_01 … (draw NAZWA, damage type N, use type N)`,
+`fx: effect eff_event_levelup_01 … (GiveXP: level up)`.

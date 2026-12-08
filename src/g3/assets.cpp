@@ -431,7 +431,7 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
   struct Extra { size_t at; std::string effect; bool light = false; float color[3] = {1,1,1};
                  int useType = -1, lockStatus = -1, lockDifficulty = -1, keyAmount = -1; std::string key;
                  std::string useFunc; bool hasUseFunc = false, usedByPlayer = false, hasUsedByPlayer = false;
-                 std::vector<std::string> treasure; };
+                 std::vector<std::string> treasure; int shapeMaterial = -1; };
   static const char* hexd = "0123456789abcdef";
   auto guidAt = [&](const uint8_t* g) {
     std::string out;
@@ -454,6 +454,11 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
         std::memcpy(e.color,pr.data+(pr.size-12),12);   // after a version: r, g, b
         e.light = true;
         any = true;
+        }
+      // the material of its collision shape (the first): what the steps on it sound like (Game.dll 0x100dd870)
+      if(pr.name=="Material" && pr.size==6 && pr.type.find("eEShapeMaterial")!=std::string_view::npos &&
+         e.shapeMaterial<0) {
+        e.shapeMaterial = int(pr.enumValue()); any = true;
         }
       // chests and other things used: gCInteraction_PS, gCInventory_PS, gCLock_PS
       if(pr.name=="UseType" && pr.size==6) { e.useType = int(pr.enumValue()); any = true; }
@@ -502,6 +507,7 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
         }
       const auto& x = extras[k];
       if(x.useType>=0)        o.useType = x.useType;
+      if(x.shapeMaterial>=0 && o.shapeMaterial<0) o.shapeMaterial = x.shapeMaterial;
       if(x.hasUseFunc)        o.useFunc = x.useFunc;
       if(x.hasUsedByPlayer)   o.usedByPlayer = x.usedByPlayer;
       if(x.lockStatus>=0)     o.lockStatus = x.lockStatus;

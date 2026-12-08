@@ -362,6 +362,7 @@ class Viewer final : public Tempest::Window {
     Tempest::SoundEffect     deathMusic;
     void                     playShout(const std::string& voice, const std::string& key, const Float3& at);
     void                     playSfx(const std::string& prefix, const Float3& at);
+    void                     drawEffects(bool draw);
     std::unordered_map<std::string,uint64_t> sfxLast;   // when each sound was last played
     uint64_t                 sfxFar = 0;
     void                     playFrom(const std::string& pre, const std::string& tail, const Float3& at, float loud, bool fight);

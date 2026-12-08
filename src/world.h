@@ -100,8 +100,8 @@ class World {
     bool raycast(const Float3& o, const Float3& d, float maxT, float& t, Float3* normal = nullptr,
                  uint8_t* surface = nullptr) const;
     // what the ground is made of (by the name of its texture): for the sound of the steps
-    enum Surface : uint8_t { Earth = 0, Grass, Sand, Wood, Stone };
-    Surface groundSurface(const Float3& feet) const;
+    // the eEShapeMaterial under the feet: of the collision shape of the entity whose mesh it is (0 None: none known)
+    uint8_t groundMaterial(const Float3& feet) const;
     // Items lying in the world (from the item templates, matched by their model)
     struct Focus {
       bool        valid = false;
@@ -399,10 +399,15 @@ class World {
                        const Mat4& viewProj, const Float3& camPos, uint8_t frame);
     // an effect of the effect map (Library/g3.efm) at a point, as EffectSystem::StartEffect of the scripts: its
     // sounds (to fightSounds) and the particles of the entities it spawns. False: no such effect (or no map)
-    bool startEffect(const std::string& name, const Float3& at, const std::string& why);
+    bool startEffect(const std::string& name, const Float3& at, const std::string& why, bool logEach = true);
+    // a step of the hero (Game.dll 0x100dd0a0..0x100dd870): EFF_Step_Human_<Walk|Run|Sprint>_<Left|Right>_<material>_01
+    // by the eEShapeMaterial under his feet; false where the effect map has no such effect (the game: nothing)
+    bool heroStepEffect(int gait, bool right, const Float3& feet);
+    bool hasEffectMap() const { return effectMapState>0; }
     // footsteps of the hero: grows by one with each foot set down; gait of the last one (0 walk, 1 run, 2 sprint)
     uint32_t heroSteps() const { return heroAnim ? heroAnim->steps : 0; }
     int      heroStepGait() const { return heroAnim ? heroAnim->stepGait : 0; }
+    bool     heroStepRight() const { return heroAnim && heroAnim->stepRight; }
     size_t collisionTriangles() const { return col.tris.size()/3; }
     // Height of the highest surface at (x,z) not above yMax; false: none (or collision not built there yet)
     bool groundHeight(float x, float z, float yMax, float& y) const;
@@ -484,7 +489,6 @@ class World {
       float                             top = 0;   // highest point (model space)
       std::vector<Float3>               cpuPos;    // collision: positions and the indices of the solid parts
       std::vector<uint32_t>             solidIdx;
-      std::vector<uint8_t>              solidSurf; // per solid triangle: Surface (for the footsteps)
       };
     struct Instance {
       const GpuMesh* mesh = nullptr;
@@ -493,6 +497,7 @@ class World {
       float          radius = 0;
       float          maxDist = 0;  // > 0: drawn only closer than that (vegetation)
       bool           noRelief = false;
+      int8_t         material = 0;  // eEShapeMaterial of its entity's collision shape (0 None)
       };
 
     const GpuMesh*            mesh(const std::string& name);
@@ -557,6 +562,7 @@ class World {
       std::vector<int>                      gait;         // per motion: -1, or 0 walk, 1 run, 2 sprint
       uint32_t                              steps = 0;
       int                                   stepGait = 0;
+      bool                                  stepRight = false;   // the last step: the right foot
       float                                 airTime = 0;
       int                                   takeBegin = -1, takeEnd = -1;     // the current way of taking
       int                                   bendBegin = -1, bendEnd = -1;     // down to the ground (whole body)
@@ -841,7 +847,7 @@ class World {
     std::unordered_set<int64_t> placementChecked;
     std::unordered_set<std::string> bonesLogged;   // the kinds whose bone capsules are in the log (Fix 491)
     struct Cell;
-    void                      addObject(Cell& cell, const std::string& mesh, const float* m, float maxDist = 0);
+    void                      addObject(Cell& cell, const std::string& mesh, const float* m, float maxDist = 0, int material = 0);
     void                      loadCell(int64_t key, Cell& cell);
     void                      addBookstand(Cell& cell, const g3::PlacedObject& o);
     void                      addAnvil(Cell& cell, const g3::PlacedObject& o);
@@ -861,6 +867,7 @@ class World {
     int                               effectMapState = 0;  // 0 not read, 1 read, -1 none
     std::unordered_map<std::string,std::string> vfxFiles;  // GUID of a VFX template -> its file
     bool                              vfxIndexed = false;
+    std::unordered_set<std::string>   effectsLogged;      // effects started without logEach: written once
     std::unordered_map<std::string,std::unique_ptr<g3::ParticleTemplate>> vfxParticles;  // by GUID (null: none)
     std::vector<const Tempest::Texture2d*> partTextures;    // a particle's texture slot -> texture
     std::unordered_map<std::string,int> partTextureSlot;

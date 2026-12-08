@@ -791,6 +791,9 @@ void Viewer::render() {
       else if(!shouts.empty() && world->onLog)
         world->onLog("shouts: discarded " + std::to_string(shouts.size()) + " while the world is paused");
       if(walk && worldRunning) fightTick(dt);
+      // the sounds of effects started outside the walk (a level reached in a talk): played at once
+      else if(world!=nullptr)
+        for(auto& fs:world->takeFightSounds()) playSfx(fs.name,fs.pos);
       }
     if(world!=nullptr && walk && (screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint ||
                                   screen==Screen::Loot))      // (kneeling at the open chest or the body searched)
@@ -1200,7 +1203,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       if(walk && world!=nullptr) {
         const bool armed = world->heroArmed();
         if(world->heroToggleWeapon())
-          playSfx(armed ? "sfx_ani_fight_undraw_sword_" : "sfx_ani_fight_draw_sword_",heroPos);
+          drawEffects(!armed);
         }
       } else if(t.button==BtnSprint) {
       sprintOn = !sprintOn;
@@ -1228,7 +1231,8 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         bool        lockpicked = false;
         if(world->openChest(focus,[this](const std::string& n){ return itemCount(n); },lootList,msg,id,&lockpicked)) {
           if(lockpicked)
-            playSfx("sfx_event_lockpick_",heroPos);
+            if(!world->startEffect("eff_event_lockpick_01",heroPos,"_AI_Unlock: lockpick used"))
+              playSfx("sfx_event_lockpick_",heroPos);
           lootChest   = true;
           lootChestId = id;
           chestPending = Application::tickCount();   // the window after he knelt and the lid opened (updateChest)
@@ -5672,8 +5676,11 @@ void Viewer::updateSounds(float dt) {
   if(s!=lastStep) {
     lastStep = s;
     if(walk && onGround && screen==Screen::Game) {
+      // the effect of the game (its sound, footprints in the sand and snow); without the effect map the sounds of
+      // the steps as before
       const float feet[3] = {heroPos.x,heroPos.y,heroPos.z};
-      ambience->step(world->heroStepGait(),int(world->groundSurface(heroPos)),feet);
+      if(!world->heroStepEffect(world->heroStepGait(),world->heroStepRight(),heroPos) && !world->hasEffectMap())
+        ambience->step(world->heroStepGait(),0,feet);
       }
     }
   }
@@ -5738,9 +5745,41 @@ void Viewer::updateMusic() {
     }
   }
 
+// Drawing and putting away the weapons (Script_Game.dll 0x10043720): for the item in each hand, DamageType 2
+// (Blade) eff_ani_fight_<draw|undraw>_1hsword_01, 1 (Impact) eff_..._1hwood_01 unless a fist (UseType 8) or, in the
+// right hand, a torch (24); no effect for the other kinds
+void Viewer::drawEffects(bool draw) {
+  if(world==nullptr) return;
+  bool any = false;
+  for(int hand=0; hand<2; ++hand) {
+    const std::string& name = hand==0 ? weapon : shield;
+    if(name.empty()) continue;
+    for(auto& e:inventory) {
+      if(e.tmpl.name!=name) continue;
+      const int dt = e.tmpl.damageType, ut = e.tmpl.useType;
+      const char* kind = dt==2 ? "1hsword" : dt==1 && ut!=8 && (hand==1 || ut!=24) ? "1hwood" : nullptr;
+      if(kind!=nullptr)
+        any |= world->startEffect(std::string("eff_ani_fight_") + (draw ? "draw_" : "undraw_") + kind + "_01",heroPos,
+                                  std::string(draw ? "draw " : "put away ") + name + ", damage type " + std::to_string(dt) +
+                                  ", use type " + std::to_string(ut));
+      else if(world->onLog)
+        world->onLog("fx: no draw effect for " + name + " (damage type " + std::to_string(dt) + ", use type " +
+                     std::to_string(ut) + ")");
+      break;
+      }
+    }
+  if(!any && !world->hasEffectMap())
+    playSfx(draw ? "sfx_ani_fight_draw_sword_" : "sfx_ani_fight_undraw_sword_",heroPos);
+  }
+
 void Viewer::updateLevelUpSound() {
   if(!levelUpPending || !sound || world==nullptr)
     return;
+  // GiveXP (Script_Game.dll 0x1004e160): eff_event_levelup_01 on the level reached; the file alone without the map
+  if(world->startEffect("eff_event_levelup_01",heroPos,"GiveXP: level up")) {
+    levelUpPending = false;
+    return;
+    }
   constexpr const char* file = "sfx_event_levelup_01.ogg";
   try {
     if(!levelUpSound) {
