@@ -1461,9 +1461,10 @@ bool World::startEffect(const std::string& name, const Float3& at, const std::st
   }
 
 // The effects of the entities (gCEffect_PS, Game.dll CreateEffect 0x10061210): started when the entity comes into
-// the processing range, killed when it leaves it. The game's range is the entity ROI of its configuration
-// (Engine.dll console property EntityROI, not in the DLLs): the port's 60 m, as far as it drew its flames
-static constexpr float kWorldFxIn = 6000.f, kWorldFxOut = 6500.f;
+// the processing range, killed when it leaves it. The range: ge3.ini [Engine.Setup] Entity.ROI = 4000 (also its
+// default there); out a little further by ObjectDetails.fProcessingRangeFadeOutRange_VeryHigh = 200 (Fix 503; that
+// this fade range is where they leave is the port's reading)
+static constexpr float kWorldFxIn = 4000.f, kWorldFxOut = 4200.f;
 
 void World::updateWorldEffects(const Float3& at) {
   int started = 0, stopped = 0, on = 0;

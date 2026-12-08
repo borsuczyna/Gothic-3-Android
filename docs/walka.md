@@ -1502,8 +1502,9 @@ przesuniętej o `Offset` (`bCVector`, w układzie encji), start przy `OnEnterPro
 `OnExitProcessingRange`/`OnCacheOut`. Pochodnie, świece, ogniska, paleniska, misy, żar, robaczki, muchy.
 
 **Nasze (nie z plików):**
-- zasięg przetwarzania: gra bierze `EntityROI` z konfiguracji (właściwość konsoli w `Engine.dll`, bez wartości w DLL);
-  port: start do 60 m, koniec od 65 m (jak dotąd rysował płomienie);
+- zasięg przetwarzania (Fix 503): `ge3.ini` `[Engine.Setup]` `Entity.ROI=4000` (wartość domyślna według komentarza
+  w pliku) – start do 40 m; wyłączenie od 42 m według `ObjectDetails.fProcessingRangeFadeOutRange_VeryHigh=200`
+  (że to ten próg – nasza interpretacja);
 - jednorazowy efekt (trafienie, krok) kończy się po `MaxNumParticles` cząsteczkach i ich śmierci (w grze encja
   efektu żyje dalej);
 - dźwięki efektów świata nie grają (zapętlone dźwięki otoczenia `g3.ams` – później);
