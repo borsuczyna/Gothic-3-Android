@@ -45,7 +45,7 @@ class Viewer final : public Tempest::Window {
     // where the saved games go (the folder of the game, next to Data): <dir>/saves/slotN.sav
     void setSaveDir(const std::string& dir) { saveDir = dir; }
     // the Data folder of the game (its Video folder); the logos of the start, then the menu
-    void setDataDir(const std::string& dir) { dataDir = dir; }
+    void setDataDir(const std::string& dir);
     void playStartVideos();
 
     // Renders one frame from the given camera into a PNG file (for tests and bug reports).
@@ -53,6 +53,7 @@ class Viewer final : public Tempest::Window {
 
   private:
     void render() override;
+    void loadFonts();
     void resizeEvent   (Tempest::SizeEvent&  e) override;
     void mouseDownEvent(Tempest::MouseEvent& e) override;
     void mouseDragEvent(Tempest::MouseEvent& e) override;

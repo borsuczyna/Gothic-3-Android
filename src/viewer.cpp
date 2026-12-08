@@ -22,13 +22,13 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <system_error>
 #include <Tempest/SystemApi>
 #include <Tempest/Utf8Iterator>
 #include <Tempest/MemReader>
 #include <Tempest/Pixmap>
 
 #include "appicons.h"
-#include "appfonts.h"
 
 #include "shader.h"
 
@@ -57,23 +57,7 @@ Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw
   startPos  = start;
   startYaw0 = startYaw;
   bindScript();
-  // the start goes straight to the menu: the world loads behind it, cell by cell
-  const auto& serif = AppFonts::liberationSerif();
-  const FontElement regular(serif.regular.data,serif.regular.len);
-  const FontElement bold(serif.bold.data,serif.bold.len);
-  const FontElement italic(serif.italic.data,serif.italic.len);
-  const FontElement boldItalic(serif.boldItalic.data,serif.boldItalic.len);
-  auto makeSerif = [&]() { return Font(regular,bold,italic,boldItalic); };
-  fontBig = makeSerif();
-  fontBig.setBold(true);
-  fontItem = makeSerif();
-  fontItem.setBold(true);
-  fontSmall = makeSerif();
-  fontSmall.setBold(true);
-  fontTitle = makeSerif();
-  fontTitle.setBold(true);
-  fontTitle.setItalic(true);
-  fontOk = !fontBig.isEmpty() && !fontItem.isEmpty() && !fontSmall.isEmpty() && !fontTitle.isEmpty();
+  loadFonts();
   RenderState st;
   st.setCullFaceMode(RenderState::CullMode::NoCull);
   st.setZTestMode(RenderState::ZTestMode::Greater);   // reversed depth
@@ -158,6 +142,70 @@ Viewer::Viewer(Device& device, World* world, const Float3& start, float startYaw
     u = device.ubo(SceneUbo{});
   resizeBuffers();
   lastTick = Application::tickCount();
+  }
+
+void Viewer::loadFonts() {
+  const Font& fallback=Application::defaultFont();
+  fontBig=fallback;
+  fontItem=fallback;
+  fontSmall=fallback;
+  fontTitle=fallback;
+  fontBig.setBold(true);
+  fontItem.setBold(true);
+  fontSmall.setBold(true);
+  fontTitle.setBold(true);
+  fontTitle.setItalic(true);
+  fontOk = !fontBig.isEmpty() && !fontItem.isEmpty() && !fontSmall.isEmpty() && !fontTitle.isEmpty();
+  if(dataDir.empty())
+    return;
+
+  const std::filesystem::path root(dataDir);
+  const std::array<std::filesystem::path,2> candidates = {
+    root/"Gothic 3.ttf",root/"Fonts"/"Gothic 3.ttf"
+    };
+  std::filesystem::path file;
+  std::vector<uint8_t> bytes;
+  for(const auto& candidate:candidates) {
+    std::ifstream in(candidate,std::ios::binary);
+    if(!in)
+      continue;
+    bytes.assign(std::istreambuf_iterator<char>(in),{});
+    if(!bytes.empty()) { file=candidate; break; }
+    }
+  if(bytes.empty()) {
+    if(world!=nullptr && world->onLog)
+      world->onLog("font: Gothic 3.ttf not found or empty in "+root.string()+"; using bundled Roboto");
+    return;
+    }
+  try {
+    const FontElement gothic(bytes.data(),bytes.size());
+    if(gothic.isEmpty()) {
+      if(world!=nullptr && world->onLog)
+        world->onLog("font: "+file.string()+" is invalid; using bundled Roboto");
+      return;
+      }
+    fontBig=Font(gothic,gothic,gothic,gothic);
+    fontItem=fontBig;
+    fontSmall=fontBig;
+    fontTitle=fontBig;
+    fontBig.setBold(true);
+    fontItem.setBold(true);
+    fontSmall.setBold(true);
+    fontTitle.setBold(true);
+    fontTitle.setItalic(true);
+    fontOk = !fontBig.isEmpty() && !fontItem.isEmpty() && !fontSmall.isEmpty() && !fontTitle.isEmpty();
+    if(world!=nullptr && world->onLog)
+      world->onLog("font: loaded "+file.string());
+    }
+  catch(const std::system_error& e) {
+    if(world!=nullptr && world->onLog)
+      world->onLog("font: cannot load "+file.string()+": "+e.what()+"; using bundled Roboto");
+    }
+  }
+
+void Viewer::setDataDir(const std::string& dir) {
+  dataDir=dir;
+  loadFonts();
   }
 
 // Colours of the light and the sky through the day: day, sunrise/sunset, night (the moon as light)

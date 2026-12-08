@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 485: usunięto osadzony Liberation Serif; interfejs ładuje `Gothic 3.ttf` z katalogu `Data` albo `Data/Fonts`, a przy braku pliku używa Roboto z Tempest.
 - Fix 484: kowadło odczytuje szablony `gCRecipe_PS`, pokazuje posiadane przepisy kowalskie i pozwala wytwarzać przedmioty po sprawdzeniu umiejętności, atrybutu oraz składników; zapewnia też młot i miecz wymagane przez skrypt, a jakość wyniku inna niż zero blokuje tworzenie zamiast ją pomijać. Parser można zweryfikować przez `g3check recipe`.
 - Fix 483: podczas czytania pulpitów odtwarzane są kolejno dostępne kwestie SVM bohatera i napisy z danych gry; animacja czytania trwa do końca kwestii. Brak plików lub tekstów jest zgłaszany w logu.
 - Fix 482: pulpity obsługują księgi pradawnej wiedzy i zdarzenia `UseFunc` z `#`, z trwałymi licznikami ksiąg. Chram próbuje odczytać listy nauczania z szablonu. Tekst ksiąg, niektóre stany i kowalstwo nadal nie są zaimplementowane.
