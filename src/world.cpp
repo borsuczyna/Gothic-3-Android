@@ -616,6 +616,75 @@ void World::loadHeroMotions() {
     for(int d=0; d<4; ++d) { fill(s1.walk[d],s0.walk[d]); fill(s1.run[d],s0.run[d]); }
     for(int d=0; d<2; ++d) fill(s1.turn[d],s0.turn[d]);
   }
+  // in water (gCCharacterMovement_PS::SetMovementMode, Game.dll 0x100e7630: wading 10, swimming 7): the sets of
+  // Hero_Wade_ and Hero_Swim_ by the same names as on land; what a set lacks is taken by the way in the name
+  // (_Fwd_, _Back_, _Left_, _Right_) of its other moving motions, a held one (_Stand_, _Idle_) for standing. The
+  // files found go to the log.
+  {
+    const char* wbase[2] = {"hero_wade_none_none_p0_","hero_swim_none_none_p0_"};
+    for(int w=0; w<2; ++w) {
+      auto& set = a.water[w];
+      loadSet(wbase[w],set);
+      std::string names;
+      int n = 0;
+      for(auto& f:vfs.findPrefix(std::string("hero_") + (w==0 ? "wade_" : "swim_"))) {
+        if(!f.ends_with(".xmot")) continue;
+        if(++n<=24) names += " " + f;
+        if(!f.starts_with(wbase[w]) || f.find("_n_")==std::string::npos) continue;
+        const bool still = f.find("_stand_")!=std::string::npos || f.find("_idle")!=std::string::npos;
+        const bool moving = f.find("_move_")!=std::string::npos && !still;
+        int* slot = nullptr;
+        if(still && set.stand<0) slot = &set.stand;
+        else if(moving)
+          for(int d=0; d<4; ++d)
+            if(f.find(std::string("_n_")+dirs[d]+"_")!=std::string::npos && set.walk[d]<0) { slot = &set.walk[d]; break; }
+        if(slot==nullptr) continue;
+        const auto us = f.rfind('_');
+        *slot = add(f,us==std::string::npos ? 0.f : float(std::atof(f.c_str()+us+1)),false);
+        }
+      for(int d=0; d<4; ++d) {
+        if(set.run[d]<0) set.run[d] = set.walk[d];
+        if(set.walk[d]<0) set.walk[d] = set.run[d];
+        }
+      heroLog += std::string("hero ") + (w==0 ? "wade" : "swim") + " motions: " + std::to_string(n) + " files," + names +
+                 "; used stand " + std::to_string(set.stand) + ", walk fwd " + std::to_string(set.walk[0]) + " back " +
+                 std::to_string(set.walk[1]) + " left " + std::to_string(set.walk[2]) + " right " + std::to_string(set.walk[3]) +
+                 ", run fwd " + std::to_string(set.run[0]) + "\n";
+      }
+  }
+  // the orc boulder: the motions of TiltOrcBoulder, HoldOrcBoulder, LiftOrcBoulder (gEAction 110-112) by name, each
+  // action in the order of its phases Begin, Loop, End (played once each; the order of the phases a guess)
+  {
+    const char* acts[3] = {"tiltorcboulder","holdorcboulder","liftorcboulder"};
+    std::string names;
+    std::vector<std::string> files;
+    for(auto& f:vfs.find("orcboulder"))
+      if(f.starts_with("hero_") && f.ends_with(".xmot") && f.find("_n_fwd_")!=std::string::npos) files.push_back(f);
+    std::sort(files.begin(),files.end());
+    for(int k=0; k<3; ++k) {
+      const std::string key = std::string("_p0_") + acts[k] + "_";
+      for(const char* ph:{"begin","loop","end"})
+        for(auto& f:files)
+          if(f.find(key+ph+"_")!=std::string::npos) {
+            const int m = add(f,0,true);
+            if(m>=0) { a.boulder[k].push_back(m); names += " " + f; }
+            break;
+            }
+      }
+    heroLog += "hero orc boulder motions (" + std::to_string(files.size()) + " files): tilt " + std::to_string(a.boulder[0].size()) +
+               ", hold " + std::to_string(a.boulder[1].size()) + ", lift " + std::to_string(a.boulder[2].size()) + ":" + names + "\n";
+  }
+  // the hard landing (ZS_HeavyLand): a falling motion of the hero with Heavy or Hard in its name; all are logged
+  {
+    std::string names;
+    for(auto& f:vfs.findPrefix(base+"fall_")) {
+      if(!f.ends_with(".xmot")) continue;
+      names += " " + f;
+      if(a.heavyLand<0 && (f.find("heavy")!=std::string::npos || f.find("hard")!=std::string::npos))
+        a.heavyLand = add(f,0,true);
+      }
+    heroLog += "hero fall motions:" + names + "; heavy landing " + std::to_string(a.heavyLand) + "\n";
+  }
   // the fight of src/combat: the blows of the combination, the parade, reeling, falling (looped ones: held poses)
   {
     std::string fl;
@@ -799,6 +868,23 @@ void World::loadHeroMotions() {
         hl += " " + f;
     heroLog += "hero hold motions:" + hl + "\n";
   }
+  // swimming: the head node of the swimming pose at the surface - the feet hang that deep (the game holds the
+  // swimmer by its own physics, not read; this is a guess from the pose)
+  {
+    const int sm = a.water[1].stand>=0 ? a.water[1].stand : a.water[1].walk[0];
+    int head = -1;
+    for(size_t i=0; i<a.skeleton.size() && head<0; ++i) {
+      std::string l = a.skeleton.nodeName(int(i));
+      for(auto& ch:l) ch = char(std::tolower(uint8_t(ch)));
+      if(l.find("head_head")!=std::string::npos || l=="bip01 head") head = int(i);
+      }
+    if(sm>=0 && head>=0) {
+      a.skeleton.pose(a.bound[size_t(sm)],0.f,nullptr,0,0,a.mats);
+      a.swimFeet = std::clamp(a.skeleton.position(a.mats,head).y,40.f,190.f);
+      }
+    heroLog += "hero swim: feet " + std::to_string(int(a.swimFeet)) + " cm under the surface (head node " +
+               (head>=0 ? a.skeleton.nodeName(head) : std::string("missing")) + ")\n";
+  }
   auto has = [](int i) { return std::to_string(i>=0 ? 1 : 0); };
   for(int k=0; k<2; ++k) {
     const auto& set = a.sets[k];
@@ -844,13 +930,40 @@ bool World::startHeroKneel(int kind) {
   return true;
   }
 
+float World::heroWaterMotionSpeed(int water, int dir) const {
+  if(!heroAnim || water<1 || water>2) return 0.f;
+  const auto& a = *heroAnim;
+  const int m = a.water[water-1].walk[std::clamp(dir,0,3)];
+  return m>=0 && size_t(m)<a.speed.size() ? a.speed[size_t(m)] : 0.f;
+  }
+
+bool World::startHeroBoulder(int upTo) {
+  if(!heroAnim) return false;
+  auto& a = *heroAnim;
+  if(a.stance!=0 || a.inHand || a.taking!=0 || a.drawing!=0 || a.kneel!=0 || !a.seq.empty()) return false;
+  std::vector<int> s;
+  for(int k=0; k<=std::clamp(upTo,0,2); ++k) s.insert(s.end(),a.boulder[k].begin(),a.boulder[k].end());
+  if(s.empty()) return false;
+  a.seq = std::move(s);
+  a.seqAt = 0;
+  return true;
+  }
+
+bool World::startHeroHeavyLand() {
+  if(!heroAnim || heroAnim->heavyLand<0 || !heroAnim->seq.empty()) return false;
+  heroAnim->seq   = {heroAnim->heavyLand};
+  heroAnim->seqAt = 0;
+  heroAnim->airTime = 0;
+  return true;
+  }
+
 void World::endHeroKneel(int onlyKind) {
   if(heroAnim && (onlyKind<0 || heroAnim->kneelKind==onlyKind) && (heroAnim->kneel==1 || heroAnim->kneel==2))
     heroAnim->kneel = 3;
   }
 
 bool World::focusIsPlant(const Focus& f) const {
-  if(!f.valid || f.talk || f.corpse || f.chest || f.bookstand || f.anvil || f.shrine)
+  if(!f.valid || f.talk || f.corpse || f.chest || f.bookstand || f.anvil || f.shrine || f.boulder)
     return false;
   auto ci = cells.find(f.cell);
   if(ci==cells.end() || f.item>=ci->second.items.size() || ci->second.items[f.item].tmpl==nullptr)
@@ -928,6 +1041,26 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   auto done = [&]() { return a.cur>=0 && a.t>=dur(a.cur); };
   auto pick = [](int m, int fallback) { return m>=0 ? m : fallback; };
 
+  // in water: the motions of wading or swimming in place of those of the land (unarmed only)
+  {
+    const int w  = std::clamp(st.water,0,2);
+    const bool has = w>0 && (a.water[w-1].stand>=0 || a.water[w-1].walk[0]>=0);
+    const int wm = has && a.stance==0 && !a.inHand && a.drawing==0 ? w : 0;
+    if(wm!=a.waterMode) {
+      a.waterMode = wm;
+      useSet(a,a.stance);
+      if(wm>0) {
+        const auto& s = a.water[wm-1];
+        auto f = [](int& x, int y) { if(y>=0) x = y; };
+        f(a.stand,s.stand);
+        for(int d=0; d<4; ++d) { f(a.walk[d],s.walk[d]); f(a.run[d],s.run[d]); }
+        a.sprint = s.sprint>=0 ? s.sprint : a.run[0];
+        a.idles  = s.idles;
+        }
+      if(onLog) onLog(std::string("hero movement mode: ") + (wm==2 ? "swim (7)" : wm==1 ? "wade (10)" : "land") +
+                      ", motions stand " + std::to_string(a.stand) + " fwd " + std::to_string(a.walk[0]));
+      }
+  }
   int  want    = -1;
   bool restart = false;
   const bool fightMotion = a.fightClip>=0 && size_t(a.fightClip)<a.motions.size() && a.drawing==0;
@@ -986,6 +1119,16 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
       }
     else
       want = m;
+    }
+  else if(!a.seq.empty() && !st.air) {
+    // a chain of motions played once each (the orc boulder, the hard landing), then standing
+    const int m = a.seq[std::min(a.seqAt,a.seq.size()-1)];
+    if(a.cur!=m) { want = m; restart = true; }
+    else if(done()) {
+      if(++a.seqAt>=a.seq.size()) { a.seq.clear(); a.seqAt = 0; want = a.stand; }
+      else { want = a.seq[a.seqAt]; restart = true; }
+      }
+    else want = m;
     }
   else if(a.kneel!=0 && !st.air) {
     // at a chest: kneeling down, kneeling while its window is open, getting up when it is closed
@@ -2002,6 +2145,30 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
         }
       }
     }
+  // orc boulders: as a chest
+  for(auto& [k,c]:cells) {
+    if(!c.loaded) continue;
+    for(size_t i=0; i<c.boulders.size(); ++i) {
+      Float3 d = c.boulders[i].pos-feet;
+      if(d.y<-100.f || d.y>200.f) continue;
+      d.y = 0;
+      const float dist = d.length();
+      if(dist>260.f) continue;
+      const float ahead = dist>1.f ? dot(d*(1.f/dist),dir) : 1.f;
+      if(ahead<0.3f) continue;
+      const float score = dist*(1.6f-ahead);
+      if(score<best) {
+        best = score;
+        f = Focus{};
+        f.valid = true; f.boulder = true; f.cell = k; f.item = i;
+        f.title = strings.get("FO_OrcBoulder");   // (a guess of the key)
+        if(f.title.empty()) f.title = "Głaz";
+        f.pos = c.boulders[i].pos+Float3{0,80.f,0};
+        f.useFunc = c.boulders[i].useFunc;
+        f.owner = c.boulders[i].mesh;
+        }
+      }
+    }
   for(auto& [k,c]:cells) {
     if(!c.loaded) continue;
     for(size_t i=0; i<c.anvils.size(); ++i) {
@@ -2150,11 +2317,28 @@ bool World::openChest(const Focus& f, const std::function<int(const std::string&
       say = "toohard";
       }
     else {
-      // the game plays its lockpicking (the lockpick breaks when it fails: PickBroke); here it opens at once
-      canOpen = true;
-      how = "lockpick";
+      // _AI_Unlock (Script_Game.dll 0x1004ca20): a lockpick is always used up (GO_LockpickUsed, eff_event_lockpick_01,
+      // one It_Key_Lockpick deleted); a lock of Difficulty 1 without Perk_LockPick_2, or of Difficulty 2 without
+      // Perk_LockPick_3, is a risk: GetRandomNumber(100) > 70 leaves it shut, PS_Interact_Chest (0x10070210) then
+      // has the hero say PickBroke and ends the interaction
       if(lockpicked!=nullptr)
         *lockpicked = true;
+      const bool risky = (o.lockDifficulty==1 && !has("Perk_LockPick_2")) || (o.lockDifficulty==2 && !has("Perk_LockPick_3"));
+      static uint32_t lockRng = 0x2545f491u;
+      lockRng = lockRng*1664525u + 1013904223u + uint32_t(heroAt.x*7.f+heroAt.z);
+      const int roll = int((lockRng>>8)%100u);
+      if(risky && roll>70) {
+        how  = "lockpick broke, roll " + std::to_string(roll) + " > 70";
+        msg  = text("GO_LockpickUsed","Wytrych zużyty");
+        say  = "pickbroke";
+        if(onLog)
+          onLog("chest " + o.mesh + ": _AI_Unlock difficulty " + std::to_string(o.lockDifficulty) +
+                ", risky, roll " + std::to_string(roll) + " > 70: lockpick broke (PickBroke)");
+        shouts.push_back({"Player",say,heroAt});
+        return false;
+        }
+      canOpen = true;
+      how = std::string("lockpick") + (risky ? ", risky, roll " + std::to_string(roll) + " <= 70" : ", no risk");
       }
     }
   if(onLog)
@@ -2373,7 +2557,7 @@ void World::takeChestLoot(uint64_t id, std::vector<std::pair<std::string,int>> l
   }
 
 bool World::takeItem(const Focus& f, g3::ItemTemplate& out) {
-  if(!f.valid || f.talk || f.corpse || f.chest || f.bookstand || f.anvil || f.shrine)
+  if(!f.valid || f.talk || f.corpse || f.chest || f.bookstand || f.anvil || f.shrine || f.boulder)
     return false;
   auto ci = cells.find(f.cell);
   if(ci==cells.end() || !ci->second.loaded || f.item>=ci->second.items.size())
@@ -7771,6 +7955,17 @@ void World::addAnvil(Cell& c, const g3::PlacedObject& o) {
   c.anvils.push_back({Float3{o.m[12],o.m[13],o.m[14]},Float3{},o.useFunc,interactionId(o),o.usedByPlayer});
   }
 
+void World::addBoulder(Cell& c, const g3::PlacedObject& o) {
+  // an orc boulder: its ScriptUseFunc (OB_Light, OB_Medium, OB_Heavy, OB_Faring_Boulder) says how strong one must
+  // be to hold it and to lift it
+  c.boulders.push_back({Float3{o.m[12],o.m[13],o.m[14]},o.useFunc,o.mesh});
+  if(onLog && boulderLogged<20) {
+    ++boulderLogged;
+    onLog("orc boulder " + o.mesh + " at " + std::to_string(int(o.m[12])) + "," + std::to_string(int(o.m[13])) + "," +
+          std::to_string(int(o.m[14])) + ", UseType " + std::to_string(o.useType) + ", UseFunc " + (o.useFunc ? *o.useFunc : "<absent>"));
+    }
+  }
+
 void World::addShrine(Cell& c, const g3::PlacedObject& o) {
   // the owner of its talks in the infos is the name of its model (G3_Object_Interact_Innos_Statue_01: 35 infos,
   // the one of Beliar 32); PS_Interact_Shrine of Script_Game.dll (0x10072600) plays the use, lets the statue teach
@@ -7812,6 +8007,8 @@ void World::loadCell(int64_t key, Cell& c) {
         addAnvil(c,o);
       if(o.useType==107)
         addShrine(c,o);
+      if(o.useType==102 || (o.useFunc && g3::lowerName(*o.useFunc).starts_with("ob_")))
+        addBoulder(c,o);
       if(o.vegetation || o.mesh.empty()) continue;
       const float* m = o.m;
       const float det = m[0]*(m[5]*m[10]-m[6]*m[9])-m[1]*(m[4]*m[10]-m[6]*m[8])+m[2]*(m[4]*m[9]-m[5]*m[8]);
@@ -7854,6 +8051,8 @@ void World::loadCell(int64_t key, Cell& c) {
       addAnvil(c,o);
     if(o.useType==107)
       addShrine(c,o);
+    if(o.useType==102 || (o.useFunc && g3::lowerName(*o.useFunc).starts_with("ob_")))
+      addBoulder(c,o);
     if(o.useType==106) {
       // a chest: the same number in every build (saved games keep it): FNV-1a of the model, then the place
       uint64_t id = 1469598103934665603ull;
@@ -7978,6 +8177,7 @@ bool World::update(const Float3& cam) {
       c.bookstands.clear();
       c.anvils.clear();
       c.shrines.clear();
+      c.boulders.clear();
       c.loaded = false;
       --st.cells;
       }

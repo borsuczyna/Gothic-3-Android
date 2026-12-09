@@ -521,6 +521,14 @@ class Viewer final : public Tempest::Window {
     int      heroDir    = 0;          // 0 forward, 1 back, 2 left, 3 right (relative to where he looks)
     int      heroTurn   = 0;          // turning on the spot: -1 left, 1 right
     bool     heroJumped = false;
+    // in water (gCCharacterMovement_PS::CheckChangedMovementStates, Game.dll 0x100e5cd0): 0 land, 1 wading (10),
+    // 2 swimming (7); the surface over him (valid while heroWater > 0)
+    int      heroWater  = 0;
+    float    heroWaterY = 0;
+    // ZS_Fall: how long he has been falling (s, mode 13: from the moment he goes down)
+    float    fallTime   = 0;
+    void     heroLanded(float t);
+    void     useBoulder(const World::Focus& f);
     bool     turning    = false;
     float    fallSpeed = 0;       // > 0: down
     bool     onGround  = false;

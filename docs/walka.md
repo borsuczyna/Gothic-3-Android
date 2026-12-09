@@ -1617,3 +1617,37 @@ kategorii (czasy z `.rdata`, kategorie nieodczytane – port ich nie stosuje).
 - Port (Fix 519): części wody modeli w osobnej liście kolizji (`World::waterHeight`), kroki na wodzie przy
   zanurzeniu > 1 cm, plusk przy przejściu stóp przez powierzchnię w spadaniu nad wodą ≥ 200 cm. Log: `collision: …
   water N`, `hero steps in water: N cm deep`, `hero dives in: …`.
+
+## Wytrych, upadek, pływanie, głazy orków (Fix 520–523)
+
+**Wytrych – `_AI_Unlock` (`Script_Game.dll` 0x1004ca20).** Zamek z kluczem, który bohater ma (`KeyAmount`, co
+najmniej 1), otwiera się od razu (`eff_ani_chest_unlock_01` dla `UseType` 0x65). W przeciwnym razie:
+`GO_LockpickUsed` (`PrintGameMessage`, ton 2), `eff_event_lockpick_01`, usunięcie jednego `It_Key_Lockpick`
+(`AssureItems` + `DeleteItems`). Ryzyko, gdy `Difficulty` = 1 i brak `Perk_LockPick_2` albo `Difficulty` = 2 i brak
+`Perk_LockPick_3`: wtedy `GetRandomNumber(100) > 0x46` (70) daje porażkę. Bez ryzyka zamek się otwiera
+(`Status` = 1). `PS_Interact_Chest` (0x10070210): gdy po `_AI_Unlock` `Status` nadal 0 – SVM `PickBroke`,
+`FUN_100079a0`, `PS_Interact_End`. Wymagania wcześniej sprawdza `CanOpen` (0x1006cfe0, Fix 518).
+
+**Upadek – `OnMovementModeChanged` (0x100adbf0).** Z trybu 13 (spadanie) na ziemię: `t` = czas stanu `ZS_Fall`.
+Gdy `t > 0,9` (0x101075a0): obrażenia `floor((t − 0,9)² · 160)` (0x10107660; `pow` 0x100af980, `floor` 0x100c9710),
+z `Perk_Acrobatic` połowa i `ZS_Acrobat` (0x100aec20), `AddHitPoints(−dmg)` (0x10035b50). HP < 1 i
+`IsDeadlyDamage` (0x1002da00) → `ZS_RagDollDead`, inaczej `ZS_HeavyLand` (0x100ae9b0, `GetAni` z akcją 0x3c).
+Bez obrażeń w trybie boga, przy efekcie stanu 0x80 i gatunku 0x17. Z trybu 13 do 7 (pływanie): `ZS_DiveIn`
+(0x100af3e0, `eff_ani_dropinwater_01`, potem `PS_Swim`); stała 0x10107658 = 7,45 s dotyczy nauki `Perk_Acrobatic`.
+Grawitacji gry (PhysX w `Engine.dll`) nie czytamy – port: 2200 cm/s².
+
+**Pływanie – `gCCharacterMovement_PS` (`Game.dll`).** Pola (eksportowane akcesory): `StepHeight` +0x1c,
+`ForwardSpeedMax` +0x20, `SlowModifier` +0x44 (0,375), `FastModifier` +0x48 (1,5), `SneakModifier` +0x4c,
+`SteepGroundAngleMin/Max` +0x50/+0x54, `SlideSpeedMax` +0x70, `JumpStartUpVelocity` +0x80, `SwimDepth` +0x8c (200),
+tryb ruchu +0x100, poprzedni +0x104. `CheckChangedMovementStates` (0x100e5cd0): zanurzenie > 1 → podłoże = woda (3);
+pływanie (7), gdy (`SwimDepth` ≤ +0xa0 − +0x9c i zanurzenie ≥ `StepHeight`) albo zanurzenie ≥ `SwimDepth`, albo
+pływający i zanurzenie ≥ `SwimDepth` − 10 (0x10308188); brodzenie (10), gdy zanurzenie ≥ `StepHeight` (dla encji
+z zestawem 0x16; inaczej 85, 0x10308278). Wyjście z wody: poprzedni tryb albo 4. `GetSpeedByMode` (0x100e9450):
+2 → `SneakModifier`, 3 i 10 → `SlowModifier`, 5 → `FastModifier`, 14 → 0, pozostałe (także 7) → 1,0.
+
+**Głazy orków.** `gEUseType_OrcBoulder` = 102; akcje `gEAction_TiltOrcBoulder` 110, `HoldOrcBoulder` 111,
+`LiftOrcBoulder` 112. Funkcje `ScriptUseFunc` dostają akcję i porównują siłę (`FUN_10033540`: `GetStrength`
+gracza): `OB_Light` (0x100777b0) 111 → 100, 112 → 150; `OB_Medium` (0x100778e0) 150/200; `OB_Heavy` (0x10077a10)
+200/250; `OB_Faring_Boulder` (0x10077b40) 200/250 i przy 112 zdarzenie `Faring_Boulder_Success`. Za mało siły:
+SVM `TooHeavy`. Stany: `PS_Interact_TiltOrcBoulder` 0x100765b0, `HoldOrcBoulder` 0x10076c70, `LiftOrcBoulder`
+0x10077210 (pętle i wywołania zwrotne obok – nieczytane).

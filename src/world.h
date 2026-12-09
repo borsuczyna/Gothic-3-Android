@@ -118,6 +118,7 @@ class World {
       bool        bookstand = false; // a bookstand (cell, item = its index in the bookstands of the cell)
       bool        anvil = false;
       bool        shrine = false;    // a statue of a god (gEUseType_Shrine = 107): talked to, owner = its entity
+      bool        boulder = false;   // an orc boulder (gEUseType_OrcBoulder = 102): useFunc OB_Light / _Medium / ...
       std::string owner;
       std::optional<std::string> useFunc;
       std::string useId;
@@ -456,6 +457,7 @@ class World {
       bool  sprint = false;
       bool  air    = false;    // not on the ground
       bool  jumped = false;    // jumped in this frame
+      int   water  = 0;        // gECharMovementMode in water: 0 none, 1 wading (10), 2 swimming (7)
       int   turn   = 0;        // turning on the spot: -1 left, 1 right
       };
     // Plays the motions of the hero (stand, walk, run, sprint, turn, jump, fall, now and then an idle one)
@@ -470,7 +472,18 @@ class World {
     void endHeroKneel(int onlyKind = -1);
     void holdBookstand(bool hold) { bookstandHeld = hold; }
     bool focusIsPlant(const Focus& f) const;
-    bool heroBusy() const { return heroAnim && (heroAnim->taking!=0 || heroAnim->drawing!=0 || heroAnim->kneel!=0); }
+    bool heroBusy() const { return heroAnim && (heroAnim->taking!=0 || heroAnim->drawing!=0 || heroAnim->kneel!=0 ||
+                                                 !heroAnim->seq.empty()); }
+    // swimming: how fast the motion of swimming (1) or wading (0) of the way is made (cm/s from the end of its
+    // name; 0: no such motion) and how deep his feet hang under the surface while he swims (the head node of the
+    // swimming pose at the surface; 0: unknown)
+    float heroWaterMotionSpeed(int water, int dir) const;
+    float heroSwimFeetDepth() const { return heroAnim ? heroAnim->swimFeet : 0.f; }
+    // the orc boulder (PS_Interact_TiltOrcBoulder / Hold / Lift of Script_Game.dll): the motions of the actions up
+    // to upTo (0 tilt, 1 hold, 2 lift) one after another; false when the motions are missing
+    bool startHeroBoulder(int upTo);
+    // ZS_HeavyLand (Script_Game.dll 0x100ae9b0): the hard landing after a fall that hurt; false without its motion
+    bool startHeroHeavyLand();
     // the weapon of the hero (an .xcmsh; empty: none): on his back, drawn into the right hand
     void setHeroWeapon(const std::string& mesh);
     bool heroHasWeapon() const { return heroWeapon!=nullptr; }
@@ -601,6 +614,15 @@ class World {
       int                                   kB = -1, kL = -1, kE = -1;   // the motions of the use going on
       int                                   kneelKind = 0;   // 0 chest, 1 body, 2 bookstand, 3 statue (praying)
       int                                   prayBegin = -1;   // Hero_Stand_None_None_P0_Kneel_Begin
+      // in water: the sets of wading (Hero_Wade_...) and swimming (Hero_Swim_...), the one in use (0 none, 1, 2)
+      Set                                   water[2];
+      int                                   waterMode = 0;
+      float                                 swimFeet = 0;    // feet under the surface while swimming (cm)
+      // motions played once each, one after another (the orc boulder, the hard landing)
+      std::vector<int>                      seq;
+      size_t                                seqAt = 0;
+      std::vector<int>                      boulder[3];      // TiltOrcBoulder, HoldOrcBoulder, LiftOrcBoulder
+      int                                   heavyLand = -1;
       float                                 kneelTime = 0;   // in the middle step (s)
       int                                   bookBegin = -1, bookLoop = -1, bookEnd = -1;
       int                                   pickBegin = -1, pickEnd = -1;   // a plant from the ground (_PickGround_)
@@ -878,6 +900,8 @@ class World {
     void                      addBookstand(Cell& cell, const g3::PlacedObject& o);
     void                      addAnvil(Cell& cell, const g3::PlacedObject& o);
     void                      addShrine(Cell& cell, const g3::PlacedObject& o);
+    void                      addBoulder(Cell& cell, const g3::PlacedObject& o);
+    int                       boulderLogged = 0;
     int                       bookstandLogged = 0;
     int                       shrineLogged = 0;
     static int64_t            cellKey(int x, int z) { return (int64_t(x)<<32) ^ int64_t(uint32_t(z)); }
@@ -975,6 +999,8 @@ class World {
       std::vector<Stand>               anvils;
       struct Shrine { Float3 pos; std::string owner; };
       std::vector<Shrine>              shrines;    // statues of Innos and Beliar (gEUseType_Shrine = 107)
+      struct Boulder { Float3 pos; std::optional<std::string> useFunc; std::string mesh; };
+      std::vector<Boulder>             boulders;   // orc boulders (gEUseType_OrcBoulder = 102)
       bool                             loaded = false;
       };
     std::unordered_map<int64_t, Cell> cells;

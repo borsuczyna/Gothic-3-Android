@@ -13,6 +13,20 @@
 
 ## Historia
 
+- Fix 523: głazy orków. Obiekty z `UseType` 102 (`OrcBoulder`) albo funkcją `OB_*` są w świecie i można ich użyć.
+  Wymagana siła według `Script_Game.dll`: `OB_Light` – przytrzymanie 100, podniesienie 150; `OB_Medium` 150/200;
+  `OB_Heavy` i `OB_Faring_Boulder` 200/250. Bohater przechyla głaz, a dalej przytrzymuje i podnosi, na ile starcza
+  siły; za słaby mówi `TooHeavy`. Podniesienie głazu z Faring ustawia zdarzenie `Faring_Boulder_Success`.
+- Fix 522: pływanie i brodzenie bohatera według `CheckChangedMovementStates` z `Game.dll`. Od 65 cm wody (`StepHeight`)
+  bohater brodzi (prędkość × 0,375, `SlowModifier`), od 200 cm (`SwimDepth`) pływa, a pływając zostaje w tym trybie
+  do 190 cm. Pływa przy powierzchni (bez skoku i sprintu), z ruchami `Hero_Wade_*` / `Hero_Swim_*` z plików gry i
+  prędkością ruchu pływania (`GetSpeedByMode`). Kamera zostaje nad wodą.
+- Fix 521: obrażenia od upadku według `OnMovementModeChanged`. Po ponad 0,9 s spadania bohater traci
+  `floor((t − 0,9)² · 160)` punktów życia (z `Perk_Acrobatic` połowę); poniżej 1 punktu ginie (`DEAD`), inaczej
+  ciężko ląduje (`ZS_HeavyLand`). Wpadnięcie do głębokiej wody nie rani. Czas spadania wynika z grawitacji portu.
+- Fix 520: wytrych według `_AI_Unlock`. Każde otwieranie zużywa jeden wytrych (komunikat `GO_LockpickUsed`). Zamek
+  trudności 1 bez `Perk_LockPick_2` albo trudności 2 bez `Perk_LockPick_3` otwiera się tylko wtedy, gdy los
+  (0–99) nie przekroczy 70; inaczej wytrych się łamie, bohater mówi `PickBroke`, a skrzynia zostaje zamknięta.
 - Fix 519: woda pod nogami bohatera. Powierzchnie wody z modeli trafiają do kolizji (osobno), więc port wie, jak
   głęboko bohater stoi. Przy zanurzeniu ponad 1 cm kroki brzmią jak w wodzie, tak jak w `Game.dll`
   (`CheckChangedMovementStates`: podłoże zmienia się na wodę). Wpadnięcie z upadku do wody głębokiej na co najmniej

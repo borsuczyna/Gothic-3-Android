@@ -37,19 +37,27 @@ plik lub log od użytkownika.
 - **[nasze]** Stare tła portu (dzień, noc, wiatr) i losowe ptaki – grają tylko bez `g3.ams`; do usunięcia, gdy
   `g3.ams` zawsze działa.
 - **[brak]** Dźwięki bohatera, których port jeszcze nie ma, bo brakuje systemu (Fix 517–519):
-  - pływanie (`eff_ani_swim_sound_01`; bohater idzie po dnie, jest tylko plusk przy wpadnięciu);
-  - `PickBroke` (złamany wytrych – brak minigry), `TooHeavy` (głazy orków), `MissingItem` i `LastOneGone` (łuk bez
-    strzał), `NotEnoughLP` przy zatruwaniu ostrza (`OnPlayerUseStack`);
-  - obrażenia od upadku (`OnMovementModeChanged` 0x100adbf0: czas spadania t > 0,9 s → `floor((t − 0,9)² · 160)`,
-    z `Perk_Acrobatic` połowa i `ZS_Acrobat`, śmierć `ZS_RagDollDead` z `DEAD`) – port ma własną grawitację, więc
-    czas spadania nie zgadzałby się z grą.
+  - dźwięk pływania `eff_ani_swim_sound_01` (kto go uruchamia – nieodczytane, pewnie zdarzenie ruchu);
+  - `MissingItem` i `LastOneGone` (łuk bez strzał), `NotEnoughLP` przy zatruwaniu ostrza (`OnPlayerUseStack`).
+- **[zgad]** Upadek (Fix 521): wzór obrażeń z `OnMovementModeChanged`, ale czas spadania wynika z naszej grawitacji
+  `kGravity` = 2200 cm/s² (grawitacja gry jest w `Engine.dll`/PhysX, nieodczytana). Od której wysokości boli –
+  sprawdzić na PC. `ZS_Acrobat` bez ruchu; `IsDeadlyDamage` (0x1002da00), efekt stanu 0x80 i gatunek 0x17 pominięte.
+  Nauka `Perk_Acrobatic` przy skoku do wody po ponad 7,45 s spadania (0x10107658) – nie zrobiona.
+- **[zgad]** Pływanie (Fix 522): bohater trzyma się tak, że węzeł głowy w pozie pływania jest na powierzchni;
+  wynurzanie/zanurzanie 300 cm/s – nasze. Na co działa `SlowModifier` (0,375) przy brodzeniu – port mnoży prędkość
+  lądową. Kamera nad wodą – nasza. Walka i broń w wodzie nie są blokowane. Zanurzenie mierzone jako głębokość wody
+  nad dnem pod bohaterem (gra pyta encję wody, pole +0x18c – odczyt niepewny).
+- **[zgad]** Głazy orków (Fix 523): kolejność Tilt → Hold → Lift i faz Begin/Loop/End – po nazwach; głaz się nie
+  rusza (ruchy `_I_` głazu nieodtwarzane); `FO_OrcBoulder` jako nazwa – zgadnięty klucz.
+- **[zgad]** Wytrych (Fix 520): animacja otwierania zamka (`gEAction_Lockpick` = 100) nieodtwarzana – bohater klęka
+  jak przy zwykłej skrzyni; `FUN_10032a90` (czy ktoś widzi włamanie) pominięte.
 - **[brak]** Kto uruchamia `eff_voi_fight_stumble_01..03` (stęknięcia przy zachwianiu) i `eff_ani_eat_*`/`drink_*`:
   tych nazw nie ma w `Script_Game.dll` ani `Game.dll` – pewnie zdarzenia ruchów `.xmot`, nieczytane.
 - **[zgad]** Jedzenie i picie: dźwięk wybierany po nazwie przedmiotu (mięso, owoc, chleb, miska, napój) – nasze.
 - **[brak]** Przerwy między kwestiami SVM według rodzaju (0x1000bc20: kategorie z różnymi czasami) – nieodczytane,
   port mówi każdą.
-- **[zgad]** Głębokość pływania 200 cm (`SwimDepth` prawie wszystkich szablonów); własnej wartości bohatera nie
-  czytamy. Powierzchnia wody = części modeli z materiałem wody (po nazwie materiału: `water`, `ocean`, `river`) – nasze.
+- **[zgad]** Głębokość pływania 200 cm, brodzenie od 65 cm (`SwimDepth`, `StepHeight` szablonów); własnych wartości
+  bohatera nie czytamy. Powierzchnia wody = części modeli z materiałem wody (po nazwie materiału: `water`, `ocean`, `river`) – nasze.
 
 ## Efekty i cząsteczki
 
@@ -135,6 +143,15 @@ plik lub log od użytkownika.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
 
+- Fix 520: skrzynia z wytrychem: `_AI_Unlock: It_Key_Lockpick used up, N left, lock opened|stays shut (PickBroke)`,
+  przy ryzyku `chest …: _AI_Unlock difficulty 1, risky, roll N > 70: lockpick broke (PickBroke)` i głos.
+- Fix 521: skok z wysokości: `hero landed: fell T s, damage … = N, hp …, ZS_HeavyLand` (i `hero fall motions: …`
+  – czy jest ruch twardego lądowania). Porównać na PC, od jakiej wysokości bohater traci życie.
+- Fix 522: `hero wade motions: …`, `hero swim motions: …`, `hero swim: feet N cm under the surface`; w wodzie
+  `hero water: wade (mode 10)` / `swim (mode 7)` i `hero movement mode: swim (7), motions …`. Czy bohater pływa
+  przy powierzchni (zrzut ekranu) i wychodzi na brzeg.
+- Fix 523: `orc boulder … UseType 102, UseFunc OB_…` przy wczytaniu komórek, `hero orc boulder motions (N files)` i
+  przy użyciu `orc boulder …: strength N, hold from …, lift from …: …`.
 - Fix 517: w walce `fight: hero StartSaySVM aargh_0N (Player)` i `sounds svm_player_aargh_00: N files` – bohater
   krzyczy przy zachwianiu, `down` przy ogłuszeniu, `dead` przy śmierci.
 - Fix 518: zamknięta skrzynia: `chest …, stays shut: …, hero says needkey|needlockpick|…` i głos; w walce przy

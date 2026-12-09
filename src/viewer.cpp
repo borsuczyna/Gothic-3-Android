@@ -45,6 +45,8 @@ constexpr float kWalkSpeed    = 400.f;   // the hero, cm per second: the speeds 
 constexpr float kRunSpeed     = 600.f;
 constexpr float kStepHeight   = 55.f;    // stairs and small stones are walked over
 constexpr float kSwimDepth    = 200.f;   // gCCharacterMovement_PS SwimDepth of nearly all templates (skan.py: 1755 of 1761)
+constexpr float kWadeDepth    = 65.f;    // gCCharacterMovement_PS StepHeight of the templates: from it on he wades
+constexpr float kSlowModifier = 0.375f;  // gCCharacterMovement_PS SlowModifier: GetSpeedByMode(10), wading
 constexpr float kGravity      = 2200.f;
 constexpr float kJumpSpeed    = 620.f;
 constexpr float kRadius       = 35.f;
@@ -500,6 +502,18 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       top = std::min(top,world->heroParadeWalkSpeed(heroDir));
       heroSprint = false;
       }
+    // in water: gCCharacterMovement_PS::GetSpeedByMode (Game.dll 0x100e9450) gives wading (10) SlowModifier and
+    // swimming (7) 1.0 - the speed of the swimming motion (from its name; without one the walk); no sprint. What
+    // the factor scales in the game (the speed of the motion played) is not read: here the speed of the land.
+    if(heroWater==2) {
+      const float s = world->heroWaterMotionSpeed(2,heroDir);
+      top = s>0.f ? s : (heroDir==0 ? kWalkSpeed : top);
+      heroSprint = false;
+      }
+    else if(heroWater==1) {
+      top *= kSlowModifier;
+      heroSprint = false;
+      }
     const float  step = top*len*dt;
     // walls: rays at the height of the knees and of the chest; only steep surfaces stop the hero (slopes and
     // stairs are walked on), and he slides along them. Surfaces he already stands in (t ~ 0) do not hold him.
@@ -517,8 +531,9 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
             return true;
             }
           }
-      // a flat top (table, crate) at the height of the hips: a ray down just ahead finds it
-      {
+      // a flat top (table, crate) at the height of the hips: a ray down just ahead finds it (not swimming: the
+      // floor rising to the shore is climbed)
+      if(heroWater!=2) {
         float t = 0;
         Float3 nn;
         const Float3 ahead = heroPos + d*(step+kRadius) + Float3{0,150.f,0};
@@ -556,8 +571,9 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     if(!blocked) {
       // no ground at all (edge of the loaded world, a hole): stay
       Float3 next = heroPos + n*step;
-      float  g = 0;
-      if(world->groundHeight(next.x,next.z,next.y+kStepHeight,g))
+      float  g = 0, wy2 = 0;
+      if(world->groundHeight(next.x,next.z,heroWater==2 ? heroWaterY+10.f : next.y+kStepHeight,g) ||
+         (heroWater==2 && world->waterHeight(next.x,next.z,heroWaterY+10.f,wy2)))
         heroPos = next;
       else
         why = "no ground";
@@ -572,9 +588,45 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     }
   if(placed) {
     float g = 0;
-    const bool hasGround = world->groundHeight(heroPos.x,heroPos.z,heroPos.y+kStepHeight,g);
+    // the water over his feet (swimming they hang under it)
+    float wy = 0;
+    const bool inWater = world->waterHeight(heroPos.x,heroPos.z,heroPos.y+kSwimDepth+50.f,wy) && wy>heroPos.y+1.f;
+    const bool hasGround = world->groundHeight(heroPos.x,heroPos.z,heroWater==2 && inWater ? wy+10.f : heroPos.y+kStepHeight,g);
+    // CheckChangedMovementStates (Game.dll 0x100e5cd0): swimming (7) in water at least SwimDepth deep, and one who
+    // swims goes on while it is SwimDepth - 10 (0x10308188 = 10); wading (10) from StepHeight on. (The depth here: of
+    // the water over the floor under him; what the game measures, an entity of the water at +0x18c, a reading.)
+    {
+      int w = 0;
+      if(inWater) {
+        const float depth = hasGround ? wy-g : 1e9f;
+        if(depth>=kSwimDepth || (heroWater==2 && depth>=kSwimDepth-10.f)) w = 2;
+        else if(depth>=kWadeDepth && onGround) w = 1;
+        }
+      if(w!=heroWater) {
+        if(world->onLog)
+          world->onLog(std::string("hero water: ") + (w==2 ? "swim (mode 7)" : w==1 ? "wade (mode 10)" : "land") +
+                       (inWater ? ", water " + (hasGround ? std::to_string(int(wy-g)) + " cm deep" : std::string("without a floor")) : std::string()) +
+                       (w==2 ? ", feet " + std::to_string(int(world->heroSwimFeetDepth())) + " cm under, speed " +
+                               std::to_string(int(world->heroWaterMotionSpeed(2,0))) + " cm/s" : std::string()));
+        if(w==2 && !onGround)
+          fallTime = 0;          // into the water from a fall: ZS_DiveIn, no fall damage
+        heroWater = w;
+        }
+      if(inWater) heroWaterY = wy;
+    }
     heroJumped = false;
-    if(jumpReq && onGround && !busy && !world->heroFightBlocking()) {
+    if(heroWater==2) {
+      // swimming: held at the surface (the feet that deep under it), on the floor where it rises higher; no jump.
+      // Rising and sinking to that height: 300 cm/s (our value, the game's own physics not read)
+      jumpReq = false;
+      const float sd = world->heroSwimFeetDepth()>0.f ? world->heroSwimFeetDepth() : kSwimDepth-30.f;
+      const float target = hasGround ? std::max(wy-sd,g) : wy-sd;
+      heroPos.y += std::clamp(target-heroPos.y,-300.f*dt,300.f*dt);
+      fallSpeed = 0;
+      fallTime  = 0;
+      onGround  = true;
+      }
+    else if(jumpReq && onGround && !busy && !world->heroFightBlocking()) {
       fallSpeed  = -kJumpSpeed;
       onGround   = false;
       heroJumped = true;
@@ -583,18 +635,23 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     jumpReq = false;
     // on the ground: follows steps up and slopes down - down a step of stairs too (up to 65 cm, after a jump 40):
     // before, every step down over 40 cm was a little fall, he dropped, landed, and the camera shook going down
-    if(onGround && hasGround && g>=heroPos.y-(heroJumped ? 40.f : 65.f)) {
+    if(heroWater==2) {
+      }
+    else if(onGround && hasGround && g>=heroPos.y-(heroJumped ? 40.f : 65.f)) {
       heroPos.y = g;
       fallSpeed = 0;
+      fallTime  = 0;
       } else {
       fallSpeed += kGravity*dt;
+      if(fallSpeed>0)
+        fallTime += dt;         // ZS_Fall: the time going down (mode 13)
       float y = heroPos.y-fallSpeed*dt;
       onGround = false;
       // falling into deep water: OnMovementModeChanged (Script_Game.dll 0x100adbf0) sets ZS_DiveIn when the mode
       // goes from falling (13) to swimming (7), and ZS_DiveIn (0x100af3e0) starts eff_ani_dropinwater_01. Swimming
       // (gCCharacterMovement_PS::CheckChangedMovementStates, Game.dll 0x100e5cd0) is water at least SwimDepth deep
-      // (200: the gCCharacterMovement_PS of nearly all templates; the hero's own not read). The port does not swim:
-      // only the splash where the feet go through the surface
+      // (200: the gCCharacterMovement_PS of nearly all templates; the hero's own not read): the splash where the feet
+      // go through the surface, then he swims (heroWater, the next frame)
       float wy = 0;
       if(fallSpeed>0 && world->waterHeight(heroPos.x,heroPos.z,heroPos.y,wy) && y<=wy && heroPos.y>wy &&
          (!hasGround || wy-g>=kSwimDepth)) {
@@ -606,6 +663,9 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
         y = g;
         fallSpeed = 0;
         onGround  = true;
+        heroPos.y = y;
+        heroLanded(fallTime);
+        fallTime  = 0;
         }
       heroPos.y = y;
       if(!hasGround)
@@ -638,8 +698,10 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
   // camera behind the hero, pulled in front of walls and rocks
   // the height followed smoothly (a step of stairs is 30-60 cm at once: the picture jolted at every one); a fall or
   // a jump far at once
-  if(std::fabs(heroPos.y-camEyeY)>150.f || !placed) camEyeY = heroPos.y;
-  else camEyeY += (heroPos.y-camEyeY)*std::min(1.f,dt*12.f);
+  // swimming: the eye over the surface (the feet hang deep under it; our camera, not read from the game)
+  const float eyeFeet = heroWater==2 ? std::max(heroPos.y,heroWaterY+30.f-kEyeHeight) : heroPos.y;
+  if(std::fabs(eyeFeet-camEyeY)>150.f || !placed) camEyeY = eyeFeet;
+  else camEyeY += (eyeFeet-camEyeY)*std::min(1.f,dt*12.f);
   const Float3 target = Float3{heroPos.x,camEyeY+kEyeHeight,heroPos.z};
   float dist = kCamDistance;
   float t = 0;
@@ -909,6 +971,7 @@ void Viewer::render() {
       st.sprint = heroSprint;
       st.air    = !onGround;
       st.jumped = heroJumped;
+      st.water  = heroWater;
       st.turn   = heroTurn;
       heroJumped = false;
       world->animateHero(dt,st,frame);
@@ -1346,18 +1409,31 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         std::string msg;
         uint64_t    id = 0;
         bool        lockpicked = false;
-        if(world->openChest(focus,[this](const std::string& n){ return itemCount(n); },lootList,msg,id,&lockpicked)) {
-          if(lockpicked)
-            if(!world->startEffect("eff_event_lockpick_01",heroPos,"_AI_Unlock: lockpick used"))
-              playSfx("sfx_event_lockpick_",heroPos);
+        const bool opened = world->openChest(focus,[this](const std::string& n){ return itemCount(n); },lootList,msg,id,&lockpicked);
+        if(lockpicked) {
+          // _AI_Unlock: the lockpick is used up whether the lock opens or the pick breaks (GO_LockpickUsed, tone 2)
+          giveItem("It_Key_Lockpick",-1);
+          printGameMessage(text("GO_LockpickUsed","Wytrych zużyty"),2);
+          if(!world->startEffect("eff_event_lockpick_01",heroPos,"_AI_Unlock: lockpick used"))
+            playSfx("sfx_event_lockpick_",heroPos);
+          if(world->onLog) world->onLog(std::string("_AI_Unlock: It_Key_Lockpick used up, ") + std::to_string(itemCount("It_Key_Lockpick")) +
+                                        " left, lock " + (opened ? "opened" : "stays shut (PickBroke)"));
+          }
+        if(opened) {
           lootChest   = true;
           lootChestId = id;
           chestPending = Application::tickCount();   // the window after he knelt and the lid opened (updateChest)
           }
-        else if(!msg.empty()) {
+        else if(!msg.empty() && !lockpicked) {
           toast = msg;
           toastUntil = Application::tickCount()+3000;
           }
+        for(auto& tt:touches) tt = Touch{};
+        return;
+        }
+      else if(walk && focus.valid && focus.boulder && !world->heroBusy() && heroWater==0) {
+        heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
+        useBoulder(focus);
         for(auto& tt:touches) tt = Touch{};
         return;
         }
@@ -3704,6 +3780,60 @@ void Viewer::paintHud(Painter& p) {
 // The dialogues of the game (src/dialog.h): the person begins with what it has to say by itself, then the choices of
 // the player; the lines are shown (and heard: the voice of the game, <language>_ogg/INFO_..._<key>_<Language>.ogg)
 // one after another, the commands between them change what the player has and knows.
+
+void Viewer::heroLanded(float t) {
+  // OnMovementModeChanged (Script_Game.dll 0x100adbf0), from falling (13) to the ground: t the state time of
+  // ZS_Fall; past 0.9 s (0x101075a0) the damage is floor((t - 0.9)^2 * 160) (0x10107660), halved with
+  // Perk_Acrobatic (then ZS_Acrobat), AddHitPoints(-damage); below 1 hp ZS_RagDollDead (DEAD), else ZS_HeavyLand.
+  // None in god mode. (How long a fall lasts follows our gravity, kGravity: the game's own is in Engine.dll, not
+  // read - so the height that hurts is ours.)
+  if(world==nullptr || t<=0.9f)
+    return;
+  const bool acro = itemCount("Perk_Acrobatic")>0;
+  int dmg = int(std::floor((t-0.9f)*(t-0.9f)*160.f));
+  if(acro) dmg /= 2;
+  if(conGod) dmg = 0;
+  stats.hp = std::max(0.f,stats.hp-float(dmg));
+  const bool dead = stats.hp<1.f && dmg>0;
+  bool heavy = false;
+  if(dead)
+    world->killHero();          // ZS_RagDollDead: StartSaySVM DEAD
+  else if(!acro)
+    heavy = world->startHeroHeavyLand();
+  if(world->onLog)
+    world->onLog("hero landed: fell " + std::to_string(t).substr(0,4) + " s, damage floor((t-0.9)^2*160)" +
+                 (acro ? "/2 (Perk_Acrobatic, ZS_Acrobat)" : "") + " = " + std::to_string(dmg) + ", hp " +
+                 std::to_string(int(stats.hp)) + (dead ? ", ZS_RagDollDead" : acro ? "" : heavy ? ", ZS_HeavyLand" :
+                 ", ZS_HeavyLand (no motion of it)"));
+  }
+
+void Viewer::useBoulder(const World::Focus& f) {
+  // An orc boulder: its ScriptUseFunc (Script_Game.dll OB_Light 0x100777b0, OB_Medium 0x100778e0, OB_Heavy
+  // 0x10077a10, OB_Faring_Boulder 0x10077b40) is asked at each action with the strength of the one using it:
+  // TiltOrcBoulder (gEAction 110) always, HoldOrcBoulder (111) from 100 / 150 / 200 / 200, LiftOrcBoulder (112)
+  // from 150 / 200 / 250 / 250; too weak: StartSaySVM TooHeavy. Lifting the Faring boulder sets the game event
+  // Faring_Boulder_Success. The hero plays tilt, hold and lift as far as his strength goes (the order of the
+  // states PS_Interact_TiltOrcBoulder -> Hold -> Lift: their names, the transitions not read). The boulder itself
+  // stays (its own motions _I_ not played).
+  const std::string fn = f.useFunc ? g3::lowerName(*f.useFunc) : std::string();
+  int hold = 0, lift = 0;
+  if(fn=="ob_light")                 { hold = 100; lift = 150; }
+  else if(fn=="ob_medium")           { hold = 150; lift = 200; }
+  else if(fn=="ob_heavy" || fn=="ob_faring_boulder") { hold = 200; lift = 250; }
+  const int str = attr.str;
+  const int upTo = str<hold ? 0 : str<lift ? 1 : 2;
+  const bool played = world->startHeroBoulder(upTo);
+  if(upTo<2)
+    playShout("Player","tooheavy",heroPos);
+  else if(fn=="ob_faring_boulder")
+    talkState.known.insert("Faring_Boulder_Success");
+  if(world->onLog)
+    world->onLog("orc boulder " + f.owner + ": " + (f.useFunc ? *f.useFunc : std::string("<no UseFunc>")) + ", strength " +
+                 std::to_string(str) + ", hold from " + std::to_string(hold) + ", lift from " + std::to_string(lift) + ": " +
+                 (upTo==0 ? "tilts it, TooHeavy" : upTo==1 ? "holds it, TooHeavy to lift" : "lifts it") +
+                 (upTo==2 && fn=="ob_faring_boulder" ? ", game event Faring_Boulder_Success" : "") +
+                 (played ? "" : " (no motions of it)"));
+  }
 
 int Viewer::itemCount(const std::string& name) const {
   if(g3::lowerName(name)=="it_gold")
