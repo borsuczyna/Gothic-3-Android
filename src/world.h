@@ -524,6 +524,8 @@ class World {
       // (eCCollisionShape_PS) - the wooden walls of Ardea are masked and the people walked through them
       std::vector<uint32_t>             maskedIdx;
       std::vector<uint32_t>             waterIdx;   // the water surfaces (how deep the hero stands in it)
+      // which passes of World::draw it has parts in (1 solid, 2 blended, 4 adding light, 8 water); 0xff not known yet
+      mutable uint8_t                   passMask = 0xff;
       };
     struct Instance {
       const GpuMesh* mesh = nullptr;
@@ -901,6 +903,17 @@ class World {
     void                      addAnvil(Cell& cell, const g3::PlacedObject& o);
     void                      addShrine(Cell& cell, const g3::PlacedObject& o);
     void                      addBoulder(Cell& cell, const g3::PlacedObject& o);
+    static void               cellBounds(Cell& cell);
+    // the instances of the cells the solid pass of draw found visible (with their passMask): the water pass and the
+    // blended passes of the same frame go through these only
+    std::vector<const Instance*> visCache;
+    // the planes of the view of the last frame: the people out of sight are not posed and skinned every frame
+    float                     viewPlanes[4][4] = {};
+    bool                      viewPlanesSet = false;
+    uint32_t                  animTick = 0;
+  public:
+    uint32_t                  animSkipped = 0, animPosed = 0;   // people skinned / passed over (profile line)
+  private:
     int                       boulderLogged = 0;
     int                       bookstandLogged = 0;
     int                       shrineLogged = 0;
@@ -977,6 +990,11 @@ class World {
     // the world is a grid of 10000 x 10000 cells, named by their centre (G3_World_01_x-55000y0z45000_CStat.node)
     struct Cell {
       int                              x = 0, z = 0;
+      // a sphere round all its instances (made again when their number changes): whole cells out of sight or out
+      // of the reach of the shadows are passed over at once
+      Float3                           boundC;
+      float                            boundR = 0;
+      size_t                           boundN = size_t(-1);
       std::string                      file;       // _CStat.node, may be empty
       std::vector<g3::PlacedObject>    locations;  // objects of the locations (cities, camps) in this cell
       std::vector<Instance>            instances;

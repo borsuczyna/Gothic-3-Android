@@ -130,6 +130,16 @@ plik lub log od użytkownika.
 - **[zgad]** Wymagania nauki u nauczyciela (`ReqSkill1`, `ReqAttrib*`, punkty, złoto) sprawdzane przy wyborze –
   zgadywane.
 
+## Wydajność i grzanie (Fix 524–526, nasze)
+
+- **[nasze]** Mapa cieni rysowana co drugą klatkę (między nimi zostaje stara z jej macierzą) – cienie ruchomych
+  postaci odświeżają się ~20 razy na sekundę.
+- **[nasze]** Postać poza widokiem (z zapasem 7 m) nie jest pozowana ani skinowana; dalej niż 20 m – co drugą klatkę.
+- **[brak]** Skinowanie postaci wciąż na CPU (gra robi to na GPU) i osobne wywołanie rysowania na każdą część
+  modelu (do 7000 na klatkę w miastach) – instancjonowanie jeszcze nie zrobione.
+- **[brak]** Kolizja w miastach do 900 tys. trójkątów (`collision_tris`) – do sprawdzenia, czy promień jej budowy
+  nie jest za duży.
+
 ## Źródła zewnętrzne (do sprawdzania faktów)
 
 - `georgeto/gothic3sdk` (GPL-3.0): nagłówki klas z eksportów DLL z offsetami pól (`GE_ASSERT_PROPERTY`), np.
@@ -143,6 +153,9 @@ plik lub log od użytkownika.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
 
+- Fix 524–526: w Geldern/Ardei linie `profile: split_ms` (logic i draw niższe niż 8–12 i 10–15 ms z poprzedniego
+  logu) i nowa `profile: saving shadow_maps drawn=… kept=… people_posed=… passed_over=…`; czy obraz bez błędów
+  (brakujące obiekty, woda, przezroczyste części, cienie skaczące przy obracaniu kamery).
 - Fix 520: skrzynia z wytrychem: `_AI_Unlock: It_Key_Lockpick used up, N left, lock opened|stays shut (PickBroke)`,
   przy ryzyku `chest …: _AI_Unlock difficulty 1, risky, roll N > 70: lockpick broke (PickBroke)` i głos.
 - Fix 521: skok z wysokości: `hero landed: fell T s, damage … = N, hp …, ZS_HeavyLand` (i `hero fall motions: …`

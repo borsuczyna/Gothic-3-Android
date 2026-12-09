@@ -6130,6 +6130,7 @@ void World::ragdoll(Npc& n, float dt) {
 
 void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   frameDt = std::max(dt,0.f);
+  ++animTick;
   updateWorldEffects(hero);
   worldFxLog = std::max(0.f,worldFxLog-dt);
   if(dt>0 && particles.emitterCount()>0)
@@ -6483,6 +6484,21 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     c.tShown = std::min(c.t,motions[size_t(c.cur)]->duration);
     if(!fightHeld)
       c.fade = std::min(1.f,c.fade+dt/std::max(0.05f,c.fadeTime));
+    // Saving the processor (the phone grew hot): one out of the view (with 5 m to spare: its shadow) is not posed
+    // and skinned - its motion goes on, the last pose stays in its buffer; one farther than 20 m gets a new pose
+    // every second frame only. Not in a fight, not speaking, not the first pose. (Our own measure, not of the game.)
+    if(n.fight==0 && !c.speaking && !c.rag.on && c.drawFrame>=0 && viewPlanesSet) {
+      const Float3 mid = n.pos+Float3{0,100.f,0};
+      bool inView = true;
+      for(int k=0; k<4 && inView; ++k)
+        inView = viewPlanes[k][0]*mid.x+viewPlanes[k][1]*mid.y+viewPlanes[k][2]*mid.z+viewPlanes[k][3] > -700.f;
+      const bool skipFar = d>2000.f && ((animTick+uint32_t(&n-npcs.data()))&1u)!=0;
+      if(!inView || skipFar) {
+        ++animSkipped;
+        continue;
+        }
+      }
+    ++animPosed;
     if(c.prev>=0 && c.fade<1.f && size_t(c.prev)<c.bound.size())
       c.skeleton.pose(c.bound[size_t(c.cur)],c.tShown,&c.bound[size_t(c.prev)],c.tPrev,1.f-c.fade,c.mats);
     else
@@ -8243,6 +8259,20 @@ void World::loadAll(const Float3& cam) {
          st.missingMeshes," missing, ",st.badMeshes," unreadable");
   }
 
+void World::cellBounds(Cell& c) {
+  c.boundN = c.instances.size();
+  if(c.instances.empty()) { c.boundR = 0; return; }
+  Float3 lo = c.instances[0].center, hi = lo;
+  float  rMax = 0;
+  for(auto& in:c.instances) {
+    lo.x = std::min(lo.x,in.center.x); lo.y = std::min(lo.y,in.center.y); lo.z = std::min(lo.z,in.center.z);
+    hi.x = std::max(hi.x,in.center.x); hi.y = std::max(hi.y,in.center.y); hi.z = std::max(hi.z,in.center.z);
+    rMax = std::max(rMax,in.radius);
+    }
+  c.boundC = (lo+hi)*0.5f;
+  c.boundR = (hi-lo).length()*0.5f + rMax;
+  }
+
 void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const Mat4& lvp,
                        const Float3& center, float radius, const UniformBuffer<SceneUbo>& scene) {
   Push push;
@@ -8270,6 +8300,10 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
   for(auto& [k,c]:cells) {
     if(!c.loaded)
       continue;
+    if(c.boundN!=c.instances.size()) cellBounds(c);
+    const float dx = c.boundC.x-center.x, dz = c.boundC.z-center.z;
+    if(c.instances.empty() || std::sqrt(dx*dx+dz*dz)-c.boundR>radius)
+      continue;            // the whole cell out of the reach of the shadows
     for(auto& in:c.instances)
       if(in.maxDist<=0)    // grass and small plants: no shadow (too many, too small)
         one(in);
@@ -8327,19 +8361,39 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
   st.drawn = 0;
   bool    waterPass = false;
   uint8_t blendPass = 0;      // 0 solid, 1 alpha blended, 2 added light
-  auto drawList = [&](const std::vector<Instance>& list, bool isHorizon) {
-  for(auto& in:list) {
-    const float dist = (in.center-camPos).length();
-    if(dist-in.radius>drawDistance || (in.maxDist>0 && dist>in.maxDist*vegScale))
-      continue;
+  if(sceneDepth==nullptr) {
+    std::memcpy(viewPlanes,planes,sizeof(viewPlanes));
+    viewPlanesSet = true;
+    }
+  auto passMaskOf = [](const GpuMesh& m) {
+    if(m.passMask==0xff) {
+      uint8_t k = 0;
+      for(auto& p:m.parts)
+        k |= p.water ? 8 : p.blend==0 ? 1 : (p.blend==2 ? 4 : 2);
+      m.passMask = k;
+      }
+    return m.passMask;
+    };
+  auto seen = [&](const Float3& c, float r) {
+    for(int k=0; k<4; ++k)
+      if(planes[k][0]*c.x+planes[k][1]*c.y+planes[k][2]*c.z+planes[k][3] <= -r)
+        return false;
+    return true;
+    };
+  auto culled = [&](const Instance& in, bool isHorizon) {
+    const Float3 d = in.center-camPos;
+    const float dist2 = d.x*d.x+d.y*d.y+d.z*d.z;
+    const float reach = drawDistance+in.radius;
+    if(dist2>reach*reach)
+      return true;
+    if(in.maxDist>0 && dist2>(in.maxDist*vegScale)*(in.maxDist*vegScale))
+      return true;
     // the low detail world only where the detailed cells are not loaded
-    if(isHorizon && dist<loadRadius)
-      continue;
-    bool visible = true;
-    for(int k=0; k<4 && visible; ++k)
-      visible = planes[k][0]*in.center.x+planes[k][1]*in.center.y+planes[k][2]*in.center.z+planes[k][3] > -in.radius;
-    if(!visible)
-      continue;
+    if(isHorizon && dist2<loadRadius*loadRadius)
+      return true;
+    return !seen(in.center,in.radius);
+    };
+  auto drawOne = [&](const Instance& in, bool isHorizon) {
     Mat4 model = in.model;
     if(isHorizon)
       model.m[13] -= 600.f;   // the low detail world 6 m lower: it must not poke through the detailed terrain
@@ -8364,8 +8418,33 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
       enc.draw(in.mesh->vbo,in.mesh->ibo,part.first,part.count);
       }
     ++st.drawn;
-    }
-  };
+    };
+  auto drawList = [&](const std::vector<Instance>& list, bool isHorizon) {
+    for(auto& in:list)
+      if(!culled(in,isHorizon))
+        drawOne(in,isHorizon);
+    };
+  // the cells: once in the solid pass (whole cells out of reach or sight passed over), remembered for the others
+  auto drawCells = [&]() {
+    const uint8_t want = waterPass ? 8 : blendPass==0 ? 1 : blendPass==1 ? 2 : 4;
+    if(!waterPass && blendPass==0) {
+      visCache.clear();
+      for(auto& [k,c]:cells) {
+        if(!c.loaded) continue;
+        if(c.boundN!=c.instances.size()) cellBounds(c);
+        if(c.instances.empty()) continue;
+        const Float3 d = c.boundC-camPos;
+        const float reach = drawDistance+c.boundR;
+        if(d.x*d.x+d.y*d.y+d.z*d.z>reach*reach || !seen(c.boundC,c.boundR)) continue;
+        for(auto& in:c.instances)
+          if(!culled(in,false))
+            visCache.push_back(&in);
+        }
+      }
+    for(const Instance* in:visCache)
+      if(passMaskOf(*in->mesh) & want)
+        drawOne(*in,false);
+    };
   // one pass per call: the solid world, or (with the depth of the solid world) the water
   for(int pass=(sceneDepth!=nullptr ? 1 : 0); pass<(sceneDepth!=nullptr ? 2 : 1); ++pass) {
     waterPass = pass==1;
@@ -8374,9 +8453,7 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
     enc.setBinding(3,shadowMap,shadowSampler);
     if(waterPass)
       enc.setBinding(4,*sceneDepth,shadowSampler);
-    for(auto& [k,c]:cells)
-      if(c.loaded)
-        drawList(c.instances,false);
+    drawCells();
     drawList(horizon,true);
     if(!waterPass && heroVisible && heroMesh) {
       Instance h;
@@ -8420,9 +8497,7 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
         enc.setPipeline(*bp);
         enc.setBinding(2,scene);
         enc.setBinding(3,shadowMap,shadowSampler);
-        for(auto& [k,c]:cells)
-          if(c.loaded)
-            drawList(c.instances,false);
+        drawCells();
         }
       blendPass = 0;
       }

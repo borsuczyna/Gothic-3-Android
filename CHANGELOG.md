@@ -13,6 +13,14 @@
 
 ## Historia
 
+- Fix 526: postacie poza widokiem (z zapasem na ich cień) nie są co klatkę pozowane i skinowane na procesorze; ich
+  ruch płynie dalej, a obraz odświeża się, gdy wrócą w pole widzenia. Postacie dalej niż 20 m dostają nową pozę co
+  drugą klatkę. W miastach z wieloma mieszkańcami to była duża część czasu logiki.
+- Fix 525: mapa cieni rysowana co drugą klatkę; w klatce pomiędzy zostaje poprzednia razem z jej macierzą. Cienie
+  pomijają też całe komórki świata poza zasięgiem cieni.
+- Fix 524: rysowanie świata przechodzi obiekty komórek raz na klatkę zamiast czterech razy (bryły, woda, dwa
+  rodzaje przezroczystych części). Całe komórki poza zasięgiem widzenia albo poza kadrem są pomijane od razu, a
+  odległość liczona bez pierwiastka. Mniej pracy procesora, mniej grzania telefonu.
 - Fix 523: głazy orków. Obiekty z `UseType` 102 (`OrcBoulder`) albo funkcją `OB_*` są w świecie i można ich użyć.
   Wymagana siła według `Script_Game.dll`: `OB_Light` – przytrzymanie 100, podniesienie 150; `OB_Medium` 150/200;
   `OB_Heavy` i `OB_Faring_Boulder` 200/250. Bohater przechyla głaz, a dalej przytrzymuje i podnosi, na ile starcza

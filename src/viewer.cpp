@@ -746,7 +746,12 @@ void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
   ortho.m[14] = -(lc.z-kShadowDepth)/(2.f*kShadowDepth);
   ortho.m[15] = 1.f;
   Mat4 lvp = rot*ortho;
-  std::memcpy(s.shadowVP,lvp.m,64);
+  // every second frame the map of the frame before stays, with the matrix it was drawn with (our measure against
+  // the heat: the shadow pass went through every loaded cell each frame)
+  const bool redraw = !shadowValid || (++shadowTick & 1u)==0u;
+  if(redraw) { std::memcpy(shadowLvp,lvp.m,64); shadowValid = settings.shadows>0; ++shadowDrawn; }
+  else ++shadowKept;
+  std::memcpy(s.shadowVP,shadowLvp,64);
   s.sun[0] = sun.x; s.sun[1] = sun.y; s.sun[2] = sun.z;
   for(int i=0; i<3; ++i) {
     s.sunColor[i] = L.sunColor[i]; s.ambient[i] = L.ambient[i]; s.horizon[i] = L.horizon[i]; s.zenith[i] = L.zenith[i];
@@ -763,6 +768,8 @@ void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
     s.sunColor[3] = ct[std::clamp(settings.contrast,0,2)];    // and contrast
   }
   s.camera[3] = 20.f;                 // near plane
+  if(!redraw)
+    return;
   enc.setFramebuffer({},{shadowMap,1.f,Tempest::Preserve});
   if(world!=nullptr && settings.shadows>0)
     world->drawShadow(enc,psoShadow,lvp,c,kShadowHalf*1.5f,*shadowUbo);
@@ -798,6 +805,10 @@ void Viewer::render() {
         world->onLog("profile: split_ms gpu_wait=" + ms(profSplit.wait) + " logic=" + ms(profSplit.logic) +
                      " draw=" + ms(profSplit.draw) + " present=" + ms(profSplit.present) + " limit_sleep=" + ms(profSplit.pace) +
                      " collision_tris=" + std::to_string(world->collisionTriangles()));
+        world->onLog("profile: saving shadow_maps drawn=" + std::to_string(shadowDrawn) + " kept=" + std::to_string(shadowKept) +
+                     " people_posed=" + std::to_string(world->animPosed) + " passed_over=" + std::to_string(world->animSkipped));
+        shadowDrawn = shadowKept = 0;
+        world->animPosed = world->animSkipped = 0;
         }
       profSplit = {};
       world->onLog(performance::deviceReport());
@@ -1781,6 +1792,7 @@ void Viewer::applySettings() {
   device.waitIdle();
   const uint32_t res = settings.shadows==2 ? 2048 : (settings.shadows==1 ? 1024 : 16);
   shadowMap = device.zbuffer(TextureFormat::Depth32F,res,res);
+  shadowValid = false;
   }
 
 // The screen of the phone shows a frame only at its refresh (120 Hz: every 8.3 ms), so a limit that is not a

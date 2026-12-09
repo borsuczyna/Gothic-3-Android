@@ -120,6 +120,10 @@ class Viewer final : public Tempest::Window {
     // the shadow pass around the hero (walking) or the camera; fills the matrix and the camera of 'scene'
     void drawShadows(Tempest::Encoder<Tempest::CommandBuffer>& enc, SceneUbo& scene);
     const Tempest::UniformBuffer<SceneUbo>* shadowUbo = nullptr;   // the buffer of the frame being recorded
+    // the shadow map is drawn every second frame (the one between keeps it and its matrix): less work for the phone
+    uint32_t                 shadowTick = 0, shadowDrawn = 0, shadowKept = 0;
+    bool                     shadowValid = false;
+    float                    shadowLvp[16] = {};
 
     void drawSky(Tempest::Encoder<Tempest::CommandBuffer>& enc, float aspect);
     void drawControls(Tempest::Encoder<Tempest::CommandBuffer>& enc);
