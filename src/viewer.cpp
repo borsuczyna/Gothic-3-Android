@@ -2350,8 +2350,10 @@ void Viewer::takeFocused() {
 
 void Viewer::takeItem(const World::Focus& what) {
   g3::ItemTemplate it;
+  const Float3 at = what.pos;
   if(world==nullptr || !world->takeItem(what,it))
     return;
+  theftPerception(it,at);
   const std::string title = world->itemTitle(it);
   const std::string ln = g3::lowerName(it.name);
   if(ln=="it_gold" || ln.starts_with("it_gold_stack")) {   // coins and stacks of coins: the purse
@@ -4441,6 +4443,50 @@ void Viewer::scriptTick() {
     }
   }
 
+// The engine tells the people near when the hero takes an item (SendPerceptionTakeItem, Script_Game.dll 0x10032840):
+// each that can perceive him (CanReceivePerceptionFrom 0x10031c80) judges it (AssessTakeItem 0x10030620): not when
+// the item was dropped, within 10 m (DAT_10107588 = 1000), seeing him (in its half in front, the same indoor room or
+// a free line of sight: 0x10008f70), and minding it (IsBotheredByPlayerTheftOf 0x10030840: the hero in a room with an
+// owner - gCAIZone_PS -, not arrows, bolts and a few items, the owner on its side ...). Then 0x10031470 with the
+// reason Theft: it keeps the crime (MemorizePlayerCrime: LastPlayerCrime 3; its town: MemorizeEnclaveCrime) and goes
+// for him (ZS_Attack) or flees (ZS_Flee). All of it runs in the interpreter; the port had no theft of its own
+void Viewer::theftPerception(const g3::ItemTemplate& it, const Float3& at) {
+  auto log = [this](const std::string& s) { if(world && world->onLog) world->onLog(s); };
+  const long zone = world->indoorOwnerZoneAt(heroPos);
+  std::string room = "none";
+  if(const auto* z = zone>=0 ? world->ownerZone(size_t(zone)) : nullptr)
+    room = z->name + " of " + (z->owner.empty() ? "? (" + z->ownerGuid.substr(0,8) + ")" : z->owner) + ", SecurityLevel " + std::to_string(z->security);
+  if(!scriptDll) {
+    log("theft: " + it.name + " taken (room: " + room + "); Script_Game.dll not loaded: not judged");
+    return;
+    }
+  scriptDll->item = ScriptDll::ItemInfo{it.name,{at.x,at.y,at.z},std::max(it.useType,0),false};
+  scriptDll->heroTarget = ScriptDll::kItem;
+  scriptActs = true;
+  int r = 0;
+  const bool ok = scriptDll->callFunction("SendPerceptionTakeItem",ScriptDll::kHero,ScriptDll::kItem,0,r);
+  scriptActs = false;
+  scriptDll->heroTarget = ScriptDll::kNone;
+  std::string d;
+  int witnesses = 0;
+  for(auto& x:scriptDll->did) {
+    d += " [" + x + "]";
+    if(x.rfind("LastPlayerCrime ",0)==0) ++witnesses;
+    }
+  log("theft: SendPerceptionTakeItem " + it.name + " (Script_Game.dll" + (ok ? "" : ", stopped") + "): room " + room + "; " +
+      (d.empty() ? std::string("nobody minds") : "did:" + d) +
+      (scriptDll->missingInCall.empty() ? std::string() : "; engine functions missing: " + scriptDll->missingInCall));
+  // the town counts the theft once when someone kept it (as crimesUpdate counts the others - ours)
+  if(witnesses>0) {
+    const std::string town = world->cityAt(heroPos);
+    if(!town.empty()) {
+      const int n = ++talkState.nums["crime."+town+".3"];
+      log("crime: Theft of " + it.name + " in " + town + ", seen by " + std::to_string(witnesses) + "; count " + std::to_string(n) +
+          ", level " + std::to_string(crimeLevel(town,3)));
+      }
+    }
+  }
+
 void Viewer::scriptSelfTest() {
   if(scriptTested || world==nullptr || screen!=Screen::Game || world->npcCount()==0)
     return;
@@ -4562,6 +4608,60 @@ void Viewer::scriptSelfTest() {
     log("scriptdll: PrintGameMessage (" + std::to_string(type) + "): " + t);
     };
   host.lookAt        = [this](size_t n, ScriptDll::V3 p) { world->npcFace(n,Float3{p.x,p.y,p.z}); };
+  // the third set (Fix 558): crimes, theft, IsDeadlyDamage
+  host.immortal      = [this](size_t n) { return world->npcImmortal(n); };
+  host.difficulty    = [this]() { return settings.difficulty; };
+  // the weapon of a blow: given by the fight with each call (ScriptDll::weapons)
+  host.weapon        = nullptr;
+  // gEAction: the port's fight keeps no FinishingAttack (15) of the game: 0 for all (GUESSED)
+  host.action        = [](uint32_t) { return 0; };
+  // gELastFightAgainstPlayer: the port keeps no fights of the arena or duels: None (GUESSED)
+  host.lastFight     = [](size_t) { return 0; };
+  host.politicalCrime = [this](int a) {
+    auto it = talkState.nums.find("politicalcrime."+std::to_string(a));
+    return it!=talkState.nums.end() && it->second!=0;
+    };
+  host.heroYaw       = [this]() { return heroYaw; };
+  host.freeLos       = [this](ScriptDll::V3 a, ScriptDll::V3 b) {
+    const Float3 o{a.x,a.y,a.z}, e{b.x,b.y,b.z};
+    Float3 dv = e-o;
+    const float len = std::sqrt(dv.x*dv.x+dv.y*dv.y+dv.z*dv.z);
+    if(len<1.f) return true;
+    dv = dv*(1.f/len);
+    float t = 0;
+    return !world->raycast(o,dv,len,t);
+    };
+  host.ownerZoneAt   = [this](ScriptDll::V3 p) { return world->indoorOwnerZoneAt(Float3{p.x,p.y,p.z}); };
+  host.ownerZone     = [this](size_t z, std::string& owner, int& sec, std::string& name) {
+    const auto* oz = world->ownerZone(z);
+    if(oz==nullptr) return false;
+    owner = oz->owner; sec = oz->security; name = oz->name;
+    return true;
+    };
+  host.heroHasItems  = [this](const std::string& n, int count) { return itemCount(n)>=count; };
+  // the crimes a town knows (crimeLevel: knowncrime.<town>, crime.<town>.<type>)
+  auto townKey = [this](const std::string& e) { Float3 f; std::string key; return world->townCentre(e,f,&key) ? key : std::string(); };
+  host.enclaveKnownCrime = [this,townKey](const std::string& e) {
+    auto it = talkState.nums.find("knowncrime."+townKey(e));
+    return it==talkState.nums.end() ? 0 : it->second;
+    };
+  host.enclaveCrimeCount = [this,townKey](const std::string& e, int type) {
+    auto it = talkState.nums.find("crime."+townKey(e)+"."+std::to_string(type));
+    return it==talkState.nums.end() ? 0 : it->second;
+    };
+  host.setLastCrime  = [this](size_t n, int v) { talkState.nums["lastcrime."+g3::lowerName(world->npcEntity(n))] = v; };
+  host.setEnclaveKnownCrime = [this,townKey](const std::string& e, int v) { const std::string k = townKey(e); if(!k.empty()) talkState.nums["knowncrime."+k] = v; };
+  host.setEnclaveCrimeCount = [this,townKey](const std::string& e, int type, int v) {
+    const std::string k = townKey(e);
+    if(!k.empty()) talkState.nums["crime."+k+"."+std::to_string(type)] = v;
+    };
+  // SetTask: carried out only while the theft is judged (the other scripts still only report theirs). ZS_Attack:
+  // the person turns against the hero; ZS_Flee: not in the port yet (logged)
+  host.setTask       = [this,log](size_t n, const std::string& task) {
+    if(!scriptActs) return;
+    if(task=="ZS_Attack") { world->npcAttackHero(n); log("scriptdll: " + world->npcEntity(n) + " ZS_Attack: attacks the hero"); }
+    else log("scriptdll: " + world->npcEntity(n) + " " + task + ": not carried out (no such state in the port)");
+    };
   // Script_Game.dll: in the folder of the game (next to Gothic3.exe), its name in any case; else in a folder below
   // it (not Data); what .dll files were seen goes to the log when it is not found
   namespace fs = std::filesystem;
@@ -4593,6 +4693,28 @@ void Viewer::scriptSelfTest() {
     scriptDll.reset();
     return;
     }
+  // IsDeadlyDamage of the game for the fight: the damager is the weapon in the hand of the striker (its gCDamage_PS
+  // DamageType, gCInteraction_PS UseType, its owner); used unless the script stopped or called an engine function we
+  // do not have (then ours); each pair of names and answers once in the log
+  world->deadlyScript = [this](int a, int v, int damageType, int useType, bool fist, bool lastLife, bool ours, const std::string& why) {
+    if(!scriptDll) return -1;
+    const uint32_t ha = a<0 ? ScriptDll::kHero : ScriptDll::npcHandle(size_t(a));
+    const uint32_t hv = v<0 ? ScriptDll::kHero : ScriptDll::npcHandle(size_t(v));
+    const uint32_t hw = a<0 ? ScriptDll::kHeroWeapon : ScriptDll::weaponHandle(size_t(a));
+    scriptDll->weapons[ha] = ScriptDll::WeaponInfo{fist ? "Fist" : "Weapon",std::max(damageType,0),std::max(useType,0)};
+    int r = 0;
+    const bool ok = scriptDll->callFunction("IsDeadlyDamage",hv,hw,0,r);
+    const bool used = ok && scriptDll->missingInCall.empty();
+    if(lastLife && world->onLog) {
+      const std::string na = a<0 ? "PC_Hero" : world->npcEntity(size_t(a)), nv = v<0 ? "PC_Hero" : world->npcEntity(size_t(v));
+      const std::string key = na + ">" + nv + ":" + std::to_string(r) + (ours ? "1" : "0") + (used ? "u" : "n");
+      if(deadlyLogged.insert(key).second)
+        world->onLog("scriptdll: IsDeadlyDamage " + na + " -> " + nv + " (damage type " + std::to_string(damageType) + ", use " + std::to_string(useType) +
+                     ") = " + std::to_string(r) + " (Script_Game.dll" + (used ? ", used" : ok ? ", not used: missing " + scriptDll->missingInCall : ", stopped") +
+                     "; ours " + (ours ? "1" : "0") + ": " + why + ")" + ((r!=0)!=ours ? " DIFFERENT" : ""));
+      }
+    return used ? (r!=0 ? 1 : 0) : -1;
+    };
   char at[96];
   std::snprintf(at,sizeof(at),"IsGateGuard at 0x%08x, GetPlayerCrime at 0x%08x",unsigned(scriptDll->function("IsGateGuard")),
                 unsigned(scriptDll->function("GetPlayerCrime")));

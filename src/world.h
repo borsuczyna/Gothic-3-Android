@@ -285,6 +285,7 @@ class World {
     int            npcType(size_t i) const { return i<npcs.size() ? npcs[i].e.npcType : 0; }
     int            npcAlignment(size_t i) const { return i<npcs.size() ? npcs[i].alignment : -1; }
     int            npcSpecies(size_t i) const { return i<npcs.size() ? npcs[i].species : -1; }
+    bool           npcImmortal(size_t i) const { return i<npcs.size() && npcs[i].immortal; }
     // for the scripts of the game (src/gamedll): its town, life, level
     std::string    npcTown(size_t i) const { return i<npcs.size() ? npcs[i].town : std::string(); }
     float          npcHp(size_t i) const { return i<npcs.size() ? npcs[i].hp : 0.f; }
@@ -294,6 +295,10 @@ class World {
     struct Crime { size_t npc; int type; };
     std::vector<Crime> takeCrimes() { auto c = std::move(crimes); crimes.clear(); return c; }
     void           addCrime(size_t npc, int type) { crimes.push_back({npc,type}); }
+    // IsDeadlyDamage of the game's Script_Game.dll (set by the viewer when it runs): the striker and the one struck
+    // (-1 the hero), the weapon (gEDamageType, gEUseType, the fists), whether the blow takes the last life, our
+    // answer and why; -1: no answer
+    std::function<int(int, int, int, int, bool, bool, bool, const std::string&)> deadlyScript;
     void           setFollow(size_t i, int mode, const Float3& to = Float3{});
     // a guide (mode 3) walks this way to its place, not one planned by us (the points measured in the game where
     // the navigation of the game leads; it begins at the first point nearer the place than the guide itself)
@@ -1087,6 +1092,18 @@ class World {
     std::vector<NavRoom>              navRooms;
     std::vector<NavDoor>              navDoors;
     int                               navRoomOf(const Float3& p) const;
+    // the owned rooms (gCAIZone_PS on a gCNavZone_PS, g3::NavShape aiZone): those Entity::GetIndoorOwnerZone
+    // (Script.dll 0x10019510) gives - Type 1, SecurityLevel above 0, an owner. The owner by name (a person or a
+    // town entity of the files of its city), resolved from its GUID when the city loads
+  public:
+    struct OwnerZone {
+      std::vector<Float3> poly; float y = 0, area = 0, minX = 0, maxX = 0, minZ = 0, maxZ = 0;
+      int security = 0; std::string ownerGuid, owner, city, name;   // name: of the zone's entity
+      };
+    long             indoorOwnerZoneAt(const Float3& p) const;          // -1: none
+    const OwnerZone* ownerZone(size_t i) const { return i<ownerZones.size() ? &ownerZones[i] : nullptr; }
+  private:
+    std::vector<OwnerZone>            ownerZones;
     std::vector<Float3>               navRoute(const Float3& from, const Float3& to) const;
     std::unordered_map<std::string,bool> sectorDefault;   // as the .sec of the game says (the flag at its end)
     std::map<std::string,bool>        sectorChanged;      // switched by the story since the beginning

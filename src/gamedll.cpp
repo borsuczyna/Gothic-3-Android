@@ -128,9 +128,46 @@ uint32_t ScriptDll::callAs(const std::string& name, uint64_t maxSteps) {
     }
   }
 
+// The property sets an entity of each kind has: their wrappers in the Entity of the scripts (Script.dll
+// Entity::AttachTo 0x10013e80: by eEPropertySetType, see docs/formats.md) hold the handle, the others 0 - the scripts
+// test a wrapper for 0 to ask whether the entity is a projectile (+0x70), a town (+0x84), an item (+0x28) ...
+//   people and the hero: ScriptRoutine +4, VisualAnimation +8, 14 +0xc, Focus +0x18, Interaction +0x1c, Inventory
+//     +0x24, Navigation +0x30, NPC +0x34, PlayerMemory +0x38, RigidBody +0x3c, CharacterControl +0x40, 21 +0x44,
+//     Damage +0x48, DamageReceiver +0x4c, Dialog +0x54, Party +0x58, EventFilter +0xa0, 108 +0xa4 (which of these a
+//     person of the game has is a guess for 14, 21, Damage, EventFilter and 108: kept as before, all on)
+//   a weapon in the hand: Interaction, Item, Damage; the item taken: Interaction, Item; an owned room: AIZone +0x8c
+//   the world, the towns, the points of the people: all (as before)
 void ScriptDll::fillEntity(uint32_t addr, uint32_t handle) {
-  for(uint32_t k=0; k<0xa8; k+=4)
-    m.mem.w32(addr+k,handle);
+  static const uint32_t person[] = {4,8,0xc,0x18,0x1c,0x24,0x30,0x34,0x38,0x3c,0x40,0x44,0x48,0x4c,0x54,0x58,0xa0,0xa4};
+  static const uint32_t weapon[] = {0x1c,0x28,0x48};
+  static const uint32_t item[]   = {0x1c,0x28};
+  static const uint32_t zone[]   = {0x8c};
+  size_t n;
+  const uint32_t* sets = nullptr; size_t count = 0;
+  if(handle==kHero || isNpc(handle,n))           { sets = person; count = std::size(person); }
+  else if((handle&0xFF000000u)==0xB0000000u)     { sets = weapon; count = std::size(weapon); }
+  else if(handle==kItem)                         { sets = item;   count = std::size(item); }
+  else if((handle&0xFF000000u)==0x90000000u)     { sets = zone;   count = std::size(zone); }
+  if(sets==nullptr || handle==kNone) {
+    for(uint32_t k=0; k<0xa8; k+=4) m.mem.w32(addr+k,handle);
+    return;
+    }
+  for(uint32_t k=0; k<0xa8; k+=4) m.mem.w32(addr+k,0);
+  m.mem.w32(addr,handle);
+  for(size_t k=0; k<count; ++k) m.mem.w32(addr+sets[k],handle);
+  }
+
+bool ScriptDll::weaponOf(uint32_t owner, WeaponInfo& w) const {
+  auto it = weapons.find(owner);
+  if(it!=weapons.end()) { w = it->second; return true; }
+  return host.weapon && host.weapon(owner,w);
+  }
+
+// an owned room of a handle: its index in World::ownerZones
+static bool isZone(uint32_t h, size_t& z) {
+  if((h&0xFF000000u)!=0x90000000u || (h&0x00FFFFFFu)==0) return false;
+  z = (h&0x00FFFFFFu)-1;
+  return true;
   }
 
 std::string ScriptDll::str(uint32_t obj) const {
@@ -149,6 +186,8 @@ bool ScriptDll::posOf(uint32_t h, V3& p) const {
   if(h==kHero) { if(!host.heroPos) return false; p = host.heroPos(); return true; }
   if(isNpc(h,n)) { if(!host.npcPos) return false; p = host.npcPos(n); return true; }
   if((h&0xFF000000u)==0xD1000000u) { if(!host.npcHome) return false; p = host.npcHome((h&0x00FFFFFFu)-1); return true; }
+  if(h==kItem) { p = item.pos; return true; }
+  if((h&0xFF000000u)==0xB0000000u) return posOf(weaponOwner(h),p);   // in the hand
   const std::string e = enclaveName(h);
   if(!e.empty()) return host.enclavePos && host.enclavePos(e,p);
   return false;
@@ -191,6 +230,13 @@ std::string ScriptDll::who(uint32_t h) const {
   size_t n;
   if(h==kHero) return "PC_Hero";
   if(isNpc(h,n)) return host.name ? host.name(n) : std::to_string(n);
+  if(h==kItem) return item.name;
+  if((h&0xFF000000u)==0xB0000000u) return "weapon of " + who(weaponOwner(h));
+  if(isZone(h,n)) {
+    std::string owner, name; int sec = 0;
+    if(host.ownerZone && host.ownerZone(n,owner,sec,name)) return "room " + name + " of " + (owner.empty() ? "?" : owner);
+    return "room " + std::to_string(n);
+    }
   const std::string e = enclaveName(h);
   return e.empty() ? hex(h) : e;
   }
@@ -273,6 +319,11 @@ void ScriptDll::bindEngine() {
     const uint32_t h = entityOf(c.self());
     size_t n;
     std::string nm = h==kHero ? "PC_Hero" : (isNpc(h,n) && host.name) ? host.name(n) : enclaveName(h);
+    if(h==kItem) nm = item.name;
+    WeaponInfo w;
+    if((h&0xFF000000u)==0xB0000000u && weaponOf(weaponOwner(h),w)) nm = w.name;
+    std::string owner, zn; int sec = 0;
+    if(isZone(h,n) && host.ownerZone && host.ownerZone(n,owner,sec,zn)) nm = zn;
     m.mem.w32(c.arg(0),0);
     newStr(c.arg(0),nm);
     c.ret(c.arg(0));
@@ -595,6 +646,7 @@ void ScriptDll::bindEngine() {
   // the fights of people among themselves, which the scripts see as none)
   auto foe = [this](Machine& c) {
     size_t n;
+    if(entityOf(c.self())==kHero) { fillEntity(c.arg(0),heroTarget); c.ret(c.arg(0)); return; }
     const bool f = isNpc(entityOf(c.self()),n) && host.fightsHero && host.fightsHero(n);
     fillEntity(c.arg(0),f ? kHero : kNone);
     c.ret(c.arg(0));
@@ -692,8 +744,11 @@ void ScriptDll::bindEngine() {
     });
   M.bind("?SetTask@PSRoutine@@QAEXVbCString@@@Z", [this,self](Machine& c) {
     const uint32_t p = c.arg(0);
-    change("SetTask " + who(self(c)) + " " + (p ? m.mem.cstr(p,256) : std::string()));
+    const std::string task = p ? m.mem.cstr(p,256) : std::string();
+    change("SetTask " + who(self(c)) + " " + task);
     m.heapFree(p);
+    size_t n;
+    if(!dry && host.setTask && isNpc(self(c),n)) host.setTask(n,task);
     });
   M.bind("?GetCurrentTask@PSRoutine@@QBE?AVbCString@@XZ", [=,this](Machine& c) {
     size_t n;
@@ -780,6 +835,191 @@ void ScriptDll::bindEngine() {
     newStr(c.self(),t);
     c.ret(c.self());
     });
+
+  // ==== the third set (Fix 558): crimes, theft and the fight (IsDeadlyDamage, SendPerceptionTakeItem) ====
+  M.bind("??BPropertyImmortal@PSNpc@@QBE_NXZ", [this,npcOf](Machine& c) {
+    size_t n; c.ret(npcOf(c,n) && host.immortal && host.immortal(n));
+    });
+  M.bind("?GetCurrentDifficulty@Entity@@SG?AW4EDifficulty@@XZ", [this](Machine& c) {
+    c.ret(uint32_t(std::clamp(host.difficulty ? host.difficulty() : 1,0,2)));
+    });
+  M.bind("??BPropertyLastFightAgainstPlayer@PSNpc@@QBE?AW4gELastFightAgainstPlayer@@XZ", [this,npcOf](Machine& c) {
+    size_t n; c.ret(npcOf(c,n) && host.lastFight ? uint32_t(std::max(host.lastFight(n),0)) : 0u);
+    });
+  M.bind("??4PropertyLastFightAgainstPlayer@PSNpc@@QAEAAV01@ABW4gELastFightAgainstPlayer@@@Z", [this,self](Machine& c) {
+    change("LastFightAgainstPlayer " + who(self(c)) + " " + std::to_string(m.mem.r32(c.arg(0))));
+    c.ret(c.self());
+    });
+  M.bind("?GetPoliticalPlayerCrime@PSPlayerMemory@@QAE_NW4gEPoliticalAlignment@@@Z", [this](Machine& c) {
+    c.ret(host.politicalCrime && host.politicalCrime(int(c.arg(0))));
+    });
+  M.bind("?SetPoliticalPlayerCrime@PSPlayerMemory@@QAEXW4gEPoliticalAlignment@@_N@Z", [this](Machine& c) {
+    change("SetPoliticalPlayerCrime " + std::to_string(c.arg(0)) + ((c.arg(1)&0xff) ? " true" : " false"));
+    });
+  // gEAction of the routine (15 FinishingAttack: the blow that kills one lying down)
+  M.bind("??BPropertyAction@PSRoutine@@QBE?AW4gEAction@@XZ", [this,self](Machine& c) {
+    c.ret(host.action ? uint32_t(std::max(host.action(self(c)),0)) : 0u);
+    });
+  // the weapon in the hand (the damager of a blow): its damage type, its use, its owner; spells: none in the port
+  M.bind("??BPropertyDamageType@PSDamage@@QBE?AW4gEDamageType@@XZ", [this,self](Machine& c) {
+    WeaponInfo w;
+    const uint32_t h = self(c);
+    c.ret((h&0xFF000000u)==0xB0000000u && weaponOf(weaponOwner(h),w) ? uint32_t(w.damageType) : 0u);
+    });
+  M.bind("?GetUseType@PSInteraction@@QBE?AW4gEUseType@@XZ", [this,self](Machine& c) {
+    const uint32_t h = self(c);
+    WeaponInfo w;
+    if(h==kItem) { c.ret(uint32_t(item.useType)); return; }
+    c.ret((h&0xFF000000u)==0xB0000000u && weaponOf(weaponOwner(h),w) ? uint32_t(w.useType) : 0u);
+    });
+  M.bind("?GetOwner@PSInteraction@@QBE?AVEntity@@XZ", [this,self](Machine& c) {
+    fillEntity(c.arg(0),weaponOwner(self(c)));
+    c.ret(c.arg(0));
+    });
+  auto none = [this](Machine& c) { fillEntity(c.arg(0),kNone); c.ret(c.arg(0)); };
+  M.bind("?GetSpell@PSInteraction@@QBE?AVEntity@@XZ", none);
+  M.bind("?GetSpell@PSItem@@QBE?AVEntity@@XZ", none);
+  // the item taken: dropped by someone (not an owner's: no theft); its quality (not kept by the port: 0)
+  M.bind("?IsDropped@PSItem@@QBE_NXZ", [this,self](Machine& c) { c.ret(self(c)==kItem && item.dropped); });
+  M.bind("?GetQuality@PSItem@@QBEKXZ", [](Machine& c) { c.ret(0); });
+  // poison, burning ...: the port has none of the status effects of the game yet
+  M.bind("?HasStatusEffects@PSNpc@@QBE_NH@Z", [](Machine& c) { c.ret(0); });
+  M.bind("?HasItems@PSInventory@@QBE_NABVTemplate@@H@Z", [this,self](Machine& c) {
+    // the hero's own inventory; a person's is not given (false)
+    c.ret(self(c)==kHero && host.heroHasItems && host.heroHasItems(str(c.arg(0)),std::max(int(c.arg(1)),1)));
+    });
+  M.bind("?GetKey@PSLock@@QBE?AVTemplate@@XZ", [this](Machine& c) {
+    for(uint32_t k=0; k<0x14; k+=4) m.mem.w32(c.arg(0)+k,0);
+    c.ret(c.arg(0));
+    });
+
+  // --- what a witness and its town keep of a crime (MemorizePlayerCrime 0x10037080, MemorizeEnclaveCrime 0x10060670) ---
+  M.bind("??4PropertyLastPlayerCrime@PSNpc@@QAEAAV01@ABW4gEPlayerCrime@@@Z", [this,self](Machine& c) {
+    size_t n;
+    const int v = int(m.mem.r32(c.arg(0)));
+    change("LastPlayerCrime " + who(self(c)) + " " + std::to_string(v));
+    if(!dry && host.setLastCrime && isNpc(self(c),n)) host.setLastCrime(n,v);
+    c.ret(c.self());
+    });
+  M.bind("??BPropertyKnownPlayerCrime@PSEnclave@@QBE?AW4gEPlayerCrime@@XZ", [this,self](Machine& c) {
+    const std::string e = enclaveName(self(c));
+    c.ret(!e.empty() && host.enclaveKnownCrime ? uint32_t(std::max(host.enclaveKnownCrime(e),0)) : 0u);
+    });
+  M.bind("??4PropertyKnownPlayerCrime@PSEnclave@@QAEAAV01@ABW4gEPlayerCrime@@@Z", [this,self](Machine& c) {
+    const std::string e = enclaveName(self(c));
+    const int v = int(m.mem.r32(c.arg(0)));
+    change("KnownPlayerCrime " + e + " " + std::to_string(v));
+    if(!dry && !e.empty() && host.setEnclaveKnownCrime) host.setEnclaveKnownCrime(e,v);
+    c.ret(c.self());
+    });
+  M.bind("?GetCrimeCount@PSEnclave@@QAEJW4gEPlayerCrime@@@Z", [this,self](Machine& c) {
+    const std::string e = enclaveName(self(c));
+    c.ret(!e.empty() && host.enclaveCrimeCount ? uint32_t(std::max(host.enclaveCrimeCount(e,int(c.arg(0))),0)) : 0u);
+    });
+  M.bind("?SetCrimeCount@PSEnclave@@QAEXW4gEPlayerCrime@@J@Z", [this,self](Machine& c) {
+    const std::string e = enclaveName(self(c));
+    change("SetCrimeCount " + e + " " + std::to_string(c.arg(0)) + " " + std::to_string(int(c.arg(1))));
+    if(!dry && !e.empty() && host.setEnclaveCrimeCount) host.setEnclaveCrimeCount(e,int(c.arg(0)),int(c.arg(1)));
+    });
+  M.bind("?SetSuspectComment@PSEnclave@@QAEXW4gEPlayerCrime@@J@Z", [this,self](Machine& c) {
+    change("SetSuspectComment " + enclaveName(self(c)) + " " + std::to_string(c.arg(0)) + " " + std::to_string(int(c.arg(1))));
+    });
+  // CombatState: 1 while it fights (GUESSED from the scripts setting 1 when they send one to ZS_Attack): here the
+  // ones fighting the hero
+  M.bind("??BPropertyCombatState@PSNpc@@QBEKXZ", [this,npcOf](Machine& c) {
+    size_t n; c.ret(npcOf(c,n) && host.fightsHero && host.fightsHero(n) ? 1u : 0u);
+    });
+  // the setup of the engine (eSSetupEngine): all its switches off (byte 0x1ea, read by AddEnclaveTheftCount, among
+  // them - what it switches is not read)
+  M.bind("?GetEngineSetup@eCApplication@@QBEABUeSSetupEngine@@XZ", [this](Machine& c) {
+    static uint32_t setup = 0;
+    if(setup==0) setup = m.alloc(0x800,16);
+    c.ret(setup);
+    });
+  M.bind("?IsSkillActive@PSInventory@@QBE_NABVTemplate@@@Z", [this,self](Machine& c) {
+    // the perks of the hero (Perk_MasterThief ...): held as items
+    c.ret(self(c)==kHero && host.heroHasItems && host.heroHasItems(str(c.arg(0)),1));
+    });
+
+  // --- seeing (eCEntity::IsInFOV, IsFreeLOS of Engine.dll) ---
+  // IsInFOV: GetAziElev towards the middle of the other's box, both the azimuth and the elevation within 90 degrees
+  // (DAT_10488874 = 90.0): the half of the world in front of it
+  M.bind("?IsInFOV@Entity@@QBE_NABV1@@Z", [this,self](Machine& c) {
+    const uint32_t a = self(c), b = entityOf(c.arg(0));
+    V3 pa, pb; size_t n;
+    if(a==kNone || b==kNone || !posOf(a,pa) || !posOf(b,pb)) { c.ret(0); return; }
+    float yaw = 0;
+    if(isNpc(a,n) && host.npcYaw) yaw = host.npcYaw(n);
+    else if(a==kHero && host.heroYaw) yaw = host.heroYaw();
+    const float fx = std::sin(yaw), fz = std::cos(yaw), dx = pb.x-pa.x, dz = pb.z-pa.z;
+    c.ret(fx*dx+fz*dz>=0.f);
+    });
+  // IsFreeLOS: a ray from the middle of its box to the other's, both raised by a quarter of the height of their box
+  // (boxes lower than 350 cm: DAT_10488b78, DAT_104887f8 = 0.25) - at 3/4 of the height. The people: 180 cm tall
+  // (GUESSED: the boxes of their models not read), so 135 cm above the feet; items at their place. Only the static
+  // world stops it here (the engine's ray also meets the other people and dynamic things: mask 0x1f)
+  auto eye = [this](uint32_t h, V3& p) {
+    if(!posOf(h,p)) return false;
+    size_t n;
+    if(h==kHero || isNpc(h,n)) p.y += 135.f;
+    return true;
+    };
+  M.bind("?IsFreeLOS@Entity@@QBE_NABV1@_N@Z", [this,self,eye](Machine& c) {
+    V3 a, b;
+    if(!eye(self(c),a) || !eye(entityOf(c.arg(0)),b)) { c.ret(0); return; }
+    c.ret(!host.freeLos || host.freeLos(a,b));
+    });
+
+  // --- the owned rooms (gCAIZone_PS of the navigation zones; World::ownerZones) ---
+  auto zoneOf = [this](uint32_t h) -> uint32_t {
+    V3 p;
+    if(!host.ownerZoneAt || !posOf(h,p)) return kNone;
+    const long z = host.ownerZoneAt(p);
+    return z<0 ? kNone : zoneHandle(size_t(z));
+    };
+  // GetZone: the zone a person stands in (its navigation); here only the owned rooms are known (GUESSED for the
+  // others: none - FUN_10008f70 then asks for a free line of sight instead)
+  M.bind("?GetZone@Entity@@QBE?AV1@XZ", [this,self,zoneOf](Machine& c) {
+    fillEntity(c.arg(0),zoneOf(self(c)));
+    c.ret(c.arg(0));
+    });
+  // GetIndoorOwnerZone (Script.dll 0x10019510): the zone at its position with SecurityLevel > 0, Type 1 (indoor) and
+  // an owner that exists - a room whose owner we cannot name is left out (no theft judged there)
+  M.bind("?GetIndoorOwnerZone@Entity@@QBE?AV1@M@Z", [this,self,zoneOf](Machine& c) {
+    uint32_t z = zoneOf(self(c));
+    size_t i; std::string owner, name; int sec = 0;
+    if(isZone(z,i) && (!host.ownerZone || !host.ownerZone(i,owner,sec,name) || owner.empty() || sec<=0)) {
+      change("GetIndoorOwnerZone: " + who(z) + " left out (owner not known)");
+      z = kNone;
+      }
+    fillEntity(c.arg(0),z);
+    c.ret(c.arg(0));
+    });
+  M.bind("?GetAIZoneType@Entity@@QBE?AW4gEZoneType@@XZ", [this,self](Machine& c) {
+    size_t z; c.ret(isZone(self(c),z) ? 1u : 0u);          // only the indoor ones (Type 1) are kept
+    });
+  M.bind("?GetAIZoneSecurityLevel@Entity@@QBE?AW4gESecurityLevel@@XZ", [this,self](Machine& c) {
+    size_t z; std::string owner, name; int sec = 0;
+    c.ret(isZone(self(c),z) && host.ownerZone && host.ownerZone(z,owner,sec,name) ? uint32_t(std::max(sec,0)) : 0u);
+    });
+  // the owner: a person by its name, else a town (PSEnclave)
+  M.bind("?GetAIZoneOwner@Entity@@QBE?AV1@XZ", [this,self](Machine& c) {
+    size_t z; std::string owner, name; int sec = 0;
+    uint32_t h = kNone;
+    if(isZone(self(c),z) && host.ownerZone && host.ownerZone(z,owner,sec,name) && !owner.empty()) {
+      long i = host.npcByName ? host.npcByName(owner) : -1;
+      V3 p;
+      if(i>=0) h = npcHandle(size_t(i));
+      else if(host.enclavePos && host.enclavePos(owner,p)) {
+        size_t k = 0;
+        while(k<enclaves.size() && lower(enclaves[k])!=lower(owner)) ++k;
+        if(k==enclaves.size()) enclaves.push_back(owner);
+        h = enclaveHandle(k);
+        }
+      }
+    fillEntity(c.arg(0),h);
+    c.ret(c.arg(0));
+    });
   }
 
 bool ScriptDll::callFunction(const std::string& name, uint32_t self, uint32_t other, int param, int& result) {
@@ -790,11 +1030,21 @@ bool ScriptDll::callFunction(const std::string& name, uint32_t self, uint32_t ot
   selfNow  = self;
   otherNow = other;
   const uint64_t s0 = m.steps;
+  missingInCall.clear();
+  const auto missing0 = m.missing;
+  auto missedNow = [&]() {
+    for(auto& [imp,cnt]:m.missing) {
+      auto b = missing0.find(imp);
+      if(b==missing0.end() || b->second<cnt) missingInCall += (missingInCall.empty() ? "" : " ") + imp;
+      }
+    };
   try {
     // self / other as 0: the script asks the processing unit for them (GetSelfEntity / GetOtherEntity)
     result = int(m.call(addr,{spu,0,0,uint32_t(param)},0,2'000'000));
+    missedNow();
     }
   catch(const x86::Fault& f) {
+    missedNow();
     if(host.log && !dry) host.log("scriptdll: "+name+" stopped at "+hex(m.insnAt)+" ("+hex(f.addr)+"): "+f.what+" (after "+std::to_string(m.steps-s0)+" instructions)");
     return false;
     }
@@ -872,4 +1122,40 @@ void ScriptDll::coverageReport(const std::vector<size_t>& people) {
     if(shown>=120) break;
     }
   if(!line.empty()) host.log("scriptdll: coverage: needed by scripts:" + line);
+  }
+
+void ScriptDll::traceFunction(const std::string& name, uint32_t self, uint32_t other, int param) {
+  if(!ok || !host.log) return;
+  const bool wasDry = dry;
+  dry = true;
+  auto missingBefore = m.missing;
+  auto logWas = m.log;
+  m.log = nullptr;
+  std::vector<uint64_t> callsBefore;
+  for(auto& im:m.importList()) callsBefore.push_back(im.calls);
+  selfNow = self; otherNow = other;
+  did.clear();
+  std::string end;
+  const uint64_t s0 = m.steps;
+  try {
+    // a function of the scripts by its address (one of the helpers: processing unit, self, other, param)
+    const uint32_t r = name.rfind("0x",0)==0 ? m.call(uint32_t(std::stoul(name,nullptr,16)),{spu,0,0,uint32_t(param)},0,2'000'000)
+                                             : callAs(name,2'000'000);
+    end = "returned " + std::to_string(int32_t(r));
+    }
+  catch(const x86::Fault& f) {
+    end = std::string("stopped: ") + f.what + " at " + hex(f.addr) + " by the instruction at " + hex(m.insnAt);
+    }
+  host.log("trace " + name + " (self " + who(self) + ", other " + who(other) + "): " + end + ", " +
+           std::to_string(m.steps-s0) + " instructions");
+  const auto& il = m.importList();
+  for(size_t q=0; q<il.size() && q<callsBefore.size(); ++q) {
+    if(il[q].calls==callsBefore[q]) continue;
+    const bool miss = m.missing.count(il[q].name) && (!missingBefore.count(il[q].name) || missingBefore[il[q].name]<m.missing[il[q].name]);
+    host.log(std::string(miss ? "  MISSING " : "  ") + std::to_string(il[q].calls-callsBefore[q]) + "x " + il[q].name);
+    }
+  for(auto& x:did) host.log("  did: " + x);
+  m.log = logWas;
+  m.missing = missingBefore;
+  dry = wasDry;
   }

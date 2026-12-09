@@ -137,7 +137,14 @@ struct NpcEntry {
   };
 // Navigation of a place (…_NavZones_01_SHyb.node): zones (gCNavZone_PS: a polygon on the ground, e.g. the inside
 // of a house) and paths (gCNavPath_PS: a line of points, e.g. through a door); points in world coordinates (cm)
-struct NavShape { std::vector<std::array<float,3>> pts; bool path = false; };
+// The same entity may carry gCAIZone_PS (gCNavigationMap::RecompileAIZonePropertiesForNavZones, Game.dll
+// 0x1012c070, finds it there): Type (gEZoneType; Entity::GetIndoorOwnerZone takes 1), SecurityLevel
+// (gESecurityLevel: 0 None, 1 Public, 2 Enclave, 3 Political), Owner (the GUID of a person or a town; empty none).
+// aiZone false: the entity has none.
+struct NavShape {
+  std::vector<std::array<float,3>> pts; bool path = false;
+  bool aiZone = false; int zoneType = 0, security = 0; std::string owner, name;   // name: of its entity
+  };
 std::vector<NavShape> loadNavigation(const std::vector<uint8_t>& data);
 // An entity found by its GUID: where it stands, its name (Smalltalk, Guard, G3_Object_Interact_Bench_01), its
 // gCInteraction_PS UseType (-1: none)

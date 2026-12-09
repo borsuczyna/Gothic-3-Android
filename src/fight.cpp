@@ -531,6 +531,11 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
 
   explicit FightImpl(World& w) : w(w), heroBody(w), heroDrv(w,heroBody), gameData(w) {
     cs = std::make_unique<combat::CombatSystem>(*this,*this);
+    cs->deadlyScript = [this](const combat::FighterData& a, const combat::WeaponData& wp, const combat::FighterData& v,
+                              bool lastLife, bool ours, const std::string& why) {
+      if(!this->w.deadlyScript || (!a.hero && a.npcIndex<0) || (!v.hero && v.npcIndex<0)) return -1;
+      return this->w.deadlyScript(a.hero ? -1 : a.npcIndex,v.hero ? -1 : v.npcIndex,wp.damageType,wp.useType,wp.fist,lastLife,ours,why);
+      };
     }
 
   // a companion of the hero: one going with him (JoinPlayer), or one of his friends (Gorn, Diego, Milten, Lester)
@@ -741,6 +746,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     const int lvMax = std::max({1,n.level,n.levelMax});
     const int lv    = g3::rules::npcCurrentLevel(std::max(1,n.level),lvMax,w.heroLevel);
     d.name = n.e.name; d.title = n.title; d.kind = n.e.kind; d.species = std::max(0,n.species);
+    d.npcIndex = int(i);
     d.level = lv; d.levelMax = lvMax;
     d.fightLevel = g3::rules::fightLevelOfNpc(lv);
     d.strength = g3::rules::npcStrength(lv);

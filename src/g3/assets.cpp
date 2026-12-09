@@ -1279,6 +1279,7 @@ std::vector<g3::NavShape> g3::loadNavigation(const std::vector<uint8_t>& d) {
       if(cnt==0 || cnt>512 || 5+size_t(cnt)*12>sz) continue;
       NavShape sh;
       sh.path = path;
+      sh.name = name;
       for(uint32_t k=0; k<cnt; ++k) {
         float v[3];
         std::memcpy(v,d.data()+q+15+size_t(k)*12,12);
@@ -1288,6 +1289,23 @@ std::vector<g3::NavShape> g3::loadNavigation(const std::vector<uint8_t>& d) {
                                  v[0]*m[2]+v[1]*m[6]+v[2]*m[10]+m[14]};
         sh.pts.push_back(w);
         }
+      // gCAIZone_PS of the same entity (its property blocks after the matrices)
+      scanPropertyBlocks(d,S,at+128,nx,[&](size_t, const std::vector<Property>& props) {
+        for(const auto& pr:props) {
+          if(pr.name=="SecurityLevel" && pr.size==6 && pr.type.find("gESecurityLevel")!=std::string_view::npos) {
+            sh.aiZone = true; sh.security = int(pr.enumValue());
+            }
+          else if(pr.name=="Type" && pr.size==6 && pr.type.find("gEZoneType")!=std::string_view::npos) {
+            sh.aiZone = true; sh.zoneType = int(pr.enumValue());
+            }
+          else if(pr.name=="Owner" && pr.type=="eCEntityProxy" && pr.size==23 && pr.data[0]==1 && pr.data[2]==1) {
+            static const char* hx = "0123456789abcdef";
+            std::string g;
+            for(int b=0; b<16; ++b) { const uint8_t v = pr.data[3+b]; g += hx[v>>4]; g += hx[v&15]; }
+            if(g!=std::string(32,'0')) sh.owner = g;
+            }
+          }
+        });
       out.push_back(std::move(sh));
       break;
       }

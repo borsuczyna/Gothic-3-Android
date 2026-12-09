@@ -5,6 +5,7 @@
 //
 // What runs from the DLL now: OnEnclaveSectorRefresh (the towns after their liberation: the friends sent to their
 // places after Ardea, the people of a town changed); IsGateGuard for the guards of the gates (Viewer::guardsUpdate);
+// IsDeadlyDamage for the last blow of the fight; SendPerceptionTakeItem when the hero takes an item (the theft);
 // a test of IsGateGuard / GetPlayerCrime; and a report of all
 // script functions run "dry" (nothing in the world changes): which engine functions they still need.
 
@@ -26,6 +27,15 @@ class ScriptDll {
     static uint32_t guardPointHandle(size_t npc)  { return 0xD0000000u | uint32_t(npc+1); }
     static uint32_t workPointHandle(size_t npc)   { return 0xD1000000u | uint32_t(npc+1); }
     static uint32_t enclaveHandle(size_t i)       { return 0xC0000000u | uint32_t(i+1); }
+    // a weapon in the hand of a person (0xB0FFFFFF: of the hero): the damager of a blow (IsDeadlyDamage); the item
+    // taken now (SendPerceptionTakeItem); an owned room (World::OwnerZone, gCAIZone_PS)
+    static uint32_t weaponHandle(size_t npc)      { return 0xB0000000u | uint32_t(npc+1); }
+    static constexpr uint32_t kHeroWeapon = 0xB0FFFFFFu, kItem = 0xA0000001u;
+    static uint32_t zoneHandle(size_t z)          { return 0x90000000u | uint32_t(z+1); }
+    static uint32_t weaponOwner(uint32_t w) {
+      if(w==kHeroWeapon) return kHero;
+      return (w&0xFF000000u)==0xB0000000u && (w&0x00FFFFFFu)!=0 ? (0xE0000000u | (w&0x00FFFFFFu)) : kNone;
+      }
     static bool     isNpc(uint32_t h, size_t& npc) {
       if((h&0xFF000000u)!=0xE0000000u) return false;
       const uint32_t v = h&0x00FFFFFFu;
@@ -35,6 +45,16 @@ class ScriptDll {
       }
 
     struct V3 { float x = 0, y = 0, z = 0; };
+    // the weapon in the hand (gCDamage_PS DamageType, gCInteraction_PS UseType of its template)
+    struct WeaponInfo { std::string name; int damageType = 0; int useType = 0; };
+    // the item of kItem (set before SendPerceptionTakeItem): its template, where it lay, its UseType, dropped by
+    // someone (PSItem::IsDropped)
+    struct ItemInfo { std::string name; V3 pos; int useType = 0; bool dropped = false; };
+    ItemInfo item;
+    // what the hero's PSNpc::GetCurrentTarget gives (the engine sets it to the item he takes: AssessTakeItem reads it)
+    uint32_t heroTarget = 0;
+    // the weapon in the hand of each striker (the fight sets it before IsDeadlyDamage; host.weapon for the others)
+    std::map<uint32_t,WeaponInfo> weapons;
 
     // what of our world the bound functions read and change
     struct Host {
@@ -70,6 +90,25 @@ class ScriptDll {
       // 2 stamina, 3 stamina max, 4 mana, 5 mana max, 6 level
       std::function<int(uint32_t, int)>       stat;
       std::function<std::string(const std::string&)> locText; // the text of a key of the game's tables ("" none)
+      // fight and crimes (Fix 558): Immortal, the difficulty (EDifficulty 0 Easy, 1 Medium, 2 Hard), the weapon in
+      // the hand (false: none), gEAction of the routine (15 FinishingAttack), gELastFightAgainstPlayer,
+      // PSPlayerMemory::GetPoliticalPlayerCrime (an alignment), the yaw of the hero, a free line between two points
+      // (the static world), the owned room at a point (-1 none) and its owner (an entity name, "" unknown), security,
+      // name; the hero holds items of a template
+      std::function<bool(size_t)>             immortal;
+      std::function<int()>                    difficulty;
+      std::function<bool(uint32_t, WeaponInfo&)> weapon;
+      std::function<int(uint32_t)>            action;
+      std::function<int(size_t)>              lastFight;
+      std::function<bool(int)>                politicalCrime;
+      std::function<float()>                  heroYaw;
+      std::function<bool(V3, V3)>             freeLos;
+      std::function<long(V3)>                 ownerZoneAt;
+      std::function<bool(size_t, std::string&, int&, std::string&)> ownerZone;
+      std::function<bool(const std::string&, int)> heroHasItems;
+      // the crimes a town knows of the hero (PSEnclave: KnownPlayerCrime, GetCrimeCount of a gEPlayerCrime)
+      std::function<int(const std::string&)>  enclaveKnownCrime;
+      std::function<int(const std::string&, int)> enclaveCrimeCount;
       // changes (not called in a dry run)
       std::function<void(const std::string&, int)>  setEnclaveAlignment;
       std::function<void(const std::string&, bool)> setEnclaveSwitched;
@@ -84,6 +123,10 @@ class ScriptDll {
       std::function<void(uint32_t, int, int)> setStat;         // (handle, which as for stat, value)
       std::function<void(const std::string&, int)> gameMessage; // PrintGameMessage of GUI2 (text, gEGameMessageType)
       std::function<void(size_t, V3)>         lookAt;          // SetLookAtTarget: the person turns to it
+      std::function<void(size_t, int)>        setLastCrime;    // PSNpc LastPlayerCrime (a witness keeps it)
+      std::function<void(size_t, const std::string&)> setTask;  // PSRoutine::SetTask (ZS_Attack, ZS_Flee ...)
+      std::function<void(const std::string&, int)> setEnclaveKnownCrime;
+      std::function<void(const std::string&, int, int)> setEnclaveCrimeCount;
       };
 
     // Script_Game.dll: false when it cannot be loaded (the log says why)
@@ -100,6 +143,9 @@ class ScriptDll {
     // a script function of the kind Function (stdcall: the processing unit, self, other, an int); self / other:
     // handles; false when it stopped on a fault (the log says where)
     bool     callFunction(const std::string& name, uint32_t self, uint32_t other, int param, int& result);
+    // the engine functions without a version of ours the last callFunction called ("" none): its result rests on
+    // values we do not give, so the caller keeps its own
+    std::string missingInCall;
 
     // dry: the engine functions that change the world only write what they would do (into the log of the call)
     bool     dry = false;
@@ -108,6 +154,9 @@ class ScriptDll {
     // every script function once, dry, on these people: which engine functions they need that we do not have,
     // ranked by how many scripts call them; written to the log
     void     coverageReport(const std::vector<size_t>& people);
+    // one script function, dry, self / other as given: every engine function it called (how often, ours or missing)
+    // and its result, written to the log (x86check --trace)
+    void     traceFunction(const std::string& name, uint32_t self, uint32_t other, int param = 0);   // name: or 0xADDRESS
 
     x86::Machine m;
 
@@ -115,6 +164,7 @@ class ScriptDll {
     void     bindEngine();
     void     scanScripts();
     void     fillEntity(uint32_t addr, uint32_t handle);
+    bool     weaponOf(uint32_t owner, WeaponInfo& w) const;
     uint32_t entityOf(uint32_t addr) const { return m.mem.r32(addr); }
     std::string str(uint32_t bcstring) const;               // the text of a bCString object
     std::string ustr(uint32_t bcunicodestring) const;       // the text of a bCUnicodeString (UTF-16 -> UTF-8)

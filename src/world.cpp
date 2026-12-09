@@ -3899,6 +3899,21 @@ void World::resolvePlaces(const std::string& city) {
       if(!f.ends_with("_shyb.node") || f.find("navzone")==std::string::npos) continue;
       for(auto& sh:g3::loadNavigation(vfs.read(f))) {
         if(sh.path) { paths.push_back(std::move(sh)); continue; }
+        // an owned room (GetIndoorOwnerZone: Type 1, SecurityLevel > 0, an owner)
+        if(sh.aiZone && sh.zoneType==1 && sh.security>0 && !sh.owner.empty() && sh.pts.size()>=3) {
+          OwnerZone z;
+          for(auto& p:sh.pts) { z.poly.push_back(Float3{p[0],p[1],p[2]}); z.y += p[1]; }
+          z.y /= float(z.poly.size());
+          z.minX = z.maxX = z.poly[0].x; z.minZ = z.maxZ = z.poly[0].z;
+          for(size_t i=0; i<z.poly.size(); ++i) {
+            const auto& p = z.poly[i]; const auto& q = z.poly[(i+1)%z.poly.size()];
+            z.area += p.x*q.z-q.x*p.z;
+            z.minX = std::min(z.minX,p.x); z.maxX = std::max(z.maxX,p.x); z.minZ = std::min(z.minZ,p.z); z.maxZ = std::max(z.maxZ,p.z);
+            }
+          z.area = std::fabs(z.area)*0.5f;
+          z.security = sh.security; z.ownerGuid = sh.owner; z.city = city; z.name = sh.name;
+          ownerZones.push_back(std::move(z));
+          }
         NavRoom r;
         float area = 0;
         for(size_t i=0; i<sh.pts.size(); ++i) {
@@ -3928,6 +3943,41 @@ void World::resolvePlaces(const std::string& city) {
       }
     if(onLog)
       onLog("navigation of " + city + ": " + std::to_string(navRooms.size()-r0) + " rooms, " + std::to_string(doors) + " doors");
+  }
+  // the owners of the owned rooms of the city: their GUIDs looked for among its people (*_npc_*.lrentdat), then
+  // its other entities (the towns)
+  {
+    std::vector<std::string> want;
+    size_t z0 = ownerZones.size();
+    while(z0>0 && ownerZones[z0-1].city==city) --z0;
+    for(size_t i=z0; i<ownerZones.size(); ++i)
+      if(ownerZones[i].owner.empty() && std::find(want.begin(),want.end(),ownerZones[i].ownerGuid)==want.end())
+        want.push_back(ownerZones[i].ownerGuid);
+    std::map<std::string,std::string> names;
+    // pass 0: its people, 1: its other entities, 2: the dynamic entities of the story (sysdyn)
+    for(int pass=0; pass<3 && names.size()<want.size(); ++pass)
+      for(auto& f:vfs.find(pass==2 ? std::string("sysdyn_") : "_"+city+"_")) {
+        if(!f.ends_with(".lrentdat") || (pass<2 && (pass==0)!=(f.find("_npc_")!=std::string::npos))) continue;
+        std::vector<std::string> rest;
+        for(auto& g:want) if(!names.count(g)) rest.push_back(g);
+        if(rest.empty()) break;
+        for(auto& [g,e]:g3::findEntities(vfs.read(f),rest)) names[g] = e.name;
+        }
+    size_t named = 0, people = 0;
+    std::map<int,int> bySecurity;
+    for(size_t i=z0; i<ownerZones.size(); ++i) {
+      auto it = names.find(ownerZones[i].ownerGuid);
+      if(it!=names.end()) { ownerZones[i].owner = it->second; ++named; if(npcByEntity(it->second)>=0) ++people; }
+      ++bySecurity[ownerZones[i].security];
+      }
+    if(onLog && ownerZones.size()>z0) {
+      std::string sec;
+      for(auto& [k,v]:bySecurity) sec += " " + std::to_string(k) + ":" + std::to_string(v);
+      std::string ex;
+      for(size_t i=z0; i<ownerZones.size() && i<z0+6; ++i) ex += " " + (ownerZones[i].owner.empty() ? "?" + ownerZones[i].ownerGuid.substr(0,8) : ownerZones[i].owner);
+      onLog("owned rooms of " + city + " (gCAIZone_PS, GetIndoorOwnerZone): " + std::to_string(ownerZones.size()-z0) +
+            ", owners named " + std::to_string(named) + " (people " + std::to_string(people) + "), SecurityLevel" + sec + "; e.g." + ex);
+      }
   }
   size_t placed = 0;
   for(auto* n:who) {
@@ -3984,6 +4034,24 @@ std::string World::cityAt(const Float3& p) const {
     const Float3 m = v.first*(1.f/float(v.second));
     const float dx = m.x-p.x, dz = m.z-p.z, d = dx*dx+dz*dz;
     if(d<bd) { bd = d; best = c; }
+    }
+  return best;
+  }
+
+// Entity::GetIndoorOwnerZone: the owned room the point stands in (gCNavigationAdmin::GetZone: inside its polygon;
+// the height: within 250 cm of the mean height of its points, as navRoomOf - GUESSED, the tolerance of GetZone not
+// read); the smallest when they overlap
+long World::indoorOwnerZoneAt(const Float3& p) const {
+  long best = -1;
+  for(size_t i=0; i<ownerZones.size(); ++i) {
+    const auto& r = ownerZones[i];
+    if(p.x<r.minX || p.x>r.maxX || p.z<r.minZ || p.z>r.maxZ || std::fabs(p.y-r.y)>250.f) continue;
+    bool in = false;
+    for(size_t a=0, b=r.poly.size()-1; a<r.poly.size(); b=a++) {
+      const auto& A = r.poly[a]; const auto& B = r.poly[b];
+      if((A.z>p.z)!=(B.z>p.z) && p.x<(B.x-A.x)*(p.z-A.z)/(B.z-A.z)+A.x) in = !in;
+      }
+    if(in && (best<0 || r.area<ownerZones[size_t(best)].area)) best = long(i);
     }
   return best;
   }

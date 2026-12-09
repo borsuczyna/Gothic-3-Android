@@ -416,6 +416,44 @@ gracza (`GetZoneAttitudeToPlayer`) ≠ 1; reszta (m.in. 9 ReactToDamage, 6 React
 - Nie przeniesione: dobijanie z `HasAttackReasonToKill` / `_AI_FinishingAttack`, pełne `Defeat` (odzyskiwanie
   broni), `OnNPCKilled`, `DefeatedByPlayer`.
 
+### `IsDeadlyDamage` z DLL (Fix 561)
+
+Przy każdym ciosie `CombatSystem::hit` woła `deadlyScript`: `IsDeadlyDamage(trafiony, broń zadającego)` w interpreterze
+(self = trafiony, other = broń w ręku z `DamageType` i `UseType` broni, właściciel = zadający). Odpowiedź skryptu jest
+używana, gdy skrypt doszedł do końca i nie wołał brakującej funkcji silnika; inaczej zostaje nasza `deadlyDamage`.
+Postawy liczy już `GetAttitude` gry (0x1000e3b0) z danych portu (stronnictwo, gatunek, miasto, drużyna, przestępstwa),
+nie nasze przybliżenie. Log przy ciosie w ostatnie życie, raz dla pary i wyniku:
+`scriptdll: IsDeadlyDamage A -> B (damage type …, use …) = 0/1 (Script_Game.dll, used; ours 0/1: …) [DIFFERENT]`.
+W walce `fight: AssessHit: … IsDeadlyDamage false (Script_Game.dll IsDeadlyDamage false, ours …)`.
+
+## Kradzież: `SendPerceptionTakeItem` (`Script_Game.dll` 0x10032840, Fix 562)
+
+Silnik woła ją, gdy ktoś bierze przedmiot (self = biorący, other = przedmiot; cel biorącego = przedmiot):
+
+- dla każdej postaci z `GetNPCs`: przy `ZS_FetchWeapon` tylko kasuje cel; inaczej `CanReceivePerceptionFrom`
+  (0x10031c80) i `AssessTakeItem` (0x10030620);
+- **`AssessTakeItem`**: postać sama celuje w ten przedmiot → `FullStop` + `ContinueRoutine`. Inaczej: `AIMode` ≠ 4,
+  przedmiot nie upuszczony (`IsDropped`), biorący to gracz, odległość ≤ 1000 cm (`DAT_10107588`), widzi go
+  (0x10008f70: `IsInFOV`, potem ta sama strefa wnętrza albo `IsFreeLOS`), `IsBotheredByPlayerTheftOf` →
+  0x10031470(postać, gracz, powód 4 Theft);
+- **`IsBotheredByPlayerTheftOf`** (0x10030840): pokój z właścicielem w miejscu gracza (`GetIndoorOwnerZone`), nie
+  `UseType` 17; nie przedmioty z `_Teleport_`, `Bolt`, `Arrow`, `It_Bacon`, `It_Gancka_Wood`, `It_WeaponPack` (chyba
+  że postać ma stronnictwo 3); `It_Bradley_SlaveList`: tylko Bradley atakuje; nie przyjaciel (typ 3) ani członek
+  drużyny gracza; właściciel pokoju: brak albo `FUN_1000f620(postać, właściciel)` = 1 (ta sama strona); skrzynia
+  (`UseType` 106), do której gracz ma klucz – nie; `Tjalf_Room` po `Tjalf_Room_Plunder` – nie; `SecurityLevel` ≠ 0 →
+  przeszkadza; przy 0 tylko rzeczy niebędące przedmiotami blisko punktu, do którego postać idzie;
+- **0x10031470**: `AIMode` 9 → `ZS_Dead`. `AttitudeToPlayer2` = `FUN_1000f340`. Gdy `GetAttitude` ≠ 6 (panika) i
+  `FUN_10057ce0` (może walczyć): `SetAttackReason`, `MemorizePlayerCrime` (powód 4–5 → przestępstwo 3 Theft, 13 → 4
+  Murder) – świadek zapamiętuje `LastPlayerCrime`, miasto (`MemorizeEnclaveCrime` 0x10060670) `KnownPlayerCrime` przy
+  przestępstwie ≥ 3; `CombatState` 1, cel = gracz, `ZS_Attack`. Inaczej `ZS_Flee`.
+
+Port (Fix 562): `Viewer::takeItem` po podniesieniu woła `SendPerceptionTakeItem` (przedmiot: szablon, miejsce,
+`UseType`, nieupuszczony). `ZS_Attack` → `World::npcAttackHero`; `ZS_Flee` tylko w logu (brak stanu ucieczki).
+`LastPlayerCrime`, `KnownPlayerCrime` i liczniki miasta idą do tych samych zmiennych co reszta przestępstw
+(`lastcrime.*`, `knowncrime.*`, `crime.<miasto>.3`). Gdy ktoś zapamiętał kradzież, miasto liczy ją raz (jak
+`crimesUpdate` – nasze). Log: `theft: SendPerceptionTakeItem It_… (Script_Game.dll): room … ; did: […]` i
+`crime: Theft of … in …, seen by N; count …, level …`. Port nie miał wcześniej kradzieży.
+
 ## `ZS_HangAround` i `ZS_Smalltalk` (`Script_Game.dll` 0x10093de0, 0x1009f6c0)
 
 - `ZS_HangAround` na punkcie z `gEUseType` 91 (Smalltalk): `0x10009790` szuka innej postaci w `ZS_HangAround` na

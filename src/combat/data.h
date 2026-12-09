@@ -80,6 +80,7 @@ struct FighterData {
   float radius     = 40.f;       // the capsule of its body (cm): the port's personRadius / the template's shape
   float height     = 180.f;
   int   team       = 0;          // who fights whom (the hero and his friends 0; the A.I. sets the rest)
+  int   npcIndex   = -1;         // the person of the world (World::npcs) it is; -1: the hero or none
   BodyPhysics phys;
   };
 inline bool protectedFromHero(const FighterData& fighter) {

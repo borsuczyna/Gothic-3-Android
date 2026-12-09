@@ -154,6 +154,25 @@ plik lub log od użytkownika.
   (`HasDangerousWeapon` 0x10010630) albo dalej niż 700 cm (0x101074c4) → `ZS_Attack_DrinkPotion` 0x10018c50.
   Też `CanHealSelf` 0x100a66b0 / `ZS_HealSelf` 0x100a6820 poza walką.
 
+## Skrypty gry w interpreterze: przestępstwa, kradzież, walka (Fix 558–562)
+
+- **[zgad]** `IsFreeLOS`: postać 180 cm wysokości, oczy 135 cm nad stopami (gra: ¾ wysokości pudła modelu, pudeł nie
+  czytamy); promień zatrzymuje tylko statyczny świat (gra: też postacie i rzeczy ruchome).
+- **[zgad]** `GetZone` zna tylko pokoje z właścicielem; inne strefy nawigacji skrypty widzą jako brak (wtedy liczy się
+  linia wzroku). Wysokość pokoju ± 250 cm od średniej wierzchołków.
+- **[zgad]** Które zestawy właściwości ma postać gry: 14, 21, Damage, EventFilter, 108 zostawione włączone.
+- **[zgad]** `CombatState` = 1 dla walczących z bohaterem.
+- **[brak]** Pokój, którego właściciela (GUID) nie znaleźliśmy w plikach miasta, jest pomijany – tam nikt nie widzi
+  kradzieży. Log `owned rooms of …` podaje, ilu właścicieli nazwano.
+- **[brak]** `ZS_Flee` (ucieczka świadka), `FinishingAttack` (`Action` 15), `LastFightAgainstPlayer`, efekty stanu
+  (`HasStatusEffects`), jakość przedmiotu (`GetQuality`), upuszczanie przedmiotów (`IsDropped` zawsze false).
+- **[brak]** `AddEnclaveTheftCount` (0x10060930) i `SetPoliticalPlayerCrime` tylko w logu; licznik kradzieży miasta
+  liczymy po swojemu (raz, gdy ktoś zapamiętał kradzież – nasze, jak `crimesUpdate`).
+- **[brak]** Skrzynie (otwieranie zamkniętej skrzyni jako kradzież) – `SendPerceptionTakeItem` woła się tylko przy
+  podnoszeniu przedmiotów z ziemi.
+- **[brak]** Następne skrypty kroku 1: `GetPlayerCrime`, `AssessPlayerSneaking`, `AssessMurder`, części `AssessHit`,
+  `HasAttackReasonToKill`/`Watch`, `GetProtection`, `GetPlayerSkillDamageBonus`.
+
 ## Interfejs i ustawienia
 
 - **[zgad]** Wybór poziomu trudności jest w menu Inne portu, nie w oknie trudności gry (nazwy już z
@@ -183,6 +202,11 @@ plik lub log od użytkownika.
   formaty) i sprawdzamy je w DLL i `.pak`.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
+
+- Fix 558–562: po wejściu do miasta `owned rooms of <miasto> (gCAIZone_PS, GetIndoorOwnerZone): N, owners named M`;
+  podniesienie przedmiotu w cudzym domu przy domowniku → `theft: SendPerceptionTakeItem …` z `did: […LastPlayerCrime
+  … 3 … SetTask … ZS_Attack]` i `crime: Theft of …`; poza domem `nobody minds`. Ostatni cios w walce →
+  `scriptdll: IsDeadlyDamage … (Script_Game.dll, used; ours …)`; ważne linie z `DIFFERENT` i `not used: missing …`.
 
 - Fix 543–544: linie `light … Range N, Intensity N, Color …` i w `cell …: … lights N (all cells: N with
   Range/Intensity, M guessed by the effect)`; nocą w Reddock ziemia i ściany przy pochodniach jaśniejsze.

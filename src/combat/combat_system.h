@@ -1,4 +1,6 @@
 #pragma once
+
+#include <functional>
 // The sword fight: the fighters, their states (the motions of a blow, the parade, the jump back, the reeling, the
 // sitting down, death), the taps of the player kept for the end of a motion, the stamina and life, the blade meeting
 // bodies, the bodies kept apart and carried by their motions through the world, and the events for the sound, the
@@ -43,6 +45,10 @@ struct FighterView {
 class CombatSystem {
   public:
     CombatSystem(ICombatWorldQuery& world, ICombatEvents& events, Tuning tuning = {});
+
+    // IsDeadlyDamage as the game's own Script_Game.dll answers it (src/gamedll): the striker, its weapon, the one
+    // struck, whether the blow takes the last life, our answer and why; -1: no answer (ours is kept)
+    std::function<int(const FighterData&, const WeaponData&, const FighterData&, bool, bool, const std::string&)> deadlyScript;
 
     // a fighter: its data, weapon and motions, its body and motions in the engine (kept by the caller, they outlive
     // the fighter), a brain for an NPC (nullptr: the player or nobody)

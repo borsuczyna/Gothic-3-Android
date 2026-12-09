@@ -810,7 +810,17 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   // (0x1002db80) says so; else the one struck goes down unconscious and gets up again (ZS_Unconscious).
   // CanBeKilled false (0x1002cb89): at most 30 a blow, and a blow greater than the life left does nothing.
   std::string deadlyWhy;
-  const bool deadly = deadlyDamage(att,vic,deadlyWhy);
+  bool deadly = deadlyDamage(att,vic,deadlyWhy);
+  // the answer of the game's script (Script_Game.dll in the interpreter) when it gives one: used, ours kept in the
+  // log next to it
+  if(deadlyScript) {
+    const int r = deadlyScript(att.data,att.weapon,vic.data,vic.res.hp()<=float(dmg),deadly,deadlyWhy);
+    if(r>=0) {
+      deadlyWhy = std::string("Script_Game.dll IsDeadlyDamage ") + (r ? "true" : "false") + (((r==1)!=deadly) ? ", ours " : ", ours the same ") +
+                  (deadly ? "true" : "false") + " (" + deadlyWhy + ")";
+      deadly = r==1;
+      }
+    }
   bool unconsciousHit = false;
   auto takeDamage = [&](float amount) {
     if(vic.data.invulnerable) amount = 0.f;

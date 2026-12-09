@@ -5,6 +5,7 @@
 #include "gamedll.h"
 
 #include <cstdio>
+#include <string>
 
 int main(int argc, char** argv) {
   if(argc<2) {
@@ -23,6 +24,28 @@ int main(int argc, char** argv) {
   h.lastCrime     = [](size_t n) { return int(n%5); };
   if(!d.load(argv[1],h))
     return 1;
+  // x86check <dll> --trace NAME[:SELF[:OTHER[:PARAM]]] ... (NAME or 0xADDRESS): each script once, dry; self a person, other the hero unless
+  // given (npc, npc2, hero, item, weapon, heroweapon, none); the item (kItem) is It_Test, the hero's target
+  if(argc>2 && std::string(argv[2])=="--trace") {
+    d.item.name = "It_Test";
+    d.heroTarget = ScriptDll::kItem;
+    auto handle = [](const std::string& w, uint32_t def) {
+      if(w=="npc") return ScriptDll::npcHandle(0);
+      if(w=="npc2") return ScriptDll::npcHandle(1);
+      if(w=="hero") return ScriptDll::kHero;
+      if(w=="item") return ScriptDll::kItem;
+      if(w=="weapon") return ScriptDll::weaponHandle(0);
+      if(w=="heroweapon") return ScriptDll::kHeroWeapon;
+      if(w=="none") return ScriptDll::kNone;
+      return def;
+      };
+    for(int k=3; k<argc; ++k) {
+      std::string a = argv[k], parts[4];
+      for(int q=0; q<4; ++q) { const size_t c = a.find(':'); parts[q] = a.substr(0,c); a = c==std::string::npos ? "" : a.substr(c+1); }
+      d.traceFunction(parts[0],handle(parts[1],ScriptDll::npcHandle(0)),handle(parts[2],ScriptDll::kHero),parts[3].empty() ? 0 : std::stoi(parts[3]));
+      }
+    return 0;
+    }
   int bad = 0;
   uint32_t getLeader = 0, setLeader = 0;
   for(const auto& i:d.m.importList()) {

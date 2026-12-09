@@ -276,6 +276,11 @@ class Viewer final : public Tempest::Window {
     uint64_t                 scriptTickAt = 0;
     std::unique_ptr<ScriptDll> scriptDll;
     bool                     scriptTested = false;
+    // SendPerceptionTakeItem of Script_Game.dll when the hero takes an item (who saw it, who minds, who attacks);
+    // scriptActs: the tasks the scripts set (ZS_Attack ...) are carried out only during it
+    void                     theftPerception(const g3::ItemTemplate& it, const Float3& at);
+    bool                     scriptActs = false;
+    std::set<std::string>    deadlyLogged;       // IsDeadlyDamage of the script: the pairs already in the log
     uint64_t                 chestPending = 0;  // a chest opened: when (its window waits for the kneeling and the lid)
     std::map<std::string,uint64_t> guardTalkAt;   // guard/info: when it last began the talk itself (20 s apart)
     void                     storyUpdate();      // Ardea after the battle: the friends come to speak; leading

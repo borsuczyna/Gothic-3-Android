@@ -486,10 +486,85 @@ i nasze wersje funkcji silnika (`src/gamedll.cpp`).
   `(gCScriptProcessingUnit*, Entity* self, Entity* other, int)`, `ret 0x10`. Gdy self/other = 0, skrypt pyta
   `GetSelfEntity`/`GetOtherEntity`.
 - **Entity**: obiekt wartościowy z Script.dll, złożony z nakładek na zestawy właściwości (`PSNpc` pod +0x34 itd.).
-  U nas każde słowo obiektu trzyma uchwyt: 0 = None, 0xE0000000|(npc+1) = postać, 0xE0FFFFFF = bohater,
-  0xD0000000|(npc+1) = punkt straży postaci.
+  U nas pola zestawów, które encja ma, trzymają uchwyt (Fix 558, niżej): 0 = None, 0xE0000000|(npc+1) = postać,
+  0xE0FFFFFF = bohater, 0xD0000000|(npc+1) = punkt straży postaci.
 - **Pamięć gościa**: strony po 64 KiB, stos 1 MiB pod 0x7F000000, TIB (`fs:`) pod 0x7F000000 (łańcuch SEH pusty),
   sterta od 0x20000000.
+
+### Zestawy właściwości w `Entity` (Fix 558)
+
+`Entity::AttachTo` (Script.dll 0x10013e80) zeruje 0xa8 bajtów i dla każdego zestawu właściwości encji wpisuje jego
+wskaźnik pod przesunięcie według `GetPropertySetType` (wyliczenie `eEPropertySetType`, numery z funkcji
+`*_PS::GetPropertySetType` w `Game.dll` / `Engine.dll`). Skrypty sprawdzają, czy pole jest różne od 0, np. czy encja
+jest pociskiem (+0x70), miastem (+0x84) albo przedmiotem (+0x28).
+
+| Przes. | Typ | Zestaw | | Przes. | Typ | Zestaw |
+|---|---|---|---|---|---|---|
+| +0 | – | `eCEntity*` | | +0x54 | 68 | Dialog |
+| +4 | 45 | ScriptRoutine | | +0x58 | 77 | Party |
+| +8 | 100 | VisualAnimation | | +0x5c | 78 | Anchor |
+| +0xc | 14 | ? | | +0x60 | 79 | Letter |
+| +0x10 | 32 | Clock | | +0x64 | 80 | Book |
+| +0x14 | 70 | Door | | +0x68 | 81 | Map |
+| +0x18 | 59 | Focus | | +0x6c | 109 | Recipe |
+| +0x1c | 49 | Interaction | | +0x70 | 83 | Projectile |
+| +0x20 | 55 | InfoManager | | +0x74 | 53 | QuestManager |
+| +0x24 | 31 | Inventory | | +0x78 | 85 | Strip |
+| +0x28 | 48 | Item | | +0x7c | 87 | Particle |
+| +0x2c | 69 | Lock | | +0x80 | 24 | CameraAI |
+| +0x30 | 5 | Navigation | | +0x84 | 62 | Enclave (z `FUN_1000f620`) |
+| +0x34 | 30 | NPC | | +0x88 | 63 | Arena |
+| +0x38 | 60 | PlayerMemory | | +0x8c | 94 | AIZone |
+| +0x3c | 13 | RigidBody | | +0x90 | 96 | Effect |
+| +0x40 | 22 | CharacterControl | | +0x94 | 101 | Magic |
+| +0x44 | 21 | ? | | +0x98 | 102 | Skill |
+| +0x48 | 51 | Damage | | +0x9c | 103 | Mover |
+| +0x4c | 52 | DamageReceiver | | +0xa0 | 39 | EventFilter |
+| +0x50 | 50 | TouchDamage | | +0xa4 | 108 | ? |
+
+Port wypełnia teraz tylko zestawy, które dany rodzaj encji ma (uchwyt pod przesunięciem, reszta 0):
+
+- postać i bohater: +4, +8, +0xc, +0x18, +0x1c, +0x24, +0x30, +0x34, +0x38, +0x3c, +0x40, +0x44, +0x48, +0x4c, +0x54,
+  +0x58, +0xa0, +0xa4 (czy postać gry ma 14, 21, Damage, EventFilter i 108 – zgadnięte, zostawione jak dotąd);
+- broń w ręku (uchwyt 0xB0000000|(npc+1), bohatera 0xB0FFFFFF): Interaction, Item, Damage;
+- podnoszony przedmiot (0xA0000001): Interaction, Item;
+- pokój z właścicielem (0x90000000|(nr+1)): AIZone;
+- świat, miasta, punkty postaci: wszystkie (jak dotąd).
+
+Wcześniej każda postać miała wszystkie pola, więc np. `FUN_1000f620` (porównanie stronnictw) brał ją za miasto.
+
+### Pokoje z właścicielem: `gCAIZone_PS` (Fix 559)
+
+Strefy nawigacji (`gCNavZone_PS` w `*_navzone*.lrentdat`) mają czasem `gCAIZone_PS` (`Game.dll` 0x1012c070):
+`Type` (`gEZoneType`), `SecurityLevel` (`gESecurityLevel`: 0 None, 1 Public, 2 Enclave, 3 Political) i `Owner`
+(`eCEntityProxy`, 23 bajty: 1, ?, 1, GUID 16 bajtów). `Entity::GetIndoorOwnerZone` (Script.dll 0x10019510) zwraca
+strefę w miejscu encji z `SecurityLevel` > 0, `Type` 1 (wnętrze) i istniejącym właścicielem. Port czyta te trzy
+właściwości w `loadNavigation`; właściciela szuka po GUID-zie wśród postaci miasta (`*_npc_*.lrentdat`), potem w
+innych encjach miasta i w `sysdyn`. Log: `owned rooms of <miasto> (gCAIZone_PS, GetIndoorOwnerZone): N, owners named M
+(people K), SecurityLevel …; e.g. …`. Wysokość pokoju: ± 250 cm od średniej wysokości wierzchołków (zgadnięte, jak
+`navRoomOf`); przy nakładaniu wygrywa mniejszy pokój.
+
+### Trzeci zestaw: przestępstwa, kradzież, walka (Fix 560)
+
+- `PSNpc`: `Immortal`, `LastFightAgainstPlayer` (port: zawsze None – zgadnięte), `HasStatusEffects` (port nie ma
+  zatrucia itd.: false), `CombatState` (1, gdy walczy z bohaterem – zgadnięte), setter `LastPlayerCrime`.
+- `PSPlayerMemory`: `Get/SetPoliticalPlayerCrime`. `Entity::GetCurrentDifficulty` (ustawienie portu).
+- `PSRoutine` `Action` (port nie zna `FinishingAttack` 15: 0 – zgadnięte), `SetTask` wykonywane podczas kradzieży.
+- `PSDamage` `DamageType`, `PSInteraction` `GetOwner`/`GetUseType`/`GetSpell` (broń w ręku, przedmiot; czary: brak),
+  `PSItem` `IsDropped`/`GetQuality` (0)/`GetSpell`, `PSInventory` `HasItems`/`IsSkillActive` (bohater),
+  `PSLock::GetKey`.
+- `PSEnclave` `KnownPlayerCrime`, `Get/SetCrimeCount`, `SetSuspectComment` (zapis).
+- `Entity`: `IsInFOV` (Engine.dll `eCEntity::IsInFOV`: azymut i elewacja do środka pudła drugiej encji ≤ 90°,
+  `DAT_10488874`), `IsFreeLOS` (promień od środków pudeł podniesionych o ¼ wysokości pudła przy pudłach niższych niż
+  350 cm, `DAT_10488b78`, `DAT_104887f8` = 0,25; u nas postać ma 180 cm, więc 135 cm nad stopami – zgadnięte; tylko
+  statyczny świat zatrzymuje promień), `GetZone` (tylko pokoje z właścicielem – reszta stref jako brak),
+  `GetIndoorOwnerZone` (pokój bez znanego właściciela pomijany), `GetAIZoneType`/`SecurityLevel`/`Owner` (postać po
+  nazwie, inaczej miasto).
+- `eCApplication::GetEngineSetup`: wyzerowana struktura (bajt 0x1ea czyta `AddEnclaveTheftCount`).
+- `ScriptDll::missingInCall`: brakujące funkcje silnika wołane w ostatnim wywołaniu. Wynik skryptu jest wtedy
+  odrzucany i zostaje nasz.
+- `x86check --trace NAZWA[:SELF[:OTHER[:PARAM]]]`, NAZWA albo `0xADRES` (funkcje pomocnicze bez nazwy), SELF/OTHER:
+  `npc`, `npc2`, `hero`, `item`, `weapon`, `heroweapon`, `none`.
 
 ### Drugi zestaw funkcji silnika (Fix 487)
 

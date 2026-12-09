@@ -13,6 +13,22 @@
 
 ## Historia
 
+- Fix 562: kradzież według skryptów gry. Po podniesieniu przedmiotu port woła `SendPerceptionTakeItem` z
+  `Script_Game.dll`: postacie w pobliżu oceniają, czy widziały (pole widzenia, 10 m, linia wzroku albo ten sam pokój)
+  i czy im to przeszkadza (pokój z właścicielem, strona właściciela, wyjątki gry). Świadek zapamiętuje kradzież, miasto
+  ją zna, świadek atakuje bohatera. Wcześniej port nie miał kradzieży. Log `theft:` i `crime: Theft of …`.
+- Fix 561: o tym, czy ostatni cios zabija, czy ogłusza, decyduje `IsDeadlyDamage` z `Script_Game.dll` (z postawami
+  liczonymi przez `GetAttitude` gry). Nasza wersja zostaje, gdy skrypt się zatrzyma albo zawoła brakującą funkcję
+  silnika. Log podaje oba wyniki i `DIFFERENT`.
+- Fix 560: trzeci zestaw funkcji silnika dla interpretera: pole widzenia i linia wzroku (`IsInFOV` 90°, `IsFreeLOS`),
+  strefy z właścicielem, `Immortal`, rodzaj obrażeń i właściciel broni, przestępstwa postaci i miasta, poziom
+  trudności i inne. Wywołanie pamięta brakujące funkcje (`missingInCall`). `x86check --trace` przyjmuje adresy i
+  rodzaj self/other.
+- Fix 559: port czyta `gCAIZone_PS` stref nawigacji (typ, `SecurityLevel`, właściciel) i nazywa właścicieli po GUID.
+  Służy do `GetIndoorOwnerZone` (czy bohater jest w czyimś domu). Log `owned rooms of …`.
+- Fix 558: obiekt `Entity` skryptów ma tylko te zestawy właściwości, które encja ma (układ z `Entity::AttachTo`
+  i `GetPropertySetType`). Wcześniej postać miała wszystkie, więc skrypty brały ją np. za miasto. Nowe uchwyty: broń
+  w ręku, podnoszony przedmiot, pokój.
 - Fix 557: nowa opcja Grafika → Efekty (wył. / Bloom / HDR), jak suwak Bloom gry: tylko przy HDR obraz przechodzi
   przez mapowanie tonów `IP_HDRI.fx` (ekspozycja, gamma, winieta). Bez HDR gra rysuje scenę bez niego, przez co obraz
   jest ciemniejszy w półcieniach. Presety gry: `High` = Bloom, `VeryHigh` = HDR. Domyślnie HDR, jak dotąd.
