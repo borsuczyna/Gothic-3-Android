@@ -13,6 +13,9 @@
 
 ## Historia
 
+- Fix 572: ikona aplikacji (logo „G III” od użytkownika): `android/res/mipmap-*` w pięciu gęstościach, wersja
+  okrągła i adaptacyjna (Android 8+: logo w bezpiecznym polu, tło z odbitych brzegów obrazu); w manifeście
+  `android:icon` / `android:roundIcon`, w CMake `RESOURCE_DIRS android/res`.
 - Fix 571: przed otwarciem skrzyni bohater podchodzi na jej miejsce z `gCNavOffset_PS` (`OffsetPose`: pozycja
   i obrót względem skrzyni, jak w szablonach skrzyń), obraca się w miejscu w jej stronę i dopiero wtedy klęka
   i otwiera. Wcześniej otwierał z miejsca, w którym stał, tylko zwrócony do środka skrzyni.

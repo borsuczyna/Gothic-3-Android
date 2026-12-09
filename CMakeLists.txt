@@ -102,5 +102,6 @@ if(ANDROID)
     VERSION_NAME "0.3.0"
     CODE gothic3
     MANIFEST android/AndroidManifest.xml
-    JAVA_DIRS android/java)
+    JAVA_DIRS android/java
+    RESOURCE_DIRS android/res)
 endif()
