@@ -14,6 +14,7 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
   int  modTag = -1;
   bool modOpen = false;
   bool bladeLeft = false, bladeRight = false;
+  std::vector<std::pair<std::string,int>> reqTags;
   out = ItemTemplate{};
   out.guids = templateGuids(d,14,std::min<size_t>(end,1200));
   scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
@@ -48,6 +49,20 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
       else if((pr.name=="OffsetLeft" || pr.name=="OffsetRight") && pr.type=="bCVector" && pr.size==12) {
         std::memcpy(pr.name=="OffsetLeft" ? out.bladeFrom : out.bladeTo,pr.data,12);
         if(pr.name=="OffsetLeft") bladeLeft = true; else bladeRight = true;
+        }
+      else if(pr.name=="DamageHitMultiplier" && pr.type=="float" && pr.size==4 && damageBlock) {
+        float v = 0;
+        std::memcpy(&v,pr.data,4);
+        if(v>0 && v<100) out.hitMultiplier = v;
+        }
+      else if(pr.name.size()==12 && pr.name.rfind("ReqAttrib",0)==0 && pr.name.substr(10)=="Tag" && pr.u16(id) && id<S.size()) {
+        const size_t k = size_t(pr.name[9]-'1');
+        if(k<4) { if(reqTags.size()<=k) reqTags.resize(k+1); reqTags[k].first = S[id]; }
+        }
+      else if(pr.name.size()==14 && pr.name.rfind("ReqAttrib",0)==0 && pr.name.substr(10)=="Value" && pr.size==4) {
+        const size_t k = size_t(pr.name[9]-'1');
+        int32_t v = 0; std::memcpy(&v,pr.data,4);
+        if(k<4) { if(reqTags.size()<=k) reqTags.resize(k+1); reqTags[k].second = v; }
         }
       else if(pr.name=="DamageAmount" && pr.type=="long" && pr.size==4) {
         int32_t v = 0;
@@ -95,6 +110,8 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
       }
     });
   out.blade = bladeLeft && bladeRight;
+  for(auto& [tag,v]:reqTags)
+    if(!tag.empty() && v>0) out.reqAttribs.emplace_back(tag,v);
   if(!out.armor)
     out.body.clear();       // a body without protection: a person's body part, not an armour
   if(!item || (out.mesh.empty() && out.body.empty()))

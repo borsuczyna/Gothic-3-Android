@@ -42,6 +42,11 @@ struct ItemTemplate {
   int         damageType = -1;
   // gCInteraction_PS UseType (gEUseType: 8 Fist, 24 Torch ... - the order of the names in Game.dll); -1 none
   int         useType = -1;
+  // gCDamage_PS DamageHitMultiplier of the damage block (AssessHit, Script_Game 0x1002b... : the blow is
+  // DamageAmount x DamageHitMultiplier, made whole by the cast of the game); 0 when the template has none
+  float       hitMultiplier = 0;
+  // gCItem_PS ReqAttrib1..4Tag / Value: what the hero needs to use it (STR 30, DEX 50 ...)
+  std::vector<std::pair<std::string,int>> reqAttribs;
   };
 // false when the template is not an item
 bool loadItemTemplate(const std::vector<uint8_t>& data, const std::string& fileName, ItemTemplate& out);

@@ -174,9 +174,9 @@ void CombatSystem::revive(FighterId id) {
 
 float CombatSystem::costOf(Action a) const {
   switch(a) {
-    case Action::Attack:      return tuning_.costAttack;
+    case Action::Attack:      return tuning_.costAttack + (tuning_.altBalance ? 2.f : 0.f);
     case Action::PowerAttack: return tuning_.costPower;
-    case Action::QuickAttack: return tuning_.costQuick;
+    case Action::QuickAttack: return tuning_.costQuick + (tuning_.altBalance ? 2.f : 0.f);
     case Action::Dodge:       return tuning_.costDodge;
     default:                  return 0.f;
     }
@@ -214,6 +214,16 @@ bool CombatSystem::startAction(Fighter& f, Action a) {
     if(f.tired) f.res.spendUpTo(cost); else f.res.trySpend(cost);
     f.rate = f.tired ? tuning_.tiredRate : 1.f;
     if(f.tired) log("fight: " + f.data.name + " strikes tired (sp " + std::to_string(int(f.res.sp())) + "): slower, weaker");
+    // the speed of the move by the stamina left (Script_Game 0x100042a0, the speed handed to sAICombatMoveInstr
+    // after the cost is paid): only for the player with the alternative balancing; the vanilla game has none
+    else if(f.data.hero && tuning_.altBalance) {
+      const auto sr = g3::rules::combatStaminaSpeed(gameAction(a),f.weapon.fist ? 0 : f.weapon.useType,f.res.sp());
+      if(sr.penalty<0.f) {
+        f.rate = (sr.base+sr.penalty)/sr.base;
+        log("fight: " + f.data.name + " blow speed by stamina (0x100042a0, sp " + std::to_string(int(f.res.sp())) + "): " +
+            std::to_string(sr.base).substr(0,4) + std::to_string(sr.penalty).substr(0,5) + " -> rate " + std::to_string(f.rate).substr(0,4));
+        }
+      }
     f.action = a;
     f.struck.clear();
     f.bladePrev = false;

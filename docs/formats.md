@@ -720,3 +720,11 @@ bez nich (nasze).
 krawędzie z sekcji 4 (punkt drogi i-tego połączenia: indeksy innych połączeń, odległość z pliku; droga powrotna –
 drugi koniec tej samej ścieżki). Węzeł łączy się z najbliższym punktem ścieżki z `.node` (do 10 m), więc droga
 powrotna idzie po punktach ścieżki; prosto tylko, gdy któryś koniec ścieżki nie znalazł.
+
+## Pamięć bohatera (`gCPlayerMemory_PS` encji PC_Hero) – Fix 527
+
+Przy wersji zestawu > 4 po właściwościach idą atrybuty (`ReadAttributes`, Game.dll 0x1014f580): u32 liczba, potem dla
+każdego bCString (nazwa) i obiekt właściwości `gCAttribute` / `gCStat` – zwykły blok właściwości (u16 0x1E, u32 liczba,
+właściwości): `Tag` (bCString, indeks napisu), `BaseValue`, `Modifier` (long), dla statystyk `BaseMaximum`,
+`MaximumModifier`. Port czyta te bloki w zakresie encji PC_Hero (`g3::loadNpcEntities`, `NpcEntry::attribs`) oraz
+`XP`, `LPAttribs`, `LPPerks` z samego zestawu.

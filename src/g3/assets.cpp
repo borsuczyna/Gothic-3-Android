@@ -802,6 +802,10 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
             if(prop.size==3 && prop.data[2]==0) e.partyLeader = std::string();
             else if(prop.size==23 && prop.data[2]==1) e.partyLeader = guid(prop.data+3);
             }
+          else if((prop.name=="XP" || prop.name=="LPAttribs" || prop.name=="LPPerks") && prop.size==4) {
+            int32_t v = 0; std::memcpy(&v,prop.data,4);
+            (prop.name=="XP" ? e.xp : prop.name=="LPAttribs" ? e.lpAttribs : e.lpPerks) = v;
+            }
           else if((prop.name=="CurrentState" || prop.name=="LastTask") && prop.type=="bCString") {
             uint16_t id = 0;
             if(prop.u16(id) && id<S.size()) {
@@ -810,6 +814,21 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
               }
             }
           }
+        // a gCAttribute / gCStat of the player memory: a block with a Tag and a BaseValue
+        NpcEntry::Attrib at;
+        bool tag = false, base = false;
+        for(const auto& prop:properties) {
+          int32_t v = 0;
+          if(prop.size==4) std::memcpy(&v,prop.data,4);
+          uint16_t id = 0;
+          if(prop.name=="Tag" && prop.u16(id) && id<S.size()) { at.tag = S[id]; tag = !at.tag.empty(); }
+          else if(prop.name=="BaseValue" && prop.size==4)       { at.base = v; base = true; }
+          else if(prop.name=="Modifier" && prop.size==4)        at.modifier = v;
+          else if(prop.name=="BaseMaximum" && prop.size==4)     at.baseMax = v;
+          else if(prop.name=="MaximumModifier" && prop.size==4) at.maxModifier = v;
+          }
+        if(tag && base && at.tag.size()<=16)
+          e.attribs.push_back(std::move(at));
         });
     }
     // its own things: eCTemplateEntityProxy (17 00 00 00 01 00 01 GUID) of its inventory stacks, the Amount before

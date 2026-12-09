@@ -88,7 +88,7 @@ plik lub log od użytkownika.
 
 ## Walka – wartości zgadywane (`src/combat/data.h`, `Tuning`)
 
-- **[zgad]** Koszty wytrzymałości: cios na paradzie 10, parowanie 4, odskok 12; powrót wytrzymałości (opóźnienie 0,8 s,
+- **[zgad]** Koszty wytrzymałości: cios na paradzie 10, parowanie 4; powrót wytrzymałości (opóźnienie 0,8 s,
   ¼ przy paradzie); okno parowania 0,2 s; okno kontry 0,6 s; okno odskoku 5–45% ruchu, odległość 150 cm.
 - **[zgad]** „Odczucie walki” (Fix 410): zatrzymania przy trafieniu, odrzut żywych (`livingHitImpulse`, oryginał
   tego nie ma – Fix 490 na życzenie gracza), wygięcie kości przy trafieniu (`bone_hits.h`), impuls do lalki.
@@ -99,6 +99,16 @@ plik lub log od użytkownika.
 - **[zgad]** Bieg w walce 450 cm/s (ludzie, orkowie), 500 (zwierzęta); kolejka atakujących (nasze, dla czytelności –
   w grze biją wszyscy).
 - **[brak]** NPC grają każdy cios jako zwykły atak – `g3::rules::blowByMove` gotowe, nieużywane.
+- **[nasze]** Zmęczony cios (mniej wytrzymałości niż koszt): wolniejszy ×0,75 i słabszy ×0,6 – gra tego nie ma
+  (zwykły tryb: wytrzymałość nie zmienia szybkości ciosu; Fix 530).
+- **[brak]** Bazowe prędkości ruchów walki z `0x100042a0` (zwykły atak 1H 0,6, 2H 0,7, silny 1,5/1,0, wirowanie 1,3,
+  parada 1,3/2,3, zachwiania 1,3–2,0; NPC: chory ×0,75, arena na trudnym ×1,25) – port gra ruchy z ich własną
+  szybkością; nie wiadomo, czy gra mnoży przez nią szybkość pliku ruchu (`sAICombatMoveInstr`). Kara za wytrzymałość
+  (tryb alternatywny) liczona jako stosunek (baza+kara)/baza – nasze odczytanie. Silny atak: flaga bazy 1,5 nieodczytana.
+- **[brak]** Wymagania broni (`ReqAttrib`, Fix 528) tylko pokazane w opisie; gra nie pozwala założyć broni bez nich? –
+  nie odczytano. `DamageHitMultiplier` z szablonu tylko w logu (silnik może go ustawiać przy każdym ciosie).
+- **[zgad]** Statystyki startowe bohatera (Fix 527): gdy świat nie ma `gCPlayerMemory_PS` z atrybutami, zostają nasze
+  STR 10, DEX 10, HP 100, MP 50, SP 100. Ochrona własna (`PROT_*`) dodawana do ochrony pancerza – nasze odczytanie.
 
 ## SI i rutyny
 
@@ -152,6 +162,13 @@ plik lub log od użytkownika.
   formaty) i sprawdzamy je w DLL i `.pak`.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
+
+- Fix 527: przy wczytaniu świata `hero start attributes (gCPlayerMemory_PS): N found, HP=…, STR=…` i po Nowej grze
+  `hero start attributes applied: …` (albo `none in the world` – wtedy szukać atrybutów w szablonie PC_Hero).
+  Karta postaci w Ardei: siła, zręczność, życie, punkty nauki jak na PC.
+- Fix 528: `weapons (…): N` i linie `weapons: It_… 25 blade x1.00 STR>=…`; w opisie broni wiersze wymagań.
+- Fix 529–530: w walce koszt ciosu 10 (12 w trybie alternatywnym), silny 20; w trybie alternatywnym
+  `blow speed by stamina (0x100042a0, sp …)`.
 
 - Fix 524–526: w Geldern/Ardei linie `profile: split_ms` (logic i draw niższe niż 8–12 i 10–15 ms z poprzedniego
   logu) i nowa `profile: saving shadow_maps drawn=… kept=… people_posed=… passed_over=…`; czy obraz bez błędów

@@ -13,6 +13,17 @@
 
 ## Historia
 
+- Fix 530: wytrzymałość a szybkość ciosu jak w `Script_Game.dll` (0x100042a0): w zwykłym trybie wytrzymałość nie
+  zmienia szybkości ciosów; przy alternatywnym balansie cios bohatera zwalnia przy niskiej wytrzymałości (zwykły atak
+  −0,05 poniżej 50 i −0,10 poniżej 20, silny poniżej 50/30, szybki −0,15/−0,30 poniżej 40/20). Ślad w logu.
+- Fix 529: koszt wytrzymałości ciosów odczytany z poleceń `_AI_*` zamiast zgadywanego: zwykły i szybki cios 10 (12 przy
+  alternatywnym balansie), silny 20; uniki nic nie kosztują.
+- Fix 528: obrażenia wszystkich broni z szablonów wypisane w logu (obrażenia, rodzaj, mnożnik trafienia, wymagania);
+  opis broni w ekwipunku pokazuje wymagane atrybuty (na czerwono, gdy bohaterowi brakuje).
+- Fix 527: statystyki startowe bohatera (życie, mana, wytrzymałość, siła, zręczność, umiejętności, ochrona, punkty
+  doświadczenia i nauki) czytane z pamięci bohatera w świecie gry (`gCPlayerMemory_PS` encji PC_Hero) i ustawiane przy
+  nowej grze zamiast wartości portu; gdy ich brak, log mówi o tym, a zostają dotychczasowe.
+
 - Fix 526: postacie poza widokiem (z zapasem na ich cień) nie są co klatkę pozowane i skinowane na procesorze; ich
   ruch płynie dalej, a obraz odświeża się, gdy wrócą w pole widzenia. Postacie dalej niż 20 m dostają nową pozę co
   drugą klatkę. W miastach z wieloma mieszkańcami to była duża część czasu logiki.

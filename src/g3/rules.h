@@ -33,6 +33,32 @@ inline int heroBlow(int weaponDamage, float hitMultiplier, int strength, int qua
   return std::max(0,base + qualityBonus + skillBonus + std::max(0,strength/2));
   }
 
+// The speed of a combat move of the player with the alternative balancing (Script_Game 0x100042a0, given to
+// sAICombatMoveInstr by the _AI_ commands): a base by the move and the weapons, less a penalty by the stamina left
+// (tables 0x10004e68 / 0x10004e48). action: gEAction (1 Attack, 2 PowerAttack, 3 QuickAttack); useType: gEUseType
+// of the weapon in the right hand (2 1H, 3 2H, 12 Staff, 51 Halberd, 52 Axe; 0 none). The base of the attack
+// asks the left hand too (none, shield, torch or a second 1H: 0.6): the hero of the port holds nothing else there.
+// The power attack: 1.5 when a flag of the move is unset (not read), else 1.0 (0.9 two 1H) - taken as 1.0
+struct StaminaSpeed { float base = 1.f, penalty = 0.f; };
+inline StaminaSpeed combatStaminaSpeed(int action, int useType, float sp) {
+  StaminaSpeed r;
+  switch(action) {
+    case 1:   // Attack (Parade the same thresholds)
+      r.base    = useType==2 ? 0.6f : (useType==3 || useType==12 || useType==51 || useType==52) ? 0.7f : 1.f;
+      r.penalty = sp<20.f ? -0.10f : sp<50.f ? -0.05f : 0.f;
+      break;
+    case 2:   // PowerAttack (HackAttack the same)
+      r.penalty = sp<30.f ? -0.10f : sp<50.f ? -0.05f : 0.f;
+      break;
+    case 3:   // QuickAttackR / L
+      r.penalty = sp<20.f ? -0.30f : sp<40.f ? -0.15f : 0.f;
+      break;
+    default:
+      break;
+    }
+  return r;
+  }
+
 // What the protection of the one hit leaves of a blow (AssessHit): in percent (alternative: the protection is
 // taken off as a number; a blow it stops wholly still does 1 or 2 % with a strong or power attack).
 inline int afterProtection(int damage, int protection, bool alt) {

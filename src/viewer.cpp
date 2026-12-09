@@ -2458,6 +2458,8 @@ void Viewer::paintQuests(Painter& p, const PageXf& pg) {
 
 // The inventory page of the game (IDD_PAGE_INVENTORY): the character on the left, the selected item in the middle,
 // the bag on the right, the pages of the side bar; places from g3.gui.res, pictures from gui.pak
+static std::string upperTag(std::string v) { for(auto& c:v) c = char(std::toupper(static_cast<unsigned char>(c))); return v; }
+
 void Viewer::paintInventory(Painter& p) {
   menuItems.clear();
   if(!fontOk)
@@ -2679,6 +2681,14 @@ void Viewer::paintInventory(Painter& p) {
     stat(text("HUD_GoldValue","Wartość w złocie"),thousands(e.tmpl.gold),goldC);
     // what it does: the damage of a weapon, the protection of armour, what eating or drinking gives
     if(e.tmpl.damage>0) stat("Obrażenia",std::to_string(e.tmpl.damage),light);
+    // what it needs (gCItem_PS ReqAttrib): red while the hero has less
+    for(auto& [tag,v]:e.tmpl.reqAttribs) {
+      const std::string t = upperTag(tag);
+      const int* have = attribByTag(tag);
+      const int hv = have!=nullptr ? *have : t=="HP" ? int(stats.hpMax) : t=="MP" ? int(stats.manaMax) : t=="SP" ? int(stats.staMax) : v;
+      stat(text("ATTRIB_"+t,t.c_str()) + " (" + text("G3A_Needed","potrzebne") + ")",std::to_string(v),
+           hv<v ? Color(0.86f,0.32f,0.26f,1.f) : light);
+      }
     if(e.tmpl.armor) {
       static const char* pn[3] = {"Ochrona przed ostrzem","Ochrona przed obuchem","Ochrona przed pociskami"};
       for(int k=0; k<3; ++k) if(e.tmpl.prot[k]>0) stat(pn[k],std::to_string(e.tmpl.prot[k]),light);
@@ -2907,6 +2917,55 @@ void Viewer::resetGame() {
     }
   }
 
+// The hero of a new game: his attributes and stats as the world holds them (gCPlayerMemory_PS of PC_Hero, read by
+// g3::loadNpcEntities). A value is BaseValue + Modifier (gCAttribute::GetValue), the maximum of a stat
+// BaseMaximum + MaximumModifier (gCStat). What the world does not hold keeps the start values of the port
+void Viewer::applyStartAttributes() {
+  if(world==nullptr)
+    return;
+  const auto& A = world->heroStartAttribs;
+  if(A.empty()) {
+    if(world->onLog) world->onLog("hero start attributes: none in the world; the start values of the port kept (guessed: STR 10, DEX 10, HP 100, MP 50, SP 100)");
+    return;
+    }
+  static const char* protTag[6] = {"PROT_BLADE","PROT_IMPACT","PROT_MISSILE","PROT_FIRE","PROT_ICE","PROT_LIGHTNING"};
+  std::string used, kept;
+  auto stat = [&](const g3::NpcEntry::Attrib& a, float& v, float& mx) {
+    mx = float(a.baseMax.value_or(a.base) + a.maxModifier.value_or(0));
+    v  = std::min(float(a.base + a.modifier),mx);
+    };
+  std::set<std::string> seen;
+  for(const auto& a:A) {
+    const int v = a.base + a.modifier;
+    seen.insert(a.tag);
+    if(a.tag=="HP")       stat(a,stats.hp,stats.hpMax);
+    else if(a.tag=="MP")  stat(a,stats.mana,stats.manaMax);
+    else if(a.tag=="SP")  stat(a,stats.sta,stats.staMax);
+    else if(a.tag=="STR") attr.str = v;
+    else if(a.tag=="DEX") attr.dex = v;
+    else if(a.tag=="INT") attr.intel = v;
+    else if(a.tag=="SMT") attr.smith = v;
+    else if(a.tag=="THF") attr.thief = v;
+    else if(a.tag=="ALC") attr.alchemy = v;
+    else {
+      bool prot = false;
+      for(int k=0; k<6; ++k)
+        if(a.tag==protTag[k]) { attr.prot[k] = v; prot = true; }
+      if(!prot) { kept += " " + a.tag; continue; }
+      }
+    used += " " + a.tag + "=" + std::to_string(v);
+    }
+  for(const char* t:{"HP","MP","SP","STR","DEX","INT","SMT","THF","ALC"})
+    if(!seen.count(t)) kept += std::string(" ") + t + "(port default)";
+  if(world->heroStartXp)        attr.xp = *world->heroStartXp;
+  if(world->heroStartLpAttribs) attr.lp = *world->heroStartLpAttribs;
+  if(world->onLog) world->onLog("hero start attributes applied:" + used + "; HP " + std::to_string(int(stats.hp)) + "/" +
+                                std::to_string(int(stats.hpMax)) + ", MP " + std::to_string(int(stats.mana)) + "/" +
+                                std::to_string(int(stats.manaMax)) + ", SP " + std::to_string(int(stats.sta)) + "/" +
+                                std::to_string(int(stats.staMax)) + ", XP " + std::to_string(attr.xp) + ", LP " +
+                                std::to_string(attr.lp) + (kept.empty() ? std::string() : "; not taken:" + kept));
+  }
+
 // Test mode: the strongest paladin sword (else the strongest one-handed one) in the hand, a paladin armour worn
 void Viewer::testKit() {
   if(world==nullptr)
@@ -3068,6 +3127,13 @@ bool Viewer::loadGame(int i) {
     return false;   // cut short: not used
   gold = g; inventory = std::move(inv); quick = q; invSel = -1; stats = st; gameDay = day;
   attr = at; talkState = std::move(ts);
+  // the hero's own protection is not saved (it does not change in the game): from his player memory again
+  if(world!=nullptr) {
+    static const char* protTag[6] = {"PROT_BLADE","PROT_IMPACT","PROT_MISSILE","PROT_FIRE","PROT_ICE","PROT_LIGHTNING"};
+    for(const auto& a:world->heroStartAttribs)
+      for(int k=0; k<6; ++k)
+        if(a.tag==protTag[k]) attr.prot[k] = a.base + a.modifier;
+    }
   talkState.day = day;
   talkState.hour = hr;
   crimeSeen.clear();
@@ -3168,13 +3234,16 @@ void Viewer::equipArmour(const std::string& name) {
   }
 
 int Viewer::heroProtection(int type) const {
-  if(armour.empty() || type<0 || type>2)
+  if(type<0 || type>2)
     return 0;
+  // the hero's own protection (PROT_* of his player memory) and the armour's on top of it
+  if(armour.empty())
+    return attr.prot[type];
   for(auto& e:inventory)
     if(e.tmpl.name==armour)
-      return g3::rules::heroProtection(e.tmpl.prot[type],e.tmpl.robe,itemCount("Perk_LightArmor")>0,itemCount("Perk_HeavyArmor")>0,
+      return attr.prot[type] + g3::rules::heroProtection(e.tmpl.prot[type],e.tmpl.robe,itemCount("Perk_LightArmor")>0,itemCount("Perk_HeavyArmor")>0,
                                        settings.altBalance!=0);
-  return 0;
+  return attr.prot[type];
   }
 
 // Jewellery: amulets (It_Am_*) and rings (It_Ring_*, the artefact rings) - gEItemCategory 2 without protection
@@ -4361,6 +4430,7 @@ void Viewer::fightTick(float dt) {
   for(auto& e:inventory)
     if(!weapon.empty() && e.tmpl.name==weapon) {
       hf.weaponDamage = e.tmpl.damage; hf.damageType = e.tmpl.damageType>0 ? e.tmpl.damageType : 2;
+      hf.useType = std::max(0,e.tmpl.useType);
       hf.weaponMesh = e.tmpl.mesh; hf.bladeKnown = e.tmpl.blade;
       hf.bladeFrom = {e.tmpl.bladeFrom[0],e.tmpl.bladeFrom[1],e.tmpl.bladeFrom[2]};
       hf.bladeTo = {e.tmpl.bladeTo[0],e.tmpl.bladeTo[1],e.tmpl.bladeTo[2]};
@@ -4878,7 +4948,6 @@ void Viewer::talkStart(const g3::Info* in) {
   talkNext();
   }
 
-static std::string upperTag(std::string v) { for(auto& c:v) c = char(std::toupper(static_cast<unsigned char>(c))); return v; }
 
 int* Viewer::attribByTag(const std::string& tag) {
   const std::string t = g3::lowerName(tag);
@@ -6566,6 +6635,7 @@ void Viewer::startNewGame() {
   placed = false; fallSpeed = 0; walk = true; hour = 9.f;
   started = true;
   stats = Stats{};
+  applyStartAttributes();
   hintPending = true;     // TUT_Start once the loading screen is over (as on the PC: first the window)
   startLoading(Vec3(startPos.x,startPos.y,startPos.z),Screen::Game);
   }

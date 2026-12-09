@@ -1705,7 +1705,8 @@ void World::loadItems() {
   // the world first
   size_t n = 0;
   std::unordered_map<std::string,int> rankOf;
-  std::unordered_set<std::string> recipeNames;
+  std::unordered_set<std::string> recipeNames, weaponNames;
+  std::vector<std::string> weaponLines;
   for(auto& f:vfs.find(".tple")) {
     if(f.find("_it_")==std::string::npos)
       continue;
@@ -1724,6 +1725,14 @@ void World::loadItems() {
       }
     for(auto& g:t.guids)
       itemsByGuid.emplace(g,t);
+    // the weapons and their blows as the templates give them (all of them in the log, once)
+    if(t.damage>0 && weaponNames.insert(g3::lowerName(t.name)).second) {
+      std::string w = t.name + " " + std::to_string(t.damage) + " " +
+                      (t.damageType==1 ? "impact" : t.damageType==2 ? "blade" : t.damageType==3 ? "missile" : "type" + std::to_string(t.damageType));
+      if(t.hitMultiplier>0) { char b[24]; std::snprintf(b,sizeof(b)," x%.2f",double(t.hitMultiplier)); w += b; }
+      for(auto& [tag,v]:t.reqAttribs) w += " " + tag + ">=" + std::to_string(v);
+      weaponLines.push_back(std::move(w));
+      }
     const std::string key = g3::lowerName(t.mesh);
     auto rank = [](const std::string& file) {
       if(file.find("fake")!=std::string::npos)  return 0;
@@ -1736,6 +1745,16 @@ void World::loadItems() {
       itemsByMesh[key] = t;
       }
     ++n;
+    }
+  if(onLog) {
+    std::sort(weaponLines.begin(),weaponLines.end());
+    onLog("weapons (gCDamage_PS DamageAmount, DamageType, DamageHitMultiplier; gCItem_PS ReqAttrib): " +
+          std::to_string(weaponLines.size()));
+    for(size_t i=0; i<weaponLines.size(); i+=6) {
+      std::string l = "weapons:";
+      for(size_t k=i; k<std::min(weaponLines.size(),i+6); ++k) l += (k>i ? "; " : " ") + weaponLines[k];
+      onLog(l);
+      }
     }
   // the armours: the body part templates (HumanBodyParts_Body_*) carry protection, price and body; the items
   // It_Armor_* of the story share their picture and get them
@@ -2944,6 +2963,21 @@ void World::loadNpcs() {
           heroStart      = Float3{e.m[12],e.m[13],e.m[14]};
           heroStartYaw   = std::atan2(e.m[8],e.m[10]);
           heroStartInventory.clear();
+          heroStartAttribs   = e.attribs;
+          heroStartXp        = e.xp;
+          heroStartLpAttribs = e.lpAttribs;
+          heroStartLpPerks   = e.lpPerks;
+          if(onLog) {
+            std::string l = "hero start attributes (gCPlayerMemory_PS): " + std::to_string(e.attribs.size()) + " found";
+            for(const auto& a:e.attribs) {
+              l += ", " + a.tag + "=" + std::to_string(a.base);
+              if(a.modifier!=0) l += (a.modifier>0 ? "+" : "") + std::to_string(a.modifier);
+              if(a.baseMax) l += "/" + std::to_string(*a.baseMax);
+              }
+            auto opt = [](const std::optional<int>& v) { return v ? std::to_string(*v) : std::string("absent"); };
+            l += "; XP " + opt(e.xp) + ", LPAttribs " + opt(e.lpAttribs) + ", LPPerks " + opt(e.lpPerks);
+            onLog(l);
+            }
           for(const auto& [guid,amount]:e.inventory) {
             const auto it = itemsByGuid.find(guid);
             if(it==itemsByGuid.end()) {

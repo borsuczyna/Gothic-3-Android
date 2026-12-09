@@ -117,6 +117,13 @@ struct NpcEntry {
   int         npcType = 0;
   // what it carries itself (gCInventory_PS of the entity: Ardea_Orkboss has It_Map_World): template GUID, amount
   std::vector<std::pair<std::string,int>> inventory;
+  // the hero (PC_Hero): gCPlayerMemory_PS. Its attributes (Game.dll gCPlayerMemory_PS::ReadAttributes 0x1014f580,
+  // written when the version of the property set is above 4) are gCAttribute / gCStat objects, each a property
+  // block of its own: Tag (bCString: HP, MP, SP, STR, DEX, INT, SMT, THF, ALC, PROT_BLADE ...), BaseValue,
+  // Modifier, and for the stats BaseMaximum and MaximumModifier. XP, LPAttribs, LPPerks are of the set itself
+  struct Attrib { std::string tag; int base = 0, modifier = 0; std::optional<int> baseMax, maxModifier; };
+  std::vector<Attrib> attribs;
+  std::optional<int> xp, lpAttribs, lpPerks;
   };
 // Navigation of a place (…_NavZones_01_SHyb.node): zones (gCNavZone_PS: a polygon on the ground, e.g. the inside
 // of a house) and paths (gCNavPath_PS: a line of points, e.g. through a door); points in world coordinates (cm)

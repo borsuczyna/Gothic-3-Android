@@ -180,7 +180,11 @@ class Viewer final : public Tempest::Window {
     struct Stats { float hp = 100, hpMax = 100, mana = 50, manaMax = 50, sta = 100, staMax = 100; } stats;
     // the attributes of the character page; start values until the attributes of the game are counted
     struct Attributes { int str = 10, dex = 10, intel = 0, smith = 0, thief = 0, alchemy = 0;
-                        int level = 1, xp = 0, lp = 0; } attr;
+                        int level = 1, xp = 0, lp = 0;
+                        // PROT_BLADE, PROT_IMPACT, PROT_MISSILE, PROT_FIRE, PROT_ICE, PROT_LIGHTNING: the hero's own
+                        // protection (attribute value), the armour adds to it
+                        int prot[6] = {}; } attr;
+    void                     applyStartAttributes();
     void                     giveXp(int amount);
     void                     fightTick(float dt);
     uint64_t                 heroDiedAt = 0;        // killed in the fight (tick count; 0 alive)

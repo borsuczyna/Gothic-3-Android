@@ -1020,7 +1020,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   hd.phys.mass = F.heroMass;
   combat::WeaponData hw;
   hw.fist = !hf.armed;
-  hw.damage = hf.weaponDamage; hw.damageType = hf.damageType;
+  hw.damage = hf.weaponDamage; hw.damageType = hf.damageType; hw.useType = hf.useType;
   hw.bladeFrom = hf.bladeFrom; hw.bladeTo = hf.bladeTo;
   hw.bladeKnown = hf.bladeKnown && std::isfinite(combat::length(hw.bladeTo-hw.bladeFrom)) &&
                   combat::length(hw.bladeTo-hw.bladeFrom)>1.f;

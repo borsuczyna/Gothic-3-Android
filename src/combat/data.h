@@ -129,11 +129,15 @@ struct MoveSet {
 // the stamina costs of the blows, the parade and the jump back, the regeneration, the windows of parrying and of
 // the jump back. Kept apart so that, once read, they change in one place.
 struct Tuning {
-  // stamina (SP): the cost of each action - GUESSED (the game spends stamina on sprinting; on blows not read)
-  float costAttack = 8.f, costPower = 16.f, costQuick = 5.f;
+  // stamina (SP): the cost of each blow, read (Script_Game AddStaminaPoints in the _AI_ commands): _AI_Attack
+  // 0x100381a0, _AI_QuickAttack 0x10048340, _AI_PierceAttack 0x10047210, _AI_SimpleWhirl 0x1004c4a0: -10, -12 with
+  // the alternative balancing; _AI_PowerAttack 0x10047c30 and _AI_HackAttack 0x10042ee0: -20; _AI_WhirlAttack
+  // 0x1004dc20: -40. (costOf adds the 2 of the alternative balancing)
+  float costAttack = 10.f, costPower = 20.f, costQuick = 10.f;
   float costBlockHit = 10.f;          // a blow taken on the parade - GUESSED
   float costParry = 4.f;              // a blow parried in its window - GUESSED
-  float costDodge = 12.f;             // GUESSED
+  // the evasions (ZS_EvadeLeft/Right/Forward/Backward 0x100401d0..0x10040d10) call AddStaminaPoints with 0: free
+  float costDodge = 0.f;
   float minStaminaToAct = 1.f;        // under it no blow, no jump back
   float regenPerSec = 18.f;           // as the port's hero now (viewer: 18/s standing and walking) - ours
   float regenDelay  = 0.8f;           // after spending, before it comes back - GUESSED

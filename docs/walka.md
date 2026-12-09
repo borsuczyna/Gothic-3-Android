@@ -1651,3 +1651,56 @@ gracza): `OB_Light` (0x100777b0) 111 → 100, 112 → 150; `OB_Medium` (0x100778
 200/250; `OB_Faring_Boulder` (0x10077b40) 200/250 i przy 112 zdarzenie `Faring_Boulder_Success`. Za mało siły:
 SVM `TooHeavy`. Stany: `PS_Interact_TiltOrcBoulder` 0x100765b0, `HoldOrcBoulder` 0x10076c70, `LiftOrcBoulder`
 0x10077210 (pętle i wywołania zwrotne obok – nieczytane).
+
+## Statystyki startowe, broń, wytrzymałość i szybkość ciosu (Fix 527–530)
+
+### Statystyki startowe (Game.dll)
+
+- `gCPlayerMemory_PS::CreateAttributes` (0x1014f1c0) tworzy statystyki `gCStat` HP, MP, SP i atrybuty `gCAttribute`
+  STR, DEX, INT, SMT, THF, ALC, PROT_BLADE, PROT_IMPACT, PROT_MISSILE, PROT_FIRE, PROT_ICE, PROT_LIGHTNING.
+  `ApplyDefaults`: BaseValue 100, Modifier 0, BaseMaximum 100 – prawdziwe wartości startowe są w danych.
+- `gCPlayerMemory_PS::Read` (0x1014e580): przy wersji > 4 `ReadAttributes` (0x1014f580) – liczba, potem dla każdego
+  nazwa (bCString) i obiekt właściwości (Tag, BaseValue, Modifier; statystyki także BaseMaximum, MaximumModifier).
+- Wartość = BaseValue + Modifier (`gCAttribute::GetValue`), maksimum statystyki = BaseMaximum + MaximumModifier.
+- Inne właściwości: XP (+0x54), LPAttribs (+0x58), LPPerks (+0x5c), Chapter (+0x94).
+- `Script_Game.dll` nie ustawia wartości bazowych przy nowej grze (tylko `AddBaseValue` przy nauce).
+
+### Obrażenia broni
+
+- AssessHit (0x1002b580): cios = `DamageAmount × DamageHitMultiplier` (gCDamage_PS broni, rzutowanie na liczbę
+  całkowitą `FUN_100c9970`), dalej premie i ochrona (`rules::heroBlow`, `afterProtection`).
+- Szablon: `gCDamage_PS` DamageAmount (+0x1c), DamageManaMultiplier (+0x20), DamageHitMultiplier (+0x24),
+  DamageType (+0x14), ManaUsed (+0x28); wymagania `gCItem_PS` ReqAttrib1..4Tag/Value.
+
+### Koszt wytrzymałości (AddStaminaPoints w poleceniach `_AI_*`)
+
+| Polecenie | Adres | Koszt |
+|---|---|---|
+| `_AI_Attack`, `_AI_QuickAttack`, `_AI_PierceAttack`, `_AI_SimpleWhirl` | 0x100381a0, 0x10048340, 0x10047210, 0x1004c4a0 | −10 (−12 przy Alternative Balancing, bajt ustawień +0x1ea) |
+| `_AI_PowerAttack`, `_AI_HackAttack` | 0x10047c30, 0x10042ee0 | −20 |
+| `_AI_WhirlAttack` | 0x1004dc20 | −40 |
+| `ZS_EvadeLeft/Right/Forward/Backward` | 0x100401d0–0x10040d10 | 0 |
+
+### Szybkość ruchu walki (`FUN_100042a0`)
+
+Wynik idzie do `sAICombatMoveInstr` jako szybkość ruchu, po opłaceniu kosztu wytrzymałości.
+
+**Zwykły tryb (i NPC):** stała szybkość dla akcji, wytrzymałość nie ma wpływu. Atak: 0,6 (lewa ręka pusta, tarcza,
+pochodnia albo dwie 1H), 0,7 (2H, topór, kostur, halabarda), inaczej 1,0 (1,4 dla gatunku 2). Silny atak 1,5 / 1,0
+(0,7 ork, 0,9 dwie 1H). SimpleWhirl i Stumble 1,3. Parada 1,3 (2,3 przy fladze ustawień +0x1eb). Zachwiania 2,0/1,5/1,0.
+Rzucanie 1,6. Potem: chory NPC ×0,75 (0x101075e0), powód ataku Arena na trudnym ×1,25 (0x101075d8).
+
+**Gracz z Alternative Balancing:** baza (jak wyżej) + kara zależna od wytrzymałości (SP):
+
+| Akcja | Próg SP | Kara |
+|---|---|---|
+| Attack, Parade(R/L) | < 20 / < 50 | −0,10 / −0,05 |
+| PowerAttack, HackAttack | < 30 / < 50 | −0,10 / −0,05 |
+| QuickAttack(R/L) | < 20 / < 40 | −0,30 / −0,15 |
+| SimpleWhirl, PierceAttack | < 20 / < 45 | −0,14 / −0,07 |
+| WhirlAttack | < 40 / < 70 | −0,14 / −0,07 |
+| ParadeStumble, HeavyParadeStumble, Stumble, PierceStumble | < 15 | −0,10 |
+| QuickStumble | < 10 | −0,20 |
+
+Port (`rules::combatStaminaSpeed`): bohater w trybie alternatywnym gra cios z szybkością (baza+kara)/baza – nasze
+odczytanie, bo port nie stosuje samej bazy (patrz DoIT.md).

@@ -96,6 +96,10 @@ class World {
     Float3 heroStart;
     float heroStartYaw = 0;
     std::vector<std::pair<std::string,int>> heroStartInventory;
+    // the hero's start attributes and stats (gCPlayerMemory_PS of PC_Hero in the world: Tag, BaseValue, Modifier,
+    // BaseMaximum, MaximumModifier) and his XP and learning points; empty when the world does not hold them
+    std::vector<g3::NpcEntry::Attrib>       heroStartAttribs;
+    std::optional<int>                      heroStartXp, heroStartLpAttribs, heroStartLpPerks;
     // the work of the first frames of a game, behind the loading screen: one piece a call, how many are left
     size_t warmUp(const Float3& at);
     // First hit of the segment o + d*t, t in [0,maxT] (d normalized); false: nothing hit
@@ -228,7 +232,7 @@ class World {
       int   level = 1, strength = 10, fightLevel = 0;
       int   protection[3] = {0,0,0};     // blade, impact, missile (percent)
       float hp = 100, hpMax = 100, sp = 100, spMax = 100;
-      int   weaponDamage = 0, damageType = 2;
+      int   weaponDamage = 0, damageType = 2, useType = 0;   // useType: gEUseType of the weapon (2 1H, 3 2H ...)
       std::string weaponMesh;
       bool  bladeKnown = false;
       combat::Vec3 bladeFrom, bladeTo;
