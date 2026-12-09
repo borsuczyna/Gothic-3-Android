@@ -113,6 +113,8 @@ plik lub log od użytkownika.
 - **[zgad]** Klawisz stosu `SetStackHotKey` n → miejsce n paska szybkiego wyboru (Fix 534); numeracji nie odczytano.
 - **[brak]** Nienauczone stosy umiejętności (wszystkie czary i perki z `InventoryAssureStartupItems`) – port liczy tylko
   nauczone; jakość pochodni (8) i slot 6 Orkowej zguby (port zakłada ją jako broń) bez znaczenia w porcie.
+- **[nasze]** Kamera (Fix 535–536): wiązka 9 promieni, zapas 25 cm; rośliny i płoty przy kamerze wycinane rastrem
+  (60–170 cm). Kamery gry (`gCCameraAI`?) nie odczytano.
 - **[brak]** Wymagania broni (`ReqAttrib`): log Fix 528 nie pokazał żadnych – w szablonach broni nazwa właściwości inna;
   szukać w `skan.py`.
 
@@ -168,6 +170,10 @@ plik lub log od użytkownika.
   formaty) i sprawdzamy je w DLL i `.pak`.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
+
+- Fix 535–536: przy ścianach, beczkach i w ciasnych chatach w Ardei obraz nie przenika przez ściany; krzak przy
+  kamerze rzednie zamiast zasłaniać ekran. Jeśli „przenikanie” dotyczyło postaci (bohater lub NPC w beczkach,
+  ścianach), to osobna sprawa – zrzut z miejscem.
 
 - Fix 533–534: po Nowej grze `OnGameStartUp (0x100ad180): HP 200/200 …` i `InventoryAssureStartupItems (0x100784a0):
   It_1H_OrcSlayer_01 x1 [1] … worn It_1H_OrcSlayer_01` (bez `no template:`); Orkowa zguba w ręce, mikstury lecznicze

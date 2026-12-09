@@ -47,6 +47,16 @@ void main() {
       discard;
     }
   else if(inCutoff > 0.0) {
+    // leaves, fences and other cut-out cards right before the camera (it has no collision with them: plants are
+    // not solid) thin out in a pattern of the screen and are gone under 60 cm, so a bush between the camera and the
+    // hero does not fill the picture - ours, how the game handles it is not read
+    float camDist = length(inWorld - scene.camera.xyz);
+    if(camDist < 170.0) {
+      float fade = 1.0 - smoothstep(60.0, 170.0, camDist);
+      float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      if(dither < fade)
+        discard;
+      }
     // smaller mip levels average the alpha away: leaves and fences would thin out in the distance
     float lod = textureQueryLod(diffuse, inUV).x;
     // (a mild lift only: too much turns the dark fringes of grass blades into black strokes)

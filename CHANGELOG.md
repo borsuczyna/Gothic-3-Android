@@ -13,6 +13,11 @@
 
 ## Historia
 
+- Fix 536: liście, płoty i inne wycinane karty tuż przed kamerą rzedną we wzór rastra i znikają bliżej niż 60 cm –
+  krzak między kamerą a bohaterem nie zasłania już całego obrazu (rośliny nie mają kolizji, więc kamera w nie wjeżdża).
+- Fix 535: kamera nie zagląda w ściany i beczki: zamiast jednego promienia ze środka sprawdza dziewięć – do rogów
+  i boków bliskiej płaszczyzny obrazu – i zatrzymuje się 25 cm przed przeszkodą (także kamera rozmowy).
+
 - Fix 534: ekwipunek nowej gry jak w skrypcie `InventoryPopulate` / `InventoryAssureStartupItems`: Orkowa zguba
   (założona), pochodnia, łuk myśliwski, 50 strzał, 10 mikstur leczniczych, 5 mikstur many, 123 sztuki złota,
   3 wytrychy, zwoje (Światło, 3× Kula ognia, Leczenie innych) – z miejscami na pasku szybkiego wyboru 1–5 – oraz

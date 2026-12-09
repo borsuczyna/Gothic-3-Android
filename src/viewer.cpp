@@ -53,6 +53,34 @@ constexpr float kRadius       = 35.f;
 constexpr int   kThumb        = 128;     // size of the picture of an item (pixels)
 constexpr float kEyeHeight    = 165.f;
 constexpr float kCamDistance  = 330.f;
+
+// How far the camera may go from the point it looks at along dir (up to len) before a wall, a rock or an object:
+// not one ray from the middle but a fan to the corners of the near plane round where the camera would be (the
+// near plane, 20 cm before the eye, is about 48 x 22 cm: one ray let its sides into walls and barrels standing
+// beside the line, the picture showed through them), less a margin. Ours, the camera of the game is not read
+static float cameraClearance(const World& w, const Float3& from, const Float3& dir, float len) {
+  constexpr float kMargin = 25.f;
+  Float3 right = cross(dir,Float3{0,1,0});
+  const float rl = right.length();
+  right = rl>1e-3f ? right*(1.f/rl) : Float3{1,0,0};
+  const Float3 up = cross(right,dir);
+  static const float off[9][2] = {{0,0},{1,1},{1,-1},{-1,1},{-1,-1},{1,0},{-1,0},{0,1},{0,-1}};
+  float best = len;
+  for(const auto& o:off) {
+    // the end of the ray: where the camera would be, moved to a corner of its near plane (30 cm sideways,
+    // 18 cm up or down)
+    const Float3 end = from + dir*len + right*(o[0]*30.f) + up*(o[1]*18.f);
+    Float3 d = end-from;
+    const float dl = d.length();
+    if(dl<1.f) continue;
+    d = d*(1.f/dl);
+    float t = 0;
+    if(w.raycast(from,d,dl+kMargin,t))
+      best = std::min(best,(t-kMargin)*(len/dl));   // along dir: the share of the ray before the wall
+    }
+  return std::max(0.f,best);
+  }
+
 constexpr uint32_t kShadowRes  = 2048;
 constexpr float kShadowHalf   = 4000.f;  // the shadow map covers 80 x 80 m around the hero
 constexpr float kShadowDepth  = 30000.f;
@@ -703,10 +731,7 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
   if(std::fabs(eyeFeet-camEyeY)>150.f || !placed) camEyeY = eyeFeet;
   else camEyeY += (eyeFeet-camEyeY)*std::min(1.f,dt*12.f);
   const Float3 target = Float3{heroPos.x,camEyeY+kEyeHeight,heroPos.z};
-  float dist = kCamDistance;
-  float t = 0;
-  if(world->raycast(target,f*-1.f,kCamDistance+20.f,t))
-    dist = std::max(40.f,t-20.f);
+  const float dist = std::max(40.f,cameraClearance(*world,target,f*-1.f,kCamDistance));
   // in before a wall at once, out again slowly (on stairs the ray behind him touched the steps every other frame:
   // the camera jumped in and out)
   if(camDistS<0 || dist<camDistS) camDistS = dist;
@@ -5408,10 +5433,7 @@ void Viewer::dialogCamera(float dt) {
   Float3 back = eye-at;
   const float bl = std::max(1.f,back.length());
   back = back*(1.f/bl);
-  float t = 0;
-  float dist = bl;
-  if(world->raycast(at,back,bl+20.f,t))
-    dist = std::max(60.f,t-20.f);
+  const float dist = std::max(60.f,cameraClearance(*world,at,back,bl));
   camPos = at + back*dist;
   const Float3 look = normalize(at-camPos);
   yaw   = std::atan2(look.x,look.z);
