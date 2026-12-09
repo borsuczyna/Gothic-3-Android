@@ -109,8 +109,12 @@ plik lub log od użytkownika.
   (tryb alternatywny) liczona jako stosunek (baza+kara)/baza – nasze odczytanie. Silny atak: flaga bazy 1,5 nieodczytana.
 - **[brak]** Wymagania broni (`ReqAttrib`, Fix 528) tylko pokazane w opisie; gra nie pozwala założyć broni bez nich? –
   nie odczytano. `DamageHitMultiplier` z szablonu tylko w logu (silnik może go ustawiać przy każdym ciosie).
-- **[zgad]** Statystyki startowe bohatera (Fix 527): gdy świat nie ma `gCPlayerMemory_PS` z atrybutami, zostają nasze
-  STR 10, DEX 10, HP 100, MP 50, SP 100. Ochrona własna (`PROT_*`) dodawana do ochrony pancerza – nasze odczytanie.
+- **[zgad]** Ochrona własna bohatera (`PROT_*`) dodawana do ochrony pancerza – nasze odczytanie (start: 0, Fix 533).
+- **[zgad]** Klawisz stosu `SetStackHotKey` n → miejsce n paska szybkiego wyboru (Fix 534); numeracji nie odczytano.
+- **[brak]** Nienauczone stosy umiejętności (wszystkie czary i perki z `InventoryAssureStartupItems`) – port liczy tylko
+  nauczone; jakość pochodni (8) i slot 6 Orkowej zguby (port zakłada ją jako broń) bez znaczenia w porcie.
+- **[brak]** Wymagania broni (`ReqAttrib`): log Fix 528 nie pokazał żadnych – w szablonach broni nazwa właściwości inna;
+  szukać w `skan.py`.
 
 ## SI i rutyny
 
@@ -164,6 +168,10 @@ plik lub log od użytkownika.
   formaty) i sprawdzamy je w DLL i `.pak`.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
+
+- Fix 533–534: po Nowej grze `OnGameStartUp (0x100ad180): HP 200/200 …` i `InventoryAssureStartupItems (0x100784a0):
+  It_1H_OrcSlayer_01 x1 [1] … worn It_1H_OrcSlayer_01` (bez `no template:`); Orkowa zguba w ręce, mikstury lecznicze
+  na miejscu 5 paska, karta postaci: siła 100, zręczność 100, życie 200.
 
 - Fix 532: zamiast `unknown item GUID` linie `hero start inventory: …`, `hero start slot N: …` i po Nowej grze
   `hero start equipment: slot N It_…: weapon / armour worn`; przy nierozpoznanych – nazwa pliku szablonu.

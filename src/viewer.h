@@ -184,7 +184,9 @@ class Viewer final : public Tempest::Window {
                         // PROT_BLADE, PROT_IMPACT, PROT_MISSILE, PROT_FIRE, PROT_ICE, PROT_LIGHTNING: the hero's own
                         // protection (attribute value), the armour adds to it
                         int prot[6] = {}; } attr;
-    void                     applyStartAttributes();
+    void                     applyStartAttributes();   // a new game: the player memory, then OnGameStartUp
+    void                     applyWorldAttributes();   // gCPlayerMemory_PS of PC_Hero (the world has none so far)
+    void                     giveStartupItems();       // InventoryPopulate: the things and perks of a new game
     void                     giveXp(int amount);
     void                     fightTick(float dt);
     uint64_t                 heroDiedAt = 0;        // killed in the fight (tick count; 0 alive)

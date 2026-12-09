@@ -13,6 +13,15 @@
 
 ## Historia
 
+- Fix 534: ekwipunek nowej gry jak w skrypcie `InventoryPopulate` / `InventoryAssureStartupItems`: Orkowa zguba
+  (założona), pochodnia, łuk myśliwski, 50 strzał, 10 mikstur leczniczych, 5 mikstur many, 123 sztuki złota,
+  3 wytrychy, zwoje (Światło, 3× Kula ognia, Leczenie innych) – z miejscami na pasku szybkiego wyboru 1–5 – oraz
+  nauczone perki (mikstury zdrowia, łuk 1, kowalstwo 1, broń jednoręczna 1, otwieranie zamków 1, skradanie 1).
+  Szablony bez `_It_` w nazwie (strzały) są szukane po nazwie pliku. Zapasowy miecz portu usunięty.
+- Fix 533: statystyki nowej gry jak w skrypcie `OnGameStartUp`: życie 200, mana 100, wytrzymałość 100 (150 przy
+  alternatywnym balansie), siła 100, zręczność 100, inteligencja 0, kowalstwo, złodziejstwo i alchemia 10, ochrona 0,
+  punkty nauki 0. Świat gry nie ma statystyk w encji PC_Hero (log testu), ustawia je skrypt.
+
 - Fix 532: ekwipunek startowy bohatera z encji PC_Hero: identyfikatory szablonów, których port nie znał, są teraz
   rozpoznawane (przedmioty, pancerze po szablonie części ciała, perki i czary jako znane umiejętności, inne szablony
   wypisane w logu z nazwą pliku), a przedmioty z jego slotów (`gCInventorySlot`: broń, pancerz, tarcza) są przy nowej

@@ -1714,3 +1714,17 @@ odczytanie, bo port nie stosuje samej bazy (patrz DoIT.md).
   Ring1, Ring2, Ammo, Hair, Head, Body, Helmet – kolejność nazw w Game.dll). `gCInventoryStack`: Amount +0x3c,
   Quality +0x40, QuickSlot +0x44, SortIndex +0x48, Type +0x4c (gEStackType: Normal, Treasure, Merchandise),
   Learned +0x54.
+
+### Start nowej gry (Fix 533–534)
+
+- `OnGameStartUp` (0x100ad180): Chapter 1, rutyna Larsona „Start”, enklawa Ardea, zadanie `Xardas_FindXardas`,
+  `SpawnEntity("Ardea_Spawn_Point")`, potem bohater: SetHitPointsMax/SetHitPoints 200, SetManaPointsMax/SetManaPoints
+  100, SetStaminaPointsMax/SetStaminaPoints 100 (150 przy +0x1ea == 1), SetStrength 100, SetDexterity 100,
+  SetIntelligence 0, SetSmithing 10, SetTheft 10, SetAlchemy 10, SetProtection* 0, LPAttribs 0, `InventoryPopulate`.
+- `InventoryPopulate` (0x10079820) → `InventoryAssureStartupItems` (0x100784a0). `PSInventory::AssureItemsEx`
+  (Script.dll 0x10006e00): `AssureItems(szablon, jakość, ilość)`, `SetStackHotKey(klawisz, -1 brak)`, `SetLearned`.
+  Przedmioty (ilość, klawisz): Fist, It_1H_OrcSlayer_01 (1, 1), It_Torch_Burning (jakość 8, 1, 2), It_Bow_Hunting
+  (1, 3), Arrow (50, 4), It_Potion_Health (10, 5), It_Gold 123, It_Key_Lockpick 3, It_Potion_Mana 5, It_Scroll_Light 1,
+  It_Scroll_Fireball 3, It_Scroll_HealOther 1; potem stosy wszystkich czarów i perków, nauczone: It_Perk_PotionHP,
+  Bow_1, Smith_1, 1H_1, LockPick_1, Sneak_1. Na końcu `EquipStackToSlot(stos Orkowej zguby, 6)`.
+- Encja PC_Hero w świecie (sysdyn) ma tylko sloty głowy i ciała i dwa stosy bez szablonu – nie atrybuty ani przedmioty.

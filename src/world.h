@@ -374,6 +374,8 @@ class World {
     const std::unordered_set<uint64_t>& takenItems() const { return taken; }
     void  setTakenItems(const std::unordered_set<uint64_t>& t);   // the cells load again (update / loading screen)
     const g3::ItemTemplate* itemByName(const std::string& name) const;
+    // itemByName, else a template file named <...>_<name>.tple not taken by loadItems (no _It_ in its name: Arrow)
+    const g3::ItemTemplate* findItemTemplate(const std::string& name);
     const g3::ItemTemplate* itemByGuid(const std::string& guid) const;
     const std::vector<g3::RecipeTemplate>& recipeTemplates() const { return recipes; }
     // the things on a fallen enemy (its treasure sets: plunder, weapon; of the trophies of beasts only the meat

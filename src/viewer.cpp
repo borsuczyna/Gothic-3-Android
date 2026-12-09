@@ -2926,10 +2926,7 @@ void Viewer::resetGame() {
       else if(t->damage>0)  { equipWeapon(t->name); how = "weapon"; }
       if(world->onLog) world->onLog("hero start equipment: slot " + std::to_string(slot) + " " + t->name + ": " + how);
       }
-    if(world->heroStartInventory.empty() && world->heroStartEquip.empty()) {
-      if(world->onLog) world->onLog("hero start inventory: no resolved instance items; using the previous sword fallback");
-      giveItem("It_1H_Sword_01",1);
-      }
+
     if(settings.test)
       testKit();
     }
@@ -2938,12 +2935,31 @@ void Viewer::resetGame() {
 // The hero of a new game: his attributes and stats as the world holds them (gCPlayerMemory_PS of PC_Hero, read by
 // g3::loadNpcEntities). A value is BaseValue + Modifier (gCAttribute::GetValue), the maximum of a stat
 // BaseMaximum + MaximumModifier (gCStat). What the world does not hold keeps the start values of the port
+// A new game as the script OnGameStartUp (Script_Game 0x100ad180) begins it: after what the world holds for the
+// hero it sets his stats itself - SetHitPointsMax / SetHitPoints 200, SetManaPointsMax / SetManaPoints 100,
+// SetStaminaPointsMax / SetStaminaPoints 100 (150 with the alternative balancing, setup byte +0x1ea), SetStrength 100,
+// SetDexterity 100, SetIntelligence 0, SetSmithing 10, SetTheft 10, SetAlchemy 10, the six protections 0, LPAttribs 0,
+// Chapter 1 - and then InventoryPopulate (giveStartupItems)
 void Viewer::applyStartAttributes() {
   if(world==nullptr)
     return;
+  applyWorldAttributes();
+  const float sp = settings.altBalance!=0 ? 150.f : 100.f;
+  stats.hpMax = stats.hp = 200.f;
+  stats.manaMax = stats.mana = 100.f;
+  stats.staMax = stats.sta = sp;
+  attr.str = 100; attr.dex = 100; attr.intel = 0;
+  attr.smith = 10; attr.thief = 10; attr.alchemy = 10;
+  for(int& p:attr.prot) p = 0;
+  attr.lp = 0;
+  if(world->onLog) world->onLog("OnGameStartUp (0x100ad180): HP 200/200, MP 100/100, SP " + std::to_string(int(sp)) +
+                                "/" + std::to_string(int(sp)) + ", STR 100, DEX 100, INT 0, SMT 10, THF 10, ALC 10, protection 0, LP 0");
+  }
+
+void Viewer::applyWorldAttributes() {
   const auto& A = world->heroStartAttribs;
   if(A.empty()) {
-    if(world->onLog) world->onLog("hero start attributes: none in the world; the start values of the port kept (guessed: STR 10, DEX 10, HP 100, MP 50, SP 100)");
+    if(world->onLog) world->onLog("hero start attributes: none in the world (gCPlayerMemory_PS of PC_Hero)");
     return;
     }
   static const char* protTag[6] = {"PROT_BLADE","PROT_IMPACT","PROT_MISSILE","PROT_FIRE","PROT_ICE","PROT_LIGHTNING"};
@@ -2982,6 +2998,44 @@ void Viewer::applyStartAttributes() {
                                 std::to_string(int(stats.manaMax)) + ", SP " + std::to_string(int(stats.sta)) + "/" +
                                 std::to_string(int(stats.staMax)) + ", XP " + std::to_string(attr.xp) + ", LP " +
                                 std::to_string(attr.lp) + (kept.empty() ? std::string() : "; not taken:" + kept));
+  }
+
+// InventoryPopulate (Script_Game 0x10079820) -> InventoryAssureStartupItems (0x100784a0), called by OnGameStartUp:
+// PSInventory::AssureItemsEx (Script.dll 0x10006e00: template, quality, amount, hot key - SetStackHotKey, -1 none -,
+// learned - SetLearned) for each thing, then EquipStackToSlot of the stack of It_1H_OrcSlayer_01 (slot 6). The
+// skill stacks it gives unlearned (all spells and perks) are no things of the port: only the learned ones count.
+// Fist is the default item of the hands, not of the bag
+void Viewer::giveStartupItems() {
+  if(world==nullptr)
+    return;
+  struct Stack { const char* name; int amount; int hotKey; };
+  static const Stack things[] = {
+    {"It_1H_OrcSlayer_01",1,1}, {"It_Torch_Burning",1,2}, {"It_Bow_Hunting",1,3}, {"Arrow",50,4},
+    {"It_Potion_Health",10,5}, {"It_Gold",123,-1}, {"It_Key_Lockpick",3,-1}, {"It_Potion_Mana",5,-1},
+    {"It_Scroll_Light",1,-1}, {"It_Scroll_Fireball",3,-1}, {"It_Scroll_HealOther",1,-1},
+    };
+  static const char* learned[] = {"Perk_PotionHP","Perk_Bow_1","Perk_Smith_1","Perk_1H_1","Perk_LockPick_1","Perk_Sneak_1"};
+  std::string given, missing;
+  for(const auto& s:things) {
+    const g3::ItemTemplate* t = g3::lowerName(s.name)=="it_gold" ? nullptr : world->findItemTemplate(s.name);
+    if(t==nullptr && g3::lowerName(s.name)!="it_gold") { missing += std::string(" ") + s.name; continue; }
+    const std::string name = t!=nullptr ? t->name : std::string(s.name);
+    if(itemCount(name)<s.amount) giveItem(name,s.amount-itemCount(name));
+    // the hot key of the stack: keys 1..0 of the quick bar (hot key n -> place n; guessed: the numbering of the
+    // keys of SetStackHotKey not read)
+    if(s.hotKey>=1 && s.hotKey<=10) quick[size_t(s.hotKey-1)] = name;
+    given += " " + name + " x" + std::to_string(s.amount) + (s.hotKey>=1 ? " [" + std::to_string(s.hotKey) + "]" : "");
+    }
+  for(const char* p:learned) {
+    talkState.known.insert("G3A_Skill_"+g3::lowerName(p));
+    if(const auto* sk = world->skillByName(p))
+      for(auto& g:sk->guids) talkState.known.insert("G3A_Learned_"+g);
+    }
+  if(itemCount("It_1H_OrcSlayer_01")>0 && !settings.test) equipWeapon(world->findItemTemplate("It_1H_OrcSlayer_01")->name);
+  if(world->onLog) world->onLog("InventoryAssureStartupItems (0x100784a0):" + given +
+                                "; learned Perk_PotionHP Perk_Bow_1 Perk_Smith_1 Perk_1H_1 Perk_LockPick_1 Perk_Sneak_1; worn " +
+                                (weapon.empty() ? std::string("none") : weapon) +
+                                (missing.empty() ? std::string() : "; no template:" + missing));
   }
 
 // Test mode: the strongest paladin sword (else the strongest one-handed one) in the hand, a paladin armour worn
@@ -3969,7 +4023,7 @@ void Viewer::giveItem(const std::string& name, int n) {
       return;
       }
   if(n>0)
-    if(auto* t = world->itemByName(name))
+    if(auto* t = world->findItemTemplate(name))
       inventory.push_back({*t,world->itemTitle(*t),n});
   }
 
@@ -6654,6 +6708,7 @@ void Viewer::startNewGame() {
   started = true;
   stats = Stats{};
   applyStartAttributes();
+  giveStartupItems();
   hintPending = true;     // TUT_Start once the loading screen is over (as on the PC: first the window)
   startLoading(Vec3(startPos.x,startPos.y,startPos.z),Screen::Game);
   }

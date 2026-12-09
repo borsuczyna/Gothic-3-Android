@@ -2696,6 +2696,28 @@ const g3::ItemTemplate* World::itemByName(const std::string& name) const {
   return nullptr;
   }
 
+const g3::ItemTemplate* World::findItemTemplate(const std::string& name) {
+  if(const auto* t = itemByName(name))
+    return t;
+  const std::string n = g3::lowerName(name);
+  for(auto& f:vfs.find(".tple")) {
+    const std::string l = g3::lowerName(f);
+    const std::string stem = l.substr(l.find_last_of("/\\")==std::string::npos ? 0 : l.find_last_of("/\\")+1);
+    if(stem!=n+".tple" && !stem.ends_with("_"+n+".tple"))
+      continue;
+    g3::ItemTemplate t;
+    if(!g3::loadItemTemplate(vfs.read(f),f,t))
+      continue;
+    t.name = name;
+    if(t.guids.empty()) t.guids.push_back("name:"+n);
+    const std::string key = t.guids.front();
+    for(auto& g:t.guids) itemsByGuid.emplace(g,t);
+    if(onLog) onLog("item template " + name + " from " + f);
+    return &itemsByGuid.find(key)->second;
+    }
+  return nullptr;
+  }
+
 const g3::ItemTemplate* World::itemByGuid(const std::string& guid) const {
   const auto it=itemsByGuid.find(guid);
   return it==itemsByGuid.end() ? nullptr : &it->second;
