@@ -80,6 +80,13 @@ plik lub log od użytkownika.
 
 ## SI i rutyny
 
+- **[brak]** Z `NavigationMap.xnav` (Fix 513) używamy tylko NegZone i kół przeszkód w `findPath`. Nieużywane:
+  graf punktów drogi (sekcja 4) i połączenia ścieżek ze strefami (3h) – mogłyby zastąpić nasze łączenie dróg w
+  `loadRoads`; PrefPath (drogi preferowane w strefie); przejścia ścieżek (3d); strefa przedmiotów użytkowych (3e);
+  klastry (czy cel jest osiągalny).
+- **[zgad]** Tolerancja wysokości NegZone / kół w `blocked` (± 4 m) – nasza; gra sprawdza strefę, do której NPC
+  należy (`GetZone`).
+
 - **[zgad]** Rutyny dnia (`World::planDay`): tabela godzin 0–6 sen, 6–20 praca, 20–24 odpoczynek; jednostka czasu
   czekania (2160 jako sekundy gry) zgadywana.
 - **[brak]** Losowy wolny punkt kotwicy, pełne wiązanie punktów według `RoutineNames`, rutyny zwierząt.
@@ -100,11 +107,14 @@ plik lub log od użytkownika.
   `EngineEnum.h`. Offsety `eCPrecipitation_PS` zgadzają się z naszym odczytem z Ghidry.
 - `georgeto/g3dit` (GPL-3.0, Java): czytniki `.lrentdat`/`.node`/`.secdat` (`LrentNode`), nawigacji `.xnav`
   (`NavMap`: NavZone, NegZone, NavPath, PrefPath), opisy właściwości wszystkich klas (`classes/desc/CD.java`), wyliczenia
-  (`enums/G3Enums.java`). Przydatne do nawigacji (strefy NavZone/NegZone, której port nie czyta) i stref pogody.
+  (`enums/G3Enums.java`). Według niego czytamy już `.xnav` (Fix 513).
 - Licencja GPL-3.0: kodu nie kopiujemy (port musiałby przejść na GPL), bierzemy tylko fakty (nazwy, układy pól,
   formaty) i sprawdzamy je w DLL i `.pak`.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
+
+- Fix 513: linia `xnav: …NavigationMap.xnav: grid …, N NegZones, M circles …, 0 bytes left` (gdy „cut short” –
+  przysłać log); `xnav: way from … kept out of N cells` – NPC omija przeszkody nawigacji.
 
 - Fix 506–508: śmierć ostateczna, ogłuszenie (`ZS_Unconscious` w logu), ochrona początkującego, `Immortal` przy
   wczytywaniu postaci.

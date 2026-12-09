@@ -31,6 +31,7 @@
 #include "combat/combat_system.h"
 #include "particles.h"
 #include "precipitation.h"
+#include "g3/navmap.h"
 
 // Per frame data of shader/mesh.frag (binding 2)
 struct SceneUbo {
@@ -1076,6 +1077,12 @@ class World {
     // a way between two points over the ground around the hero (A* on a grid of 75 cm, walls from the collision,
     // steps up to 70 cm), straightened; empty: none found (or no collision there)
     std::vector<Float3>               findPath(const Float3& from, const Float3& to, int budget = 5000) const;
+    // the navigation map of the game (NavigationMap.xnav, gCNavigationMap::ReadLists): NegZones and obstacle
+    // circles that findPath keeps out of; read at the first way looked for
+    mutable std::unique_ptr<g3::NavigationMap> navMap;
+    mutable bool                      navTried = false;
+    mutable int                       navAvoidLogged = 0;
+    const g3::NavigationMap*          navigationMap() const;
     // the roads of the game: the navigation paths of the whole world (gCNavPath_PS of the navzone files), their
     // points a graph (one path after the other, the ends that meet, the ends inside one zone); a way along them
     struct Roads {

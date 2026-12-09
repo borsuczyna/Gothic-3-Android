@@ -4773,9 +4773,33 @@ bool World::clearLine(const Float3& a, const Float3& b) const {
   return true;
   }
 
+const g3::NavigationMap* World::navigationMap() const {
+  if(!navTried) {
+    navTried = true;
+    const auto t0 = std::chrono::steady_clock::now();
+    for(auto& f:vfs.find(".xnav")) {
+      if(!g3::lowerName(f).ends_with(".xnav")) continue;
+      auto m = std::make_unique<g3::NavigationMap>();
+      std::string log;
+      const bool ok = g3::loadNavigationMap(vfs.read(f),*m,log);
+      const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-t0).count();
+      if(onLog) onLog("xnav: " + f + ": " + log + ", " + std::to_string(ms) + " ms" + (ok ? "" : " - not used"));
+      if(ok) navMap = std::move(m);
+      break;
+      }
+    if(navMap==nullptr && onLog && vfs.find(".xnav").empty()) onLog("xnav: no NavigationMap.xnav - ways without NegZones");
+    }
+  return navMap.get();
+  }
+
 std::vector<Float3> World::findPath(const Float3& from, const Float3& toFar, int budget) const {
   if(clearLine(from,toFar))
     return {toFar};
+  // the NegZones and obstacle circles of the navigation map (gCNegZone_PS, gCCollisionCircle_PS Type Obstacle):
+  // cells in them are not walked - unless the start or the goal lies in one (it walks out of it / into it)
+  const g3::NavigationMap* nav = navigationMap();
+  if(nav!=nullptr && (nav->blocked(from.x,from.z,from.y) || nav->blocked(toFar.x,toFar.z,toFar.y))) nav = nullptr;
+  int navAvoided = 0;
   constexpr float cell = 75.f;
   // the grid holds at most 200 x 200 cells (150 m with its margins): a goal farther off (a guide to the next town,
   // 200 m) is planned to a point on the way within the grid, and again from there. Before, the start fell outside
@@ -4834,6 +4858,7 @@ std::vector<Float3> World::findPath(const Float3& from, const Float3& toFar, int
         if(std::isnan(y) || std::fabs(y-cy)>55.f) continue;   // a table: no step (stairs: about 50 a cell)
         const Float3 a{x0+(float(cx)+0.5f)*cell,cy,z0+(float(cz)+0.5f)*cell};
         const Float3 b{x0+(float(x)+0.5f)*cell,y,z0+(float(z)+0.5f)*cell};
+        if(nav!=nullptr && nav->blocked(b.x,b.z,b.y)) { ++navAvoided; continue; }
         const float step = (dx!=0 && dz!=0) ? cell*1.414f : cell;
         const int k = key(x,z);
         auto it = cost.find(k);
@@ -4845,6 +4870,12 @@ std::vector<Float3> World::findPath(const Float3& from, const Float3& toFar, int
         if(hh<bestH) { bestH = hh; best = k; }
         open.push({cc+step+hh,k});
         }
+    }
+  if(navAvoided>0 && navAvoidLogged<8 && onLog) {
+    ++navAvoidLogged;
+    onLog("xnav: way from " + std::to_string(int(from.x)) + "," + std::to_string(int(from.z)) + " to " +
+          std::to_string(int(to.x)) + "," + std::to_string(int(to.z)) + " kept out of " + std::to_string(navAvoided) +
+          " cells of NegZones / obstacle circles" + (found<0 ? " (goal not reached)" : ""));
     }
   if(found<0)
     found = best;                 // not reached: as near as it gets

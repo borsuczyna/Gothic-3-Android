@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 513: czytanie mapy nawigacji gry `NavigationMap.xnav` (jak `gCNavigationMap::ReadLists` w `Game.dll`, układ rekordów potwierdzony z edytorem g3dit): strefy zakazane (NegZone), przeszkody (koła i kapsuły), drogi preferowane, przejścia ścieżek, połączenia i graf punktów drogi. Szukanie drogi NPC omija strefy zakazane i przeszkody.
 - Fix 512: dźwięk pogody: pętla `LoopSample` stanu (deszcz `rain_medium_01.ogg`, wiatr śnieżycy Nordmaru i burzy piaskowej Varantu) z głośnością (mieszanie − 0,5) × 2 × `LoopVolume`, jak w `eCWeatherAdmin::Process`.
 - Fix 511: deszcz i śnieg z `WeatherStates.g3ws` według `eCPrecipitation_PS` z `Engine.dll` (`Update` 0x10293190): krople w kostce wokół kamery, prędkość, rozmiar i wydłużenie z właściwości stanu, rozbryzgi na ziemi, kołysanie płatków śniegu, bez kropel pod dachem. Encja opadów (tekstura, kafelki) szukana w plikach świata; bez niej krople są białe (nasze).
 - Fix 510: klimat dźwięków otoczenia z pogody (`Climate` środowiska z `WeatherStates.g3ws`), nie z nazwy krainy.

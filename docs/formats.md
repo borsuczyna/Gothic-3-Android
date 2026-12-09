@@ -680,3 +680,32 @@ kierunku na ekranie × (długość kierunku na ekranie × `DirectionScale` + 1),
 `PrecipitationCubeSize` i `TextureTileCountU` w `.wrldat`, `.wrldatasc`, `.wrl`, `.lrentdat`), `World::setPrecipitation`,
 `Ambience::weatherLoop`. Różnice: ziemia punktu szukana pionowo (`groundHeight`), nie wzdłuż `Direction`; bez encji
 w plikach – białe krople z alfą 0,5 (nasze), bo tekstura opadów jest właśnie w tej encji.
+
+## Nawigacja (`NavigationMap.xnav`) – Fix 513
+
+Czyta `Game.dll` `gCNavigationMap::ReadLists` (0x10126810). Układ rekordów potwierdzony z edytorem g3dit (georgeto,
+GPL-3.0; wzięte tylko fakty o formacie, czytnik jest nasz). Plik GENOMFLE (napisy – indeksy u16 do tablicy na końcu).
+Lista (`bTArray`) = 1 bajt + i32 liczba. GUID = 20 bajtów (16 GUID + 4). Proxy (`eCPropertySetProxy`) = u16 wersja,
+bool + u16 nazwa klasy, u16 wersja, bool + GUID.
+
+```
+"GE3-NAV-MAP" i32 3, i32 0                    (inna wersja: "Unsupported xnav-file version!")
+1   siatka: lista X × lista Z × lista proxy (gCNavZone_PS / gCNavPath_PS w komórce);
+    f32 minX, maxX, minZ, maxZ, rozmiar komórki X, Z
+2   NegZone: lista punktów vec3 (świat), f32 promień, vec3 środek, bool ccw, GUID strefy, GUID własny
+3a  koła przeszkód (gCCollisionCircle_PS): lista vec3, lista f32 promieni (1 koło albo 2 = kapsuła),
+    i32 typ (gENavObstacleType: 0 Obstacle, 1 Climbable), lista GUID stref, GUID, f32 wysokość obiektu
+3b1 PrefPath: lista vec3, lista f32 promieni punktów, f32 promień, vec3 środek, GUID strefy
+3b2 strefa: proxy, i32 klaster, listy i32 indeksów: NegZone, koła, PrefPath
+3c  nakładające się koła: i32 indeks, lista (GUID strefy, lista i32)
+3d  ścieżka: proxy, i32 klaster, vec3 × 6 (strefa A: środek, brzeg 1, brzeg 2; strefa B: to samo)
+3e  przedmiot użytkowy: proxy obiektu, proxy strefy
+3f/g obiekt nawigacji: proxy, bool ścieżka, 1 bajt, u16 liczba, i32 indeksy połączeń
+3h  połączenie: vec3 punkt, proxy strefy, proxy ścieżki
+4   punkt drogi (jeden na połączenie): 1 bajt, u16 liczba, (f32 odległość, bool droga powrotna, 3 bajty, i32 indeks)
+```
+
+**Port (Fix 513):** `g3::loadNavigationMap` (`src/g3/navmap.cpp`), wczytywane przy pierwszym `findPath`;
+`NavigationMap::blocked` – punkt w NegZone (wielokąt xz, ± 4 m wysokości) albo w kole lub kapsule typu Obstacle.
+`findPath` nie wchodzi w takie pola (chyba że start albo cel leży w nich). Siatka, PrefPath, przejścia ścieżek,
+połączenia i graf punktów drogi są czytane, ale jeszcze nieużywane.
