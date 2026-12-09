@@ -13,6 +13,14 @@
 
 ## Historia
 
+- Fix 549: cień nie zabiera już stałych 65% słońca – ile zabiera, mówi `ShadowDensity` stanu pogody (gra przekazuje
+  ją światłu kierunkowemu w `eCWeatherAdmin::Process`).
+- Fix 548: światło otoczenia jak półkula gry (`eCHemisphere_PS`): oprócz `AmbientGeneral` także `BackLight` (od
+  strony odwrotnej do słońca – oświetla sklepienia i ściany w cieniu, np. w jaskiniach) i `SunLight`, ze wzorami z
+  `Engine.dll`; zamiast zgadywanego „więcej światła z góry”.
+- Fix 547: słońce i księżyc słabną przy horyzoncie jak w grze – pełna moc dalej niż 30° od horyzontu na łuku, potem
+  liniowo do zera; ich światło przechodzi wtedy w półkulę (BackLight / SunLight). W logu pogody `fade`, `backlight`
+  i `shadow density`.
 - Fix 546: strefy pogody świata (`eCWeatherZone_PS`) – jaskinie (Reddock) i inne miejsca mają własne środowisko
   (np. Cave) i nadpisane światło, otoczenie, mgłę i niebo. Port czyta je z encji komórek i miesza jak
   `eCWeatherAdmin::Process` z `Engine.dll`: kształt (koło, prostokąt, kula, skrzynka), miękki brzeg między promieniem /

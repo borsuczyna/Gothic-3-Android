@@ -666,7 +666,21 @@ rozmiaru zewnętrznego (gra: pudełko encji). Stan bazowy strefy bez środowiska
 port bierze jako stan krainy – odczyt niepewny.
 Słońce = LightDiffuse × LightIntensity × 0,4, otoczenie = AmbientGeneral × AmbientIntensity × 0,4 (0,4 – nasze:
 shader portu nie ma HDR gry), niebo: SkyColor w zenicie, HazeColor przy horyzoncie (też mgła portu). Kształt łuku
-słońca – portu. Nieużywane jeszcze: BackLight, specular, ShadowDensity, FogStart/End, chmury, Glow.
+słońca – portu. Nieużywane jeszcze: specular, FogStart/End, chmury, Glow.
+
+**Światło dnia (Fix 547–549, asembler `eCWeatherAdmin::Process`):** kąt słońca (księżyca) na łuku
+g = łuk × π − π/2; zanik E = (π/2 − |g|)/(π/2 − 60°) w 0..1 (0x10488700 = 60) – pełne światło dalej niż 30° od
+horyzontu. Światło kierunkowe (`eCDirectionalLight_PS`, 0x1028da3c): `Color` = LightDiffuse, `SpecularColor`,
+`Intensity` = LightIntensity × E, `ShadowDensity` stanu. Półkula (`eCHemisphere_PS`, 0x1028db79), A = 0,5 + 0,5 E
+(0x10488548 = 0,5): `GeneralAmbient` = AmbientGeneral, `Intensity` = AmbientIntensity, `BackLight` =
+AmbientBackLight × A + LightDiffuse × LightIntensity × (1 − E) × (1 − A), `SunLight` = AmbientBackLight × (1 − A) +
+LightDiffuse × LightIntensity × (1 − E) × A. `eCHemisphere_PS::UpdateSHHemisphere` (0x100ecf50): harmoniki sferyczne
+2 pasm (4 współczynniki); GeneralAmbient × Intensity × 0,282095 do stałego, światła kierunkowe (`FUN_100edbf0`)
+× 0,282095 do stałego i × 0,488603 × oś do liniowych – BackLight wzdłuż osi (od strony odwrotnej do słońca), SunLight
+po `bCVector::Invert` (od słońca), GroundLight z (0, −1, 0). Domyślne półkuli: GeneralAmbient (0,6 0,6 0,7), BackLight
+(0,7 0,4 0), Intensity 1. Ocena harmonik i mapowanie tonów są w plikach shaderów gry (`IP_HDRI.fx`: `fExposure`,
+`fGamma`) – nieodczytane; port: GeneralAmbient bez zmian, światła × (1 ± 2 cos), cień zabiera słońca
+ShadowDensity × (1 − oświetlenie) (postać nasza).
 
 ### Opady (`eCPrecipitation_PS`) – Fix 511
 

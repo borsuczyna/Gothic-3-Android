@@ -18,10 +18,15 @@ plik lub log od użytkownika.
 - **[zgad]** Strefy pogody (Fix 546): kolejność według objętości z promienia / rozmiaru (gra: pudełko encji), stan
   bazowy strefy bez `WeatherEnvironment` = stan krainy (odczyt `FUN_10290340` niepewny). Gdy log nie ma linii
   `weather zone at …`, strefy leżą w plikach, których port nie czyta – poprosić o listę plików z `eCWeatherZone_PS`.
-- **[zgad]** Skala 0,4 jasności słońca i otoczenia – port nie ma HDR gry; ekspozycja i inne ustawienia HDR z
-  `ge3.ini` (ekspozycja 2,85) nieprzeniesione.
-- **[brak]** Z `WeatherStates.g3ws` nieużywane: BackLight półkuli, kolor odbić (specular), ShadowDensity,
-  FogStart/FogEnd (mgła portu dalej od zasięgu rysowania), chmury (grubość, kolor), Glow.
+- **[zgad]** Skala 0,4 jasności słońca i otoczenia – port nie ma HDR gry. Gra nie skaluje światła (słońce =
+  LightDiffuse × LightIntensity × zanik), jasność ustala mapowanie tonów w pliku shadera gry `IP_HDRI.fx`
+  (`fExposure`, `fGamma`; `ge3.ini` ekspozycja 2,85) – nieodczytane. Poprosić o ten plik, żeby przenieść wzór.
+- **[zgad]** Półkula (Fix 548): ocena harmonik w shaderze gry nieodczytana – port dodaje BackLight / SunLight jako
+  (1 ∓ 2 cos) do GeneralAmbient; osie świateł półkuli przybliżone kierunkiem słońca. GroundLight (encja) nieczytany.
+- **[zgad]** Cień (Fix 549): ShadowDensity ze stanu pogody, postać 1 − gęstość × (1 − oświetlenie) nasza
+  (`vecShadowDensity` w shaderze gry).
+- **[brak]** Z `WeatherStates.g3ws` nieużywane: kolor odbić (specular), FogStart/FogEnd (mgła portu dalej od zasięgu
+  rysowania), chmury (grubość, kolor), Glow.
 - **[zgad]** Kształt łuku słońca i księżyca portu (gra: nachylenie 60°/50° względem encji `World_MCP`); czas zgodny.
 - **[dane]** Encja opadów `eCPrecipitation_PS` (tekstura, kafelki, kostka, kierunek): port szuka jej w plikach
   świata (`.wrldat`, `.wrldatasc`, `.wrl`, `.lrentdat`); gdy nie znajdzie (linia `weather: precipitation entity not

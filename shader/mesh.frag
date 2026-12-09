@@ -94,12 +94,15 @@ void main() {
   float nl    = dot(n, sunDir);
   float light = nl * 0.5 + 0.5;
   light = mix(light * light, max(nl, 0.0), 0.5);
-  // a little more light from the sky above than from below
-  float sky   = (0.65 + 0.35 * n.y) * cavity;
+  // the hemisphere of the weather (GeneralAmbient, BackLight, SunLight); the cavity of the normal map darkens it
+  vec3  hemi  = hemisphere(n) * cavity;
   // baked ambient occlusion of the game darkens corners; the textures of Gothic 3 are dark, lift them a bit
   float ao    = mix(0.45, 1.0, inAO);
   float shadow = sunShadow(inWorld, n);
-  vec3  color = tex.rgb * (ambient * ao * sky + sunColor * light * mix(0.7, 1.0, inAO) * mix(0.35, 1.0, shadow));
+  // in the shadow the sun is taken away by ShadowDensity of the weather state (eCDirectionalLight_PS
+  // ShadowDensity -> vecShadowDensity; the form 1 - density x (1 - lit) is the port's)
+  float dens  = clamp(scene.backLight.w, 0.0, 1.0);
+  vec3  color = tex.rgb * (hemi * ao + sunColor * light * mix(0.7, 1.0, inAO) * (1.0 - dens * (1.0 - shadow)));
   color += tex.rgb * pointLights(inWorld, n) * mix(0.6, 1.0, inAO);
   // the game looks saturated and contrasty: lift saturation, a gentle S-curve
   float lum = dot(color, vec3(0.299, 0.587, 0.114));

@@ -395,12 +395,15 @@ void Viewer::updateWeather() {
   if(int(hour)!=weatherLoggedHour && world->onLog) {
     weatherLoggedHour = int(hour);
     const auto& w = weatherNow;
-    char buf[320];
-    std::snprintf(buf,sizeof(buf),"weather: %02d:00 %s%s: sun %.2f %.2f %.2f x%.2f, ambient %.2f %.2f %.2f x%.2f, "
+    char buf[480];
+    const Light Lw = lighting();
+    std::snprintf(buf,sizeof(buf),"weather: %02d:00 %s%s: sun %.2f %.2f %.2f x%.2f (fade %.2f), ambient %.2f %.2f %.2f x%.2f, "
+                  "backlight %.2f %.2f %.2f, shadow density %.2f, "
                   "haze %.2f %.2f %.2f, sky %.2f %.2f %.2f, fog %.0f-%.0f",int(hour),weatherSeq.current->name.c_str(),
                   weatherSeq.next!=weatherSeq.current && weatherSeq.next ? (" (blend " + std::to_string(int(weatherSeq.blend*100)) + "%)").c_str() : "",
-                  w.lightDiffuse[0],w.lightDiffuse[1],w.lightDiffuse[2],w.lightIntensity,
+                  w.lightDiffuse[0],w.lightDiffuse[1],w.lightDiffuse[2],w.lightIntensity,Lw.sunFade,
                   w.ambientGeneral[0],w.ambientGeneral[1],w.ambientGeneral[2],w.ambientIntensity,
+                  w.ambientBackLight[0],w.ambientBackLight[1],w.ambientBackLight[2],w.shadowDensity,
                   w.hazeColor[0],w.hazeColor[1],w.hazeColor[2],w.skyColor[0],w.skyColor[1],w.skyColor[2],w.fogStart,w.fogEnd);
     world->onLog(std::string(buf) + ", precipitation " + std::to_string(world->precipitationAlive()) + " drops");
     }
@@ -423,17 +426,33 @@ Viewer::Light Viewer::lighting() const {
     const float am = um/0.3333333f*3.14159265f;
     const Float3 moon = normalize(Float3{std::cos(am), std::sin(am)*0.95f, 0.35f});
     L.light = sunUp ? normalize(Float3{L.sun.x,std::max(e,0.08f),L.sun.z}) : normalize(Float3{moon.x,std::max(moon.y,0.15f),moon.z});
-    // the directional light: LightDiffuse x LightIntensity; the hemisphere: AmbientGeneral x AmbientIntensity;
-    // the sky: SkyColor above, HazeColor at the horizon (and the port's fog). The game renders in HDR (ge3.ini
-    // exposure) - the port's shader is not, so both are scaled by 0.4 (OURS: noon gives the sun of the old light)
+    // eCWeatherAdmin::Process (Engine.dll 0x1028d070, assembler 0x1028d8f2-0x1028d966): the angle of the sun (or the
+    // moon) on its arc g = arc x pi - pi/2; the fade E = (pi/2 - |g|)/(pi/2 - 60 deg) held to 0..1 - full light while
+    // it is more than 30 deg along its arc from the horizon, falling to 0 at the horizon
+    const float g = (sunUp ? a : am) - 1.5707963f;
+    const float E = std::clamp((1.5707963f-std::fabs(g))/(1.5707963f-1.0471976f),0.f,1.f);
+    L.sunFade = E;
+    // the directional light (0x1028da3c-0x1028db0a): Color = LightDiffuse, Intensity = LightIntensity x E,
+    // ShadowDensity of the state. The hemisphere (0x1028db79-0x1028dda5), A = 0.5 + 0.5 E:
+    //   GeneralAmbient = AmbientGeneral, Intensity = AmbientIntensity,
+    //   BackLight = AmbientBackLight x A + LightDiffuse x LightIntensity x (1-E) x (1-A),
+    //   SunLight  = AmbientBackLight x (1-A) + LightDiffuse x LightIntensity x (1-E) x A.
+    // The sky: SkyColor above, HazeColor at the horizon (and the port's fog). The game renders in HDR (IP_HDRI.fx,
+    // its exposure) - the port's shader is not, so the lights are scaled by 0.4 (OURS: noon gives the sun of the old
+    // light; the tone mapping of the game is in its shader file, not read)
     const float k = 0.4f;
     const auto& w = weatherNow;
+    const float A = 0.5f+0.5f*E;
     for(int i=0; i<3; ++i) {
-      L.sunColor[i] = w.lightDiffuse[i]*w.lightIntensity*k;
-      L.ambient[i]  = w.ambientGeneral[i]*w.ambientIntensity*k;
-      L.horizon[i]  = w.hazeColor[i];
-      L.zenith[i]   = w.skyColor[i];
+      const float ld = w.lightDiffuse[i]*w.lightIntensity;
+      L.sunColor[i]  = ld*E*k;
+      L.ambient[i]   = w.ambientGeneral[i]*w.ambientIntensity*k;
+      L.backLight[i] = (w.ambientBackLight[i]*A + ld*(1.f-E)*(1.f-A))*w.ambientIntensity*k;
+      L.sunLight[i]  = (w.ambientBackLight[i]*(1.f-A) + ld*(1.f-E)*A)*w.ambientIntensity*k;
+      L.horizon[i]   = w.hazeColor[i];
+      L.zenith[i]    = w.skyColor[i];
       }
+    L.shadowDensity = w.shadowDensity;
     // day: for the lights of the night and the stars - the sun above the horizon (ours, as before)
     L.day = sunUp ? sstep(-0.05f,0.15f,e) : 0.f;
     return L;
@@ -878,7 +897,9 @@ void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
   s.sun[0] = sun.x; s.sun[1] = sun.y; s.sun[2] = sun.z;
   for(int i=0; i<3; ++i) {
     s.sunColor[i] = L.sunColor[i]; s.ambient[i] = L.ambient[i]; s.horizon[i] = L.horizon[i]; s.zenith[i] = L.zenith[i];
+    s.backLight[i] = L.backLight[i]; s.sunLight[i] = L.sunLight[i];
     }
+  s.backLight[3] = L.shadowDensity;
   s.horizon[3] = L.day;
   s.camera[0] = camPos.x; s.camera[1] = camPos.y; s.camera[2] = camPos.z;
   s.params[0] = clock;

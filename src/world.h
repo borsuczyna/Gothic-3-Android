@@ -45,6 +45,10 @@ struct SceneUbo {
   float ambient[4];
   float horizon[4];  // w: 1 by day, 0 at night
   float zenith[4];
+  // eCHemisphere_PS of the weather (eCWeatherAdmin::Process): BackLight (rgb, from the side away from the light) and
+  // SunLight (rgb, from the side of the light), both x AmbientIntensity; backLight w: ShadowDensity of the state
+  float backLight[4];
+  float sunLight[4];
   float lightPos[16][4];  // the nearest fires and lights: xyz position, w radius (cm)
   float lightCol[16][4];  // rgb colour (strength included), w: a seed for the flicker
   float lightInfo[4];    // x: how many

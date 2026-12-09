@@ -9,6 +9,8 @@ layout(binding = 2, std140) uniform Scene {
   vec4 ambient;
   vec4 horizon;    // rgb: sky at the horizon (also the fog), w: 1 by day, 0 at night
   vec4 zenith;
+  vec4 backLight;  // rgb: BackLight of the hemisphere (from the side away from the light), w: ShadowDensity
+  vec4 sunLight;   // rgb: SunLight of the hemisphere (from the side of the light)
   vec4 lightPos[16];  // xyz position, w radius
   vec4 lightCol[16];  // rgb colour, w seed of the flicker
   vec4 lightInfo;    // x: count
@@ -25,6 +27,17 @@ float contrastScale() { return scene.sunColor.w; }
 #define sunColor scene.sunColor.rgb
 #define ambient  scene.ambient.rgb
 #define skyColor scene.horizon.rgb
+
+// the ambient light of the hemisphere (eCHemisphere_PS::UpdateSHHemisphere, Engine.dll 0x100ecf50): spherical
+// harmonics of 2 bands; GeneralAmbient goes in as the constant (x 0.282095), BackLight and SunLight as directional
+// lights (x 0.282095 constant, x 0.488603 along their axis), so a light adds (1 + 2 cos) for 1 of GeneralAmbient
+// (the irradiance of the clamped cosine). BackLight along the light's travel (from the side away from the sun),
+// SunLight towards it (its axis bCVector::Invert). The evaluation in the game's shader is not read: the port keeps
+// GeneralAmbient as before and the lights in the read proportion.
+vec3 hemisphere(vec3 n) {
+  vec3 c = ambient + scene.backLight.rgb * (1.0 - 2.0 * dot(n, sunDir)) + scene.sunLight.rgb * (1.0 + 2.0 * dot(n, sunDir));
+  return max(c, vec3(0.0));
+  }
 
 // 1 = in the sun, 0 = in the shadow (2x2 samples, faded out at the border of the shadow map)
 float sunShadow(vec3 world, vec3 n) {

@@ -105,6 +105,9 @@ class Viewer final : public Tempest::Window {
     struct Light {
       Float3 sun, light;        // direction to the sun; to the light (the sun, or the moon at night)
       float  sunColor[3], ambient[3], horizon[3], zenith[3];
+      float  backLight[3] = {}, sunLight[3] = {};   // eCHemisphere_PS BackLight / SunLight (x AmbientIntensity)
+      float  shadowDensity = 0.65f;                  // how much of the sun the shadow takes (the port's 0.65 without weather)
+      float  sunFade = 1;                            // the fade of the light at the horizon (eCWeatherAdmin::Process)
       float  day = 1;
       };
     Light                    lighting() const;
