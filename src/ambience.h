@@ -65,6 +65,10 @@ class Ambience {
     void ambientSounds(float dt, int climate, const int counts[6], const std::vector<std::array<float,3>>& trees,
                        float hour, const float listener[3], bool on);
 
+    // the loop of the weather state now (eCWeatherStates LoopSample: rain, the wind of Nordmar and Varant) at the
+    // volume eCWeatherAdmin::Process gives it ((blend-0.5)*2 x LoopVolume); "" or 0: silent
+    void weatherLoop(const std::string& file, float volume);
+
   private:
     struct Loop {
       std::string             file;
@@ -88,7 +92,7 @@ class Ambience {
     std::unordered_map<std::string,std::future<std::unique_ptr<Tempest::Sound>>> decoding;   // the loops being decoded
     std::vector<Tempest::SoundEffect> playing;
 
-    Loop                      day, night, wind, musicDay, musicNight, crackle, musicFight;
+    Loop                      day, night, wind, musicDay, musicNight, crackle, musicFight, weather;
     bool                      fightOn = false, fightLooked = false;
     std::string               fightUsual;         // the usual piece of fighting (fightPiece("") goes back to it)
     float                     fightLeft = 0;

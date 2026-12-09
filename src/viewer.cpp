@@ -263,6 +263,16 @@ void Viewer::updateWeather() {
   weatherNow = weatherSeq.current->at(t);
   if(weatherSeq.next!=nullptr && weatherSeq.next!=weatherSeq.current)
     weatherNow.blend(weatherSeq.next->at(t),weatherSeq.blend);
+  // eCWeatherAdmin::Process: the state whose blend factor is over 0.5 gives the precipitation its values
+  // (ParticlesPerSecond x (blend-0.5)*2) and plays its LoopSample at (blend-0.5)*2 x LoopVolume (the others stopped)
+  {
+    const bool two = weatherSeq.next!=nullptr && weatherSeq.next!=weatherSeq.current;
+    const float wNext = two ? weatherSeq.blend : 0.f, wCur = 1.f-wNext;
+    const g3::WeatherStates* top = wCur>0.5f ? weatherSeq.current : wNext>0.5f ? weatherSeq.next : nullptr;
+    const float f = top ? ((top==weatherSeq.current ? wCur : wNext)-0.5f)*2.f : 0.f;
+    world->setPrecipitation(top,f);
+    if(ambience) ambience->weatherLoop(top ? top->loopSample : std::string(),top ? f*top->loopVolume : 0.f);
+  }
   if(int(hour)!=weatherLoggedHour && world->onLog) {
     weatherLoggedHour = int(hour);
     const auto& w = weatherNow;
@@ -273,7 +283,7 @@ void Viewer::updateWeather() {
                   w.lightDiffuse[0],w.lightDiffuse[1],w.lightDiffuse[2],w.lightIntensity,
                   w.ambientGeneral[0],w.ambientGeneral[1],w.ambientGeneral[2],w.ambientIntensity,
                   w.hazeColor[0],w.hazeColor[1],w.hazeColor[2],w.skyColor[0],w.skyColor[1],w.skyColor[2],w.fogStart,w.fogEnd);
-    world->onLog(buf);
+    world->onLog(std::string(buf) + ", precipitation " + std::to_string(world->precipitationAlive()) + " drops");
     }
   }
 
@@ -851,6 +861,7 @@ void Viewer::render() {
       world->altBalance = settings.altBalance!=0;
       world->difficulty = settings.difficulty;
       world->updateNpcs(walk ? heroPos : camPos,(screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint) ? dt : 0.f,frame);
+      world->updatePrecipitation((screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint) ? dt : 0.f,camPos);
       world->updateChest(dt,frame,(screen==Screen::Loot && lootChest) || chestPending!=0);
       if(chestPending!=0 && (world->chestOpened() || Application::tickCount()-chestPending>4000)) {
         chestPending = 0;

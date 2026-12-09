@@ -52,8 +52,21 @@ struct WeatherStates {
   ColorScale  cloudColor;        // +0xec (version >= 3)
   FloatScale  glowIntensity;     // +0xf8 (version >= 4)
   FloatScale  temperature;       // +0x104 (version >= 7)
+  // its properties (the class's own, before Read): what eCWeatherAdmin::Process (0x1028d070) gives the world's
+  // eCPrecipitation_PS while the state's blend is over 0.5 - rain, snow and their splashes. The state's offset in
+  // Engine.dll in the comments.
+  int         particlesPerSecond = 0;        // +0x0c (times (blend-0.5)*2)
+  float       speedMin = 800, speedMax = 1000; // +0x10 SpeedMinMax, cm/s
+  float       size[2] = {0.2f,0.2f};         // +0x18 Size: the half width and half length of a drop, cm
+  float       directionScale = 0;            // +0x20 the drop drawn longer by its speed on the screen
+  int         currentTextureTile = 0;        // +0x24 the tile of the precipitation's texture
+  float       spawnPointDizzer = 20;         // +0x28 spread round a spawn point, cm
+  float       jitterPower = 0, jitterSpeed = 0; // +0x2c, +0x30 the sway of snowflakes
+  float       splashDuration = 0;            // +0x34 s on the ground
+  int         splashTextureTile = 0;         // +0x38
+  float       splashSizeScale[2] = {1,1};    // +0x3c
   std::string loopSample;        // property LoopSample (rain, wind)
-  float       loopVolume = 0;
+  float       loopVolume = 0;                // +0x48
   WeatherState at(float dayTime) const;
   };
 
@@ -73,6 +86,20 @@ struct WeatherLibrary {
   };
 
 bool loadWeatherLibrary(const std::vector<uint8_t>& data, WeatherLibrary& out, std::string& log);
+
+// eCPrecipitation_PS: the world's precipitation entity (what eCWeatherAdmin::Process fills from the states). The
+// values of PostInitializeProperties (0x102946c0) unless the entity is found in the world's files.
+struct PrecipitationSetup {
+  std::string texture;                 // Texture (an atlas of tiles: CurrentTextureTile, SplashTextureTile)
+  float cubeSize       = 1000;         // PrecipitationCubeSize: the box round the camera, half its side, cm
+  int   maxParticles   = 3000;         // MaxParticles
+  int   maxSpawnPoints = 500;          // MaxSpawnPoints
+  float direction[3]   = {0,-1,0};     // Direction (normalized)
+  int   tilesU = 1, tilesV = 1;        // TextureTileCountU / V
+  bool  found = false;                 // read from a file (else the defaults above)
+  };
+// looks for a property block of eCPrecipitation_PS (PrecipitationCubeSize with TextureTileCountU) in a GENOMFLE file
+bool findPrecipitationSetup(const std::vector<uint8_t>& data, PrecipitationSetup& out);
 
 // eCWeatherEnvironment::Process (0x1028f780): the state going on, the next one and the blend between them. time:
 // the absolute day time of the game (days + seconds/86400). rand01: a random number 0..1 (rand()/32767 of the game).

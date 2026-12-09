@@ -30,6 +30,7 @@
 #include "mat.h"
 #include "combat/combat_system.h"
 #include "particles.h"
+#include "precipitation.h"
 
 // Per frame data of shader/mesh.frag (binding 2)
 struct SceneUbo {
@@ -397,6 +398,11 @@ class World {
     // the pipeline of its DrawStyle and DepthTest (pso[blended, added][depth test, none]); after the flames
     void drawParticles(Tempest::Encoder<Tempest::CommandBuffer>& enc, const Tempest::RenderPipeline (&pso)[2][2],
                        const Mat4& viewProj, const Float3& camPos, uint8_t frame);
+    // rain and snow (src/precipitation.h, Fix 511): the world's eCPrecipitation_PS, given the values of the weather
+    // state whose blend is over 0.5 (factor (blend-0.5)*2; nullptr: none), moved round the camera
+    void setPrecipitation(const g3::WeatherStates* s, float factor);
+    void updatePrecipitation(float dt, const Float3& cam);
+    size_t precipitationAlive() const { return precip.alive(); }
     // an effect of the effect map (Library/g3.efm) at a point, as EffectSystem::StartEffect of the scripts: its
     // sounds (to fightSounds) and the particles of the entities it spawns. False: no such effect (or no map)
     // persistent: the emitters of the world (gCEffect_PS) started for good, their ids added there (no sounds)
@@ -871,6 +877,9 @@ class World {
     std::vector<g3::Vertex>           partVerts;
     std::vector<fx::Particles::Batch> partBatches;
     std::array<Tempest::VertexBuffer<g3::Vertex>,2> partVbo;   // per frame in flight
+    fx::Precipitation                 precip;             // rain and snow (eCPrecipitation_PS)
+    int                               precipTex = -1;     // its texture slot (-1: not set up yet)
+    float                             precipAlpha = 1.f;
     uint32_t                          partSeed = 1;
     std::unordered_map<std::string,g3::Effect> effectMap;  // g3.efm by lower-case name
     int                               effectMapState = 0;  // 0 not read, 1 read, -1 none

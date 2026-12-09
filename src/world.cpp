@@ -1317,17 +1317,79 @@ void World::drawFires(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, co
     }
   }
 
+// The precipitation entity (eCPrecipitation_PS) of the world: its Texture, tiles, cube and Direction from the
+// world's files where one holds it; else the defaults of PostInitializeProperties 0x102946c0
+void World::setPrecipitation(const g3::WeatherStates* s, float factor) {
+  if(precipTex<0) {
+    const auto t0 = std::chrono::steady_clock::now();
+    g3::PrecipitationSetup set;
+    std::string from;
+    size_t files = 0;
+    for(const char* ext:{".wrldat",".wrldatasc",".wrl",".lrentdat"}) {
+      for(auto& f:vfs.find(ext)) {
+        if(!g3::lowerName(f).ends_with(ext)) continue;
+        ++files;
+        if(g3::findPrecipitationSetup(vfs.read(f),set)) { from = f; break; }
+        }
+      if(set.found) break;
+      }
+    precip.setup(set);
+    std::string stem = g3::lowerName(set.texture);
+    if(auto dot = stem.rfind('.'); dot!=std::string::npos) stem.resize(dot);
+    partTextures.push_back(texture(stem));
+    precipTex = int(partTextures.size()-1);
+    // no entity: the white texture at half alpha (OURS - the game's drop texture is in that entity)
+    precipAlpha = set.found && !stem.empty() ? 1.f : 0.5f;
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-t0).count();
+    if(onLog) {
+      char b[160];
+      std::snprintf(b,sizeof(b),", cube %.0f, %d particles, %d spawn points, tiles %dx%d, direction %.2f %.2f %.2f",
+                    set.cubeSize,set.maxParticles,set.maxSpawnPoints,set.tilesU,set.tilesV,
+                    set.direction[0],set.direction[1],set.direction[2]);
+      onLog("weather: precipitation " + (set.found ? "eCPrecipitation_PS in " + from + ", texture " +
+            (set.texture.empty() ? std::string("none") : set.texture)
+          : std::string("entity not found in ") + std::to_string(files) +
+            " world files: defaults of PostInitializeProperties, white drops (the port's)") + b + ", " +
+            std::to_string(ms) + " ms");
+      }
+    }
+  const int before = precip.perSecond();
+  precip.set(s,factor);
+  // in the log when it starts or stops falling
+  if((before>0)!=(precip.perSecond()>0) && onLog)
+    onLog("weather: precipitation " + (precip.perSecond()>0 ? std::string("starts: ") + (s ? s->name : std::string("?")) + " " +
+          std::to_string(precip.perSecond()) + "/s, speed " + std::to_string(int(s->speedMin)) + "-" +
+          std::to_string(int(s->speedMax)) + ", tile " + std::to_string(s->currentTextureTile) + ", splash " +
+          std::to_string(s->splashDuration).substr(0,4) + " s" : std::string("stops")));
+  }
+
+void World::updatePrecipitation(float dt, const Float3& cam) {
+  if(precipTex<0 || dt<=0.f) return;
+  if(precip.perSecond()<=0 && precip.alive()==0) return;
+  precip.update(dt,{cam.x,cam.y,cam.z},[this](float x, float z, float from, float& y) { return groundHeight(x,z,from,y); });
+  }
+
 void World::drawParticles(Encoder<CommandBuffer>& enc, const RenderPipeline (&pso)[2][2],
                           const Mat4& viewProj, const Float3& camPos, uint8_t frame) {
-  if(particles.size()==0)
+  const bool rain = precipTex>=0 && precip.alive()>0;
+  if(particles.size()==0 && !rain)
     return;
   particles.build({camPos.x,camPos.y,camPos.z},partVerts,partBatches);
+  if(rain) {
+    // after the effects, blended (CreateShader: BlendMode 2, no lighting)
+    fx::Particles::Batch b;
+    b.texture = precipTex; b.added = false; b.depthTest = true; b.first = partVerts.size();
+    precip.build({camPos.x,camPos.y,camPos.z},precipAlpha,partVerts);
+    b.count = partVerts.size()-b.first;
+    if(b.count>0) partBatches.push_back(b);
+    }
   if(partVerts.empty())
     return;
   auto& buf = partVbo[frame%partVbo.size()];
-  // one buffer per frame in flight, as large as the most there can be (made once)
-  if(buf.size()<fx::Particles::kMax*6)
-    buf = device.vbo(Tempest::BufferHeap::Upload,std::vector<g3::Vertex>(fx::Particles::kMax*6));
+  // one buffer per frame in flight, as large as the most there can be (made once): the effects and the rain
+  const size_t most = (fx::Particles::kMax+size_t(std::max(0,precip.setupOf().maxParticles)))*6;
+  if(buf.size()<most)
+    buf = device.vbo(Tempest::BufferHeap::Upload,std::vector<g3::Vertex>(most));
   const size_t n = std::min(partVerts.size(),buf.size());
   buf.update(partVerts.data(),0,n*sizeof(g3::Vertex));
   struct { float vp[16]; } push = {};

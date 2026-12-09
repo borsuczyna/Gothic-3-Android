@@ -17,7 +17,14 @@ plik lub log od użytkownika.
 - **[brak]** Z `WeatherStates.g3ws` nieużywane: BackLight półkuli, kolor odbić (specular), ShadowDensity,
   FogStart/FogEnd (mgła portu dalej od zasięgu rysowania), chmury (grubość, kolor), Glow.
 - **[zgad]** Kształt łuku słońca i księżyca portu (gra: nachylenie 60°/50° względem encji `World_MCP`); czas zgodny.
-- **[brak]** Deszcz, śnieg, burza piaskowa: cząsteczki (właściwości stanów) i dźwięki pętli (`LoopSample`).
+- **[dane]** Encja opadów `eCPrecipitation_PS` (tekstura, kafelki, kostka, kierunek): port szuka jej w plikach
+  świata (`.wrldat`, `.wrldatasc`, `.wrl`, `.lrentdat`); gdy nie znajdzie (linia `weather: precipitation entity not
+  found`), krople są białe z alfą 0,5 (nasze). Wtedy poprosić o `python probki.py swiat "\.wrldat$" "\.wrldatasc$"`.
+- **[zgad]** Ziemia pod opadami szukana pionowo (`groundHeight`), gra śledzi promień wzdłuż `Direction`.
+- **[brak]** Burza piaskowa Varantu i mgła: stany bez cząsteczek (tylko dźwięk wiatru) – gra ma tu pewnie mgłę i
+  chmury, których port nie rysuje.
+- **[brak]** Opady w jaskiniach i wnętrzach: gra zmienia środowisko strefą `eCWeatherZone_PS` (Cave bez opadów);
+  port tylko pomija krople pod dachem.
 - **[brak]** Zapis stanu pogody w zapisie gry (po wczytaniu losuje się od nowa).
 - **[zgad]** Klimat materiału kroków (efekty `eff_step_*`) dalej według krainy, nie z pogody.
 
@@ -86,9 +93,25 @@ plik lub log od użytkownika.
 - **[zgad]** Wymagania nauki u nauczyciela (`ReqSkill1`, `ReqAttrib*`, punkty, złoto) sprawdzane przy wyborze –
   zgadywane.
 
+## Źródła zewnętrzne (do sprawdzania faktów)
+
+- `georgeto/gothic3sdk` (GPL-3.0): nagłówki klas z eksportów DLL z offsetami pól (`GE_ASSERT_PROPERTY`), np.
+  `g3/Engine/include/g3sdk/Engine/ge_precipitation_ps.h`, `ge_weatheradmin.h`, `ge_weatherzone_ps.h`; wyliczenia
+  `EngineEnum.h`. Offsety `eCPrecipitation_PS` zgadzają się z naszym odczytem z Ghidry.
+- `georgeto/g3dit` (GPL-3.0, Java): czytniki `.lrentdat`/`.node`/`.secdat` (`LrentNode`), nawigacji `.xnav`
+  (`NavMap`: NavZone, NegZone, NavPath, PrefPath), opisy właściwości wszystkich klas (`classes/desc/CD.java`), wyliczenia
+  (`enums/G3Enums.java`). Przydatne do nawigacji (strefy NavZone/NegZone, której port nie czyta) i stref pogody.
+- Licencja GPL-3.0: kodu nie kopiujemy (port musiałby przejść na GPL), bierzemy tylko fakty (nazwy, układy pól,
+  formaty) i sprawdzamy je w DLL i `.pak`.
+
 ## Do sprawdzenia w następnym teście (log z telefonu)
 
 - Fix 506–508: śmierć ostateczna, ogłuszenie (`ZS_Unconscious` w logu), ochrona początkującego, `Immortal` przy
   wczytywaniu postaci.
 - Fix 504–505: dźwięki otoczenia z `g3.ams`.
+- Fix 511–512: deszcz i śnieg – linie `weather: precipitation …` (czy znaleziono encję, tekstura, kafelki),
+  `precipitation starts/stops`, co godzinę `precipitation N drops`; dźwięk `rain_medium_01.ogg` w deszczu, wiatr w
+  śnieżycy Nordmaru i w Varancie.
+- Log z 9.12: brak błędów do poprawy. „Reddock_Boar_01 joins” kilka razy to stado dzików o tej samej nazwie;
+  „possible cave or roof” w Reddock to skalny nawis nad osadą (bohater chodzi na tej samej wysokości).
 - Fix 509–510: linie `weather:` (wczytany plik, zmiana stanu, co godzinę kolory słońca i otoczenia); Reddock o 18.

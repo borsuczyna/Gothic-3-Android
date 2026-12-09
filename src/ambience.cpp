@@ -1,5 +1,7 @@
 #include "ambience.h"
 
+#include "g3/pak.h"
+
 #include <Tempest/MemReader>
 
 #include <algorithm>
@@ -162,6 +164,19 @@ void Ambience::updateLoop(Loop& l, float dt, const float at[3]) {
     }
   }
 
+void Ambience::weatherLoop(const std::string& file, float volume) {
+  const std::string f = g3::lowerName(file);
+  if(f!=weather.file && !f.empty()) {
+    // another state's sound: the old one stops (StopSound), the new one starts (StartSound)
+    if(weather.playing) weather.fx.pause();
+    weather.fx      = Tempest::SoundEffect();
+    weather.playing = false;
+    weather.vol     = 0;
+    weather.file    = f;
+    }
+  weather.target = f.empty() ? 0.f : std::clamp(volume,0.f,1.f);
+  }
+
 void Ambience::fighting(bool on) {
   if(on && !fightLooked) {
     fightLooked = true;
@@ -317,8 +332,9 @@ void Ambience::update(float dt, float hour, const float lis[3], const float fwd[
   for(Loop* l:{&day,&night,&wind,&musicDay,&musicNight,&musicFight})
     updateLoop(*l,dt,lis);
   if(!on)
-    crackle.target = 0;
+    crackle.target = weather.target = 0;
   updateLoop(crackle,dt,firePos);
+  if(!weather.file.empty()) updateLoop(weather,dt,lis);
 
   if(!on || !own)
     return;

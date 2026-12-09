@@ -1,6 +1,7 @@
 #include "g3/weather.h"
 #include "g3/genome.h"
 
+#include <algorithm>
 #include <cstring>
 #include <type_traits>
 
@@ -133,6 +134,18 @@ bool g3::loadWeatherLibrary(const std::vector<uint8_t>& d, WeatherLibrary& out, 
       const size_t at = r.p;
       if(nm=="LoopSample" && ty=="bCString" && sz>=2) { Reader q{d,at}; ws.loopSample = str(q.u16()); }
       if(nm=="LoopVolume" && sz==4) { Reader q{d,at}; ws.loopVolume = q.f32(); }
+      Reader q{d,at};
+      if(nm=="ParticlesPerSecond" && sz==4) ws.particlesPerSecond = int(q.u32());
+      if(nm=="SpeedMinMax" && sz==8)        { ws.speedMin = q.f32(); ws.speedMax = q.f32(); }
+      if(nm=="Size" && sz==8)               { ws.size[0] = q.f32(); ws.size[1] = q.f32(); }
+      if(nm=="DirectionScale" && sz==4)     ws.directionScale = q.f32();
+      if(nm=="CurrentTextureTile" && sz==4) ws.currentTextureTile = int(q.u32());
+      if(nm=="SpawnPointDizzer" && sz==4)   ws.spawnPointDizzer = q.f32();
+      if(nm=="JitterPower" && sz==4)        ws.jitterPower = q.f32();
+      if(nm=="JitterSpeed" && sz==4)        ws.jitterSpeed = q.f32();
+      if(nm=="SplashDuration" && sz==4)     ws.splashDuration = q.f32();
+      if(nm=="SplashTextureTile" && sz==4)  ws.splashTextureTile = int(q.u32());
+      if(nm=="SplashSizeScale" && sz==8)    { ws.splashSizeScale[0] = q.f32(); ws.splashSizeScale[1] = q.f32(); }
       r.p = at+sz;
       }
     // eCWeatherStates::Read
@@ -182,10 +195,50 @@ bool g3::loadWeatherLibrary(const std::vector<uint8_t>& d, WeatherLibrary& out, 
     }
   if(r.bad) { log = "cut short"; return false; }
   log = std::to_string(out.states.size()) + " weather states (";
-  for(size_t i=0; i<out.states.size(); ++i) log += (i ? ", " : "") + out.states[i].name;
+  for(size_t i=0; i<out.states.size(); ++i) {
+    const auto& w = out.states[i];
+    log += (i ? ", " : "") + w.name;
+    if(w.particlesPerSecond>0)
+      log += " [" + std::to_string(w.particlesPerSecond) + "/s tile " + std::to_string(w.currentTextureTile) +
+             (w.splashDuration>0.f ? " splash " + std::to_string(w.splashTextureTile) : std::string()) + "]";
+    if(!w.loopSample.empty()) log += " [" + w.loopSample + "]";
+    }
   log += "), " + std::to_string(out.environments.size()) + " environments (";
   for(size_t i=0; i<out.environments.size(); ++i)
     log += (i ? ", " : "") + out.environments[i].name + " climate " + std::to_string(out.environments[i].climate);
   log += ")";
   return !out.states.empty();
+  }
+
+bool g3::findPrecipitationSetup(const std::vector<uint8_t>& d, PrecipitationSetup& out) {
+  std::vector<std::string> S;
+  size_t table = 0;
+  if(!readStringTable(d,S,table)) return false;
+  bool has = false;
+  for(auto& s:S) if(s=="PrecipitationCubeSize") { has = true; break; }
+  if(!has) return false;
+  bool found = false;
+  scanPropertyBlocks(d,S,0,table,[&](size_t, const std::vector<Property>& props) {
+    if(found) return;
+    bool cube = false, tiles = false;
+    for(auto& p:props) { cube |= p.name=="PrecipitationCubeSize"; tiles |= p.name=="TextureTileCountU"; }
+    if(!cube || !tiles) return;
+    found = true;
+    for(auto& p:props) {
+      auto f32 = [&](size_t k) { float v = 0; if(p.size>=4*(k+1)) std::memcpy(&v,p.data+4*k,4); return v; };
+      auto i32 = [&]() { int32_t v = 0; if(p.size>=4) std::memcpy(&v,p.data,4); return int(v); };
+      if(p.name=="Texture" && p.size>=2) {
+        uint16_t i = 0; std::memcpy(&i,p.data,2);
+        if(i<S.size()) out.texture = S[i];
+        }
+      else if(p.name=="PrecipitationCubeSize") out.cubeSize = f32(0);
+      else if(p.name=="MaxParticles")          out.maxParticles = i32();
+      else if(p.name=="MaxSpawnPoints")        out.maxSpawnPoints = i32();
+      else if(p.name=="TextureTileCountU")     out.tilesU = std::max(1,i32());
+      else if(p.name=="TextureTileCountV")     out.tilesV = std::max(1,i32());
+      else if(p.name=="Direction" && p.size>=12) for(int k=0; k<3; ++k) out.direction[k] = f32(size_t(k));
+      }
+    });
+  out.found = found;
+  return found;
   }

@@ -641,4 +641,42 @@ przejścia.
 Środowisko według krainy (nordmar → Nordmar, varant → Varant, reszta Myrtana) – strefy pogody świata nieczytane.
 Słońce = LightDiffuse × LightIntensity × 0,4, otoczenie = AmbientGeneral × AmbientIntensity × 0,4 (0,4 – nasze:
 shader portu nie ma HDR gry), niebo: SkyColor w zenicie, HazeColor przy horyzoncie (też mgła portu). Kształt łuku
-słońca – portu. Nieużywane jeszcze: BackLight, specular, ShadowDensity, FogStart/End, chmury, Glow, deszcz i śnieg.
+słońca – portu. Nieużywane jeszcze: BackLight, specular, ShadowDensity, FogStart/End, chmury, Glow.
+
+### Opady (`eCPrecipitation_PS`) – Fix 511
+
+Właściwości stanu (przed `eCWeatherStates::Read`; offset w obiekcie stanu): `ParticlesPerSecond` int 0x0c,
+`SpeedMinMax` 0x10, `Size` 0x18, `DirectionScale` 0x20, `CurrentTextureTile` 0x24, `SpawnPointDizzer` 0x28,
+`JitterPower` 0x2c, `JitterSpeed` 0x30, `SplashDuration` 0x34, `SplashTextureTile` 0x38, `SplashSizeScale` 0x3c,
+`LoopSample`, `LoopVolume` 0x48. W pliku gry: Rainy 3100/s, prędkość 800–1000, Size 1, DirectionScale 14, kafelek 2,
+rozbryzg 0,4 s kafelek 3 rosnący o 25, `rain_medium_01.ogg` 0,85; Snowy(Nordmar) 1000/s, 80–100, Size 3, kafelek 1,
+Jitter 50 / 0,02, rozbryzg 0,5 s; Snowstorm(Nordmar) 1200/s, 100–200, Size 4, Jitter 100 / 0,01,
+`wind_highplaces_01.ogg`; Sandstormy(Varant) bez cząsteczek, `wind_varant_01.ogg` 0,3.
+
+`eCWeatherAdmin::Process` (0x1028d070): encja opadów świata (wskaźnik przez `eCEntityProxy` w admin+0x18). Dla stanu,
+którego współczynnik mieszania (stan+0x110) > 0,5 (0x104884d8): `ParticlesPerSecond` = zaokrąglone
+(w − 0,5) × 2 × wartość stanu, reszta właściwości przepisana; dźwięk `LoopSample` z głośnością (w − 0,5) × 2 ×
+`LoopVolume` (`StartSound`/`StopSound`, FMOD `setVolume`).
+
+Pola encji (settery 0x100e4110–0x100e4440): `Texture` 0x14, `PrecipitationCubeSize` 0x18, `MaxParticles` 0x1c,
+`ParticlesPerSecond` 0x20, `Direction` 0x24, `SpeedMinMax` 0x30, `Size` 0x38, `MaxSpawnPoints` 0x40,
+`DirectionScale` 0x44, `TextureTileCountU`/`V` 0x48/0x4c, `CurrentTextureTile` 0x50, `SpawnPointDizzer` 0x54,
+`JitterPower` 0x58, `JitterSpeed` 0x5c, `SplashDuration` 0x60, `SplashTextureTile` 0x64, `SplashSizeScale` 0x68.
+Domyślne (`PostInitializeProperties` 0x102946c0): kostka 1000, 3000 cząstek, 500 punktów, kierunek (0, −1, 0),
+prędkość 800–1000, Size 0,2, DirectionScale 5, JitterSpeed 2, Dizzer 20, kafelki 1 × 1. Materiał
+(`CreateShader` 0x10292f70): `BlendMode` 2, bez oświetlenia, kolor 0xFFFFFFFF.
+
+`Update` (0x10293190): punkty startu losowe w kostce ± `PrecipitationCubeSize` wokół kamery, przenoszone, gdy z niej
+wyjdą; ziemia punktu – promień od 12 kostek nad nim wzdłuż `Direction`, długość 22 kostki (0x10488b50/48). Kropla
+startuje na linii punktu: od wejścia w kostkę + kostka × (rand × 1,8 + 0,1) (0x10488b60, 0x10488768), rozrzut
+± `SpawnPointDizzer`; pominięta, gdy wychodzi poza kostkę albo już za ziemią (pod dachem). Leci `Direction` ×
+prędkość; poza kostką × 1,2 (0x10488b68) znika; za ziemią – rozbryzg na `SplashDuration`, rośnie o `SplashSizeScale`
+na sekundę, kafelek `SplashTextureTile`, albo znika. Czworokąt do kamery: `Size.x` w poprzek, `Size.y` wzdłuż
+kierunku na ekranie × (długość kierunku na ekranie × `DirectionScale` + 1), rozbryzg bez wydłużenia. Kołysanie
+(asembler przy 0x102941ac): x + sin((x + y) × `JitterSpeed`) × `JitterPower`, z + cos((y + z) × `JitterSpeed`) ×
+`JitterPower`. Kafelek t: u = (t mod U)/U, v = (t div U)/V.
+
+**Port (Fix 511):** `fx::Precipitation` (`src/precipitation.cpp`), `g3::findPrecipitationSetup` (szuka bloku z
+`PrecipitationCubeSize` i `TextureTileCountU` w `.wrldat`, `.wrldatasc`, `.wrl`, `.lrentdat`), `World::setPrecipitation`,
+`Ambience::weatherLoop`. Różnice: ziemia punktu szukana pionowo (`groundHeight`), nie wzdłuż `Direction`; bez encji
+w plikach – białe krople z alfą 0,5 (nasze), bo tekstura opadów jest właśnie w tej encji.
