@@ -431,6 +431,14 @@ Skrzynia w plikach lokacji (`.lrentdat`) to encja z trzema zestawami właściwo�
 - `gCLock_PS`: `Status` (`gELockStatus`: 0 `Locked`, 1 `Unlocked`; `Game.dll` 0x100ce160 / 0x100ce100),
   `Difficulty` (int), `Key` (`eCTemplateEntityProxy`), `KeyAmount` (int).
 
+- `gCNavOffset_PS` (Fix 571): `OffsetPose` (`bTValArray<bCMotion>`: `u8 1`, `u32 n`, n × (bCVector pozycja,
+  bCQuaternion x y z w) – 33 B dla jednej) i `AniDirection` (`bTValArray<gEDirection>`: `u8 1`, `u32 n`, n × u32),
+  `OffsetCircle` (bool). Pozycja i obrót użytkownika w układzie encji (macierz encji: wektory wierszowe). W szablonach
+  skrzyń jedna poza. Port: bohater idzie na tę pozycję i obraca się według kwaternionu. Którą stroną obrotu silnik
+  stosuje kwaternion, nie odczytano: port bierze ten wariant (obrót albo odwrotny), który patrzy na skrzynię.
+  Funkcje `Game.dll`: `gCNavigationMap::DetectFinalTargetAsOffset`, `gCNavigation_PS::SetInteractObject`
+  0x1010cf00.
+
 Model skrzyni: `eCVisualAnimation_PS.ResourceFilePath` (`bCAnimationResourceString`) = `G3_Chest_Body_Chest.FXA`
 (także `_Chest_02`, `_Chest_03`, `_ChestPod_01/02`) – aktor `.xact` jak ciało stwora (wieko otwiera ruch). Szablony:
 `Objects/Interacts/Objects_Interacts_G3_Object_Interact_Animated_Chest_*.tple` (np. `_01`: `TS_Treasure_Small`,

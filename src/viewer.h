@@ -425,6 +425,17 @@ class Viewer final : public Tempest::Window {
     std::map<size_t,std::pair<uint64_t,int>> pester;      // person -> (last time bothered, how often in a row)
     uint32_t                 shoutPick = 12345;
     void                     playDeathMusic();
+    void                     openChestNow(const World::Focus& focus);
+    // the walk to a chest before it is opened (gCNavOffset_PS): to its place, turned its way, then opened
+    struct ChestWalk {
+      bool         on = false;
+      World::Focus focus;
+      Float3       at;
+      float        yaw = 0;
+      uint64_t     t0 = 0;
+      bool         arrived = false;
+      };
+    ChestWalk                chestWalk;
     Tempest::SoundEffect     jingle;             // a piece once over the music (the won revolution)
     std::unique_ptr<Tempest::Sound> jingleSnd;   // decoded ahead (a whole piece takes a moment): plays at once
     std::string              jingleFile;

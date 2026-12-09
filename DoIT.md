@@ -192,6 +192,13 @@ plik lub log od użytkownika.
 - **[nasze]** Bez DLL morderstwo liczy się tylko przy zabiciu pokojowej osoby (świadkowie do 15 m, jak inne
   przestępstwa).
 
+## Skrzynie – podejście (Fix 571)
+
+- **[nasze]** Bohater „jest na miejscu” w promieniu 8 cm; po 5 s (zablokowany) otwiera tam, gdzie stoi; obrót w
+  miejscu 2,5 rad/s jak przy obracaniu za kamerą. Jak gra prowadzi gracza do `OffsetPose` (prędkość, bieg czy chód,
+  tolerancja) – nieodczytane. `AniDirection` tylko w logu. Inne obiekty (kowadło, pulpit, posąg) dalej bez podejścia.
+- **[zgad]** Kierunek obrotu kwaternionu `OffsetPose` wybierany według tego, który patrzy na skrzynię.
+
 ## Interfejs i ustawienia
 
 - **[zgad]** Wybór poziomu trudności jest w menu Inne portu, nie w oknie trudności gry (nazwy już z
@@ -221,6 +228,11 @@ plik lub log od użytkownika.
   formaty) i sprawdzamy je w DLL i `.pak`.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
+
+- Fix 571: klik na skrzynię → `chest: to its gCNavOffset_PS pose X,Z (N cm away), yaw … deg: pose rotation …`, potem
+  `chest: at its place (N cm off), turning … deg` i otwarcie. Jeśli zamiast tego `chest: opened where he stands (no
+  gCNavOffset_PS in its record)` – encje skrzyń w plikach lokacji nie mają tej właściwości (trzeba brać z szablonu
+  `.tple`). Sprawdzić, czy bohater stoi przodem do skrzyni (jak na PC).
 
 - Fix 567–570: przy wczytaniu `music: …g3.mul: 62 fragments (… links), 42 transitions, 8 triggers`; potem
   `music: trigger …`, `music: fragment myrtana_explore_day_00 (….ogg) from N ms`, `music: state …`. Atak na

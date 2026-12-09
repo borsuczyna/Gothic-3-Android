@@ -2308,6 +2308,46 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
   return f;
   }
 
+bool World::chestPose(const Focus& f, Float3& at, float& yaw, std::string& why) const {
+  auto ci = cells.find(f.cell);
+  if(!f.valid || !f.chest || ci==cells.end() || f.item>=ci->second.chests.size()) return false;
+  const auto& ch = ci->second.chests[f.item];
+  const auto& o  = ci->second.locations[ch.loc];
+  if(!o.navOffset) { why = "no gCNavOffset_PS in its record"; return false; }
+  const float* m = o.m;
+  // the entity's matrix: row vectors, the translation in m[12..14]
+  auto toWorld = [m](const float p[3], bool point) {
+    Float3 r{p[0]*m[0]+p[1]*m[4]+p[2]*m[8], p[0]*m[1]+p[1]*m[5]+p[2]*m[9], p[0]*m[2]+p[1]*m[6]+p[2]*m[10]};
+    if(point) { r.x += m[12]; r.y += m[13]; r.z += m[14]; }
+    return r;
+    };
+  at = toWorld(o.offsetPos,true);
+  // the way he looks: the local forward (+z, as the hero's yaw 0) turned by the quaternion of the pose. Which way
+  // round the engine applies it is not read: the rotation and its inverse are both tried, the one that looks at the
+  // chest taken (ours); neither: he looks at the chest
+  const float qx = o.offsetRot[0], qy = o.offsetRot[1], qz = o.offsetRot[2], qw = o.offsetRot[3];
+  // q (0,0,1) q^-1 and q^-1 (0,0,1) q
+  const float fa[3] = {2.f*(qx*qz+qw*qy), 2.f*(qy*qz-qw*qx), 1.f-2.f*(qx*qx+qy*qy)};
+  const float fb[3] = {2.f*(qx*qz-qw*qy), 2.f*(qy*qz+qw*qx), 1.f-2.f*(qx*qx+qy*qy)};
+  const Float3 wa = toWorld(fa,false), wb = toWorld(fb,false);
+  const Float3 toChest{m[12]-at.x,0,m[14]-at.z};
+  const float tl = std::sqrt(toChest.x*toChest.x+toChest.z*toChest.z);
+  auto cosTo = [&](const Float3& w) {
+    const float l = std::sqrt(w.x*w.x+w.z*w.z);
+    return l>1e-4f && tl>1e-3f ? (w.x*toChest.x+w.z*toChest.z)/(l*tl) : -2.f;
+    };
+  const float ca = cosTo(wa), cb = cosTo(wb);
+  char buf[200];
+  if(ca>=0.5f && ca>=cb)      { yaw = std::atan2(wa.x,wa.z); std::snprintf(buf,sizeof(buf),"pose rotation (cos to the chest %.2f)",ca); }
+  else if(cb>=0.5f)           { yaw = std::atan2(wb.x,wb.z); std::snprintf(buf,sizeof(buf),"pose rotation inverted (cos to the chest %.2f)",cb); }
+  else if(tl>1e-3f)           { yaw = std::atan2(toChest.x,toChest.z); std::snprintf(buf,sizeof(buf),"toward the chest (the rotation looks away: cos %.2f / %.2f)",ca,cb); }
+  else                        { yaw = std::atan2(wa.x,wa.z); std::snprintf(buf,sizeof(buf),"pose rotation (on the chest's middle)"); }
+  why = std::string(buf) + ", local " + std::to_string(int(o.offsetPos[0])) + "," + std::to_string(int(o.offsetPos[1])) + "," +
+        std::to_string(int(o.offsetPos[2])) + ", AniDirection " + std::to_string(o.aniDirection) +
+        (o.offsetPoses>1 ? ", " + std::to_string(o.offsetPoses) + " poses (the first)" : std::string());
+  return true;
+  }
+
 bool World::openChest(const Focus& f, const std::function<int(const std::string&)>& count,
                       std::vector<std::pair<std::string,int>>& out, std::string& msg, uint64_t& id,
                       bool* lockpicked) {

@@ -144,6 +144,9 @@ class World {
       bool        usedByPlayer = false;
       };
     Focus focusItem(const Float3& feet, const Float3& dir) const;
+    // gCNavOffset_PS of a chest: where its user stands (at, on the ground of the world: y of the pose) and the way he
+    // looks (yaw as heroYaw: atan2(x, z)); false without a pose in its record. why: what was taken (the log)
+    bool  chestPose(const Focus& f, Float3& at, float& yaw, std::string& why) const;
     float                bodyReach(const std::string& kind) const;   // how far past its middle a body reaches (cm)
     // takes it out of the world; false when it is no more there
     bool  takeItem(const Focus& f, g3::ItemTemplate& out);

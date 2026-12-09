@@ -441,7 +441,9 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
                  float range = -1, intensity = -1;
                  int useType = -1, lockStatus = -1, lockDifficulty = -1, keyAmount = -1; std::string key;
                  std::string useFunc; bool hasUseFunc = false, usedByPlayer = false, hasUsedByPlayer = false;
-                 std::vector<std::string> treasure; int shapeMaterial = -1; WeatherZone zone; };
+                 std::vector<std::string> treasure; int shapeMaterial = -1; WeatherZone zone;
+                 bool navOffset = false; float offsetPos[3] = {}, offsetRot[4] = {0,0,0,1}; int aniDirection = -1;
+                 int offsetPoses = 0; };
   static const char* hexd = "0123456789abcdef";
   auto guidAt = [&](const uint8_t* g) {
     std::string out;
@@ -509,6 +511,21 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
          e.shapeMaterial<0) {
         e.shapeMaterial = int(pr.enumValue()); any = true;
         }
+      // gCNavOffset_PS (Game.dll): where the user of the thing stands and which way he looks, in the space of the
+      // entity. OffsetPose: bTValArray<bCMotion> = u8 1, u32 n, n x (bCVector position, bCQuaternion x y z w); the
+      // first is taken. AniDirection: bTValArray<gEDirection> = u8 1, u32 n, n x u32
+      if(pr.name=="OffsetPose" && pr.type.find("bCMotion")!=std::string_view::npos && pr.size>=33) {
+        uint32_t n = 0; std::memcpy(&n,pr.data+1,4);
+        if(n>0 && pr.size>=5+28*size_t(n)) {
+          std::memcpy(e.offsetPos,pr.data+5,12);
+          std::memcpy(e.offsetRot,pr.data+17,16);
+          e.navOffset = true; e.offsetPoses = int(n); any = true;
+          }
+        }
+      if(pr.name=="AniDirection" && pr.type.find("gEDirection")!=std::string_view::npos && pr.size>=9) {
+        uint32_t n = 0, v = 0; std::memcpy(&n,pr.data+1,4);
+        if(n>0) { std::memcpy(&v,pr.data+5,4); e.aniDirection = int(v); any = true; }
+        }
       // chests and other things used: gCInteraction_PS, gCInventory_PS, gCLock_PS
       if(pr.name=="UseType" && pr.size==6) { e.useType = int(pr.enumValue()); any = true; }
       if(pr.name=="UseFunc" && pr.type=="bCString" && pr.u16(id) && id<S.size()) {
@@ -565,6 +582,11 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
       if(x.shapeMaterial>=0 && o.shapeMaterial<0) o.shapeMaterial = x.shapeMaterial;
       if(x.hasUseFunc)        o.useFunc = x.useFunc;
       if(x.hasUsedByPlayer)   o.usedByPlayer = x.usedByPlayer;
+      if(x.navOffset) {
+        o.navOffset = true; o.offsetPoses = x.offsetPoses;
+        std::memcpy(o.offsetPos,x.offsetPos,12); std::memcpy(o.offsetRot,x.offsetRot,16);
+        }
+      if(x.aniDirection>=0)   o.aniDirection = x.aniDirection;
       if(x.lockStatus>=0)     o.lockStatus = x.lockStatus;
       if(x.lockDifficulty>=0) o.lockDifficulty = x.lockDifficulty;
       if(x.keyAmount>=0)      o.keyAmount = x.keyAmount;

@@ -70,6 +70,13 @@ struct PlacedObject {
   std::optional<std::string> useFunc; // absent if not present in the instance
   bool        usedByPlayer = false;
   std::string note;   // chests: the class and file names in its record (the log: where its model is)
+  // gCNavOffset_PS: the pose of its user in the space of the entity (OffsetPose[0]: position, quaternion x y z w)
+  // and AniDirection[0] (gEDirection); navOffset false: none in its record
+  bool        navOffset = false;
+  int         offsetPoses = 0;
+  float       offsetPos[3] = {};
+  float       offsetRot[4] = {0,0,0,1};
+  int         aniDirection = -1;
   };
 // What a reading of objects left out (the log of the loading of the world)
 struct SectorScan {

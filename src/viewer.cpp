@@ -606,6 +606,32 @@ void Viewer::tick(float dt) {
   camPos = camPos + move*(speed*dt);
   }
 
+// a chest: opened when its lock lets him (key, lockpick and skill: Script_Game.dll), the window of its things
+void Viewer::openChestNow(const World::Focus& focus) {
+  std::string msg;
+  uint64_t    id = 0;
+  bool        lockpicked = false;
+  const bool opened = world->openChest(focus,[this](const std::string& n){ return itemCount(n); },lootList,msg,id,&lockpicked);
+  if(lockpicked) {
+    // _AI_Unlock: the lockpick is used up whether the lock opens or the pick breaks (GO_LockpickUsed, tone 2)
+    giveItem("It_Key_Lockpick",-1);
+    printGameMessage(text("GO_LockpickUsed","Wytrych zużyty"),2);
+    if(!world->startEffect("eff_event_lockpick_01",heroPos,"_AI_Unlock: lockpick used"))
+      playSfx("sfx_event_lockpick_",heroPos);
+    if(world->onLog) world->onLog(std::string("_AI_Unlock: It_Key_Lockpick used up, ") + std::to_string(itemCount("It_Key_Lockpick")) +
+                                  " left, lock " + (opened ? "opened" : "stays shut (PickBroke)"));
+    }
+  if(opened) {
+    lootChest   = true;
+    lootChestId = id;
+    chestPending = Application::tickCount();   // the window after he knelt and the lid opened (updateChest)
+    }
+  else if(!msg.empty() && !lockpicked) {
+    toast = msg;
+    toastUntil = Application::tickCount()+3000;
+    }
+  }
+
 void Viewer::setWalk(bool on) {
   walk = on;
   if(on) {
@@ -654,14 +680,55 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
   const Float3 f     = forward();
   const Float3 flat  = normalize(Float3{f.x,0,f.z});
   const Float3 right{flat.z,0,-flat.x};
+  auto wrap = [](float a) { while(a>3.14159265f) a -= 6.2831853f; while(a<-3.14159265f) a += 6.2831853f; return a; };
+  // the walk to a chest (its gCNavOffset_PS pose): walking to the place, then turned on the spot its way, then the
+  // chest is opened. The stick or a fight ends it. OURS: within 8 cm he is there; after 5 s (stopped by something)
+  // the chest is opened where he is
+  bool  approach = false;
+  float approachYaw = 0;
+  if(chestWalk.on) {
+    const float dx = chestWalk.at.x-heroPos.x, dz = chestWalk.at.z-heroPos.z;
+    const float dist = std::sqrt(dx*dx+dz*dz);
+    const bool  late = Application::tickCount()-chestWalk.t0>5000;
+    if(std::fabs(mx)+std::fabs(mz)>0.3f || world->heroFightBusy() || world->heroFightDead() || screen!=Screen::Game || !placed) {
+      if(world->onLog) world->onLog("chest: the walk to it ended (moved, fight or a window)");
+      chestWalk.on = false;
+      }
+    else if(!chestWalk.arrived && dist>8.f && !late) {
+      if(!busy) {
+        approach    = true;
+        approachYaw = std::atan2(dx,dz);
+        const float k = std::min(1.f,dist/std::max(1.f,kWalkSpeed*dt));
+        const float ux = dx/dist*k, uz = dz/dist*k;
+        mz = ux*flat.x+uz*flat.z;
+        mx = ux*right.x+uz*right.z;
+        run = false;
+        }
+      }
+    else {
+      if(!chestWalk.arrived && world->onLog) {
+        char buf[160];
+        std::snprintf(buf,sizeof(buf),"chest: %s its place (%d cm off), turning %.0f deg",late ? "did not reach" : "at",int(dist),
+                      wrap(chestWalk.yaw-heroYaw)*57.2958f);
+        world->onLog(buf);
+        }
+      chestWalk.arrived = true;
+      approach    = true;
+      approachYaw = chestWalk.yaw;
+      mx = mz = 0;
+      if(std::fabs(wrap(chestWalk.yaw-heroYaw))<0.05f || Application::tickCount()-chestWalk.t0>7000) {
+        chestWalk.on = false;
+        openChestNow(chestWalk.focus);
+        }
+      }
+    }
   Float3 dir = flat*mz + right*mx;
   float  len = dir.length();
   if(len>1.f) { dir = dir*(1.f/len); len = 1.f; }
   const Float3 before = heroPos;
   // the hero looks where the camera looks (as in the game): the stick moves him forward, back or aside
-  auto wrap = [](float a) { while(a>3.14159265f) a -= 6.2831853f; while(a<-3.14159265f) a += 6.2831853f; return a; };
-  const float toCam = wrap(yaw-heroYaw);
-  heroDir    = std::fabs(mz)>=std::fabs(mx) ? (mz>=0 ? 0 : 1) : (mx>0 ? 3 : 2);
+  const float toCam = approach ? wrap(approachYaw-heroYaw) : wrap(yaw-heroYaw);
+  heroDir    = approach ? 0 : std::fabs(mz)>=std::fabs(mx) ? (mz>=0 ? 0 : 1) : (mx>0 ? 3 : 2);
   heroSprint = run && heroDir==0;
   heroTurn   = 0;
   if(placed && len>0.05f) {
@@ -859,7 +926,7 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
 
   // standing: he turns after the camera once it looks well aside, with the motion of turning
   if(placed && len<=0.05f && !busy) {
-    if(std::fabs(toCam)>0.9f)
+    if(std::fabs(toCam)>0.9f || (approach && std::fabs(toCam)>=0.05f))
       turning = true;
     if(turning) {
       const float st = std::clamp(toCam,-2.5f*dt,2.5f*dt);
@@ -1602,29 +1669,23 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         return;
         }
       else if(walk && focus.valid && focus.chest && !world->heroBusy()) {
-        // a chest: opened when its lock lets him (key, lockpick and skill: Script_Game.dll), the window of its things
-        heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
-        std::string msg;
-        uint64_t    id = 0;
-        bool        lockpicked = false;
-        const bool opened = world->openChest(focus,[this](const std::string& n){ return itemCount(n); },lootList,msg,id,&lockpicked);
-        if(lockpicked) {
-          // _AI_Unlock: the lockpick is used up whether the lock opens or the pick breaks (GO_LockpickUsed, tone 2)
-          giveItem("It_Key_Lockpick",-1);
-          printGameMessage(text("GO_LockpickUsed","Wytrych zużyty"),2);
-          if(!world->startEffect("eff_event_lockpick_01",heroPos,"_AI_Unlock: lockpick used"))
-            playSfx("sfx_event_lockpick_",heroPos);
-          if(world->onLog) world->onLog(std::string("_AI_Unlock: It_Key_Lockpick used up, ") + std::to_string(itemCount("It_Key_Lockpick")) +
-                                        " left, lock " + (opened ? "opened" : "stays shut (PickBroke)"));
+        // a chest: first to its place (gCNavOffset_PS: where the user stands, which way he looks), then opened
+        Float3 at; float yaw = 0; std::string why;
+        if(world->chestPose(focus,at,yaw,why)) {
+          chestWalk = ChestWalk{};
+          chestWalk.on = true; chestWalk.focus = focus; chestWalk.at = at; chestWalk.yaw = yaw;
+          chestWalk.t0 = Application::tickCount();
+          if(world->onLog) {
+            char buf[160];
+            std::snprintf(buf,sizeof(buf),"chest: to its gCNavOffset_PS pose %d,%d (%d cm away), yaw %.0f deg: ",int(at.x),int(at.z),
+                          int(std::sqrt((at.x-heroPos.x)*(at.x-heroPos.x)+(at.z-heroPos.z)*(at.z-heroPos.z))),yaw*57.2958f);
+            world->onLog(buf + why);
+            }
           }
-        if(opened) {
-          lootChest   = true;
-          lootChestId = id;
-          chestPending = Application::tickCount();   // the window after he knelt and the lid opened (updateChest)
-          }
-        else if(!msg.empty() && !lockpicked) {
-          toast = msg;
-          toastUntil = Application::tickCount()+3000;
+        else {
+          if(world->onLog) world->onLog("chest: opened where he stands (" + why + ")");
+          heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
+          openChestNow(focus);
           }
         for(auto& tt:touches) tt = Touch{};
         return;

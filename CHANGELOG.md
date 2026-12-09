@@ -13,6 +13,9 @@
 
 ## Historia
 
+- Fix 571: przed otwarciem skrzyni bohater podchodzi na jej miejsce z `gCNavOffset_PS` (`OffsetPose`: pozycja
+  i obrót względem skrzyni, jak w szablonach skrzyń), obraca się w miejscu w jej stronę i dopiero wtedy klęka
+  i otwiera. Wcześniej otwierał z miejsca, w którym stał, tylko zwrócony do środka skrzyni.
 - Fix 570: zwycięstwo rewolucji (uwolnione Ardea i miasta) gra przez sekwencer `TriggerVictory` (czeka na
   początek utworu), śmierć bohatera – sytuacja `dead`; stare pojedyncze utwory tylko bez `g3.mul`.
 - Fix 569: lokacja muzyki z pogody jak `eCWeatherAdmin::Process`: strefa pogody ponad 0,5 z `MusicLocation`, inaczej
