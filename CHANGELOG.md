@@ -13,6 +13,27 @@
 
 ## Historia
 
+- Fix 579: wytrych przy skrzyni jako kradzież: przed `_AI_Unlock` gra woła `SendPerceptionUseInteractObject`
+  (`PS_Interact_Chest` 0x10070210 → 0x10032a90): każda postać, która może to dostrzec (`CanReceivePerceptionFrom`),
+  ocenia to w `AssessUseInteractObject` (0x100316f0: `AIMode` ≠ 4, do 10 m, widzi bohatera,
+  `IsBotheredByPlayerTheftOf`) i z powodem 5 `UseInteractObject` zapamiętuje kradzież i rusza na bohatera. Gdy ktoś
+  zareagował, otwieranie się kończy (`PS_Interact_End`) i wytrych nie jest zużywany. Port woła tę funkcję w
+  interpreterze `Script_Game.dll` (skrzynia jako przedmiot o `UseType` 106); miasto liczy kradzież raz, jak przy
+  podnoszeniu przedmiotów.
+- Fix 578: okrzyk powodu ataku: `ZS_Attack` (0x10014480) na starcie mówi `StartSayAttackReason` (0x100512d0) –
+  `DirtyThief` przy kradzieży, `HandsOff` przy wytrychu, `Murder`, `Intruder`, `IGetYouStill`, `YouDareHitMe` itd.
+  Port prowadzi atak po swojemu, więc po ocenie kradzieży, wytrycha i morderstwa woła to polecenie AI dla każdego,
+  kto ruszył na bohatera.
+- Fix 577: kwestie SVM ze skryptów: interpreter zna `Entity::StartSaySVM` / `StartSay`, `gCSVMManager`
+  (`GetInstance`, `FormatSampleName`, `GetStringID`), `PSNpc::PropertyVoice`, `Entity::StartFacialAni` oraz
+  `gCScriptAdmin::CallScriptFromScript` (wywołanie skryptu przez nazwę, np. `IsHumanoid` przed każdą kwestią w
+  0x1000bc20). Okrzyki ze skryptów (kradzież, morderstwo, wcześniej gubione jako brakujące funkcje silnika) grają
+  głosem postaci (`svm_<głos>_<klucz>`) w jej miejscu.
+- Fix 576: napisy `bCString` w interpreterze mają nagłówek z licznikiem odwołań jak w silniku: skrypty przy kopiowaniu
+  napisu same zwiększają liczbę 16-bitową pod adresem tekst−4 (78 miejsc w `Script_Game.dll`), gdzie dotąd leżał
+  rozmiar bloku naszej sterty – zwolniony blok trafiał wtedy na listę większych bloków i mógł nadpisać sąsiednie dane.
+  Teraz destruktor zmniejsza licznik, a blok zwalnia ostatnie odwołanie.
+
 - Fix 575 (i ruchy bohatera przy kowadle, stole alchemicznym i kotle, grane przy otwartym oknie stanowiska): trucizna i błogosławieństwo broni (`OnPlayerUseStack` 0x1006a2f6 → `ApplyQuality` 0x10068040): `It_Potion_Poison`
   (wymaga `Perk_PoisonBlade`) nakłada 0x4, `It_Scroll_BlessWeapon` 0x40 (zwój zużyty), runa `It_Spell_BlessWeapon`
   (zaklęcie wyuczone) 0x40 za 100 many. Odmowy: już zatruta/pobłogosławiona, już magiczna (0x8/0x10), brak

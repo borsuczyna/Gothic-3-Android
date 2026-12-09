@@ -4605,6 +4605,7 @@ void Viewer::theftPerception(const g3::ItemTemplate& it, const Float3& at) {
           ", level " + std::to_string(crimeLevel(town,3)));
       }
     }
+  sayAttackReasons();
   }
 
 // SendPerceptionMurder (Script_Game.dll 0x10032720; self the one killed): each person that can perceive it
@@ -4640,6 +4641,69 @@ void Viewer::murderPerception(size_t victim) {
       log("crime: Murder of " + who + " in " + town + ", seen by " + std::to_string(witnesses) + "; count " + std::to_string(n) +
           ", level " + std::to_string(crimeLevel(town,4)));
       }
+    }
+  sayAttackReasons();
+  }
+
+// PS_Interact_Chest (Script_Game.dll 0x10070210) before _AI_Unlock: SendPerceptionUseInteractObject (0x10032a90; self
+// the hero, other the chest). Each person that can perceive it (CanReceivePerceptionFrom) judges it in
+// AssessUseInteractObject (0x100316f0): AIMode not 4, within 10 m (DAT_10107588 = 1000), seeing the hero (0x10008f70)
+// and minding it (IsBotheredByPlayerTheftOf: an owned room, the chest UseType 106 without its key ...) -> 0x10031470
+// with the reason UseInteractObject (5: a crime Theft) and its shout (StartSayAttackReason). Any of them: true, the
+// interaction ends without the lockpick
+bool Viewer::lockpickPerception(const std::string& chest, const Float3& at) {
+  auto log = [this](const std::string& s) { if(world && world->onLog) world->onLog(s); };
+  if(!scriptDll) {
+    log("theft: lockpick on " + chest + "; Script_Game.dll not loaded: not judged");
+    return false;
+    }
+  scriptDll->item = ScriptDll::ItemInfo{chest,{at.x,at.y,at.z},106,false};
+  scriptDll->heroTarget = ScriptDll::kItem;
+  scriptActs = true;
+  int r = 0;
+  const bool ok = scriptDll->callFunction("SendPerceptionUseInteractObject",ScriptDll::kHero,ScriptDll::kItem,0,r);
+  scriptActs = false;
+  scriptDll->heroTarget = ScriptDll::kNone;
+  std::string d;
+  int witnesses = 0;
+  for(auto& x:scriptDll->did) {
+    d += " [" + x + "]";
+    if(x.rfind("LastPlayerCrime ",0)==0) ++witnesses;
+    }
+  log("theft: SendPerceptionUseInteractObject " + chest + " (Script_Game.dll" + (ok ? "" : ", stopped") + "): returned " +
+      std::to_string(r) + "; " + (d.empty() ? std::string("nobody minds") : "did:" + d) +
+      (scriptDll->missingInCall.empty() ? std::string() : "; engine functions missing: " + scriptDll->missingInCall));
+  if(witnesses>0) {
+    const std::string town = world->cityAt(heroPos);
+    if(!town.empty()) {
+      const int n = ++talkState.nums["crime."+town+".3"];
+      log("crime: Theft (lockpick on " + chest + ") in " + town + ", seen by " + std::to_string(witnesses) + "; count " +
+          std::to_string(n) + ", level " + std::to_string(crimeLevel(town,3)));
+      }
+    }
+  sayAttackReasons();
+  return ok && (r&0xff)!=0;
+  }
+
+// StartSayAttackReason (Script_Game.dll 0x100512d0, an AI command; self the attacker, other its target): after the
+// check 0x1000bc20 (IsHumanoid, the pause of the kind) the key by the reason: IGetYouStill, DirtyThief (Theft),
+// HandsOff (UseInteractObject), Murder, Intruder, WhatDidYouDoInThere, StopThis, YouDareHitMe ... -> StartSaySVM
+void Viewer::sayAttackReasons() {
+  auto todo = std::move(attackSays);
+  attackSays.clear();
+  if(!scriptDll) return;
+  for(size_t n:todo) {
+    if(n>=world->npcCount()) continue;
+    scriptActs = true;
+    int r = 0;
+    const bool ok = scriptDll->callFunction("StartSayAttackReason",ScriptDll::npcHandle(n),ScriptDll::kHero,0,r);
+    scriptActs = false;
+    std::string d;
+    for(auto& x:scriptDll->did) d += " [" + x + "]";
+    if(world->onLog)
+      world->onLog("scriptdll: " + world->npcEntity(n) + " StartSayAttackReason (Script_Game.dll" + (ok ? "" : ", stopped") + "):" +
+                   (d.empty() ? std::string(" nothing said") : d) +
+                   (scriptDll->missingInCall.empty() ? std::string() : "; engine functions missing: " + scriptDll->missingInCall));
     }
   }
 
@@ -4734,6 +4798,7 @@ void Viewer::scriptSelfTest() {
   host.fightsHero    = [this](size_t n) { return world->npcHostile(n); };
   host.npcLevel      = [this](size_t n) { return world->npcLevel(n); };
   host.npcTask       = [this](size_t n) { return world->npcTask(n); };
+  host.npcVoice      = [this](size_t n) { return world->npcVoice(n); };
   host.stat          = [this](uint32_t h, int which) -> int {
     size_t n;
     if(h==ScriptDll::kHero) {
@@ -4830,8 +4895,25 @@ void Viewer::scriptSelfTest() {
   // the person turns against the hero; ZS_Flee: not in the port yet (logged)
   host.setTask       = [this,log](size_t n, const std::string& task) {
     if(!scriptActs) return;
-    if(task=="ZS_Attack") { world->npcAttackHero(n); log("scriptdll: " + world->npcEntity(n) + " ZS_Attack: attacks the hero"); }
+    if(task=="ZS_Attack") {
+      world->npcAttackHero(n);
+      log("scriptdll: " + world->npcEntity(n) + " ZS_Attack: attacks the hero");
+      if(std::find(attackSays.begin(),attackSays.end(),n)==attackSays.end()) attackSays.push_back(n);
+      }
     else log("scriptdll: " + world->npcEntity(n) + " " + task + ": not carried out (no such state in the port)");
+    };
+  // StartSaySVM (through 0x1000baf0): the speaker says svm_<voice>_<key> where it stands (the hero: voice Player).
+  // Only while a theft or a murder is judged, as SetTask (the other script calls are checks)
+  host.say           = [this,log](uint32_t speaker, uint32_t, const std::string& key) {
+    if(!scriptActs) return;
+    size_t n;
+    std::string voice, name;
+    Float3 at = heroPos;
+    if(speaker==ScriptDll::kHero) { voice = "Player"; name = "hero"; }
+    else if(ScriptDll::isNpc(speaker,n) && n<world->npcCount()) { voice = world->npcVoice(n); name = world->npcEntity(n); at = world->npcPos(n); }
+    else return;
+    log("scriptdll: " + name + " StartSaySVM " + key + " (" + (voice.empty() ? std::string("no voice") : voice) + ")");
+    playShout(voice,g3::lowerName(key),at);
     };
   // Script_Game.dll: in the folder of the game (next to Gothic3.exe), its name in any case; else in a folder below
   // it (not Data); what .dll files were seen goes to the log when it is not found
@@ -4890,6 +4972,7 @@ void Viewer::scriptSelfTest() {
   // Revolution, Kill - GateGuard / Intruder against the player by the attitude of the zone) - it would finish it
   // (_AI_FinishingAttack, not in the port); HasAttackReasonToWatch (0x10010550: Duel, Arena, Kill) - it would stand
   // by. Only the log for now
+  world->lockpickWatched = [this](const std::string& chest, const Float3& at) { return lockpickPerception(chest,at); };
   world->knockedOutScript = [this](int a, int v) {
     if(!scriptDll || a<0) return;
     const uint32_t ha = ScriptDll::npcHandle(size_t(a)), hv = v<0 ? ScriptDll::kHero : ScriptDll::npcHandle(size_t(v));

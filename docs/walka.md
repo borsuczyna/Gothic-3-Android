@@ -454,6 +454,32 @@ Port (Fix 562): `Viewer::takeItem` po podniesieniu woła `SendPerceptionTakeItem
 `crimesUpdate` – nasze). Log: `theft: SendPerceptionTakeItem It_… (Script_Game.dll): room … ; did: […]` i
 `crime: Theft of … in …, seen by N; count …, level …`. Port nie miał wcześniej kradzieży.
 
+**Wytrych przy skrzyni (Fix 579):** `PS_Interact_Chest` (0x10070210), gdy zostaje tylko wytrych, przed `_AI_Unlock`
+woła `SendPerceptionUseInteractObject` (0x10032a90; self = gracz, other = skrzynia): dla każdej postaci
+`CanReceivePerceptionFrom` i `AssessUseInteractObject` (0x100316f0): cel postaci, `IsBotheredByPlayerTheftOf`,
+`AIMode` ≠ 4, odległość ≤ 1000 cm (`DAT_10107588`), widzi (0x10008f70) → 0x10031470(postać, gracz, powód 5
+`UseInteractObject`; przestępstwo 3 Theft). Wynik ≠ 0 → `PS_Interact_End` bez otwierania i bez zużycia wytrycha.
+Port: `World::lockpickWatched` → `Viewer::lockpickPerception` (skrzynia jako przedmiot `UseType` 106). Log:
+`theft: SendPerceptionUseInteractObject <model> (Script_Game.dll): returned N; did: […]` i `chest …:
+PS_Interact_Chest: SendPerceptionUseInteractObject - seen, PS_Interact_End (no lockpick used)`.
+
+**Okrzyk powodu ataku (Fix 578):** `ZS_Attack` (0x10014480), gdy `AIMode` ≠ 3 i 0x1000bc20 pozwala, woła polecenie AI
+`StartSayAttackReason` (0x100512d0; self = atakujący, other = cel): 0x100115d0 → `IGetYouStill`; dalej według
+`AttackReason`: 13 `Murder`, 4 `DirtyThief`, 5 `HandsOff`, 11 `Intruder`, `WhatDidYouDoInThere`, `StopThis`,
+`WillYouStopFighting`, `YouDareHitMe`, `YouAskedForIt`, `ArenaAttack`, `DieMonster_00..02`, `DieBigMonster`,
+`DieEnemy_00..02`. Port woła je po ocenie przestępstwa dla postaci, które dostały `ZS_Attack` (`Viewer::sayAttackReasons`).
+Log: `scriptdll: <postać> StartSayAttackReason (Script_Game.dll): [StartSaySVM <postać> <klucz>]` i
+`scriptdll: <postać> StartSaySVM <klucz> (<głos>)`.
+
+**Kwestie SVM w interpreterze (Fix 577):** `Entity::StartSaySVM(słuchacz, bCString klucz przez wartość, bool)` –
+mówiący to self; `PSNpc::PropertyVoice` (bohater: `Player`), `gCSVMManager::GetInstance` (sam adres),
+`FormatSampleName` (`SVM_<głos>_<klucz>`, tylko do ruchu twarzy), `GetStringID` [zgad: klucz],
+`StartFacialAni` (pomijane). `gCScriptAdmin::CallScriptFromScript(nazwa, self, other, int)` uruchamia skrypt o tej
+nazwie zagnieżdżony w interpreterze (`IsHumanoid` 0x10010f20 w 0x1000bc20).
+
+**Napisy (Fix 576):** skrypty kopiują `bCString` w miejscu (`*(short*)(tekst-4) += 1`), destruktor jest wołany.
+Tekst w interpreterze ma przed sobą dword licznika (niski short); `~bCString` zmniejsza go, zwalnia przy 0.
+
 ## Morderstwo, premia z umiejętności, powód ataku (Fix 563–566)
 
 - **`SendPerceptionMurder`** (0x10032720, self = zabity): dla każdej postaci z `GetNPCs`, która może odebrać

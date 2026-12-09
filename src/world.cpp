@@ -2440,6 +2440,11 @@ bool World::openChest(const Focus& f, const std::function<int(const std::string&
       // one It_Key_Lockpick deleted); a lock of Difficulty 1 without Perk_LockPick_2, or of Difficulty 2 without
       // Perk_LockPick_3, is a risk: GetRandomNumber(100) > 70 leaves it shut, PS_Interact_Chest (0x10070210) then
       // has the hero say PickBroke and ends the interaction
+      if(lockpickWatched && lockpickWatched(o.mesh,Float3{o.m[12],o.m[13],o.m[14]})) {
+        if(onLog)
+          onLog("chest " + o.mesh + ": PS_Interact_Chest: SendPerceptionUseInteractObject - seen, PS_Interact_End (no lockpick used)");
+        return false;
+        }
       if(lockpicked!=nullptr)
         *lockpicked = true;
       const bool risky = (o.lockDifficulty==1 && !has("Perk_LockPick_2")) || (o.lockDifficulty==2 && !has("Perk_LockPick_3"));

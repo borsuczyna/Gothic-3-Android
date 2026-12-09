@@ -245,20 +245,30 @@ std::string ScriptDll::who(uint32_t h) const {
 // The engine functions the scripts call, done on our world. An Entity (Script.dll) is a value object of 0xa8 bytes
 // on the stack of the script: here its dwords all hold the handle of the entity (see npcHandle). A bCString holds a
 // pointer to its text (our heap); a bCVector is 3 floats, a bCMatrix 16 (rows: right, up, forward, position)
+// A bCString text with the reference count of the engine before it (the scripts copy a bCString inline: they take
+// the pointer and raise the short at text-4; before, that short was the size class of our heap block)
+uint32_t ScriptDll::newText(const std::string& s) {
+  const uint32_t b = m.heapAlloc(uint32_t(s.size())+5);
+  m.mem.w32(b,0);
+  m.mem.write(b+4,s.data(),uint32_t(s.size()));
+  m.mem.w8(b+4+uint32_t(s.size()),0);
+  return b+4;
+  }
+
+void ScriptDll::freeText(uint32_t p) {
+  if(p<12 || !m.mem.mapped(p-12) || m.mem.r32(p-12)!=0x48454150u) return;  // not a text of ours
+  const uint16_t refs = m.mem.r16(p-4);
+  if(refs>0) { m.mem.w16(p-4,uint16_t(refs-1)); return; }
+  m.heapFree(p-4);
+  }
+
 void ScriptDll::bindEngine() {
   using x86::Machine;
   auto& M = m;
 
   // --- bCString ---
-  auto newStr = [this](uint32_t obj, const std::string& s) {
-    const uint32_t old = m.mem.r32(obj);
-    const uint32_t p = m.heapAlloc(uint32_t(s.size())+1);
-    m.mem.write(p,s.data(),uint32_t(s.size()));
-    m.mem.w8(p+uint32_t(s.size()),0);
-    m.mem.w32(obj,p);
-    (void)old;
-    };
-  auto freeStr = [this](uint32_t obj) { m.heapFree(m.mem.r32(obj)); m.mem.w32(obj,0); };
+  auto newStr = [this](uint32_t obj, const std::string& s) { m.mem.w32(obj,newText(s)); };
+  auto freeStr = [this](uint32_t obj) { freeText(m.mem.r32(obj)); m.mem.w32(obj,0); };
   M.bind("??0bCString@@QAE@XZ",        [=,this](Machine& c) { m.mem.w32(c.self(),0); c.ret(c.self()); });
   M.bind("??0bCString@@QAE@PBD@Z",     [=,this](Machine& c) { m.mem.w32(c.self(),0); newStr(c.self(),c.arg(0) ? m.mem.cstr(c.arg(0),1024) : ""); c.ret(c.self()); });
   M.bind("??0bCString@@QAE@ABV0@@Z",   [=,this](Machine& c) { m.mem.w32(c.self(),0); newStr(c.self(),str(c.arg(0))); c.ret(c.self()); });
@@ -344,7 +354,7 @@ void ScriptDll::bindEngine() {
     uint32_t h = kNone;
     if(lower(n)=="pc_hero") h = kHero;
     else if(host.npcByName) { long i = host.npcByName(n); if(i>=0) h = npcHandle(size_t(i)); }
-    m.heapFree(p);
+    freeText(p);
     fillEntity(c.arg(0),h);
     c.ret(c.arg(0));
     });
@@ -749,16 +759,78 @@ void ScriptDll::bindEngine() {
   M.bind("?SetState@PSRoutine@@QAEXVbCString@@@Z", [this,self](Machine& c) {
     const uint32_t p = c.arg(0);
     change("SetState " + who(self(c)) + " " + (p ? m.mem.cstr(p,256) : std::string()));
-    m.heapFree(p);
+    freeText(p);
     });
   M.bind("?SetTask@PSRoutine@@QAEXVbCString@@@Z", [this,self](Machine& c) {
     const uint32_t p = c.arg(0);
     const std::string task = p ? m.mem.cstr(p,256) : std::string();
     change("SetTask " + who(self(c)) + " " + task);
-    m.heapFree(p);
+    freeText(p);
     size_t n;
     if(!dry && host.setTask && isNpc(self(c),n)) host.setTask(n,task);
     });
+  // --- the SVM lines (gCSVMManager): StartSaySVM through the wrapper 0x1000baf0 (the shouts of the fight, the
+  // crimes, the defeat: StartSayAttackReason, StartSayAargh ...). The manager is only an address; the sample name is
+  // put together by the viewer (svm_<voice>_<key>), FormatSampleName is only used for the face (not drawn here)
+  M.bind("?GetInstance@gCSVMManager@@SGAAV1@XZ", [this](Machine& c) {
+    static uint32_t svm = 0;
+    if(!svm) svm = m.alloc(16);
+    c.ret(svm);
+    });
+  auto voiceOf = [this](uint32_t h) {
+    size_t n;
+    if(h==kHero) return std::string("Player");
+    if(isNpc(h,n) && host.npcVoice) return host.npcVoice(n);
+    return std::string();
+    };
+  M.bind("??BPropertyVoice@PSNpc@@QBE?AVbCString@@XZ", [=,this](Machine& c) {
+    m.mem.w32(c.arg(0),0);
+    newStr(c.arg(0),voiceOf(entityOf(c.self())));
+    c.ret(c.arg(0));
+    });
+  M.bind("?FormatSampleName@gCSVMManager@@SG?AVbCString@@ABV2@0_N@Z", [=,this](Machine& c) {
+    m.mem.w32(c.arg(0),0);
+    newStr(c.arg(0),"SVM_"+str(c.arg(1))+"_"+str(c.arg(2)));
+    c.ret(c.arg(0));
+    });
+  M.bind("?FormatSampleName@gCSVMManager@@SG?AVbCString@@PBVgCNPC_PS@@ABV2@_N@Z", [=,this](Machine& c) {
+    m.mem.w32(c.arg(0),0);
+    newStr(c.arg(0),"SVM_"+voiceOf(c.arg(1) ? entityOf(c.arg(1)) : kNone)+"_"+str(c.arg(2)));
+    c.ret(c.arg(0));
+    });
+  // GetStringID(voice, key): the id of a line of the voice; [guess] its key (only _AI_Say uses it, the dialogs)
+  M.bind("?GetStringID@gCSVMManager@@SG?AVbCString@@ABV2@0@Z", [=,this](Machine& c) {
+    m.mem.w32(c.arg(0),0);
+    newStr(c.arg(0),str(c.arg(2)));
+    c.ret(c.arg(0));
+    });
+  // CallScriptFromScript(name, self Entity*, other Entity*, int): one script calls another by its name (0x1000bc20:
+  // IsHumanoid before a line). Run nested in the interpreter with the same processing unit (a script function takes
+  // spu, self, other, param; a null entity: the one of the unit)
+  M.bind("?CallScriptFromScript@gCScriptAdmin@@QAEHABVbCString@@PAX1H@Z", [this](Machine& c) {
+    const std::string name = str(c.arg(0));
+    const uint32_t a = c.arg(1), b = c.arg(2), p = c.arg(3);
+    const uint32_t addr = function(name);
+    if(addr==0) { c.ret(0); return; }
+    const int bytes = m.argBytesNow;
+    const uint32_t r = m.call(addr,{spu,a,b,p},0,500'000);
+    m.argBytesNow = bytes;
+    c.ret(r);
+    });
+  M.bind("?StartFacialAni@Entity@@QAEXVbCString@@@Z", [this](Machine& c) { freeText(c.arg(0)); });
+  // StartSaySVM(listener, key by value, bool): the speaker is the entity; the key is the line of its voice
+  auto sayBind = [=,this](const char* fn) {
+    return [=,this](Machine& c) {
+      const uint32_t p = c.arg(1);
+      const std::string key = p ? m.mem.cstr(p,256) : std::string();
+      freeText(p);
+      const uint32_t sp = entityOf(c.self()), to = c.arg(0) ? entityOf(c.arg(0)) : kNone;
+      change(std::string(fn) + " " + who(sp) + " " + key);
+      if(!dry && host.say && !key.empty()) host.say(sp,to,key);
+      };
+    };
+  M.bind("?StartSaySVM@Entity@@QAEXAAV1@VbCString@@_N@Z", sayBind("StartSaySVM"));
+  M.bind("?StartSay@Entity@@QAEXAAV1@VbCString@@_N@Z",    sayBind("StartSay"));
   M.bind("?GetCurrentTask@PSRoutine@@QBE?AVbCString@@XZ", [=,this](Machine& c) {
     size_t n;
     m.mem.w32(c.arg(0),0);

@@ -90,6 +90,7 @@ class ScriptDll {
       std::function<bool(size_t)>             fightsHero;      // fighting the hero (its target and attacker)
       std::function<int(size_t)>              npcLevel;
       std::function<std::string(size_t)>      npcTask;         // the task of its routine (GetCurrentTask)
+      std::function<std::string(size_t)>      npcVoice;        // PSNpc Voice (the SVM voice: Human, Orc, ...)
       // hit points and stamina (PSPlayerMemory: the hero's own; on a person, its life): which 0 hp, 1 hp max,
       // 2 stamina, 3 stamina max, 4 mana, 5 mana max, 6 level
       std::function<int(uint32_t, int)>       stat;
@@ -140,6 +141,8 @@ class ScriptDll {
       std::function<void(size_t, int)>        setAttackReason; // PSNpc AttackReason
       std::function<void(const std::string&, int)> setEnclaveKnownCrime;
       std::function<void(const std::string&, int, int)> setEnclaveCrimeCount;
+      // Entity::StartSaySVM / StartSay: the speaker says a key of the SVM (the voice of the speaker), to a listener
+      std::function<void(uint32_t, uint32_t, const std::string&)> say;
       };
 
     // Script_Game.dll: false when it cannot be loaded (the log says why)
@@ -183,6 +186,10 @@ class ScriptDll {
     std::string ustr(uint32_t bcunicodestring) const;       // the text of a bCUnicodeString (UTF-16 -> UTF-8)
     std::string ustrAt(uint32_t text) const;               // a UTF-16 text at an address
     void     newUStr(uint32_t obj, const std::string& utf8);  // a bCUnicodeString made of a text
+    // the text of a bCString: our heap block, then a dword whose low short is the reference count the scripts raise
+    // inline (*(short*)(text-4) += 1 when they copy a bCString), then the text
+    uint32_t newText(const std::string& s);
+    void     freeText(uint32_t text);                       // ~bCString: one reference less, the last frees it
     std::string who(uint32_t handle) const;                 // a name for the log
     std::string enclaveName(uint32_t h) const;
     bool     posOf(uint32_t h, V3& p) const;

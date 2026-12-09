@@ -159,6 +159,10 @@ class World {
     bool  openChest(const Focus& f, const std::function<int(const std::string&)>& count,
                     std::vector<std::pair<std::string,int>>& out, std::string& msg, uint64_t& id,
                     bool* lockpicked = nullptr);
+    // PS_Interact_Chest (Script_Game.dll 0x10070210): before the lockpick is used the engine tells the people near
+    // (SendPerceptionUseInteractObject 0x10032a90); true: someone saw it and went for the hero - the interaction
+    // ends (PS_Interact_End), no lockpick used. Set by the viewer (the scripts run there); (chest mesh, its place)
+    std::function<bool(const std::string&, const Float3&)> lockpickWatched;
     void  takeChestLoot(uint64_t id, std::vector<std::pair<std::string,int>> left);   // what stays in it
     // the lid of the chest opened last: Hero_Kneel_None_None_P0_OpenChest_Begin/Loop/End _I_ (the motions of the
     // item in the use of a chest), Begin then Loop while its window is open, End when it is closed

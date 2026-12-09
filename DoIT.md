@@ -180,8 +180,10 @@ plik lub log od użytkownika.
   (`HasStatusEffects`), jakość przedmiotu (`GetQuality`), upuszczanie przedmiotów (`IsDropped` zawsze false).
 - **[brak]** `AddEnclaveTheftCount` (0x10060930) i `SetPoliticalPlayerCrime` tylko w logu; licznik kradzieży miasta
   liczymy po swojemu (raz, gdy ktoś zapamiętał kradzież – nasze, jak `crimesUpdate`).
-- **[brak]** Skrzynie (otwieranie zamkniętej skrzyni jako kradzież) – `SendPerceptionTakeItem` woła się tylko przy
-  podnoszeniu przedmiotów z ziemi.
+- **[zgad]** `gCSVMManager::GetStringID` zwraca sam klucz (używa go tylko `_AI_Say`); `FormatSampleName` składa
+  `SVM_<głos>_<klucz>` – tylko do ruchu twarzy, którego port nie gra (`StartFacialAni` pomijane).
+- **[brak]** Okrzyki z `ZS_Attack` z walki portu (nie z oceny przestępstwa) – `StartSayAttackReason` woła się tylko
+  po `SendPerceptionTakeItem` / `UseInteractObject` / `Murder`.
 - **[brak]** `AssessPlayerSneaking` – port nie ma skradania (`AniState` zawsze 2). `GetProtection` z DLL – gałąź
   zrównoważenia alternatywnego czyta obiekt zbroi silnika wprost; zostaje `rules::heroProtection`. Reszta
   `AssessHit` z DLL (zatrzymanie w kodzie CRT 0x100bee3a).

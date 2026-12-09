@@ -287,6 +287,11 @@ class Viewer final : public Tempest::Window {
     void                     theftPerception(const g3::ItemTemplate& it, const Float3& at);
     // SendPerceptionMurder of Script_Game.dll when the hero killed a person: its witnesses judge it (AssessMurder)
     void                     murderPerception(size_t victim);
+    bool                     lockpickPerception(const std::string& chest, const Float3& at);
+    // the people a judged crime sent into ZS_Attack: ZS_Attack (0x10014480) says StartSayAttackReason as it starts,
+    // run after the judging call (the interpreter takes one call at a time)
+    std::vector<size_t>      attackSays;
+    void                     sayAttackReasons();
     std::map<size_t,int>     attackReasons;      // PSNpc AttackReason the scripts set (gEAttackReason)
     std::set<std::string>    crimeLogged;        // GetPlayerCrime of the script: the answers already in the log
     bool                     scriptActs = false;
