@@ -5078,19 +5078,82 @@ void World::loadRoads() {
         const int k = int(roads.pts.size());
         roads.pts.push_back(Float3{sh.pts[i][0],sh.pts[i][1],sh.pts[i][2]});
         roads.next.emplace_back();
-        if(prev>=0) { roads.next[size_t(prev)].push_back(k); roads.next[size_t(k)].push_back(prev); }
+        roads.cost.emplace_back();
+        if(prev>=0) {
+          roads.next[size_t(prev)].push_back(k); roads.next[size_t(k)].push_back(prev);
+          roads.cost[size_t(prev)].push_back(-1.f); roads.cost[size_t(k)].push_back(-1.f);
+          }
         prev = k;
         if(i==0 || i+1==sh.pts.size()) ends.push_back(k);
         }
       }
     }
-  auto link = [&](int a, int b) {
+  auto link = [&](int a, int b, float c = -1.f) {
     if(a==b) return;
     for(int x:roads.next[size_t(a)]) if(x==b) return;
     roads.next[size_t(a)].push_back(b); roads.next[size_t(b)].push_back(a);
+    roads.cost[size_t(a)].push_back(c); roads.cost[size_t(b)].push_back(c);
     };
-  // the ends that meet (within 8 m, not far up or down)
   size_t links = 0;
+  // The game's graph (NavigationMap.xnav, gCNavigationMap): a node where a path meets a zone (section 3h), the
+  // waypoint of each (section 4) with its connections and their lengths - across its zone to the other paths of
+  // the zone, and the back road (the other end of its own path, walked along the path's points). Our nodes: the
+  // points of the links, each joined to the nearest point of a path (within 10 m), the connections as edges of
+  // the file's length.
+  const g3::NavigationMap* nav = navigationMap();
+  if(nav!=nullptr && !nav->links.empty() && nav->waypoints.size()==nav->links.size()) {
+    roads.fromXnav = true;
+    const int pathPts = int(roads.pts.size());
+    // the points of the paths in cells of 10 m (the nearest one of a link)
+    std::unordered_map<int64_t,std::vector<int>> cells;
+    auto ckey = [](float x, float z) { return (int64_t(std::floor(x/1000.f))<<32) ^ int64_t(uint32_t(int32_t(std::floor(z/1000.f)))); };
+    for(int i=0; i<pathPts; ++i) cells[ckey(roads.pts[size_t(i)].x,roads.pts[size_t(i)].z)].push_back(i);
+    const int base = int(roads.pts.size());
+    std::vector<char> attached(nav->links.size(),0);
+    size_t attachedN = 0, cons = 0, backDirect = 0, badIndex = 0;
+    for(size_t l=0; l<nav->links.size(); ++l) {
+      const auto& a = nav->links[l].at;
+      const Float3 p{a[0],a[1],a[2]};
+      roads.pts.push_back(p);
+      roads.next.emplace_back();
+      roads.cost.emplace_back();
+      int best = -1; float bd = 1000.f*1000.f;
+      for(int dx=-1; dx<=1; ++dx)
+        for(int dz=-1; dz<=1; ++dz) {
+          auto it = cells.find(ckey(p.x+float(dx)*1000.f,p.z+float(dz)*1000.f));
+          if(it==cells.end()) continue;
+          for(int i:it->second) {
+            const Float3& q = roads.pts[size_t(i)];
+            const float ex = q.x-p.x, ez = q.z-p.z, d2 = ex*ex+ez*ez;
+            if(d2<bd && std::fabs(q.y-p.y)<400.f) { bd = d2; best = i; }
+            }
+          }
+      if(best>=0) { link(base+int(l),best); attached[l] = 1; ++attachedN; }
+      }
+    for(size_t l=0; l<nav->waypoints.size(); ++l)
+      for(auto& c:nav->waypoints[l].cons) {
+        if(c.index<0 || size_t(c.index)>=nav->links.size()) { ++badIndex; continue; }
+        // the back road goes along the path: only straight when an end found no point of a path
+        if(c.backRoad && attached[l] && attached[size_t(c.index)]) continue;
+        if(c.backRoad) ++backDirect;
+        link(base+int(l),base+c.index,c.distance);
+        ++cons;
+        }
+    links = cons;
+    // the zones: their ends are the links inside them (a point standing in a zone walks to one of them)
+    std::vector<int> linkNodes;
+    for(size_t l=0; l<nav->links.size(); ++l) linkNodes.push_back(base+int(l));
+    ends = linkNodes;
+    if(onLog)
+      onLog("roads: the graph of NavigationMap.xnav: " + std::to_string(nav->links.size()) + " links (" +
+            std::to_string(attachedN) + " on a path), " + std::to_string(cons) + " connections (" +
+            std::to_string(backDirect) + " back roads straight, " + std::to_string(badIndex) + " bad indices)");
+    }
+  else if(onLog)
+    onLog(std::string("roads: ") + (nav==nullptr ? "no NavigationMap.xnav" : "NavigationMap.xnav without links/waypoints") +
+          " - path ends joined by the port's rule (8 m, zones)");
+  // (without the file) the ends that meet (within 8 m, not far up or down)
+  if(!roads.fromXnav)
   for(size_t i=0; i<ends.size(); ++i)
     for(size_t j=i+1; j<ends.size(); ++j) {
       const Float3& a = roads.pts[size_t(ends[i])]; const Float3& b = roads.pts[size_t(ends[j])];
@@ -5115,7 +5178,9 @@ void World::loadRoads() {
         }
       if(inside) in.push_back(e);
       }
-    for(size_t a=0; a<in.size(); ++a) for(size_t b=a+1; b<in.size(); ++b) { link(in[a],in[b]); ++links; }
+    // (the port's rule) the ends in one zone joined; with the file its connections did it
+    if(!roads.fromXnav)
+      for(size_t a=0; a<in.size(); ++a) for(size_t b=a+1; b<in.size(); ++b) { link(in[a],in[b]); ++links; }
     roads.zones.push_back({z,minX,maxX,minZ,maxZ,y,std::move(in)});
     }
   if(onLog)
@@ -5183,8 +5248,10 @@ std::vector<float> dng(roads.pts.size(),0.f);
       const float c = d+flat(roads.pts[size_t(k)],to);
       if(c<bestCost) { bestCost = c; best = k; }
       }
-    for(int x:roads.next[size_t(k)]) {
-      const float nd = d+flat(roads.pts[size_t(x)],roads.pts[size_t(k)])+dng[size_t(x)];
+    for(size_t e=0; e<roads.next[size_t(k)].size(); ++e) {
+      const int x = roads.next[size_t(k)][e];
+      const float c = roads.cost[size_t(k)][e];
+      const float nd = d+(c>=0.f ? c : flat(roads.pts[size_t(x)],roads.pts[size_t(k)]))+dng[size_t(x)];
       if(nd<dist[size_t(x)]) { dist[size_t(x)] = nd; prev[size_t(x)] = k; q.push({nd,x}); }
       }
     }

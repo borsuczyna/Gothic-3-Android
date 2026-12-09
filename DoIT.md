@@ -80,10 +80,13 @@ plik lub log od użytkownika.
 
 ## SI i rutyny
 
-- **[brak]** Z `NavigationMap.xnav` (Fix 513) używamy tylko NegZone i kół przeszkód w `findPath`. Nieużywane:
-  graf punktów drogi (sekcja 4) i połączenia ścieżek ze strefami (3h) – mogłyby zastąpić nasze łączenie dróg w
-  `loadRoads`; PrefPath (drogi preferowane w strefie); przejścia ścieżek (3d); strefa przedmiotów użytkowych (3e);
-  klastry (czy cel jest osiągalny).
+- **[brak]** Z `NavigationMap.xnav` nieużywane: PrefPath (drogi preferowane w strefie), przejścia ścieżek (3d),
+  strefa przedmiotów użytkowych (3e), klastry (czy cel jest osiągalny), siatka stref (1).
+- **[zgad]** Graf dróg z `.xnav` (Fix 514): węzeł połączenia przyczepiany do najbliższego punktu ścieżki z plików
+  `.node` (do 10 m) – nasze, bo port nie zna GUID-ów ścieżek z `.node`; droga powrotna idzie wzdłuż punktów
+  ścieżki, prosto tylko gdy koniec nie znalazł ścieżki. Wejście w graf: połączenia w strefie, w której stoi NPC, i
+  6 najbliższych punktów w 40 m (nasze; gra szuka strefy przez `GetZone`).
+- **[nasze]** Bez `.xnav` stare łączenie końców ścieżek (8 m, końce w jednej strefie).
 - **[zgad]** Tolerancja wysokości NegZone / kół w `blocked` (± 4 m) – nasza; gra sprawdza strefę, do której NPC
   należy (`GetZone`).
 
@@ -112,6 +115,9 @@ plik lub log od użytkownika.
   formaty) i sprawdzamy je w DLL i `.pak`.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
+
+- Fix 514: `roads: the graph of NavigationMap.xnav: N links (M on a path), K connections …`; potem przy
+  prowadzeniu (przewodnik, drużyna) `roads: way of …` zamiast `the roads of the start and of the goal do not meet`.
 
 - Fix 513: linia `xnav: …NavigationMap.xnav: grid …, N NegZones, M circles …, 0 bytes left` (gdy „cut short” –
   przysłać log); `xnav: way from … kept out of N cells` – NPC omija przeszkody nawigacji.

@@ -13,6 +13,7 @@
 
 ## Historia
 
+- Fix 514: drogi przez świat z grafu gry: połączenia ścieżek ze strefami i punkty drogi z `NavigationMap.xnav` (z odległościami z pliku) zamiast naszego łączenia końców ścieżek (8 m, strefy). Stare łączenie zostaje tylko bez pliku.
 - Fix 513: czytanie mapy nawigacji gry `NavigationMap.xnav` (jak `gCNavigationMap::ReadLists` w `Game.dll`, układ rekordów potwierdzony z edytorem g3dit): strefy zakazane (NegZone), przeszkody (koła i kapsuły), drogi preferowane, przejścia ścieżek, połączenia i graf punktów drogi. Szukanie drogi NPC omija strefy zakazane i przeszkody.
 - Fix 512: dźwięk pogody: pętla `LoopSample` stanu (deszcz `rain_medium_01.ogg`, wiatr śnieżycy Nordmaru i burzy piaskowej Varantu) z głośnością (mieszanie − 0,5) × 2 × `LoopVolume`, jak w `eCWeatherAdmin::Process`.
 - Fix 511: deszcz i śnieg z `WeatherStates.g3ws` według `eCPrecipitation_PS` z `Engine.dll` (`Update` 0x10293190): krople w kostce wokół kamery, prędkość, rozmiar i wydłużenie z właściwości stanu, rozbryzgi na ziemi, kołysanie płatków śniegu, bez kropel pod dachem. Encja opadów (tekstura, kafelki) szukana w plikach świata; bez niej krople są białe (nasze).

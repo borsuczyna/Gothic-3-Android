@@ -707,5 +707,10 @@ bool + u16 nazwa klasy, u16 wersja, bool + GUID.
 
 **Port (Fix 513):** `g3::loadNavigationMap` (`src/g3/navmap.cpp`), wczytywane przy pierwszym `findPath`;
 `NavigationMap::blocked` – punkt w NegZone (wielokąt xz, ± 4 m wysokości) albo w kole lub kapsule typu Obstacle.
-`findPath` nie wchodzi w takie pola (chyba że start albo cel leży w nich). Siatka, PrefPath, przejścia ścieżek,
-połączenia i graf punktów drogi są czytane, ale jeszcze nieużywane.
+`findPath` nie wchodzi w takie pola (chyba że start albo cel leży w nich). Siatka, PrefPath i przejścia ścieżek są
+czytane, ale jeszcze nieużywane.
+
+**Fix 514 – graf dróg:** `World::loadRoads` bierze węzły z sekcji 3h (punkt, gdzie ścieżka wchodzi do strefy) i
+krawędzie z sekcji 4 (punkt drogi i-tego połączenia: indeksy innych połączeń, odległość z pliku; droga powrotna –
+drugi koniec tej samej ścieżki). Węzeł łączy się z najbliższym punktem ścieżki z `.node` (do 10 m), więc droga
+powrotna idzie po punktach ścieżki; prosto tylko, gdy któryś koniec ścieżki nie znalazł.

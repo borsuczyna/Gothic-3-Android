@@ -1088,6 +1088,8 @@ class World {
     struct Roads {
       std::vector<Float3>              pts;
       std::vector<std::vector<int>>    next;
+      std::vector<std::vector<float>>  cost;      // beside next: the length of the step (< 0: the straight distance)
+      bool                             fromXnav = false;   // linked by the waypoints of NavigationMap.xnav
       struct Zone { std::vector<Float3> poly; float minX, maxX, minZ, maxZ, y; std::vector<int> ends; };
       std::vector<Zone>                zones;
       bool                             loaded = false;
