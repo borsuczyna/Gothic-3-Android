@@ -644,6 +644,8 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
           w.npcAttackHero(s->npc);
           cs->setTarget(s->id,hero);
           if(w.onLog) w.onLog("fight: " + n.e.name + " struck by the hero, fights him now");
+          // AssessHit -> ZS_Attack with ReactToDamage: StartSayAttackReason (YouDareHitMe)
+          if(!n.voice.empty() && w.attackStarted) w.attackStarted(s->npc,-1,9);
           }
         }
     }
@@ -1357,8 +1359,16 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     s.otherFloorLogged = floorBlocked;
     cs.setTarget(s.id,best);
     best = cs.target(s.id);
-    if(was==combat::kNone && best!=combat::kNone && F.isOrc(n))
-      F.shout(s.id,"dieenemy");
+    // ZS_Attack (0x10014480) says StartSayAttackReason as it starts: the reason ReactToDamage (9) when the target
+    // goes for it, else Enemy (12) - the reasons the scripts would have set (AssessHit / AssessTarget; a guess for
+    // the fights the port starts itself). Without the scripts: the orcs' DieEnemy (as before)
+    if(was==combat::kNone && best!=combat::kNone) {
+      const auto* ts = F.slotOf(best);
+      const int tgt = best==F.hero ? -1 : ts ? int(ts->npc) : -2;
+      const bool said = tgt!=-2 && !n.voice.empty() && attackStarted &&
+                        attackStarted(s.npc,tgt,cs.target(best)==s.id ? 9 : 12);
+      if(!said && F.isOrc(n)) F.shout(s.id,"dieenemy");
+      }
     if(best!=was && onLog && best!=combat::kNone)
       onLog("fight: " + n.e.name + " (team " + std::to_string(d.team) + ", level " + std::to_string(d.level) + ", hp " +
             std::to_string(int(n.hp)) + "/" + std::to_string(int(n.hpMax)) + ") goes for " + F.nameOf(best) + " at " +

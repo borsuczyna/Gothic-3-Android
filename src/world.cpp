@@ -4854,6 +4854,149 @@ bool World::ransackStep(Npc& n, float dt, bool near) {
   return true;
   }
 
+// ZS_Flee (Script_Game.dll 0x1001da80): not in AIMode 4 yet, it says RunAway (RunRevolution when its town rises:
+// PSEnclave Status 2) through 0x1000baf0, AIMode 4, stops what it does (0x100247f0, _AI_StandUp), then looks for a
+// flee point (0x100086e0): with one ZS_Flee_GotoFleePoint, without ZS_Flee_GoBack
+void World::npcFlee(size_t i, int from, bool revolution) {
+  if(i>=npcs.size()) return;
+  auto& n = npcs[i];
+  if(n.down() || n.knocked || n.off) return;
+  const bool again = n.flee!=0;
+  leaveSeat(n); n.chatWith = -1; n.action = 0;
+  if(n.ransack>=0) { n.ransack = -1; n.ransackT = 0; }
+  n.hostile = false;
+  n.fleeFrom = from;
+  n.task = "ZS_Flee"; n.taskSub.clear();
+  // the pause between two lines of a person: 0x1000bc20 keeps one by the kind of the line (its kinds are not read);
+  // here 5 s between two RunAway of the same person (ours)
+  if(!n.voice.empty() && n.fleeSayT<=0.f) {
+    const std::string key = revolution ? "runrevolution" : "runaway";
+    shouts.push_back({n.voice,key,n.pos});
+    n.fleeSayT = 5.f;
+    if(onLog) onLog("flee: " + n.e.name + " StartSaySVM " + key + " (" + n.voice + ")");
+    }
+  if(onLog && !again)
+    onLog("flee: " + n.e.name + " ZS_Flee from " + (from<0 ? std::string("the hero") : npcs[size_t(from)].e.name));
+  fleePick(n,heroAt);
+  }
+
+// 0x100086e0: Entity::GetNearestFleePoint (gCNavigationMap: the flee points of its navigation zone, at least 1000 cm
+// away, nearest; on the far side of the attacker first) - the flee points are not read by the port. Without one: of
+// the entities (Entity::GetEntities) the humanoids (IsHumanoid) and the points of UseType 109 Roam farther from the
+// attacker than itself and more than 500 cm (DAT_10107420) from itself; of those nearer to it than to the attacker
+// the farthest, else the farthest of all. Here: the people of the port that are processed (loaded near the hero, up
+// to 5000 cm from it - ours: GetEntities is not read), not the Roam points
+void World::fleePick(Npc& n, const Float3& hero) {
+  const size_t self = size_t(&n-npcs.data());
+  Float3 a = hero;
+  if(n.fleeFrom>=0 && size_t(n.fleeFrom)<npcs.size()) a = npcs[size_t(n.fleeFrom)].pos;
+  auto d2 = [](const Float3& p, const Float3& q) { const float x = p.x-q.x, z = p.z-q.z; return std::sqrt(x*x+z*z); };
+  const float dSA = d2(n.pos,a);
+  int any = -1, nearMe = -1;
+  float anyD = 0, nearD = 0;
+  for(size_t k=0; k<npcs.size(); ++k) {
+    const auto& c = npcs[k];
+    if(k==self || int(k)==n.fleeFrom || c.off || c.down() || c.knocked || !c.ch || !(c.e.kind.empty() || c.e.kind=="orc")) continue;
+    const float dS = d2(n.pos,c.pos), dA = d2(a,c.pos);
+    if(dS>5000.f || !(dSA<dA && dS>500.f)) continue;
+    if(dS>anyD) { any = int(k); anyD = dS; }
+    if(dA-dS>0.f && dS>nearD) { nearMe = int(k); nearD = dS; }
+    }
+  const int pick = nearMe>=0 ? nearMe : any;
+  n.fleeT = 0; n.fleeWatchT = 0; n.fleeStuck = 0;
+  n.path.clear(); n.pathT = 0;
+  n.walk = 3;
+  if(pick>=0) {
+    n.flee = 1; n.fleePoint = pick;
+    n.task = "ZS_Flee_GotoFleePoint";
+    if(onLog) onLog("flee: " + n.e.name + " ZS_Flee_GotoFleePoint to " + npcs[size_t(pick)].e.name + " at " +
+                    std::to_string(int(d2(n.pos,npcs[size_t(pick)].pos))) + " cm (" + (nearMe>=0 ? "nearer to it than to the attacker" : "the farthest") + ")");
+    }
+  else {
+    n.flee = 2; n.fleePoint = -1;
+    n.task = "ZS_Flee_GoBack";
+    if(onLog) onLog("flee: " + n.e.name + " ZS_Flee_GoBack (no flee point: away from the attacker)");
+    }
+  }
+
+// The parts of ZS_Flee: OnFlee_GotoFleePoint (0x1001dff0), OnFlee_GoBack (0x1001e470), ZS_Flee_ObserveFollower
+// (0x1001e130), each after 0.5 s in the state (DAT_10107468). At the flee point (within 500 cm, DAT_10107420):
+// with its attacker still there ZS_Flee again, else ObserveFollower. GoBack: the attacker farther than 2000 cm
+// (DAT_10107480) -> ObserveFollower. ObserveFollower: it watches the attacker (SetAlignmentTarget); nearer than
+// 2000 cm -> ZS_Flee again. Ours: GoBack runs straight away from the attacker (the goal of its _AI_Goto_Ext is not
+// read), running at 400 cm/s as the followers, ObserveFollower ends (ContinueRoutine) after 30 s with the attacker
+// far, or when it is gone or the person is out of reach of the hero
+bool World::fleeStep(Npc& n, float dt, const Float3& hero, bool near) {
+  if(n.fleeSayT>0.f) n.fleeSayT -= dt;
+  auto end = [&](const char* why) {
+    if(onLog) onLog(std::string("flee: ") + n.e.name + " ends ZS_Flee (" + why + "), ContinueRoutine");
+    n.flee = 0; n.fleePoint = -1; n.walk = 2; n.action = 0;
+    n.task = "ZS_HangAround"; n.taskSub = "Stand";
+    n.phase = -1;
+    return false;
+    };
+  if(n.hostile) { n.flee = 0; return false; }
+  Float3 a = hero;
+  if(n.fleeFrom>=0) {
+    if(size_t(n.fleeFrom)>=npcs.size()) return end("no attacker");
+    const auto& at = npcs[size_t(n.fleeFrom)];
+    if(at.down() || at.off) return end("the attacker is down");
+    a = at.pos;
+    }
+  if(!near) return end("out of reach");
+  auto d2 = [](const Float3& p, const Float3& q) { const float x = p.x-q.x, z = p.z-q.z; return std::sqrt(x*x+z*z); };
+  const float dA = d2(n.pos,a);
+  auto run = [&](const Float3& goal) {
+    const float gx = goal.x-n.pos.x, gz = goal.z-n.pos.z, dg = std::sqrt(gx*gx+gz*gz);
+    if(dg<1.f) return;
+    n.walk = 3;
+    if(n.moveSpd<20.f && n.detourT<=0) n.fleeStuck += dt; else n.fleeStuck = 0;
+    if(n.fleeStuck>1.5f) { n.fleeStuck = 0; startDetour(n,goal); }
+    const Float3 before = n.pos;
+    moveTo(n,goal,std::min(400.f*dt,dg));
+    float gy = 0;
+    if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && movement::canFollowGround(n.pos.y,gy)) n.pos.y = gy;
+    if(n.pos.y-before.y>120.f || before.y-n.pos.y>250.f) n.pos = before;
+    n.turning = true;
+    placeNpc(n);
+    };
+  n.fleeT += dt;
+  const bool look = n.fleeT>0.5f;
+  if(look) n.fleeT = 0;
+  if(n.flee==1) {
+    if(n.fleePoint<0 || size_t(n.fleePoint)>=npcs.size()) { fleePick(n,hero); return true; }
+    const Float3 p = npcs[size_t(n.fleePoint)].pos;
+    if(look && d2(n.pos,p)<=500.f) {
+      if(onLog) onLog("flee: " + n.e.name + " at its flee point " + npcs[size_t(n.fleePoint)].e.name + ", attacker " +
+                      std::to_string(int(dA)) + " cm away: " + (n.fleeFrom<0 || !npcs[size_t(n.fleeFrom)].down() ? "ZS_Flee again" : "ObserveFollower"));
+      fleePick(n,hero);
+      return true;
+      }
+    run(p);
+    return true;
+    }
+  if(n.flee==2) {
+    if(look && dA>2000.f) {
+      n.flee = 3; n.fleeWatchT = 0; n.walk = 2; n.action = 0; n.path.clear();
+      n.task = "ZS_Flee_ObserveFollower";
+      if(onLog) onLog("flee: " + n.e.name + " ZS_Flee_ObserveFollower, the attacker " + std::to_string(int(dA)) + " cm away");
+      return true;
+      }
+    const float ax = n.pos.x-a.x, az = n.pos.z-a.z, al = std::max(1.f,std::sqrt(ax*ax+az*az));
+    run(Float3{n.pos.x+ax/al*300.f,n.pos.y,n.pos.z+az/al*300.f});
+    return true;
+    }
+  // ZS_Flee_ObserveFollower
+  n.walk = 2; n.action = 0;
+  const float y = std::atan2(a.x-n.pos.x,a.z-n.pos.z);
+  if(std::fabs(std::remainder(y-n.yaw,6.2831853f))>0.15f) { n.yawTarget = y; n.turning = true; }
+  placeNpc(n);
+  if(look && dA<=2000.f) { if(onLog) onLog("flee: " + n.e.name + " the attacker comes near again (" + std::to_string(int(dA)) + " cm): ZS_Flee"); fleePick(n,hero); return true; }
+  n.fleeWatchT += dt;
+  if(n.fleeWatchT>30.f) return end("the attacker stayed away 30 s");
+  return true;
+  }
+
 void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
   const float hx = hero.x-n.pos.x, hz = hero.z-n.pos.z, dh = std::sqrt(hx*hx+hz*hz);
   auto ground = [&]() {
@@ -6529,7 +6672,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       else n.yaw += diff>0 ? step : -step;
       placeNpc(n);
       }
-    if(!n.knocked && n.e.kind.empty() && n.fight==0 && int(&n-npcs.data())!=talkNpc && dt>0) {
+    if(n.flee!=0 && !n.knocked && n.fight==0 && !n.down() && int(&n-npcs.data())!=talkNpc && dt>0)
+      fleeStep(n,dt,hero,n.ch && d<=roi);
+    else if(!n.knocked && n.e.kind.empty() && n.fight==0 && int(&n-npcs.data())!=talkNpc && dt>0) {
       if(ransackStep(n,dt,n.ch && d<=roi)) {}
       else if(n.follow!=0) followHero(n,hero,dt,n.ch && d<=roi);
       else            planDay(n,dt,n.ch && d<=roi);

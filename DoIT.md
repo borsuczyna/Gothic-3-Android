@@ -176,14 +176,22 @@ plik lub log od użytkownika.
 - **[zgad]** `CombatState` = 1 dla walczących z bohaterem.
 - **[brak]** Pokój, którego właściciela (GUID) nie znaleźliśmy w plikach miasta, jest pomijany – tam nikt nie widzi
   kradzieży. Log `owned rooms of …` podaje, ilu właścicieli nazwano.
-- **[brak]** `ZS_Flee` (ucieczka świadka), `FinishingAttack` (`Action` 15), `LastFightAgainstPlayer`, efekty stanu
+- **[brak]** `FinishingAttack` (`Action` 15), `LastFightAgainstPlayer`, efekty stanu
   (`HasStatusEffects`), jakość przedmiotu (`GetQuality`), upuszczanie przedmiotów (`IsDropped` zawsze false).
 - **[brak]** `AddEnclaveTheftCount` (0x10060930) i `SetPoliticalPlayerCrime` tylko w logu; licznik kradzieży miasta
   liczymy po swojemu (raz, gdy ktoś zapamiętał kradzież – nasze, jak `crimesUpdate`).
 - **[zgad]** `gCSVMManager::GetStringID` zwraca sam klucz (używa go tylko `_AI_Say`); `FormatSampleName` składa
   `SVM_<głos>_<klucz>` – tylko do ruchu twarzy, którego port nie gra (`StartFacialAni` pomijane).
-- **[brak]** Okrzyki z `ZS_Attack` z walki portu (nie z oceny przestępstwa) – `StartSayAttackReason` woła się tylko
-  po `SendPerceptionTakeItem` / `UseInteractObject` / `Murder`.
+- **[zgad]** Powód ataku w walce, którą port zaczyna sam: 9 `ReactToDamage`, gdy cel atakuje tę postać (albo
+  bohater ją uderzył), inaczej 12 `Enemy` (gra ustawia go w `AssessHit` / `AssessTarget` – tych port nie woła).
+  Okrzyk raz na 3 s na postać (nasze), dalej przerwa 0x1000bc20 z DLL.
+- **[brak]** `ZS_Flee`: punkty ucieczki z nawigacji (`GetNearestFleePoint`, `gCNavigationMap`) i punkty `Roam`
+  (`UseType` 109) nieczytane – ucieka tylko do innych ludzi. Kandydaci: postacie wczytane do 5000 cm (nasze:
+  zasięgu `GetEntities` nie odczytano). `ZS_Flee_GoBack` biegnie prosto od napastnika (cel `_AI_Goto_Ext`
+  nieodczytany), 400 cm/s jak towarzysze. Koniec `ObserveFollower` po 30 s z napastnikiem daleko, poza zasięgiem
+  bohatera albo gdy napastnik leży (nasze – w DLL stan trwa). `RunAway` raz na 5 s na postać (nasze; rodzaje przerw
+  0x1000bc20 nieodczytane). Uciekają tylko ci, którym skrypty dały `ZS_Flee` (świadkowie kradzieży i morderstwa);
+  zwierzęta (`IsAmbientCreature`, `CanAttack` 0x10057ce0) po ciosie nie uciekają.
 - **[brak]** `AssessPlayerSneaking` – port nie ma skradania (`AniState` zawsze 2). `GetProtection` z DLL – gałąź
   zrównoważenia alternatywnego czyta obiekt zbroi silnika wprost; zostaje `rules::heroProtection`. Reszta
   `AssessHit` z DLL (zatrzymanie w kodzie CRT 0x100bee3a).

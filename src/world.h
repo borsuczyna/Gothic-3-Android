@@ -244,10 +244,17 @@ class World {
     bool           heroKilledByScript() const;
     // the person turns against the hero (Attack of the infos, _AI_Attack, ZS_Attack, a guard past its warnings):
     // only marked hostile - there is no fight yet (the new one of src/combat is not wired in)
+    // ZS_Flee: the person runs from its attacker (from -1: the hero); revolution: its town rises (RunRevolution)
+    void           npcFlee(size_t i, int from, bool revolution);
+    bool           npcFleeing(size_t i) const { return i<npcs.size() && npcs[i].flee!=0; }
+    // the fight of the port turns a person against a target (-1 the hero, else a person) with a gEAttackReason
+    // (9 ReactToDamage: struck by it, 12 Enemy): ZS_Attack says StartSayAttackReason (0x100512d0) as it starts.
+    // Set by the viewer (the scripts run there); false: not said (no scripts), the port's own shout then
+    std::function<bool(size_t, int, int)> attackStarted;
     void           npcAttackHero(size_t i) {
       if(i<npcs.size() && !npcs[i].down()) {
         auto& n = npcs[i];
-        n.hostile = true; n.ally = false; n.militia = false; n.follow = 0; n.partyWaiting = false;
+        n.hostile = true; n.flee = 0; n.ally = false; n.militia = false; n.follow = 0; n.partyWaiting = false;
         }
       }
     // The fight (src/combat, Fix 403): what the viewer gives of the hero each frame and gets back (hp, stamina)
@@ -385,7 +392,7 @@ class World {
       freedKnown = false;
       crimes.clear();
       for(auto& n:npcs) {
-        n.hostile = n.startHostile; n.ally = n.startAlly; n.militia = n.startMilitia;
+        n.hostile = n.startHostile; n.ally = n.startAlly; n.flee = 0; n.fleePoint = -1; n.militia = n.startMilitia;
         n.fight = 0; n.hp = n.hpMax = 0; n.looted = false; n.armed = false; n.lootMade = false; n.loot.clear();
         n.knocked = n.knockedInCombat = false; n.knockPhase = 0; n.knockTimer = 0; n.hitReq = 0;
         n.partyWaiting = false;
@@ -878,6 +885,14 @@ class World {
       bool                                  embedLogged = false;
       bool                                  embedRecovered = false;
       int                                   raidTarget = -1;     // NPC index of its assigned Ardea raider
+      // ZS_Flee (Script_Game.dll 0x1001da80): 0 none, 1 ZS_Flee_GotoFleePoint (to the person fleePoint), 2
+      // ZS_Flee_GoBack (away from the attacker), 3 ZS_Flee_ObserveFollower (stands and watches it); fleeFrom: the
+      // attacker (-1 the hero), fleeT: to the next look of its callback (every 0.5 s), fleeWatchT: watching it far
+      int                                   flee = 0;
+      int                                   fleeFrom = -1;
+      int                                   fleePoint = -1;
+      Float3                                fleeTo;
+      float                                 fleeT = 0, fleeWatchT = 0, fleeSayT = 0, fleeStuck = 0;
       float                                 raidBlockedT = 0;    // no movement towards its assigned raider
       float                                 detourT = 0;        // going round what stopped it (s left)
       float                                 strafeT = 0;        // stepping aside round the one it fights (s left)
@@ -1240,6 +1255,8 @@ class World {
     void                              separateNpcs(const Float3& hero);
     float                             freedCheck = 0;
     bool                              ransackStep(Npc& n, float dt, bool near);
+    bool                              fleeStep(Npc& n, float dt, const Float3& hero, bool near);
+    void                              fleePick(Npc& n, const Float3& hero);
     void                              followHero(Npc& n, const Float3& hero, float dt, bool near);
     float                             worldMapArea[4] = {};
     bool                              hasWorldMap = false;

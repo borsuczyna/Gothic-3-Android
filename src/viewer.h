@@ -291,7 +291,8 @@ class Viewer final : public Tempest::Window {
     // the people a judged crime sent into ZS_Attack: ZS_Attack (0x10014480) says StartSayAttackReason as it starts,
     // run after the judging call (the interpreter takes one call at a time)
     std::vector<size_t>      attackSays;
-    void                     sayAttackReasons();
+    void                     sayAttackReasons(uint32_t target = ScriptDll::kHero);
+    std::map<size_t,uint64_t> attackSaidAt;      // when StartSayAttackReason ran for a person (one per start of a fight)
     std::map<size_t,int>     attackReasons;      // PSNpc AttackReason the scripts set (gEAttackReason)
     std::set<std::string>    crimeLogged;        // GetPlayerCrime of the script: the answers already in the log
     bool                     scriptActs = false;

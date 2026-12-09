@@ -4688,20 +4688,22 @@ bool Viewer::lockpickPerception(const std::string& chest, const Float3& at) {
 // StartSayAttackReason (Script_Game.dll 0x100512d0, an AI command; self the attacker, other its target): after the
 // check 0x1000bc20 (IsHumanoid, the pause of the kind) the key by the reason: IGetYouStill, DirtyThief (Theft),
 // HandsOff (UseInteractObject), Murder, Intruder, WhatDidYouDoInThere, StopThis, YouDareHitMe ... -> StartSaySVM
-void Viewer::sayAttackReasons() {
+void Viewer::sayAttackReasons(uint32_t target) {
   auto todo = std::move(attackSays);
   attackSays.clear();
   if(!scriptDll) return;
   for(size_t n:todo) {
     if(n>=world->npcCount()) continue;
+    attackSaidAt[n] = Application::tickCount();
     scriptActs = true;
     int r = 0;
-    const bool ok = scriptDll->callFunction("StartSayAttackReason",ScriptDll::npcHandle(n),ScriptDll::kHero,0,r);
+    const bool ok = scriptDll->callFunction("StartSayAttackReason",ScriptDll::npcHandle(n),target,0,r);
     scriptActs = false;
     std::string d;
     for(auto& x:scriptDll->did) d += " [" + x + "]";
     if(world->onLog)
-      world->onLog("scriptdll: " + world->npcEntity(n) + " StartSayAttackReason (Script_Game.dll" + (ok ? "" : ", stopped") + "):" +
+      world->onLog("scriptdll: " + world->npcEntity(n) + " StartSayAttackReason, AttackReason " + std::to_string(attackReasons.count(n) ? attackReasons[n] : 0) +
+                   " (Script_Game.dll" + (ok ? "" : ", stopped") + "):" +
                    (d.empty() ? std::string(" nothing said") : d) +
                    (scriptDll->missingInCall.empty() ? std::string() : "; engine functions missing: " + scriptDll->missingInCall));
     }
@@ -4900,7 +4902,27 @@ void Viewer::scriptSelfTest() {
       log("scriptdll: " + world->npcEntity(n) + " ZS_Attack: attacks the hero");
       if(std::find(attackSays.begin(),attackSays.end(),n)==attackSays.end()) attackSays.push_back(n);
       }
+    else if(task=="ZS_Flee") {
+      // RunRevolution when the town of the person rises (PSNpc::GetEnclave, PSEnclave Status 2)
+      const std::string town = world->npcTown(n);
+      Float3 f; std::string key;      // (the Status of a town as host.enclaveStatus: 2 when it is freed)
+      const bool rev = !town.empty() && world->townCentre(town,f,&key) && talkState.known.count("G3A_Freed_"+key);
+      world->npcFlee(n,-1,rev);
+      log("scriptdll: " + world->npcEntity(n) + " ZS_Flee: runs from the hero");
+      }
     else log("scriptdll: " + world->npcEntity(n) + " " + task + ": not carried out (no such state in the port)");
+    };
+  // the fight of the port turns a person against someone: ZS_Attack's StartSayAttackReason with the reason the
+  // scripts would have set (once per start: a crime judged just before said it already)
+  world->attackStarted = [this](size_t n, int target, int reason) {
+    if(!scriptDll || n>=world->npcCount()) return false;
+    const uint64_t now = Application::tickCount();
+    auto it = attackSaidAt.find(n);
+    if(it!=attackSaidAt.end() && now-it->second<3000) return true;
+    attackReasons[n] = reason;
+    attackSays.push_back(n);
+    sayAttackReasons(target<0 ? ScriptDll::kHero : ScriptDll::npcHandle(size_t(target)));
+    return true;
     };
   // StartSaySVM (through 0x1000baf0): the speaker says svm_<voice>_<key> where it stands (the hero: voice Player).
   // Only while a theft or a murder is judged, as SetTask (the other script calls are checks)

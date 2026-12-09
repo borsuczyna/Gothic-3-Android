@@ -13,6 +13,18 @@
 
 ## Historia
 
+- Fix 581: okrzyki z walki portu: gdy walka portu kieruje postać na cel (bohatera albo inną postać), port woła
+  `StartSayAttackReason` (0x100512d0) z `Script_Game.dll`, jak `ZS_Attack` (0x10014480) na starcie – z powodem 9
+  `ReactToDamage` (bohater ją uderzył albo cel na nią naciera: `YouDareHitMe`) albo 12 `Enemy` (`DieEnemy_00..02`,
+  przy potworach `DieMonster_00..02` / `DieBigMonster`). Własny okrzyk orków `DieEnemy` portu zostaje tylko bez
+  skryptów. Okrzyk raz na początek walki (nie drugi raz zaraz po ocenie przestępstwa).
+- Fix 580: ucieczka `ZS_Flee` (0x1001da80): postać, której skrypty dały `ZS_Flee` (np. świadek morderstwa w
+  panice), krzyczy `RunAway` (`RunRevolution`, gdy jej miasto się buntuje), szuka punktu ucieczki jak 0x100086e0
+  (człowiek dalej od napastnika niż ona sama, ponad 500 cm od niej; najpierw ci bliżej niej niż napastnika, z nich
+  najdalszy) i biegnie do niego (`ZS_Flee_GotoFleePoint`); bez punktu oddala się od napastnika (`ZS_Flee_GoBack`),
+  a ponad 2000 cm od niego staje i go obserwuje (`ZS_Flee_ObserveFollower`). Co 0,5 s sprawdza jak skrypt: przy
+  punkcie (do 500 cm) ucieka dalej, napastnik bliżej niż 2000 cm – znowu `ZS_Flee`.
+
 - Fix 579: wytrych przy skrzyni jako kradzież: przed `_AI_Unlock` gra woła `SendPerceptionUseInteractObject`
   (`PS_Interact_Chest` 0x10070210 → 0x10032a90): każda postać, która może to dostrzec (`CanReceivePerceptionFrom`),
   ocenia to w `AssessUseInteractObject` (0x100316f0: `AIMode` ≠ 4, do 10 m, widzi bohatera,

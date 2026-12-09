@@ -448,11 +448,30 @@ Silnik woła ją, gdy ktoś bierze przedmiot (self = biorący, other = przedmiot
   przestępstwie ≥ 3; `CombatState` 1, cel = gracz, `ZS_Attack`. Inaczej `ZS_Flee`.
 
 Port (Fix 562): `Viewer::takeItem` po podniesieniu woła `SendPerceptionTakeItem` (przedmiot: szablon, miejsce,
-`UseType`, nieupuszczony). `ZS_Attack` → `World::npcAttackHero`; `ZS_Flee` tylko w logu (brak stanu ucieczki).
+`UseType`, nieupuszczony). `ZS_Attack` → `World::npcAttackHero`; `ZS_Flee` → `World::npcFlee` (Fix 580).
 `LastPlayerCrime`, `KnownPlayerCrime` i liczniki miasta idą do tych samych zmiennych co reszta przestępstw
 (`lastcrime.*`, `knowncrime.*`, `crime.<miasto>.3`). Gdy ktoś zapamiętał kradzież, miasto liczy ją raz (jak
 `crimesUpdate` – nasze). Log: `theft: SendPerceptionTakeItem It_… (Script_Game.dll): room … ; did: […]` i
 `crime: Theft of … in …, seen by N; count …, level …`. Port nie miał wcześniej kradzieży.
+
+**Ucieczka `ZS_Flee` (Fix 580):** `ZS_Flee` (0x1001da80): `AIMode` ≠ 4 → kwestia `RunAway`, a gdy enklawa postaci ma
+`Status` 2 – `RunRevolution` (przez 0x1000baf0); `AIMode` 4, 0x100247f0 (przerwanie czynności), `_AI_StandUp`; punkt
+ucieczki 0x100086e0: `Entity::GetNearestFleePoint` (`gCNavigationMap` 0x10123120: punkty ucieczki strefy nawigacji,
+co najmniej 1000 cm, `DAT_100fcf48`; najbliższy, najpierw po drugiej stronie napastnika), a bez niego z
+`GetEntities` człekokształtni (`IsHumanoid`) albo punkty `UseType` 109 `Roam`: dalej od napastnika niż ona sama i
+ponad 500 cm od niej (`DAT_10107420`); spośród bliższych jej niż napastnikowi najdalszy, inaczej najdalszy w ogóle.
+Z punktem `SetAlternativeTarget` + `ZS_Flee_GotoFleePoint` (0x1001ddb0, `_AI_Goto_Ext`), bez – `ZS_Flee_GoBack`
+(0x1001e230). Reakcje co 0,5 s stanu (`DAT_10107468` = 0.5): `OnFlee_GotoFleePoint` (0x1001dff0) – do 500 cm od
+punktu: cel nadal jest → `ZS_Flee`, inaczej `ZS_Flee_ObserveFollower`; `OnFlee_GoBack` (0x1001e470) – napastnik
+ponad 2000 cm (`DAT_10107480`) → `ObserveFollower`; `ZS_Flee_ObserveFollower` (0x1001e130) – napastnik do 2000 cm →
+`ZS_Flee`. `CanAttack` (0x10057ce0): ma dane NPC, nie `IsAmbientCreature` (0x10010140), gatunek ≠ 29 i spoza 33–34.
+Port: `World::npcFlee` / `fleePick` / `fleeStep`; zgadywane rzeczy w `DoIT.md`. Log: `flee: <postać> ZS_Flee from …`,
+`flee: … StartSaySVM runaway (…)`, `flee: … ZS_Flee_GotoFleePoint to … at N cm`, `… ZS_Flee_GoBack …`,
+`… ZS_Flee_ObserveFollower …`, `flee: … ends ZS_Flee (…)`.
+
+**Okrzyki z walki portu (Fix 581):** gdy walka portu (`fight.cpp`) daje postaci cel, `World::attackStarted` →
+`Viewer::sayAttackReasons` z `AttackReason` 9 (cel naciera na nią albo bohater ją uderzył) lub 12; tylko postacie
+z `Voice`. Log: `scriptdll: <postać> StartSayAttackReason, AttackReason N (Script_Game.dll): [StartSaySVM …]`.
 
 **Wytrych przy skrzyni (Fix 579):** `PS_Interact_Chest` (0x10070210), gdy zostaje tylko wytrych, przed `_AI_Unlock`
 woła `SendPerceptionUseInteractObject` (0x10032a90; self = gracz, other = skrzynia): dla każdej postaci
