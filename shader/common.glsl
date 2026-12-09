@@ -11,6 +11,8 @@ layout(binding = 2, std140) uniform Scene {
   vec4 zenith;
   vec4 backLight;  // rgb: BackLight of the hemisphere (from the side away from the light), w: ShadowDensity
   vec4 sunLight;   // rgb: SunLight of the hemisphere (from the side of the light)
+  vec4 hdr;        // IP_HDRI.fx: x fExposure, y fGamma, z fVignette, w fBSThreshold
+  vec4 hdr2;       // x fBSIntensity, y 1/width, z 1/height, w 1 = on
   vec4 lightPos[16];  // xyz position, w radius
   vec4 lightCol[16];  // rgb colour, w seed of the flicker
   vec4 lightInfo;    // x: count
@@ -28,16 +30,34 @@ float contrastScale() { return scene.sunColor.w; }
 #define ambient  scene.ambient.rgb
 #define skyColor scene.horizon.rgb
 
-// the ambient light of the hemisphere (eCHemisphere_PS::UpdateSHHemisphere, Engine.dll 0x100ecf50): spherical
-// harmonics of 2 bands; GeneralAmbient goes in as the constant (x 0.282095), BackLight and SunLight as directional
-// lights (x 0.282095 constant, x 0.488603 along their axis), so a light adds (1 + 2 cos) for 1 of GeneralAmbient
-// (the irradiance of the clamped cosine). BackLight along the light's travel (from the side away from the sun),
-// SunLight towards it (its axis bCVector::Invert). The evaluation in the game's shader is not read: the port keeps
-// GeneralAmbient as before and the lights in the read proportion.
+// the ambient light of the hemisphere (eCHemisphere_PS::UpdateSHHemisphere, Engine.dll 0x100ecf50; ge_globals.fx
+// CalcSHLight2rd): spherical harmonics of 2 bands, c0 + c1 n.x + c2 n.y + c3 n.z. GeneralAmbient x Intensity goes in
+// as c0 x 0.282095; BackLight and SunLight as directional lights (FUN_100edbf0): x 0.282095 into c0, x 0.488603 x
+// their axis into c1..c3. 'ambient', backLight and sunLight hold the colour x Intensity x 0.282095 (src/viewer.cpp);
+// 0.488603 / 0.282095 = 1.7320508. BackLight along the light's travel (from the side away from the sun), SunLight
+// towards it (its axis bCVector::Invert).
 vec3 hemisphere(vec3 n) {
-  vec3 c = ambient + scene.backLight.rgb * (1.0 - 2.0 * dot(n, sunDir)) + scene.sunLight.rgb * (1.0 + 2.0 * dot(n, sunDir));
-  return max(c, vec3(0.0));
+  float c = dot(n, sunDir) * 1.7320508;
+  return ambient + scene.backLight.rgb * (1.0 - c) + scene.sunLight.rgb * (1.0 + c);
   }
+
+// IP_HDRI.fx PS_HDRIBloom (the picture of the game): 1 - exp(-fExposure x c); the blue shift of the dark
+// (lum x fBSThreshold squared: below it towards (1, 1, 1.6) x lum x fBSIntensity); the vignette
+// (1 - |uv - 0.5|^2)^fVignette; then ^fGamma. The bloom (BloomImage of IP_MaskHighLights) is not drawn by the port.
+vec3 toneMap(vec3 c, vec2 uv) {
+  if(scene.hdr2.w < 0.5)
+    return c;
+  c = 1.0 - exp(-scene.hdr.x * max(c, vec3(0.0)));
+  float lum    = dot(c, vec3(0.212, 0.715, 0.072));
+  float amount = clamp(lum * scene.hdr.w, 0.0, 1.0);
+  amount = clamp(amount * amount, 0.0, 1.0);
+  c = mix(vec3(1.0, 1.0, 1.6) * (lum * scene.hdr2.x), c, amount);
+  vec2 cc = uv - 0.5;
+  c *= pow(max(1.0 - dot(cc, cc), 0.00001), scene.hdr.z);
+  c = pow(max(c, vec3(0.00001)), vec3(scene.hdr.y));
+  return clamp(c, 0.0, 1.0);
+  }
+vec3 toneMapFrag(vec3 c) { return toneMap(c, gl_FragCoord.xy * scene.hdr2.yz); }
 
 // 1 = in the sun, 0 = in the shadow (2x2 samples, faded out at the border of the shadow map)
 float sunShadow(vec3 world, vec3 n) {
@@ -111,15 +131,17 @@ vec3 pointLights(vec3 world, vec3 n) {
       break;
     vec3  d    = scene.lightPos[i].xyz - world;
     float dist = length(d);
-    float r    = scene.lightPos[i].w;
+    float r    = abs(scene.lightPos[i].w);
     if(dist >= r)
       continue;
     float s    = scene.lightCol[i].w;
     float t    = scene.params.x;
-    float flick = 0.85 + 0.1 * sin(t * 9.0 + s) + 0.05 * sin(t * 23.0 + s * 3.7);
-    float fall = 1.0 - dist / r;
-    fall = fall * fall;
-    float lam  = max(dot(n, d / max(dist, 1.0)), 0.0) * 0.75 + 0.25;
+    float flick = 0.85 + 0.1 * sin(t * 9.0 + s) + 0.05 * sin(t * 23.0 + s * 3.7);   // ours (eEDynamicLightEffect not read)
+    // ge_default.fx: a dynamic light (CalcPSPointLight) saturate(1 - d/r) x N.L; a static one (the instance static
+    // lighting of the vertex shader) max(1 - d^2/r^2, 0) x N.L (the game: the vertex AO in place of 1)
+    float q    = dist / r;
+    float fall = scene.lightPos[i].w < 0.0 ? max(1.0 - q * q, 0.0) : clamp(1.0 - q, 0.0, 1.0);
+    float lam  = max(dot(n, d / max(dist, 1.0)), 0.0);
     sum += scene.lightCol[i].rgb * (fall * lam * flick);
     }
   return sum;

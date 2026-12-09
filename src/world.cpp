@@ -1413,14 +1413,16 @@ void World::nearLights(const Float3& p, float night, SceneUbo& ubo) const {
     }
   std::sort(near.begin(),near.end(),[](const Near& a, const Near& b){ return a.d<b.d; });
   const size_t n = std::min<size_t>(near.size(),kMaxLights);
-  // by day the sun drowns them; candles and glow only show in the dark
+  // the same by day and by night (the game: no fade by the time; by day the sun drowns them in the tone mapping)
+  (void)night;
   for(size_t i=0; i<n; ++i) {
     const auto& f = *near[i].f;
-    // a light of the world: its Intensity; a fire without its light read: brighter by the guess of the port
-    // (static lights, eCStaticPointLight_PS, have no Intensity: the port's strength for them, as before Fix 543)
-    const float strength = (f.hasIntensity ? f.intensity : (f.flame>=30 ? 1.6f : 1.0f)) * (0.15f + 0.85f*night);
+    // a light of the world: its Colour x Intensity (eCPointLight_PS); a static light (eCStaticPointLight_PS, no
+    // Intensity) or a fire without its light read: its colour as it is
+    const float strength = f.hasIntensity ? f.intensity : 1.f;
     ubo.lightPos[i][0] = f.pos.x; ubo.lightPos[i][1] = f.pos.y; ubo.lightPos[i][2] = f.pos.z;
-    ubo.lightPos[i][3] = f.radius;
+    // the radius negative: a static light (its fall-off in shader/common.glsl)
+    ubo.lightPos[i][3] = f.hasIntensity ? f.radius : -f.radius;
     for(int c=0; c<3; ++c)
       ubo.lightCol[i][c] = f.color[c]*strength;
     ubo.lightCol[i][3] = f.pos.x*0.013f + f.pos.z*0.007f;   // seed of the flicker
@@ -6999,6 +7001,17 @@ void World::readGameIni(const std::string& dir, int quality) {
   if(ge3.load(dir+"/ge3.ini")) {
     roi      = std::clamp(ge3.getF("Engine.Setup","Entity.ROI",4000.f),2000.f,12000.f);
     aiModeCP = ge3.getB("Game","AIMode",true);
+    hdrExposure    = ge3.getF("Engine.Setup","Render.HDRExposure",hdrExposure);
+    hdrGamma       = ge3.getF("Engine.Setup","Render.HDRGamma",hdrGamma);
+    hdrVignette    = ge3.getF("Engine.Setup","Render.HDRVignette",hdrVignette);
+    hdrBSThreshold = ge3.getF("Engine.Setup","Render.HDRBlueShiftThreshold",hdrBSThreshold);
+    hdrBSIntensity = ge3.getF("Engine.Setup","Render.HDRBlueShiftIntensity",hdrBSIntensity);
+    if(onLog) {
+      char b[200];
+      std::snprintf(b,sizeof(b),"ge3.ini: HDR exposure %.2f, gamma %.2f, vignette %.2f, blue shift %.2f / %.2f",
+                    double(hdrExposure),double(hdrGamma),double(hdrVignette),double(hdrBSThreshold),double(hdrBSIntensity));
+      onLog(b);
+      }
     if(onLog)
       onLog("ge3.ini: version " + ge3.get("Engine.Setup","Version","?") + ", Entity.ROI " + std::to_string(int(roi)) +
             " cm, AIMode " + (aiModeCP ? "on" : "off") + ", ExtendedContent " +

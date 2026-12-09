@@ -49,6 +49,10 @@ struct SceneUbo {
   // SunLight (rgb, from the side of the light), both x AmbientIntensity; backLight w: ShadowDensity of the state
   float backLight[4];
   float sunLight[4];
+  // IP_HDRI.fx of the game (PS_HDRIBloom): x fExposure, y fGamma, z fVignette, w fBSThreshold
+  float hdr[4];
+  // x fBSIntensity, y 1/width, z 1/height of the picture, w 1 = the tone mapping on
+  float hdr2[4];
   float lightPos[16][4];  // the nearest fires and lights: xyz position, w radius (cm)
   float lightCol[16][4];  // rgb colour (strength included), w: a seed for the flicker
   float lightInfo[4];    // x: how many
@@ -457,6 +461,9 @@ class World {
     void setTextureQuality(int quality);
     // ge3.ini [Engine.Setup] Entity.ROI: the dynamic entities (people, animals) are processed within it (cm)
     float roi = 4000.f;
+    // ge3.ini [Engine.Setup] Render.HDRExposure, HDRGamma, HDRVignette, HDRBlueShiftThreshold, HDRBlueShiftIntensity
+    // (defaults of Engine.dll eSSetupEngine: 2.85, 0.6, 0.3, 4.0, 1.0)
+    float hdrExposure = 2.85f, hdrGamma = 0.6f, hdrVignette = 0.3f, hdrBSThreshold = 4.f, hdrBSIntensity = 1.f;
     bool  aiModeCP = true;      // ge3.ini [Game] AIMode: the extended A.I. of the Community Patch
     // Entity::GetCurrentDifficulty (Script.dll 0x10015270): "Easy" 0, "Hard" 2, anything else 1 (Medium). The port:
     // settings.ini difficulty= (the game keeps it in its options); CanBeKilled reads it

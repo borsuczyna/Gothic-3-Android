@@ -437,15 +437,15 @@ Viewer::Light Viewer::lighting() const {
     //   GeneralAmbient = AmbientGeneral, Intensity = AmbientIntensity,
     //   BackLight = AmbientBackLight x A + LightDiffuse x LightIntensity x (1-E) x (1-A),
     //   SunLight  = AmbientBackLight x (1-A) + LightDiffuse x LightIntensity x (1-E) x A.
-    // The sky: SkyColor above, HazeColor at the horizon (and the port's fog). The game renders in HDR (IP_HDRI.fx,
-    // its exposure) - the port's shader is not, so the lights are scaled by 0.4 (OURS: noon gives the sun of the old
-    // light; the tone mapping of the game is in its shader file, not read)
-    const float k = 0.4f;
+    // The sky: SkyColor above, HazeColor at the horizon (and the port's fog).
+    // The values go as they are: the picture is made by the tone mapping of IP_HDRI.fx (shader/common.glsl
+    // toneMap). The hemisphere: x 0.282095 (the constant of the spherical harmonics, UpdateSHHemisphere).
+    const float k = 0.282095f;
     const auto& w = weatherNow;
     const float A = 0.5f+0.5f*E;
     for(int i=0; i<3; ++i) {
       const float ld = w.lightDiffuse[i]*w.lightIntensity;
-      L.sunColor[i]  = ld*E*k;
+      L.sunColor[i]  = ld*E;
       L.ambient[i]   = w.ambientGeneral[i]*w.ambientIntensity*k;
       L.backLight[i] = (w.ambientBackLight[i]*A + ld*(1.f-E)*(1.f-A))*w.ambientIntensity*k;
       L.sunLight[i]  = (w.ambientBackLight[i]*(1.f-A) + ld*(1.f-E)*A)*w.ambientIntensity*k;
@@ -503,6 +503,11 @@ void Viewer::drawSky(Encoder<CommandBuffer>& enc, float aspect) {
   push.sun[3]=clock;    // time: the clouds drift
   for(int i=0; i<3; ++i) { push.horizon[i]=L.horizon[i]; push.zenith[i]=L.zenith[i]; push.sunColor[i]=L.sunColor[i]; }
   push.horizon[3]=L.day;
+  // the tone mapping of IP_HDRI.fx (shader/sky.frag): only with the light of the weather (its HDR values)
+  if(world!=nullptr && weatherOn) {
+    push.right[3] = world->hdrExposure; push.up[3] = world->hdrGamma; push.fwd[3] = world->hdrVignette;
+    push.zenith[3] = world->hdrBSThreshold; push.sunColor[3] = world->hdrBSIntensity;
+    }
   enc.setPipeline(psoSky);
   enc.setPushData(push);
   enc.draw(nullptr,0,3);
@@ -900,6 +905,13 @@ void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
     s.backLight[i] = L.backLight[i]; s.sunLight[i] = L.sunLight[i];
     }
   s.backLight[3] = L.shadowDensity;
+  // IP_HDRI.fx (shader/common.glsl toneMap): with the light of the weather only - the port's own light (no
+  // WeatherStates.g3ws) is made for the picture as it is
+  if(world!=nullptr && weatherOn) {
+    s.hdr[0] = world->hdrExposure; s.hdr[1] = world->hdrGamma; s.hdr[2] = world->hdrVignette;
+    s.hdr[3] = world->hdrBSThreshold; s.hdr2[0] = world->hdrBSIntensity; s.hdr2[3] = 1.f;
+    }
+  s.hdr2[1] = 1.f/float(std::max(1,w())); s.hdr2[2] = 1.f/float(std::max(1,h()));
   s.horizon[3] = L.day;
   s.camera[0] = camPos.x; s.camera[1] = camPos.y; s.camera[2] = camPos.z;
   s.params[0] = clock;
@@ -1218,6 +1230,7 @@ void Viewer::screenshot(const std::string& file, int width, int height, const Fl
   SceneUbo scene = {};
   shadowUbo = &sceneUbo[0];
   drawShadows(enc,scene);
+  scene.hdr2[1] = 1.f/float(width); scene.hdr2[2] = 1.f/float(height);
   sceneUbo[0].update(&scene);
   enc.setFramebuffer({{color,Vec4(0.62f,0.72f,0.85f,1),Tempest::Preserve}},{depth,0.f,Tempest::Preserve});
   drawSky(enc,aspect);
@@ -5825,6 +5838,7 @@ void Viewer::saveThumbnail(int i) {
     SceneUbo scene = {};
     shadowUbo = &sceneUbo[frame];
     drawShadows(enc,scene);
+    scene.hdr2[1] = 1.f/float(tw); scene.hdr2[2] = 1.f/float(th);
     world->nearLights(heroPos,1.f-lighting().day,scene);
     sceneUbo[frame].update(&scene);
     const Light L = lighting();

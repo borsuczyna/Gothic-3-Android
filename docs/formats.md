@@ -679,8 +679,26 @@ LightDiffuse × LightIntensity × (1 − E) × A. `eCHemisphere_PS::UpdateSHHemi
 × 0,282095 do stałego i × 0,488603 × oś do liniowych – BackLight wzdłuż osi (od strony odwrotnej do słońca), SunLight
 po `bCVector::Invert` (od słońca), GroundLight z (0, −1, 0). Domyślne półkuli: GeneralAmbient (0,6 0,6 0,7), BackLight
 (0,7 0,4 0), Intensity 1. Ocena harmonik i mapowanie tonów są w plikach shaderów gry (`IP_HDRI.fx`: `fExposure`,
-`fGamma`) – nieodczytane; port: GeneralAmbient bez zmian, światła × (1 ± 2 cos), cień zabiera słońca
-ShadowDensity × (1 − oświetlenie) (postać nasza).
+`fGamma`).
+
+**Shadery gry (`.fx` w archiwach, Fix 550–553; tekst nie trafia do repozytorium):**
+
+- `ge_globals.fx` `CalcSHLight2rd`: otoczenie = c0 + c1·n.x + c2·n.y + c3·n.z (współczynniki jak wyżej, bez stałych
+  splotu) – GeneralAmbient daje 0,282095·G·I, światło półkuli L·I·(0,282095 + 0,488603·cos).
+- `ge_default.fx` PS: kolor = tekstura × (światło statyczne + SH(n) × AO wierzchołka × VDAScale(N·E) + słońce +
+  światła punktowe), VDAScale(x) = 0,25x + 0,75; słońce (`CalcDirLight`) = colDiffuse × max(N·L, 0) × cień, cień =
+  max(0, s × gęstość + (1 − gęstość)) (`vecShadowDensity` = (gęstość, 1 − gęstość)); przy mapie normalnych cień ×
+  saturate(4·N·L). Światło dynamiczne (`CalcPSPointLight`): saturate(1 − d/r) × N·L. Światła statyczne obiektów
+  (`XFX_INSTANCELIGHTMAP`, 4 na obiekt, w wierzchołkach): max(AO − d²/r², 0) × N·L; siatki świata mają światło
+  wypalone w kolorze wierzchołka (`vCol1.rgb × 4`, `XFX_VERTEXLIGHTMAP`) – port go nie czyta. Potem mgła
+  lerp(colFog, kolor, mgła).
+- `IP_HDRI.fx` `PS_HDRIBloom` (cały obraz): c = 1 − exp(−fExposure·c); lum = c·(0,212 0,715 0,072); a =
+  saturate((lum·fBSThreshold)²); c = lerp((1 1 1,6)·lum·fBSIntensity, c, a); winieta c × (1 − |uv − 0,5|²)^fVignette;
+  c = c^fGamma; bloom dodawany c += bloom·(1 − c). Wartości: `ge3.ini` `Render.HDRExposure`, `HDRGamma`,
+  `HDRVignette`, `HDRBlueShiftThreshold`, `HDRBlueShiftIntensity`; domyślne `Engine.dll` (0x10488590…): 2,85, 0,6,
+  0,3, 4,0, 1,0.
+
+Port: `shader/common.glsl` (`hemisphere`, `toneMap`, `pointLights`), `shader/mesh.frag`, `water.frag`, `sky.frag`.
 
 ### Opady (`eCPrecipitation_PS`) – Fix 511
 

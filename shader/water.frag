@@ -75,5 +75,5 @@ void main() {
   a = max(a, foam * 0.9);
   a = mix(a, 0.97, inFog);
   a *= smoothstep(0.0, 6.0, depth);
-  outColor = vec4(color, clamp(a, 0.0, 0.97));
+  outColor = vec4(toneMapFrag(color), clamp(a, 0.0, 0.97));
   }

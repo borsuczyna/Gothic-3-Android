@@ -13,6 +13,16 @@
 
 ## Historia
 
+- Fix 553: wartości HDR z `ge3.ini` (`Render.HDRExposure`, `HDRGamma`, `HDRVignette`, `HDRBlueShift*`), a bez nich
+  domyślne z `Engine.dll` (2,85, 0,6, 0,3, 4,0, 1,0); linia `ge3.ini: HDR …` w logu.
+- Fix 552: światła punktowe jak w `ge_default.fx`: dynamiczne (`eCPointLight_PS`) słabną liniowo 1 − d/r, statyczne
+  1 − d²/r², oba × N·L; bez zgadywanego wzmocnienia ognia 1,6 i bez osłabiania za dnia (gra tego nie robi).
+- Fix 551: otoczenie i słońce dokładnie jak w shaderach gry: harmoniki sferyczne półkuli (stałe 0,282095 /
+  0,488603) × AO wierzchołka × (0,75 + 0,25 N·E), słońce × N·L (zamiast „pół-Lamberta” portu), cień z
+  `vecShadowDensity`.
+- Fix 550: obraz przez mapowanie tonów HDR gry z `IP_HDRI.fx`: 1 − exp(−ekspozycja·kolor), niebieskie przesunięcie
+  ciemnych miejsc, winieta, gamma. Światło pogody idzie bez naszej skali 0,4; usunięte nasze podbicie nasycenia i
+  krzywa S. Także woda i niebo.
 - Fix 549: cień nie zabiera już stałych 65% słońca – ile zabiera, mówi `ShadowDensity` stanu pogody (gra przekazuje
   ją światłu kierunkowemu w `eCWeatherAdmin::Process`).
 - Fix 548: światło otoczenia jak półkula gry (`eCHemisphere_PS`): oprócz `AmbientGeneral` także `BackLight` (od

@@ -1,14 +1,29 @@
 #version 450
 
 layout(push_constant, std140) uniform Push {
-  vec4 right;
-  vec4 up;
-  vec4 fwd;
+  vec4 right;     // w: fExposure of IP_HDRI.fx (0: the tone mapping off)
+  vec4 up;        // w: fGamma
+  vec4 fwd;       // w: fVignette
   vec4 sun;       // xyz: direction to the sun (below the horizon at night), w: time (s)
   vec4 horizon;   // rgb, w: 1 by day, 0 at night
-  vec4 zenith;
-  vec4 sunColor;
+  vec4 zenith;    // w: fBSThreshold
+  vec4 sunColor;  // w: fBSIntensity
   } push;
+
+// IP_HDRI.fx PS_HDRIBloom, as shader/common.glsl toneMap (the whole picture of the game goes through it)
+vec3 toneMap(vec3 c, vec2 uv) {
+  if(push.right.w <= 0.0)
+    return c;
+  c = 1.0 - exp(-push.right.w * max(c, vec3(0.0)));
+  float lum    = dot(c, vec3(0.212, 0.715, 0.072));
+  float amount = clamp(lum * push.zenith.w, 0.0, 1.0);
+  amount = clamp(amount * amount, 0.0, 1.0);
+  c = mix(vec3(1.0, 1.0, 1.6) * (lum * push.sunColor.w), c, amount);
+  vec2 cc = uv - 0.5;
+  c *= pow(max(1.0 - dot(cc, cc), 0.00001), push.fwd.w);
+  c = pow(max(c, vec3(0.00001)), vec3(push.up.w));
+  return clamp(c, 0.0, 1.0);
+  }
 
 layout(location = 0) in vec3 inDir;
 layout(location = 0) out vec4 outColor;
@@ -71,5 +86,8 @@ void main() {
     c += vec3(0.9, 0.92, 1.0) * st * (1.0 - day) * smoothstep(0.0, 0.2, h);
     }
   c  = withClouds(c, d, sd, push.sun.w, normalize(push.sunColor.rgb + 0.001) * 1.6, day);
-  outColor = vec4(c, 1.0);
+  // the place on the screen from the direction (sky.vert: dir = fwd + right x p.x - up x p.y, p in -1..1)
+  vec2 p = vec2(dot(inDir, push.right.xyz) / dot(push.right.xyz, push.right.xyz),
+                -dot(inDir, push.up.xyz) / dot(push.up.xyz, push.up.xyz));
+  outColor = vec4(toneMap(c, p * 0.5 + 0.5), 1.0);
   }

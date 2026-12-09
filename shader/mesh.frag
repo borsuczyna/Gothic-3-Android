@@ -89,28 +89,19 @@ void main() {
       cavity = mix(1.0, c * c, 0.7);
       }
     }
-  // wrapped (half-Lambert) light: slopes turned away from the sun stay readable instead of black; half of it plain
-  // Lambert, so the relief of the normal maps shows (the wrapped light alone flattened it)
-  float nl    = dot(n, sunDir);
-  float light = nl * 0.5 + 0.5;
-  light = mix(light * light, max(nl, 0.0), 0.5);
-  // the hemisphere of the weather (GeneralAmbient, BackLight, SunLight); the cavity of the normal map darkens it
-  vec3  hemi  = hemisphere(n) * cavity;
-  // baked ambient occlusion of the game darkens corners; the textures of Gothic 3 are dark, lift them a bit
-  float ao    = mix(0.45, 1.0, inAO);
+  // ge_default.fx PS: the hemisphere (SH) x the vertex AO x VDAScale(N.E) = 0.75 + 0.25 N.E; the sun x N.L x the
+  // shadow scaled by vecShadowDensity (x density, y 1 - density); the point lights; texture x the sum; fog; then the
+  // HDR picture of IP_HDRI.fx
+  float nl     = max(dot(n, sunDir), 0.0);
+  float ne     = max(dot(n, normalize(scene.camera.xyz - inWorld)), 0.0);
   float shadow = sunShadow(inWorld, n);
-  // in the shadow the sun is taken away by ShadowDensity of the weather state (eCDirectionalLight_PS
-  // ShadowDensity -> vecShadowDensity; the form 1 - density x (1 - lit) is the port's)
-  float dens  = clamp(scene.backLight.w, 0.0, 1.0);
-  vec3  color = tex.rgb * (hemi * ao + sunColor * light * mix(0.7, 1.0, inAO) * (1.0 - dens * (1.0 - shadow)));
-  color += tex.rgb * pointLights(inWorld, n) * mix(0.6, 1.0, inAO);
-  // the game looks saturated and contrasty: lift saturation, a gentle S-curve
-  float lum = dot(color, vec3(0.299, 0.587, 0.114));
-  color = mix(vec3(lum), color, 1.35) * 1.1;
+  float dens   = clamp(scene.backLight.w, 0.0, 1.0);
+  float lit    = max(0.0, shadow * dens + (1.0 - dens));
+  vec3  light  = hemisphere(n) * (inAO * (ne * 0.25 + 0.75)) + sunColor * (nl * lit) + pointLights(inWorld, n);
+  vec3  color  = mix(tex.rgb * light, skyColor, inFog);
+  color = toneMapFrag(color);
   // the options Jasność / Kontrast (BrightnessScaling, ContrastScaling of the game): w of ambient and of the sun
-  color = (color * brightScale() - 0.5) * contrastScale() + 0.5;
-  color = clamp(color, 0.0, 1.0);
-  color = color * color * (3.0 - 2.0 * color) * 0.35 + color * 0.65;
+  color = clamp((color * brightScale() - 0.5) * contrastScale() + 0.5, 0.0, 1.0);
   // alpha blended (BlendMode 2 of the material: cobwebs, flags): the alpha of the picture
-  outColor = vec4(mix(color, skyColor, inFog), (inWater > 4.5 && inWater < 5.5) || inWater > 6.5 ? tex.a : 1.0);
+  outColor = vec4(color, (inWater > 4.5 && inWater < 5.5) || inWater > 6.5 ? tex.a : 1.0);
   }
