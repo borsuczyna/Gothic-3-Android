@@ -404,6 +404,8 @@ class World {
 
     // the lights of fires near the point into the scene constants (the nearest 8), strength by day/night
     void nearLights(const Float3& p, float night, SceneUbo& ubo) const;
+    // the weather zones of the loaded cells (eCWeatherZone_PS): the zone and the matrix of its entity
+    std::vector<std::pair<const g3::WeatherZone*,const float*>> loadedWeatherZones() const;
     // with a flame of a fire or torch (minFlame 85: only campfires and fireplaces)
     bool nearestFire(const Float3& p, Float3& at, float& dist, float minFlame = 30.f, bool noTorch = false) const;
     // the flames of the fires near the camera (additive, after the solid world)
@@ -1014,6 +1016,10 @@ class World {
       // flame: height (cm), 0 none; intensity, read: Intensity / Range of its eCPointLight_PS (else guessed)
       struct Fire { Float3 pos; float color[3]; float radius; float flame; float intensity = 1.f; bool read = false, hasIntensity = false; };
       std::vector<Fire>                fires;      // fires, torches, candles and other lights
+      // its weather zones (eCWeatherZone_PS): registered with the weather while the cell is in the processing range
+      // (OnEnterProcessingRange / OnExitProcessingRange -> eCWeatherAdmin::RegisterWeatherZone 0x1028cf00)
+      struct Zone { g3::WeatherZone z; float m[16]; };
+      std::vector<Zone>                weatherZones;
       // the effects of the entities (gCEffect_PS): at the matrix of the entity moved by Offset; started while near
       // (OnEnterProcessingRange), killed when far (OnExitProcessingRange) - Game.dll 0x10061210
       struct Fx { Float3 pos; std::string effect; std::vector<uint32_t> ids; bool on = false; };

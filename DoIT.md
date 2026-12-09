@@ -13,10 +13,11 @@ plik lub log od użytkownika.
 - **[zgad]** Spadek światła punktowego z odległością (`(1 − d/Range)²`) i migotanie pochodni – nasze; `Effect`
   (`eEDynamicLightEffect`), `EffectPhase/Period`, `SpecularColor`, `CastShadows` świateł nieczytane. Statyczne
   światła (`eCStaticPointLight_PS`) gra wypala w oświetlenie modeli – port liczy je jak dynamiczne.
-- **[dane]** Jasność nocy w Reddock: porównać zrzut z PC o tej samej godzinie (port: skala 0,4 słońca i otoczenia).
+- **[dane]** Jasność Reddock (jaskinia): po strefach pogody (Fix 546) porównać z PC; potem skala 0,4.
 
-- **[brak]** Strefy pogody świata (`eCWeatherZone_PS`, `eCWeatherAdmin::Process`): środowisko wybieramy według
-  krainy, jaskinie (środowisko Cave) i Magic_HailStorm nieobsłużone.
+- **[zgad]** Strefy pogody (Fix 546): kolejność według objętości z promienia / rozmiaru (gra: pudełko encji), stan
+  bazowy strefy bez `WeatherEnvironment` = stan krainy (odczyt `FUN_10290340` niepewny). Gdy log nie ma linii
+  `weather zone at …`, strefy leżą w plikach, których port nie czyta – poprosić o listę plików z `eCWeatherZone_PS`.
 - **[zgad]** Skala 0,4 jasności słońca i otoczenia – port nie ma HDR gry; ekspozycja i inne ustawienia HDR z
   `ge3.ini` (ekspozycja 2,85) nieprzeniesione.
 - **[brak]** Z `WeatherStates.g3ws` nieużywane: BackLight półkuli, kolor odbić (specular), ShadowDensity,
@@ -28,8 +29,6 @@ plik lub log od użytkownika.
 - **[zgad]** Ziemia pod opadami szukana pionowo (`groundHeight`), gra śledzi promień wzdłuż `Direction`.
 - **[brak]** Burza piaskowa Varantu i mgła: stany bez cząsteczek (tylko dźwięk wiatru) – gra ma tu pewnie mgłę i
   chmury, których port nie rysuje.
-- **[brak]** Opady w jaskiniach i wnętrzach: gra zmienia środowisko strefą `eCWeatherZone_PS` (Cave bez opadów);
-  port tylko pomija krople pod dachem.
 - **[zgad]** Klimat materiału kroków (efekty `eff_step_*`) dalej według krainy, nie z pogody.
 
 ## Dźwięk

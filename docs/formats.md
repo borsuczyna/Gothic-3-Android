@@ -637,8 +637,33 @@ przejścia.
 (przycięte do zasięgu widzenia); niebo: SkyColor, HazeColor, chmury. Słońce świeci od 0,25 do 0,9167 doby (6:00–22:00),
 łuk (t − 0,25)/0,6667 × π − π/2, nachylenie 60°; księżyc od 22:00 do 6:00, ((t + 1 − 0,9167) mod 1)/0,3333, 50°.
 
-**Port (Fix 509):** `g3::loadWeatherLibrary`, `g3::WeatherSequencer`, `Viewer::updateWeather`/`lighting`.
-Środowisko według krainy (nordmar → Nordmar, varant → Varant, reszta Myrtana) – strefy pogody świata nieczytane.
+**Strefy pogody (`eCWeatherZone_PS`, Engine.dll; Fix 546).** Właściwości (offset w obiekcie): `Shape` 0x14
+(`eEWeatherZoneShape`: 0 2D_Circle, 1 2D_Rect, 2 3D_Sphere, 3 3D_Box), `InnerRadius` 0x1c, `OuterRadius` 0x20,
+`InnerExtends` 0x24, `OuterExtends` 0x30, `WeatherEnvironment` 0x3c, potem pary `…Overwrite` (`eEWeatherZoneOverwrite`:
+0 None, 1 Overwrite, 2 Modulate, 3 Add) i wartość: `LightIntensity` 0x40/0x48, `LightDiffuseColor` 0x4c/0x54,
+`LightSpecularColor` 0x64/0x6c, `AmbientBackLightColor` 0x7c/0x84, `AmbientGeneralColor` 0x94/0x9c,
+`AmbientIntensity` 0xac/0xb4, `FogColor` 0xb8/0xc0, `FogStart` 0xd0/0xd8 (nazwa `FogStartrOverwrite`), `FogEnd`
+0xdc/0xe4 (`FogEndrOverwrite`), `SkyColor` 0xe8/0xf0, `HazeColor` 0x100/0x108, `CloudColor` 0x118/0x120,
+`CloudThickness` 0x130/0x138 (`CloudThicknessrOverwrite`), `MusicLocation` 0x13c.
+
+- Rejestracja: `OnEnterProcessingRange` / `OnExitProcessingRange` → `eCWeatherAdmin::RegisterWeatherZone` 0x1028cf00
+  / `UnregisterWeatherZone`; lista sortowana według objętości pudełka encji, najmniejsza pierwsza (0x1028cff0).
+- `GetBlendFactor` 0x10296db0: koło 0x102967f0 (odległość w xz od środka encji) i kula 0x10296a80: 1 w `InnerRadius`,
+  0 za `OuterRadius`, liniowo pomiędzy. Prostokąt 0x102968e0 (osie x, z) i skrzynka 0x10296b60 (x, y, z): punkt w
+  przestrzeni encji (odwrócona macierz), wartości bezwzględne; poza `OuterExtends` 0, w `InnerExtends` 1, inaczej
+  1 − √Σ((|p| − inner)/(outer − inner))² po osiach, gdzie obie różnice > epsilon.
+- `eCWeatherAdmin::Process` 0x1028d070: dla każdej strefy, której pudełko zawiera punkt (gracz albo kamera), i
+  czynnika > 0: czynnik przycięty do 1 − suma; `AddWeatherStateBlending` 0x102970b0 – stan środowiska strefy (gdy ma
+  `WeatherEnvironment` ze stanami) albo stan bazowy, `DoOverwrites` 0x10296ed0, dodany × czynnik; środowisko strefy
+  dostaje czynnik (`AddWeatherStateBlendFactor`). Suma ≥ 1 (stała 0x1042612c = 1,0) kończy; reszta 1 − suma idzie na
+  środowisko domyślne. Klimat (`eEAmbientClimate`) – środowiska o największym czynniku (gdy strefa nie ma
+  `MusicLocation`).
+
+**Port (Fix 509, strefy Fix 546):** `g3::loadWeatherLibrary`, `g3::WeatherSequencer`, `g3::WeatherZone`,
+`Viewer::updateWeather`/`lighting`. Środowisko bazowe według krainy (nordmar → Nordmar, varant → Varant, reszta
+Myrtana); strefy z wczytanych komórek (`World::loadedWeatherZones`). Kolejność stref według objętości z promienia /
+rozmiaru zewnętrznego (gra: pudełko encji). Stan bazowy strefy bez środowiska (`FUN_10290340` stanu administratora)
+port bierze jako stan krainy – odczyt niepewny.
 Słońce = LightDiffuse × LightIntensity × 0,4, otoczenie = AmbientGeneral × AmbientIntensity × 0,4 (0,4 – nasze:
 shader portu nie ma HDR gry), niebo: SkyColor w zenicie, HazeColor przy horyzoncie (też mgła portu). Kształt łuku
 słońca – portu. Nieużywane jeszcze: BackLight, specular, ShadowDensity, FogStart/End, chmury, Glow.

@@ -441,7 +441,7 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
                  float range = -1, intensity = -1;
                  int useType = -1, lockStatus = -1, lockDifficulty = -1, keyAmount = -1; std::string key;
                  std::string useFunc; bool hasUseFunc = false, usedByPlayer = false, hasUsedByPlayer = false;
-                 std::vector<std::string> treasure; int shapeMaterial = -1; };
+                 std::vector<std::string> treasure; int shapeMaterial = -1; WeatherZone zone; };
   static const char* hexd = "0123456789abcdef";
   auto guidAt = [&](const uint8_t* g) {
     std::string out;
@@ -473,6 +473,37 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
       // ge_pointlight_ps.h: m_fRange 0x54, m_fIntensity 0x64), in the block of the Color
       if(pr.name=="Range" && pr.type=="float" && pr.size==4)     std::memcpy(&e.range,pr.data,4);
       if(pr.name=="Intensity" && pr.type=="float" && pr.size==4) std::memcpy(&e.intensity,pr.data,4);
+      // eCWeatherZone_PS (Engine.dll; names of its properties in the strings by eCWeatherZone_PS): the shape, the
+      // radii / extends, its WeatherEnvironment, then for each value of the state its ...Overwrite and the value
+      {
+        auto& z = e.zone;
+        static const char* ow[WeatherZone::FieldCount] = {"LightIntensityOverwrite","LightDiffuseOverwrite",
+          "LightSpecularOverwrite","AmbientBackLightOverwrite","AmbientGeneralOverwrite","AmbientIntensityOverwrite",
+          "FogColorOverwrite","FogStartrOverwrite","FogEndrOverwrite","SkyColorOverwrite","HazeColorOverwrite",
+          "CloudColorOverwrite","CloudThicknessrOverwrite"};
+        static const char* val[WeatherZone::FieldCount] = {"LightIntensity","LightDiffuseColor","LightSpecularColor",
+          "AmbientBackLightColor","AmbientGeneralColor","AmbientIntensity","FogColor","FogStart","FogEnd","SkyColor",
+          "HazeColor","CloudColor","CloudThickness"};
+        const bool zoneType = pr.type.find("eEWeatherZone")!=std::string_view::npos;
+        if(pr.name=="Shape" && zoneType) { z.shape = int(pr.enumValue()); z.any = true; any = true; }
+        if(pr.name=="WeatherEnvironment" && pr.type=="bCString" && pr.u16(id) && id<S.size()) {
+          z.environment = S[id]; z.any = true; any = true;
+          }
+        if(z.any) {
+          if(pr.name=="InnerRadius" && pr.type=="float" && pr.size==4) std::memcpy(&z.innerRadius,pr.data,4);
+          if(pr.name=="OuterRadius" && pr.type=="float" && pr.size==4) std::memcpy(&z.outerRadius,pr.data,4);
+          if(pr.name=="InnerExtends" && pr.type=="bCVector" && pr.size>=12) std::memcpy(z.innerExtends,pr.data+(pr.size-12),12);
+          if(pr.name=="OuterExtends" && pr.type=="bCVector" && pr.size>=12) std::memcpy(z.outerExtends,pr.data+(pr.size-12),12);
+          if(pr.name=="MusicLocation" && pr.type=="bCString" && pr.u16(id) && id<S.size()) z.musicLocation = S[id];
+          for(int f=0; f<WeatherZone::FieldCount; ++f) {
+            if(pr.name==ow[f] && zoneType) z.mode[f] = int(pr.enumValue());
+            if(pr.name==val[f]) {
+              if(pr.type=="float" && pr.size==4) std::memcpy(&z.value[f][0],pr.data,4);
+              else if(pr.type=="bCFloatColor" && pr.size>=12) std::memcpy(z.value[f],pr.data+(pr.size-12),12);
+              }
+            }
+          }
+      }
       // the material of its collision shape (the first): what the steps on it sound like (Game.dll 0x100dd870)
       if(pr.name=="Material" && pr.size==6 && pr.type.find("eEShapeMaterial")!=std::string_view::npos &&
          e.shapeMaterial<0) {
@@ -529,6 +560,7 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
         if(extras[k].intensity>0) o.lightIntensity = extras[k].intensity;
         }
       const auto& x = extras[k];
+      if(x.zone.any)          o.weatherZone = x.zone;
       if(x.useType>=0)        o.useType = x.useType;
       if(x.shapeMaterial>=0 && o.shapeMaterial<0) o.shapeMaterial = x.shapeMaterial;
       if(x.hasUseFunc)        o.useFunc = x.useFunc;

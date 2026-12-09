@@ -119,6 +119,11 @@ class Viewer final : public Tempest::Window {
     bool                     weatherTried = false, weatherOn = false;
     int                      weatherLoggedHour = -1;
     int                      weatherClimate = 0;     // eEAmbientClimate of the environment (the ambient sounds)
+    // the environments of the weather zones (eCWeatherZone_PS WeatherEnvironment, e.g. Cave): each goes on with its
+    // own states (eCWeatherAdmin::Process runs eCWeatherEnvironment::Process for every environment)
+    std::map<std::string,g3::WeatherSequencer> weatherZoneSeq;
+    float                    weatherZoneSum = 0;     // how much of the weather the zones give now (0..1)
+    std::string              weatherZoneLogged;      // the last line of the zones in the log
     void                     updateWeather();
     // the shadow pass around the hero (walking) or the camera; fills the matrix and the camera of 'scene'
     void drawShadows(Tempest::Encoder<Tempest::CommandBuffer>& enc, SceneUbo& scene);

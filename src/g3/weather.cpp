@@ -2,6 +2,7 @@
 #include "g3/genome.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <type_traits>
 
@@ -74,6 +75,88 @@ void WeatherState::blend(const WeatherState& o, float w) {
   f(ambientIntensity,o.ambientIntensity); c(fogColor,o.fogColor); f(fogStart,o.fogStart); f(fogEnd,o.fogEnd);
   c(skyColor,o.skyColor); c(hazeColor,o.hazeColor); f(cloudThickness,o.cloudThickness); c(cloudColor,o.cloudColor);
   f(glowIntensity,o.glowIntensity); f(temperature,o.temperature);
+  }
+
+void WeatherState::addScaled(const WeatherState& o, float w) {
+  auto c = [w](float* x, const float* y) { for(int k=0; k<4; ++k) x[k] += y[k]*w; };
+  auto f = [w](float& x, float y) { x += y*w; };
+  c(lightDiffuse,o.lightDiffuse); c(lightSpecular,o.lightSpecular); f(lightIntensity,o.lightIntensity);
+  f(shadowDensity,o.shadowDensity); c(ambientBackLight,o.ambientBackLight); c(ambientGeneral,o.ambientGeneral);
+  f(ambientIntensity,o.ambientIntensity); c(fogColor,o.fogColor); f(fogStart,o.fogStart); f(fogEnd,o.fogEnd);
+  c(skyColor,o.skyColor); c(hazeColor,o.hazeColor); f(cloudThickness,o.cloudThickness); c(cloudColor,o.cloudColor);
+  f(glowIntensity,o.glowIntensity); f(temperature,o.temperature);
+  }
+
+const char* WeatherZone::fieldName(int f) {
+  static const char* n[FieldCount] = {"LightIntensity","LightDiffuse","LightSpecular","AmbientBackLight",
+    "AmbientGeneral","AmbientIntensity","FogColor","FogStart","FogEnd","SkyColor","HazeColor","CloudColor",
+    "CloudThickness"};
+  return f>=0 && f<FieldCount ? n[f] : "?";
+  }
+
+// p in the space of the entity: (p - t) solved for the rows of the matrix (bCMatrix::Invert, then p x M^-1)
+static void toLocal(const float p[3], const float m[16], float out[3]) {
+  const float d[3] = {p[0]-m[12],p[1]-m[13],p[2]-m[14]};
+  const float a=m[0],b=m[1],c=m[2], e=m[4],f=m[5],g=m[6], h=m[8],i=m[9],j=m[10];
+  const float det = a*(f*j-g*i) - b*(e*j-g*h) + c*(e*i-f*h);
+  if(std::fabs(det)<1e-12f) { out[0]=d[0]; out[1]=d[1]; out[2]=d[2]; return; }
+  // d = l0*row0 + l1*row1 + l2*row2: Cramer's rule
+  out[0] = (d[0]*(f*j-g*i) - d[1]*(e*j-g*h) + d[2]*(e*i-f*h))/det;
+  out[1] = (a*(d[1]*j-d[2]*i) - b*(d[0]*j-d[2]*h) + c*(d[0]*i-d[1]*h))/det;
+  out[2] = (a*(f*d[2]-g*d[1]) - b*(e*d[2]-g*d[0]) + c*(e*d[1]-f*d[0]))/det;
+  }
+
+float WeatherZone::blendFactor(const float p[3], const float m[16]) const {
+  if(shape==0 || shape==2) {
+    // GetCircleBlendFactor (0x102967f0, the height left out) / GetSphereBlendFactor (0x10296a80): 1 inside
+    // InnerRadius, 0 beyond OuterRadius, linear between
+    const float dx = p[0]-m[12], dy = shape==2 ? p[1]-m[13] : 0.f, dz = p[2]-m[14];
+    const float d2 = dx*dx+dy*dy+dz*dz;
+    if(outerRadius<=0.f || d2>outerRadius*outerRadius) return 0.f;
+    if(d2<innerRadius*innerRadius) return 1.f;
+    if(outerRadius<=innerRadius) return 1.f;
+    return 1.f - (std::sqrt(d2)-innerRadius)/(outerRadius-innerRadius);
+    }
+  // GetRectBlendFactor (0x102968e0, x and z) / GetBoxBlendFactor (0x10296b60, x, y, z): the point in the space of
+  // the entity, by its absolute values: 0 beyond OuterExtends, 1 inside InnerExtends, else 1 - the length of
+  // ((|p| - inner) / (outer - inner)) over the axes where both are above epsilon
+  float l[3];
+  toLocal(p,m,l);
+  for(float& v:l) v = std::fabs(v);
+  const bool box = shape==3;
+  if(l[0]>outerExtends[0] || l[2]>outerExtends[2] || (box && l[1]>outerExtends[1])) return 0.f;
+  if(l[0]<innerExtends[0] && l[2]<innerExtends[2] && (!box || l[1]<innerExtends[1])) return 1.f;
+  float sum = 0;
+  for(int k=0; k<3; ++k) {
+    if(k==1 && !box) continue;
+    const float v = l[k]-innerExtends[k], w = outerExtends[k]-innerExtends[k];
+    if(v>1e-5f && w>1e-5f) sum += (v/w)*(v/w);
+    }
+  return sum>0.f ? 1.f-std::sqrt(sum) : 0.f;
+  }
+
+void WeatherZone::overwrite(WeatherState& s) const {
+  auto one = [&](int f, float& x) {
+    if(mode[f]==1) x = value[f][0]; else if(mode[f]==2) x *= value[f][0]; else if(mode[f]==3) x += value[f][0];
+    };
+  // the colours: r, g, b (alpha kept)
+  auto colv = [&](int f, float* x) {
+    for(int k=0; k<3; ++k) {
+      if(mode[f]==1) x[k] = value[f][k]; else if(mode[f]==2) x[k] *= value[f][k]; else if(mode[f]==3) x[k] += value[f][k];
+      }
+    };
+  one(LightIntensity,s.lightIntensity);   colv(LightDiffuse,s.lightDiffuse);  colv(LightSpecular,s.lightSpecular);
+  colv(AmbientBackLight,s.ambientBackLight); colv(AmbientGeneral,s.ambientGeneral);
+  one(AmbientIntensity,s.ambientIntensity); colv(FogColor,s.fogColor); one(FogStart,s.fogStart); one(FogEnd,s.fogEnd);
+  colv(SkyColor,s.skyColor); colv(HazeColor,s.hazeColor); colv(CloudColor,s.cloudColor);
+  one(CloudThickness,s.cloudThickness);
+  }
+
+float WeatherZone::volume() const {
+  if(shape==0) return 3.14159265f*outerRadius*outerRadius;
+  if(shape==2) return 4.18879f*outerRadius*outerRadius*outerRadius;
+  if(shape==1) return 4.f*outerExtends[0]*outerExtends[2];
+  return 8.f*outerExtends[0]*outerExtends[1]*outerExtends[2];
   }
 
 WeatherState WeatherStates::at(float t) const {

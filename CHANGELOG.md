@@ -13,6 +13,12 @@
 
 ## Historia
 
+- Fix 546: strefy pogody świata (`eCWeatherZone_PS`) – jaskinie (Reddock) i inne miejsca mają własne środowisko
+  (np. Cave) i nadpisane światło, otoczenie, mgłę i niebo. Port czyta je z encji komórek i miesza jak
+  `eCWeatherAdmin::Process` z `Engine.dll`: kształt (koło, prostokąt, kula, skrzynka), miękki brzeg między promieniem /
+  rozmiarem wewnętrznym a zewnętrznym, tryby Overwrite / Modulate / Add, reszta z krainy. Od stref zależą też opady
+  (w jaskini ich nie ma) i klimat odgłosów. W logu `weather zone at …` przy wczytaniu i `weather zones at …` przy
+  zmianie.
 - Fix 545: światła bez właściwości `Intensity` (log: 0.00 przy wszystkich, `eCStaticPointLight_PS` jej nie ma) znów
   świecą siłą portu (ogień 1.6) zamiast 1.0 – Fix 543 przez pomyłkę osłabił wtedy płomienie. Zasięg `Range` nadal z gry.
 - Fix 544: do oświetlenia trafia 16 najbliższych świateł zamiast 8 – w uliczkach Reddock i miast pochodni jest więcej,

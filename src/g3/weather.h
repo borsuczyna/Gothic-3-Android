@@ -31,6 +31,31 @@ struct WeatherState {
   float cloudThickness = 0, cloudColor[4] = {};
   float glowIntensity = 0, temperature = 0;
   void blend(const WeatherState& o, float w);     // this*(1-w) + o*w
+  void addScaled(const WeatherState& o, float w); // this + o*w (eCWeatherAdmin::Process sums the zones so)
+  };
+
+// eCWeatherZone_PS (Engine.dll, gothic3sdk ge_weatherzone_ps.h): a place of the world with its own weather - a
+// WeatherEnvironment of its own (Cave) and/or values of the state overwritten (eEWeatherZoneOverwrite: 0 None,
+// 1 Overwrite, 2 Modulate, 3 Add - DoOverwrite 0x10296e20/0x10296e70). Shape (eEWeatherZoneShape): 0 2D_Circle,
+// 1 2D_Rect, 2 3D_Sphere, 3 3D_Box; full inside the inner radius / extends, fading out to the outer ones.
+struct WeatherZone {
+  enum Field { LightIntensity, LightDiffuse, LightSpecular, AmbientBackLight, AmbientGeneral, AmbientIntensity,
+               FogColor, FogStart, FogEnd, SkyColor, HazeColor, CloudColor, CloudThickness, FieldCount };
+  int         shape = 0;
+  float       innerRadius = 0, outerRadius = 0;
+  float       innerExtends[3] = {}, outerExtends[3] = {};
+  std::string environment, musicLocation;
+  int         mode[FieldCount] = {};       // eEWeatherZoneOverwrite of each value
+  float       value[FieldCount][3] = {};   // its value (colours r g b; the others in [0])
+  bool        any = false;                 // a block of eCWeatherZone_PS was found
+  // GetBlendFactor (0x10296db0): p in the world, m: the matrix of its entity (row vectors, translation in m[12..14])
+  float blendFactor(const float p[3], const float m[16]) const;
+  // DoOverwrites (0x10296ed0)
+  void  overwrite(WeatherState& s) const;
+  // the size, for the order of the zones (eCWeatherAdmin: sorted by the volume of the entity's box, the smallest
+  // first - 0x1028cff0); the port: from the outer radius / extends
+  float volume() const;
+  static const char* fieldName(int f);
   };
 
 // eCWeatherStates (version 7): offsets of Engine.dll in the comments

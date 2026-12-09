@@ -1388,6 +1388,17 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     }
   }
 
+std::vector<std::pair<const g3::WeatherZone*,const float*>> World::loadedWeatherZones() const {
+  std::vector<std::pair<const g3::WeatherZone*,const float*>> out;
+  for(auto& [k,c]:cells) {
+    if(!c.loaded)
+      continue;
+    for(auto& z:c.weatherZones)
+      out.push_back({&z.z,z.m});
+    }
+  return out;
+  }
+
 void World::nearLights(const Float3& p, float night, SceneUbo& ubo) const {
   struct Near { float d; const Cell::Fire* f; };
   std::vector<Near> near;
@@ -2675,6 +2686,7 @@ void World::setTakenItems(const std::unordered_set<uint64_t>& t) {
     if(chestAnim.phase>=0 && chestAnim.cell==k) stopChestAnim();
     c.instances.clear();
     c.fires.clear();
+    c.weatherZones.clear();
     for(auto& f:c.effects) for(auto id:f.ids) particles.stop(id);
     c.effects.clear();
     c.trees.clear();
@@ -7878,6 +7890,32 @@ int World::cellCentre(float v) {
 // the effect of an entity (gCEffect_PS, Fix 502; of the static sectors too since Fix 505) and the trees of the
 // ambient sounds (Fix 504)
 void World::addEntityExtras(Cell& c, const g3::PlacedObject& o) {
+  if(o.weatherZone.any) {
+    Cell::Zone z;
+    z.z = o.weatherZone;
+    std::memcpy(z.m,o.m,sizeof(z.m));
+    c.weatherZones.push_back(z);
+    if(onLog) {
+      static const char* shapes[4] = {"2D_Circle","2D_Rect","3D_Sphere","3D_Box"};
+      const auto& w = o.weatherZone;
+      char b[256];
+      std::snprintf(b,sizeof(b),"weather zone at %d,%d,%d: %s, radius %.0f-%.0f, extends %.0f %.0f %.0f - %.0f %.0f %.0f, "
+                    "environment '%s'",int(o.m[12]),int(o.m[13]),int(o.m[14]),w.shape>=0 && w.shape<4 ? shapes[w.shape] : "?",
+                    double(w.innerRadius),double(w.outerRadius),double(w.innerExtends[0]),double(w.innerExtends[1]),
+                    double(w.innerExtends[2]),double(w.outerExtends[0]),double(w.outerExtends[1]),double(w.outerExtends[2]),
+                    w.environment.c_str());
+      std::string ow;
+      static const char* modes[4] = {"None","Overwrite","Modulate","Add"};
+      for(int f=0; f<g3::WeatherZone::FieldCount; ++f)
+        if(w.mode[f]>0 && w.mode[f]<4) {
+          char v[96];
+          std::snprintf(v,sizeof(v)," %s %s %.2f %.2f %.2f;",g3::WeatherZone::fieldName(f),modes[w.mode[f]],
+                        double(w.value[f][0]),double(w.value[f][1]),double(w.value[f][2]));
+          ow += v;
+          }
+      onLog(std::string(b) + (ow.empty() ? std::string(", no overwrites") : ", overwrites:" + ow));
+      }
+    }
   if(!o.effect.empty()) {
     Cell::Fx f;
     f.pos    = Mat4::fromRaw(o.m).transformPoint(Float3{o.effectOffset[0],o.effectOffset[1],o.effectOffset[2]});
@@ -8299,6 +8337,7 @@ bool World::update(const Float3& cam) {
       c.instances.clear();
       c.instances.shrink_to_fit();
       c.fires.clear();
+      c.weatherZones.clear();
       for(auto& f:c.effects) for(auto id:f.ids) particles.stop(id);
       c.effects.clear();
       c.trees.clear();

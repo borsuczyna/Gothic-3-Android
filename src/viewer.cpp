@@ -308,16 +308,87 @@ void Viewer::updateWeather() {
                  std::to_string(int(weatherSeq.duration*24.f+0.5f)) + " h");
   if(weatherSeq.current==nullptr) return;
   const float t = hour/24.f - std::floor(hour/24.f);
-  weatherNow = weatherSeq.current->at(t);
-  if(weatherSeq.next!=nullptr && weatherSeq.next!=weatherSeq.current)
-    weatherNow.blend(weatherSeq.next->at(t),weatherSeq.blend);
+  auto stateOf = [t](const g3::WeatherSequencer& q) {
+    g3::WeatherState st = q.current->at(t);
+    if(q.next!=nullptr && q.next!=q.current)
+      st.blend(q.next->at(t),q.blend);
+    return st;
+    };
+  const g3::WeatherState landState = stateOf(weatherSeq);
+  // the blend factor of each state (eCWeatherStates +0x110) and of each environment (eCWeatherEnvironment +0xd0):
+  // what the precipitation, its sound and the climate are chosen by
+  std::map<const g3::WeatherStates*,float> stateW;
+  std::map<const g3::WeatherEnvironment*,float> envW;
+  auto addEnv = [&](const g3::WeatherSequencer& q, const g3::WeatherEnvironment* e, float w) {
+    const bool two = q.next!=nullptr && q.next!=q.current;
+    stateW[q.current] += w*(two ? 1.f-q.blend : 1.f);
+    if(two) stateW[q.next] += w*q.blend;
+    envW[e] += w;
+    };
+  // eCWeatherAdmin::Process (0x1028d070): the zones registered (those of the loaded cells), the smallest first;
+  // each one holding the place (the hero, else the camera) adds its state x its blend factor, until they make 1:
+  // the state of its WeatherEnvironment (when it has one with states) or the state of the land, overwritten by its
+  // values (eCWeatherZone_PS::AddWeatherStateBlending 0x102970b0); the rest (1 - sum) is the land's.
+  // (The state a zone without an environment starts from - FUN_10290340 of the admin's state - is read by the port
+  // as the state of the land.)
+  {
+    auto zones = world->loadedWeatherZones();
+    std::stable_sort(zones.begin(),zones.end(),[](auto& a, auto& b){ return a.first->volume()<b.first->volume(); });
+    const Float3 at = walk ? heroPos : camPos;
+    const float pos[3] = {at.x,at.y,at.z};
+    g3::WeatherState acc;
+    float sum = 0;
+    std::string line;
+    for(auto& [z,m]:zones) {
+      float b = z->blendFactor(pos,m);
+      if(b<=0.f) continue;
+      if(sum+b>1.f) b = 1.f-sum;
+      g3::WeatherState zs = landState;
+      const g3::WeatherEnvironment* ze = z->environment.empty() ? nullptr : weatherLib->environment(z->environment);
+      bool own = false;
+      if(ze!=nullptr && !ze->probabilities.empty()) {
+        auto& q = weatherZoneSeq[ze->name];
+        q.process(*weatherLib,*ze,time,[]{ return float(std::rand())/float(RAND_MAX); });
+        if(q.current!=nullptr) { zs = stateOf(q); own = true; addEnv(q,ze,b); }
+        }
+      z->overwrite(zs);
+      acc.addScaled(zs,b);
+      sum += b;
+      char buf[160];
+      std::snprintf(buf,sizeof(buf)," [%s%s %d%%]",z->environment.empty() ? "-" : z->environment.c_str(),
+                    own ? "" : (ze!=nullptr ? " (no states)" : z->environment.empty() ? "" : " (unknown)"),int(b*10.f+0.5f)*10);
+      line += buf;
+      if(sum>=1.f) break;
+      }
+    if(sum<1.f) {
+      acc.addScaled(landState,1.f-sum);
+      addEnv(weatherSeq,env,1.f-sum);
+      }
+    weatherNow = acc;
+    weatherZoneSum = sum;
+    // the log: a line when the zones or their factors (in tens of percents) change
+    const std::string key = line.empty() ? std::string(" none") : line;
+    if(key!=weatherZoneLogged && world->onLog) {
+      char buf[200];
+      std::snprintf(buf,sizeof(buf),"weather zones at %d,%d,%d:%s (of %zu loaded); ambient %.2f %.2f %.2f x%.2f, sun x%.2f",
+                    int(at.x),int(at.y),int(at.z),key.c_str(),zones.size(),acc.ambientGeneral[0],acc.ambientGeneral[1],
+                    acc.ambientGeneral[2],acc.ambientIntensity,acc.lightIntensity);
+      world->onLog(buf);
+      }
+    weatherZoneLogged = key;
+  }
+  // the climate (eEAmbientClimate, the ambient sounds): of the environment of the largest blend factor
+  {
+    float best = -1;
+    for(auto& [e,w]:envW) if(e!=nullptr && w>best) { best = w; weatherClimate = e->climate; }
+  }
   // eCWeatherAdmin::Process: the state whose blend factor is over 0.5 gives the precipitation its values
   // (ParticlesPerSecond x (blend-0.5)*2) and plays its LoopSample at (blend-0.5)*2 x LoopVolume (the others stopped)
   {
-    const bool two = weatherSeq.next!=nullptr && weatherSeq.next!=weatherSeq.current;
-    const float wNext = two ? weatherSeq.blend : 0.f, wCur = 1.f-wNext;
-    const g3::WeatherStates* top = wCur>0.5f ? weatherSeq.current : wNext>0.5f ? weatherSeq.next : nullptr;
-    const float f = top ? ((top==weatherSeq.current ? wCur : wNext)-0.5f)*2.f : 0.f;
+    const g3::WeatherStates* top = nullptr;
+    float tw = 0;
+    for(auto& [st,w]:stateW) if(st!=nullptr && w>0.5f && w>tw) { top = st; tw = w; }
+    const float f = top ? (tw-0.5f)*2.f : 0.f;
     world->setPrecipitation(top,f);
     if(ambience) ambience->weatherLoop(top ? top->loopSample : std::string(),top ? f*top->loopVolume : 0.f);
   }
