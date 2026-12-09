@@ -505,8 +505,10 @@ void Viewer::logGammaRamp() const {
   float b = 0, c = 1;
   gammaRamp(b,c);
   char t[200];
+  static const char* fx[] = {"off","Bloom (no tone mapping)","HDR (IP_HDRI.fx PS_HDRIBloom)"};
   std::snprintf(t,sizeof(t),"gamma ramp (UpdateGammaRamp): brightness %+.3f (BrightnessScaling %.3f), contrast x%.3f "
-                "(ContrastScaling %.3f)",double(b),double(world->brightnessScaling),double(c),double(world->contrastScaling));
+                "(ContrastScaling %.3f); effects %s",double(b),double(world->brightnessScaling),double(c),
+                double(world->contrastScaling),fx[std::clamp(settings.effects,0,2)]);
   world->onLog(t);
   }
 
@@ -526,7 +528,7 @@ void Viewer::drawSky(Encoder<CommandBuffer>& enc, float aspect) {
   for(int i=0; i<3; ++i) { push.horizon[i]=L.horizon[i]; push.zenith[i]=L.zenith[i]; push.sunColor[i]=L.sunColor[i]; }
   push.horizon[3]=L.day;
   // the tone mapping of IP_HDRI.fx (shader/sky.frag): only with the light of the weather (its HDR values)
-  if(world!=nullptr && weatherOn) {
+  if(world!=nullptr && weatherOn && settings.effects==2) {
     push.right[3] = world->hdrExposure; push.up[3] = world->hdrGamma; push.fwd[3] = world->hdrVignette;
     push.zenith[3] = world->hdrBSThreshold; push.sunColor[3] = world->hdrBSIntensity;
     }
@@ -930,7 +932,7 @@ void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
   s.backLight[3] = L.shadowDensity;
   // IP_HDRI.fx (shader/common.glsl toneMap): with the light of the weather only - the port's own light (no
   // WeatherStates.g3ws) is made for the picture as it is
-  if(world!=nullptr && weatherOn) {
+  if(world!=nullptr && weatherOn && settings.effects==2) {
     s.hdr[0] = world->hdrExposure; s.hdr[1] = world->hdrGamma; s.hdr[2] = world->hdrVignette;
     s.hdr[3] = world->hdrBSThreshold; s.hdr2[0] = world->hdrBSIntensity; s.hdr2[3] = 1.f;
     }
@@ -1905,6 +1907,7 @@ void Viewer::setSettingsFile(const std::string& file) {
     if(k=="quality")  settings.quality  = std::clamp(v,-1,3);
     if(k=="bright")   settings.bright   = std::clamp(v,0,4);
     if(k=="contrast") settings.contrast = std::clamp(v,0,2);
+    if(k=="effects")  settings.effects  = std::clamp(v,0,2);
     if(k=="uiscale")  settings.uiScale  = std::clamp(v,0,3);
     // place<i>=x y scale (layout of the controls), quick<i>=template (the quick bar)
     if(k.rfind("place",0)==0) {
@@ -1950,6 +1953,7 @@ void Viewer::saveSettings() const {
       << "quality=" << settings.quality << "\n"
       << "bright="  << settings.bright  << "\n"
       << "contrast=" << settings.contrast << "\n"
+      << "effects=" << settings.effects << "\n"
       << "uiscale=" << settings.uiScale << "\n"
       << "layout=3\n";
   for(int i=0; i<kPlaces; ++i)
@@ -2036,7 +2040,7 @@ namespace {
 enum MenuAction {
   ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack, ActSaveMenu, ActLoadMenu,
   ActGrass, ActShadows, ActDay, ActFps, ActFpsLimit, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos, ActWait, ActAltBalance, ActDifficulty,
-  ActDistance, ActRelief, ActTextures, ActHints, ActConsole, ActQuality, ActBright, ActContrast, ActUiScale,
+  ActDistance, ActRelief, ActTextures, ActHints, ActConsole, ActQuality, ActBright, ActContrast, ActEffects, ActUiScale,
   ActOptGroup = 100      // + the group (5 of them): before, the next action after it was taken for a group
   };
 }
@@ -2306,6 +2310,7 @@ void Viewer::menuAction(int a) {
       }
     case ActBright:   settings.bright   = (settings.bright+1)%5;   saveSettings(); logGammaRamp(); break;
     case ActContrast: settings.contrast = (settings.contrast+1)%3; saveSettings(); logGammaRamp(); break;
+    case ActEffects:  settings.effects  = (settings.effects+1)%3;  saveSettings(); logGammaRamp(); break;
     case ActUiScale:  settings.uiScale  = (settings.uiScale+1)%4;  saveSettings(); break;
     case ActDay:      settings.day     = (settings.day+1)%3;     saveSettings(); break;
     case ActFps:      settings.fps     = (settings.fps+1)%2;     saveSettings(); break;
@@ -6135,9 +6140,9 @@ void Viewer::paintMenu(Painter& p) {
       y  = menuArt[0]!=nullptr ? H*0.48f : H*0.35f;
       static const char* groups[] = {"Grafika","Dźwięk","Wydajność","Sterowanie","Inne"};
       {
-        // a long page (Grafika: 8 settings) went off the bottom of the screen: the rows get lower (and the letters
+        // a long page (Grafika: 9 settings) went off the bottom of the screen: the rows get lower (and the letters
         // smaller) until the page and "Wróć" fit above the lower edge
-        static const int rows[] = {5,8,2,1,4,4};
+        static const int rows[] = {5,9,2,1,4,4};
         const int   n     = rows[std::clamp(optionsPage,0,5)];
         const float avail = H*0.97f - y;
         dy = std::min(H*0.07f, avail/(float(n)+1.3f));
@@ -6157,6 +6162,8 @@ void Viewer::paintMenu(Painter& p) {
             item(std::string("Jakość grafiki: ")+(settings.quality<0 ? "własna" : prof[settings.quality]),y,ActQuality); y += dy;
             item(std::string("Jasność: ")+br[settings.bright],y,ActBright); y += dy;
             item(std::string("Kontrast: ")+ct[settings.contrast],y,ActContrast); y += dy;
+            static const char* fx[]   = {"wył.","Bloom","HDR"};
+            item(std::string("Efekty: ")+fx[settings.effects],y,ActEffects); y += dy;
             }
             item(std::string("Trawa: ")+grass[settings.grass],y,ActGrass); y += dy;
             item(std::string("Cienie: ")+shadows[settings.shadows],y,ActShadows); y += dy;

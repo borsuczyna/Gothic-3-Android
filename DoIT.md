@@ -21,10 +21,11 @@ plik lub log od użytkownika.
 - **[zgad]** HDR (Fix 550): nie wiadomo, czy gra na PC ma HDR włączony (`EnableHDR`, opcje) – port zawsze mapuje tony
   z `IP_HDRI.fx`. Bloom (`IP_MaskHighLights`, `BloomImage`) nierysowany. Ogień i cząsteczki (`fire.frag`,
   `particle.frag`) bez mapowania tonów. Sekcja `ge3.ini` wartości `Render.HDR*` przyjęta jako `Engine.Setup`.
-- **[brak]** `ColorGrading` (Fix 554): tablica kolorów `G3_Color_LUT_HDR.tga` / `_LDR.tga` przez
-  `IP_Noise_ColorLUT.fx` nierysowana – może zmieniać odcień i jasność obrazu na PC. Potrzebne: plik `.fx` i to, czy
-  preset gracza ją włącza (linia `ge3.ini: gamma ramp … ColorGrading / Bloom` w logu). Rampa gamma działa bez
-  suwaka gamma (g = 1) i nie obejmuje HUD ani ognia / cząsteczek (w grze obejmuje cały ekran).
+- **[zgad]** Efekty (Fix 557): opcja jak suwak Bloom gry (0 wył., 1 Bloom, 2 HDR); bloom nierysowany, więc „Bloom”
+  = obraz bez mapowania tonów (`PS_Bloom`: tylko saturate). Nie wiadomo, czy przy wyłączonym HDR silnik zmienia
+  natężenie świateł – port bierze te same wartości. Domyślnie HDR (preset `VeryHigh`; `High` i `Medium` mają Bloom 1).
+  `ColorGrading` = 0 we wszystkich presetach `ge3.ini` gracza – tablica kolorów `G3_Color_LUT_*` nieprzeniesiona.
+  Rampa gamma bez suwaka gamma (g = 1), nie obejmuje HUD ani ognia / cząsteczek.
 - **[zgad]** Osie BackLight / SunLight półkuli (Fix 548/551) przybliżone kierunkiem słońca; GroundLight (encja
   `eCHemisphere_PS`) nieczytany. Skybox gry (`ge_skydome.fx`) nieprzeniesiony – niebo portu.
 - **[brak]** Światło wypalone w wierzchołkach siatek świata (`vCol1.rgb × 4`, `XFX_VERTEXLIGHTMAP`) i światła statyczne

@@ -337,6 +337,7 @@ class Viewer final : public Tempest::Window {
       int quality  = -1;   // 0 low, 1 medium, 2 high, 3 very high
       int bright   = 2;    // 0..4: the game's slider at -100, -50, 0, +50, +100 (Viewer::gammaRamp)
       int contrast = 1;    // 0..2: the slider at -100, 0, +100
+      int effects  = 2;    // the game's slider Bloom: 0 off, 1 Bloom (IP_HDRI.fx PS_Bloom), 2 HDR (PS_HDRIBloom)
       // ours: the size of the windows of the game (the choices of a talk, its lines) 100, 115, 130, 150 %
       int uiScale  = 0;
       } settings;

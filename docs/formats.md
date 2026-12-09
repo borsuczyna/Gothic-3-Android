@@ -710,6 +710,15 @@ po `bCVector::Invert` (od słońca), GroundLight z (0, −1, 0). Domyślne pół
   `ColorGrading`, `Noise`. `ColorGrading` = tablica kolorów `G3_Color_LUT_HDR.tga` (z HDR) albo
   `G3_Color_LUT_LDR.tga`, 256×16 (16³), przez `IP_Noise_ColorLUT.fx` (technika `ColorLUT`;
   `eCPostProcessingEffectMain::Create`, `Engine.dll` 0x1019…).
+- Suwak `Bloom` (`Game.dll` 0x100abb60): 0 – nic, 1 – bloom (`eSSetupEngine` +0x117), 2 – bloom i HDR (+0x140;
+  napisy `HUD_Slider_Value_EffectBloom` / `EffectHDR`). Bez HDR `IP_HDRI.fx` używa techniki `Bloom` (`PS_Bloom`:
+  obraz sceny + bloom, saturate) – bez mapowania tonów, ekspozycji, gammy i winiety. Presety w `ge3.ini`:
+  `Low` 0, `Medium` 1, `High` 1, `VeryHigh` 2.
+
+Kolejność stref pogody: `eCWeatherAdmin::Process` sortuje je `qsort` (FUN_1028cff0) po `bCBox::GetVolume` pudełka
+encji; `eCWeatherZone_PS::GetBoundary` (0x10295f80): koło i kula – pudełko o połowie boku `OuterRadius`, prostokąt
+i pudełko – `OuterExtends`, a kształty płaskie (koło, prostokąt) mają wysokość od −g_fHuge do +g_fHuge, więc
+zawsze idą po wszystkich strefach 3D.
 
 Port: `shader/common.glsl` (`hemisphere`, `toneMap`, `pointLights`, `gammaRamp`), `shader/mesh.frag`, `water.frag`,
 `sky.frag`.

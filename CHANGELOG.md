@@ -13,6 +13,12 @@
 
 ## Historia
 
+- Fix 557: nowa opcja Grafika → Efekty (wył. / Bloom / HDR), jak suwak Bloom gry: tylko przy HDR obraz przechodzi
+  przez mapowanie tonów `IP_HDRI.fx` (ekspozycja, gamma, winieta). Bez HDR gra rysuje scenę bez niego, przez co obraz
+  jest ciemniejszy w półcieniach. Presety gry: `High` = Bloom, `VeryHigh` = HDR. Domyślnie HDR, jak dotąd.
+- Fix 556: kolejność stref pogody jak w grze: według objętości pudełka strefy, a strefy płaskie (koło, prostokąt)
+  mają nieskończoną wysokość, więc są ostatnie. Wcześniej duże koło „Myrtana” wokół Reddock wygrywało z pudełkiem
+  „Cave” i jaskinia nie dostawała przyciemnienia (`LightIntensity` / `AmbientIntensity` × 0,3).
 - Fix 555: log przy starcie podaje `BrightnessScaling` / `ContrastScaling` z `ge3.ini` `[Options.Gamma]`, wartości
   `ColorGrading` / `Bloom` wszystkich presetów i zapisane `Brightness` / `Contrast` z `[Options.Video]`, żeby
   porównać obraz z PC; zmiana opcji pisze linię `gamma ramp (UpdateGammaRamp): …`. Opis rampy i tablicy kolorów

@@ -152,10 +152,16 @@ void WeatherZone::overwrite(WeatherState& s) const {
   one(CloudThickness,s.cloudThickness);
   }
 
+// eCWeatherZone_PS::GetBoundary (Engine.dll 0x10295f80): circle and sphere a box of half size OuterRadius, rect and
+// box one of OuterExtends; the 2D shapes (circle, rect) reach from -g_fHuge to +g_fHuge in height. The admin sorts
+// by bCBox::GetVolume of that box (FUN_1028cff0), so a flat zone always comes after every 3D one. (The box of the
+// entity is in world space - its rotation and scale - the port takes the local one.)
 float WeatherZone::volume() const {
-  if(shape==0) return 3.14159265f*outerRadius*outerRadius;
-  if(shape==2) return 4.18879f*outerRadius*outerRadius*outerRadius;
-  if(shape==1) return 4.f*outerExtends[0]*outerExtends[2];
+  const float huge = 1e18f;   // stands for g_fHuge: only the order matters
+  const float r = 2.f*outerRadius;
+  if(shape==0) return r*r*huge;
+  if(shape==2) return r*r*r;
+  if(shape==1) return 4.f*outerExtends[0]*outerExtends[2]*huge;
   return 8.f*outerExtends[0]*outerExtends[1]*outerExtends[2];
   }
 
