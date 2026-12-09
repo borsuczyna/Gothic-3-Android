@@ -1406,7 +1406,8 @@ void World::nearLights(const Float3& p, float night, SceneUbo& ubo) const {
   for(size_t i=0; i<n; ++i) {
     const auto& f = *near[i].f;
     // a light of the world: its Intensity; a fire without its light read: brighter by the guess of the port
-    const float strength = (f.read ? f.intensity : (f.flame>=30 ? 1.6f : 1.0f)) * (0.15f + 0.85f*night);
+    // (static lights, eCStaticPointLight_PS, have no Intensity: the port's strength for them, as before Fix 543)
+    const float strength = (f.hasIntensity ? f.intensity : (f.flame>=30 ? 1.6f : 1.0f)) * (0.15f + 0.85f*night);
     ubo.lightPos[i][0] = f.pos.x; ubo.lightPos[i][1] = f.pos.y; ubo.lightPos[i][2] = f.pos.z;
     ubo.lightPos[i][3] = f.radius;
     for(int c=0; c<3; ++c)
@@ -8252,7 +8253,7 @@ void World::loadCell(int64_t key, Cell& c) {
       f.color[i] = o.light ? o.lightColor[i] : (i==0 ? 1.f : i==1 ? 0.75f : 0.5f);
     // the light of the entity itself (eCPointLight_PS Range, Intensity) over the guess by the name of the effect
     if(o.light && o.lightRange>0) { f.radius = o.lightRange; f.read = true; }
-    if(o.light && o.lightIntensity>0) { f.intensity = o.lightIntensity; f.read = true; }
+    if(o.light && o.lightIntensity>0) { f.intensity = o.lightIntensity; f.hasIntensity = true; f.read = true; }
     if(f.read) ++lightsRead; else ++lightsGuessed;
     if(f.read && onLog && lightsLogged<12) {
       ++lightsLogged;

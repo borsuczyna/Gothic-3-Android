@@ -1012,7 +1012,7 @@ class World {
       std::vector<g3::PlacedObject>    locations;  // objects of the locations (cities, camps) in this cell
       std::vector<Instance>            instances;
       // flame: height (cm), 0 none; intensity, read: Intensity / Range of its eCPointLight_PS (else guessed)
-      struct Fire { Float3 pos; float color[3]; float radius; float flame; float intensity = 1.f; bool read = false; };
+      struct Fire { Float3 pos; float color[3]; float radius; float flame; float intensity = 1.f; bool read = false, hasIntensity = false; };
       std::vector<Fire>                fires;      // fires, torches, candles and other lights
       // the effects of the entities (gCEffect_PS): at the matrix of the entity moved by Offset; started while near
       // (OnEnterProcessingRange), killed when far (OnExitProcessingRange) - Game.dll 0x10061210

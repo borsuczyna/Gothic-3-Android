@@ -13,6 +13,8 @@
 
 ## Historia
 
+- Fix 545: światła bez właściwości `Intensity` (log: 0.00 przy wszystkich, `eCStaticPointLight_PS` jej nie ma) znów
+  świecą siłą portu (ogień 1.6) zamiast 1.0 – Fix 543 przez pomyłkę osłabił wtedy płomienie. Zasięg `Range` nadal z gry.
 - Fix 544: do oświetlenia trafia 16 najbliższych świateł zamiast 8 – w uliczkach Reddock i miast pochodni jest więcej,
   a dalsze nie świeciły wcale.
 - Fix 543: światła świata (pochodnie, ogniska, lampy) mają zasięg i jasność ze swojej encji (`eCPointLight_PS` /
