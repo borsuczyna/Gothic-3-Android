@@ -755,6 +755,15 @@ void World::loadHeroMotions() {
     a.bookBegin = useMotion("bookstand","begin",true);
     a.bookLoop  = useMotion("bookstand","loop",false);
     a.bookEnd   = useMotion("bookstand","end",true);
+    // crafting (Hero_Stand_1H_Tool_P0_Anvil_Begin/Loop, Hero_Stand_None_Potion_P0_Alchemy_Begin/Loop,
+    // Hero_Stand_None_Tool_P0_Cauldron_Begin/Loop): played while the window of the station is open; no End motion
+    {
+      static const char* craftAction[3] = {"anvil","alchemy","cauldron"};
+      for(int c=0; c<3; ++c) {
+        a.craftBegin[c] = useMotion(craftAction[c],"begin",true);
+        a.craftLoop[c]  = useMotion(craftAction[c],"loop",false);
+        }
+    }
     // (Transfer of the hero is only with a two-handed weapon or a staff, Begin/End: not the searching of a body,
     // where he kneels as at a chest)
     // praying at a statue: Hero_Stand_None_None_P0_Kneel_Begin (down on the knees; the game has no Kneel_End), then
@@ -919,8 +928,9 @@ bool World::startHeroKneel(int kind) {
   // a bookstand: Begin and Loop only (no BookStand_End in the game: from the loop straight to standing)
   if(kind==2) { b = a.bookBegin; l = a.bookLoop; e = a.bookEnd; }
   if(kind==3 && a.prayBegin>=0) b = a.prayBegin;
+  if(kind>=4 && kind<=6) { b = a.craftBegin[kind-4]; l = a.craftLoop[kind-4]; e = -1; }
   // (not with the weapon in his hand: a guess, the game puts it away first)
-  if(b<0 || l<0 || (e<0 && kind!=2) || a.stance!=0 || a.inHand || a.taking!=0 || a.drawing!=0 ||
+  if(b<0 || l<0 || (e<0 && kind!=2 && kind<4) || a.stance!=0 || a.inHand || a.taking!=0 || a.drawing!=0 ||
      a.kneel!=0)
     return false;
   a.kB = b; a.kL = l; a.kE = e;
@@ -2246,8 +2256,15 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
         best = score;
         f = Focus{};
         f.valid = true; f.anvil = true; f.cell = k; f.item = i;
-        f.title = strings.get("FO_Anvil");
-        if(f.title.empty()) f.title = "Kowadło";
+        f.craftUse = c.anvils[i].use;
+        // gEUseType names (Game.dll): Anvil, Cauldron, Barbecue, Alchemy; the FO_ key is a guess
+        static const std::pair<int,const char*> stationName[] = {{57,"Anvil"},{59,"GrindStone"},{60,"Cauldron"},{62,"Alchemy"}};
+        static const char* stationPl[] = {"Kowadło","Kamień szlifierski","Kocioł","Stół alchemiczny"};
+        for(int n=0; n<4; ++n)
+          if(stationName[n].first==f.craftUse) {
+            f.title = strings.get(std::string("FO_")+stationName[n].second);
+            if(f.title.empty()) f.title = stationPl[n];
+            }
         f.pos = c.anvils[i].pos+Float3{0,100.f,0};
         f.useFunc = c.anvils[i].useFunc;
         f.useId = c.anvils[i].id;
@@ -8238,7 +8255,7 @@ void World::addBookstand(Cell& c, const g3::PlacedObject& o) {
   }
 
 void World::addAnvil(Cell& c, const g3::PlacedObject& o) {
-  c.anvils.push_back({Float3{o.m[12],o.m[13],o.m[14]},Float3{},o.useFunc,interactionId(o),o.usedByPlayer});
+  c.anvils.push_back({Float3{o.m[12],o.m[13],o.m[14]},Float3{},o.useFunc,interactionId(o),o.usedByPlayer,o.useType});
   }
 
 void World::addBoulder(Cell& c, const g3::PlacedObject& o) {
@@ -8289,7 +8306,7 @@ void World::loadCell(int64_t key, Cell& c) {
       addEntityExtras(c,o);
       if(o.useType==64)
         addBookstand(c,o);
-      if(o.useType==57)
+      if(o.useType==57 || o.useType==59 || o.useType==60 || o.useType==62)
         addAnvil(c,o);
       if(o.useType==107)
         addShrine(c,o);
@@ -8333,7 +8350,7 @@ void World::loadCell(int64_t key, Cell& c) {
   for(auto& o:c.locations) {
     if(o.useType==64)
       addBookstand(c,o);
-    if(o.useType==57)
+    if(o.useType==57 || o.useType==59 || o.useType==60 || o.useType==62)
       addAnvil(c,o);
     if(o.useType==107)
       addShrine(c,o);

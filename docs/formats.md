@@ -91,6 +91,24 @@ kucia; jakość wyniku różna od zera jest jawnie blokowana, bo przedmioty port
 nie przechowują jakości. Szablony można sprawdzić poleceniem
 `g3check recipe plik.tple`.
 
+Kocioł (60) i stół alchemiczny (62) używają tego samego okna. `Craft` to `gESkillCategory` (kolejność nazw w
+`Game.dll`: 0 Combat, 1 Hunting, 2 Magic, 3 Smithing, 4 Theft, 5 Alchemy, 6 Misc, 7 Cooking). W danych (zweryfikowane `g3check recipe` na 60 szablonach z `Templates.pak`): 3 – 12 receptur,
+5 – 46, 7 – 2. `Script_Game.dll`: `PS_Interact_Cauldron` (0x10071970) woła `GUI2::OpenCooking`, a funkcja 0x1006cb20
+liczy możliwe receptury danej kategorii (3, 5, 7). `PS_Interact_Barbecue` (0x10071db0) i `PS_Interact_Forge` (0x100711f0) nie otwierają żadnego okna.
+`PS_Interact_GrindStone` (0x10071530) otwiera `GUI2::OpenSharpen`: ostrzenie to jakość przedmiotu (`PSInventory::ApplyQuality`,
+flaga 0x20; trucizna 0x4, błogosławieństwo – inne), wymaga `Perk_SharpenBlade` (inaczej `HUD_MissingSkill` i
+`StartSayDoesntWork`), przy już naostrzonej broni `HUD_AlreadySharp`, efekt `eff_inv_sharpen_01`. Port przechowuje jakość
+przy wpisie ekwipunku (`quality=` w zapisie); kamień ostrzy broń w ręku (bez okna wyboru, nic się nie zużywa).
+`GetQualityBonus` (0x1006af10): 0x100 → −podstawa/2, 0x20, 0x40, 0x80 → +10 każda; dodawane do obrażeń broni.
+Użycie na broni (`OnPlayerUseStack` 0x1006a2f6, przypadek 0x36; `ApplyQuality` w 0x10068040): `It_Potion_Poison` z
+`Perk_PoisonBlade` (inaczej `HUD_MissingSkill` + `NotEnoughLP`) → 0x4, `It_Scroll_BlessWeapon` → 0x40, runa
+`It_Spell_BlessWeapon` przy wyuczonym `Spl_BlessWeapon` → 0x40 za 100 many; zużywa się mikstura/zwój. Broń z jakością 0x8/0x10 →
+`HUD_AlreadyMagic`. Port bierze broń z ręki, a bez niej najsilniejszą broń białą z plecaka. Skutek zatrucia w walce: `PSNpc::EnablePoisoned` (silnik), czas trwania
+`max(10, 60 − (LevelMax+Level)/2) × 12` s (0x100b0520); `AssessHit` ustawia status 4 po ciosie, który zabrał życie (`CanBePoisoned` 0x1002d180: ofiara bez odporności; zatruta broń (0x4) zatruwa, gdy cios jest pociskiem albo typ obrażeń ≠ 2 (Blade) albo czwarty parametr ≠ 0 – ten parametr AssessHit ustawia na 1 dla wartości 0xb/0xe nieustalonego wyliczenia; dla zwykłego cięcia mieczem wynik wychodzi więc fałszywy, czego port NIE odtwarza: zatruwa każdym ciosem – zgadywane); status obniża regenerację życia procesu NPC (0x100b0360) o 5. Port: −5 życia na sekundę, nie poniżej 1 (zgadywane tempo; gra ogłusza zamiast zabijać).
+Ruchy bohatera w archiwach: `Hero_Stand_1H_Tool_P0_Anvil_{Begin,Loop,Ambient}`, `Hero_Stand_None_Potion_P0_Alchemy_{Begin,Loop}`,
+`Hero_Stand_None_Tool_P0_Cauldron_{Begin,Loop,Ambient}`; dźwięk kowadła `sfx_ani_anvil_A00` (oraz `_soft_A00/A01`).
+Port gra `Begin` i pętlę `Loop` (bez końca) przez cały czas, gdy okno stanowiska jest otwarte (`kneelKind` 4–6), o ile bohater nie ma broni w ręku; dźwięk kowadła gra przy wykuciu.
+
 ## `.xcmsh` – siatka statyczna (`eCResourceMeshComplex_PS`)
 
 Napisy zapisane bezpośrednio (u16 długość + znaki). Nagłówek klasy: `u16 1, u8 0, u16 verA, u16 verB, u32 size`.

@@ -13,6 +13,22 @@
 
 ## Historia
 
+- Fix 575 (i ruchy bohatera przy kowadle, stole alchemicznym i kotle, grane przy otwartym oknie stanowiska): trucizna i błogosławieństwo broni (`OnPlayerUseStack` 0x1006a2f6 → `ApplyQuality` 0x10068040): `It_Potion_Poison`
+  (wymaga `Perk_PoisonBlade`) nakłada 0x4, `It_Scroll_BlessWeapon` 0x40 (zwój zużyty), runa `It_Spell_BlessWeapon`
+  (zaklęcie wyuczone) 0x40 za 100 many. Odmowy: już zatruta/pobłogosławiona, już magiczna (0x8/0x10), brak
+  umiejętności/many; efekty `eff_inv_poison_01`, `eff_inv_bless_01`, `eff_inv_deny_01`. Broń w ręku (inaczej najsilniejsza z plecaka) zamiast okna
+  wyboru. Błogosławieństwo dodaje +10 obrażeń (Fix 574). Ciosy zatrutej broni zatruwają trafionego (status 4 z `AssessHit`, czas `max(10, 60−(LevelMax+Level)/2)×12` s); skutek: −5 życia na sekundę, nie poniżej 1 – ZGADYWANE (tempo procesu NPC nieodczytane).
+- Fix 574: jakość przedmiotów (`gCInventoryStack` quality): flagi 0x4 trucizna, 0x20 naostrzone, 0x40 pobłogosławione,
+  0x100 uszkodzone, zapisywane w grze (`quality=` w zapisie). Kamień szlifierski (UseType 59, `OpenSharpen`) ostrzy broń
+  w ręku: wymaga `Perk_SharpenBlade` (inaczej brak umiejętności i `DoesntWork`), odmawia dla już naostrzonej, efekt
+  `eff_inv_sharpen_01`. Obrażenia: `GetQualityBonus` (0x1006af10) – naostrzona +10, 0x40 +10, 0x80 +10, uszkodzona −połowa.
+  Jakość należy do całego wpisu o danej nazwie, nie do jednej sztuki. Trucizna i błogosławieństwo (użycie mikstury/zwoju
+  na broni, skutki trucizny w walce) nie są jeszcze zrobione.
+- Fix 573: stanowiska rzemiosła obok kowadła: kocioł (UseType 60) i stół alchemiczny (62) otwierają to samo okno
+  receptur co kowadło (tytuł KOWALSTWO / GOTOWANIE / ALCHEMIA), z tymi samymi wymaganiami (umiejętność, cecha,
+  składniki) i zapisem w ekwipunku. `Craft` to `gESkillCategory` (Game.dll): kowadło 3, stół alchemiczny 5 (46
+  receptur), kocioł 7 (2 receptury); potwierdzone w `Script_Game.dll` (0x1006cb20 wołane z 3, 5, 7 przez okna
+  `OpenSmithing/OpenAlchemy/OpenCooking`). Rożen (61, 0x10071db0) w skrypcie nie otwiera okna – port też nie. Kuźnia (58) też nie. Dźwięk kowadła (`sfx_ani_anvil_A00`) gra przy wykuciu, kotła `sfx_ani_couldron_stir_*`, ostrzenia `sfx_inv_sharpen_*`.
 - Fix 572: ikona aplikacji (logo „G III” od użytkownika): `android/res/mipmap-*` w pięciu gęstościach, wersja
   okrągła i adaptacyjna (Android 8+: logo w bezpiecznym polu, tło z odbitych brzegów obrazu); w manifeście
   `android:icon` / `android:roundIcon`, w CMake `RESOURCE_DIRS android/res`.
