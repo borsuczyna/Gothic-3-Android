@@ -893,3 +893,93 @@ każdego bCString (nazwa) i obiekt właściwości `gCAttribute` / `gCStat` – z
 właściwości): `Tag` (bCString, indeks napisu), `BaseValue`, `Modifier` (long), dla statystyk `BaseMaximum`,
 `MaximumModifier`. Port czyta te bloki w zakresie encji PC_Hero (`g3::loadNpcEntities`, `NpcEntry::attribs`) oraz
 `XP`, `LPAttribs`, `LPPerks` z samego zestawu.
+
+## Muzyka (`Library/g3.mul`, `gCMusicModule` / `gCMusicSequencer` z `Game.dll`) – Fix 567–570
+
+**Plik.** `gCMusicLibrary::Read` 0x100f4020: u16 wersja (2: najpierw lista wyzwalaczy `gCMusicTrigger`), lista
+fragmentów (każdy z blokiem punktów `gCMusicLinkSequence`, posortowane po id przez `stricmp`), lista przejść. Bloki
+właściwości jak w innych bibliotekach. Próbki zapisane jako `.wav`, w `Music.pak` są jako `.ogg`. Wczytuje go
+`gCMusicModule::PostInitialize` 0x10100f80. Kod: `src/g3/music.cpp`, `src/music.cpp`.
+
+- `gCMusicStream`: `Sample`, `Volume`, `LeadInEnd`, `LeadOutBegin`, `Duration`, `Shuffled` (używane jako „już
+  wybrany”).
+- `gCMusicFragment`: `Location`, `Situation`, `DayTime`, `Variation`, `NextVariation`; id = `%s_%s_%s_%s`.
+- `gCMusicLink`: `Offset` (ms), `ConnectIn`, `ConnectOut`, `IsPriority`, `Type` (`gEMusicLink`: 0 Exit, 1 Entrance,
+  2 Loop, 3 Generic).
+- `gCMusicTransition`: `ConnectIn`, `ConnectOut`, `FadeInBegin/End`, `FadeOutBegin/End`, `Offset`, `Timing`.
+
+**Wyzwalacz `gSMusicTrigger`:** +4 lokacja, +8 sytuacja, +0xc pora, +0x10 wariant, +0x14 tryb przejścia
+(`gEMusicTransition`: 0 None, 1 MatchingConnector, 2 SpecifiedConnector, 3 SpecifiedTransition), +0x18 czas
+(`gEMusicTriggerTime`: 0 Immediately, 1 NextExit, 2 NextPriorityExit, 3 EndOfFragment), +0x1c pozycja
+(`gEMusicFragmentPosition`: 0 Begin, 1 Current, 2 LoopEntrance, 3 RandomEntrance), +0x20/+0x24 złącza, +0x28 nazwa
+przejścia, +0x2c stop, +0x2d czekanie na początek. Konstruktor domyślny FUN_1004fd40: tryb 1, czas 1, pozycja 0.
+
+**Wywołania:**
+
+| Funkcja | Sytuacja | Pozycja | Czas | Tryb | Czekanie |
+|---|---|---|---|---|---|
+| `Music::TriggerFight` (Script.dll 0x1001c820) | fight | 0 | 0 | 0 | nie |
+| `TriggerExplore` (0x1001c8a0) | explore | 3 | 1 | 1 | nie |
+| `TriggerRevolution` (0x1001c920) | revolution | 0 | 0 | 1 | nie |
+| `TriggerShowdown` (0x1001c9a0) | showdown | 0 | 0 | 1 | nie |
+| `TriggerVictory` (0x1001ca20) | revolutionwon | 0 | 1 | 1 | tak |
+| `TriggerSituation` (0x1001caa0) | dowolna | 0 | 1 | 1 | nie |
+| `gCMusicModule::SetLocation` (0x10100ee0) | – (lokacja) | 3 | 1 | 1 | nie |
+| `gCMusicModule::SetDayTime` (0x10100e30) | – (pora) | 0 | 3 | 1 | nie |
+
+- `gCMusicModule::Process`: co klatkę `SetLocation(eCWeatherAdmin::GetCurrentMusicLocation)` (+0x28c), potem
+  `StartDueEvents` i `UpdateChannels`.
+- Lokacja z pogody (`Engine.dll` `eCWeatherAdmin::Process` 0x1028d070): strefa (od najmniejszej) o udziale > 0,5
+  (`DAT_104884d8`) z niepustym `MusicLocation`, późniejsza nadpisuje; inaczej `MusicLocation` środowiska o
+  największym udziale; domyślnie `Myrtana`.
+- Pora (`gCClock_PS::OnProcess` 0x100d6d40, przy zmianie): godzina < 6 Night, 6–7 Dawn, 8–19 Day, 20–21 Dusk,
+  ≥ 22 Night.
+- Stan domyślny (`g_strDefaultMusic*`): lokacja `myrtana`, sytuacja `explore`, pora `day`, wariant `00`.
+- Skrypt: `HandleMusicSituation` (Script_Game 0x100b4070) – zob. `docs/walka.md`.
+
+**Sekwencer.**
+
+- `Trigger` 0x100febd0:
+  - bez stop: gdy główny kanał gra i stan już pasuje (`IsInState`: każde niepuste pole równe, bez wielkości liter) –
+    nic;
+  - ze stop: gdy nic nie gra – nic;
+  - gdy czeka na początek (+0x45) – nic;
+  - po utworze, który czekał na początek (+0x46), czas = 3;
+  - potem `ExecuteTrigger`, `ApplyState` (niepuste pola do stanu).
+- `ExecuteTrigger` 0x100fec60:
+  - fragment `FindFragment`; ten sam co grający i są zdarzenia → usunięcie zdarzeń i `TriggerFollow`;
+  - nic nie gra → fragment od razu od 0;
+  - inaczej:
+    - wyjście starego fragmentu według czasu (`FindNextExit`: pierwszy punkt typu 0/3 po bieżącej chwili, dla czasu 2
+      tylko priorytetowe; czas 3: ostatni typu 0/3);
+    - wejście nowego według pozycji (0: pierwsze wejście typu 1/3, 2: pętla typu 2, 3: losowe 1/3);
+    - przejście `FindTransition`, rozkład w czasie FUN_100ff1f0 i dwa zdarzenia (przejście, fragment).
+- `FindFragment` 0x100fdfd0:
+  - puste pola ze stanu, wszystkie pasujące fragmenty;
+  - wybór z sekwencją 0: pierwszy niewybrany, oznaczony; wszystkie wybrane → zerowanie i od nowa;
+  - brak → zastępstwa FUN_100fda80 po kolei: wariant `00`, pora `day`, lokacja `myrtana`, sytuacja `explore`.
+- `FindTransition` 0x100fe150:
+  - tryb 1: złącza wejścia nowego i wyjścia starego; tryb 2: z wyzwalacza; tryb 3: po nazwie;
+  - brak albo tryb 0: złącza 666/666;
+  - pasuje, gdy `(a==0 || in==0 || in==a) && (b==0 || out==0 || out==b)`.
+  - Gdy czas ≠ 0, a rozkład nie wychodzi, `FindFallback` 0x100fe290 szuka późniejszego wyjścia, którego złącze nadal
+    pasuje.
+- Rozkład FUN_100ff1f0. Oznaczenia: X wyjście, E wejście, T `Offset` przejścia, cur – chwila głównego kanału.
+  - Z przejściem, gdy cur+T ≤ X:
+    - przejście od X−T;
+    - fragment od X−T z przesunięciem E−T (gdy T ≤ E), inaczej od X−E z przesunięciem 0.
+  - Z przejściem, gdy cur+T > X: wszystko od cur (wynik 1).
+  - Wyciszanie: wejścia, gdy pierwsze wejście < E; wyjścia, gdy X < ostatnie wyjście.
+  - Bez przejścia: fragment od X−E bez wyciszania (wynik 2).
+- `StartDueEvents` 0x100fe920:
+  - jedno zdarzenie na klatkę, gdy główny kanał doszedł do jego chwili (nic nie gra: od razu);
+  - zdarzenie niepasujące już do stanu – usunięte.
+  - Fragment: na drugim kanale od przesunięcia, głośność = `Volume`; zamiana kanałów, usunięcie zdarzeń,
+    `TriggerFollow`.
+  - Przejście: od `LeadInEnd` na kanale przejść.
+- `TriggerFollow` 0x100ff040: wariant = `NextVariation`, czas 3 (ostatnie wyjście), pozycja 0 (ten sam wariant: 2),
+  tryb 0. Dzięki temu muzyka gra bez przerw.
+- `UpdateChannels` 0x100fdf40:
+  - w trakcie przejścia głośność starego = `Volume` × `CalcSrcVolume` (1 do `FadeOutBegin`, liniowo do 0 przy
+    `FadeOutEnd`), nowego × `CalcDstVolume` (0 do `FadeInBegin`, liniowo do 1 przy `FadeInEnd`);
+  - po końcu przejścia stary kanał i przejście stop.

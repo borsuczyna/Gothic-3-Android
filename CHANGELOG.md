@@ -13,6 +13,19 @@
 
 ## Historia
 
+- Fix 570: zwycięstwo rewolucji (uwolnione Ardea i miasta) gra przez sekwencer `TriggerVictory` (czeka na
+  początek utworu), śmierć bohatera – sytuacja `dead`; stare pojedyncze utwory tylko bez `g3.mul`.
+- Fix 569: lokacja muzyki z pogody jak `eCWeatherAdmin::Process`: strefa pogody ponad 0,5 z `MusicLocation`, inaczej
+  środowisko o największym udziale; pora dnia muzyki według `gCClock_PS` (Night/Dawn/Day/Dusk). Miasto z `cityAt`,
+  gdy biblioteka ma jego muzykę (nasze – gra robi to efektem `gCEffectCommandMusicTrigger`, nieodczytanym).
+- Fix 568: `HandleMusicSituation` steruje sekwencerem co klatkę: walka z bohaterem lub drużyną → `TriggerFight`
+  (od razu, od początku utworu walki tej lokacji i pory), bossowie → `showdown`, rewolucja, inaczej `TriggerExplore`
+  (przy najbliższym punkcie wyjścia, z przejściem). Wcześniej muzyka walki była naszym uproszczeniem: jeden utwór
+  po nazwie pliku i 8 s po ostatnim ciosie.
+- Fix 567: muzyka gry z biblioteki `Library/g3.mul` (fragmenty, punkty synchronizacji, przejścia) i sekwencer jak
+  `gCMusicSequencer` z `Game.dll`: stan lokacja/sytuacja/pora, wybór fragmentu z zastępstwami, przejścia
+  z wyciszaniem, kolejne fragmenty bez przerw (`TriggerFollow`). Własny mikser dekoduje Ogg w trakcie grania i
+  zaczyna od dowolnego miejsca. Zastępuje pętle muzyki portu z przerwami 40–100 s.
 - Fix 566: `GetPlayerCrime` z `Script_Game.dll` daje warunkom rozmów ostatnie przestępstwo znane postaci (z
   porównaniem w logu). Przy ogłuszeniu przez NPC log podaje `HasAttackReasonToKill` / `Watch` – czy gra by dobiła,
   czy przyglądała się (dobijania port jeszcze nie ma).

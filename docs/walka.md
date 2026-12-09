@@ -1244,12 +1244,12 @@ Postaci już utkniętej w zapisie mechanizm nie przenosi na powierzchnię; objaz
    - w walce (`AIMode 3`) z celem = gracz albo członek jego drużyny → walka; dla Rhobara, Zubena, Kana, Xardasa i smoka → `TriggerShowdown`.
 3. Na końcu: walka → `TriggerFight`, inaczej `TriggerExplore`.
 
-W porcie:
-- walka → kawałek walki z `Ambience`;
-- rewolucja → `myrtana_revolution_day_01`;
-- zwycięstwo → fanfara `myrtana_revolutionwon_day_01`;
-- śmierć → `myrtana_dead_day_01`;
-- dla showdownu nie mamy własnego kawałka, więc gra kawałek walki.
+W porcie (od Fix 568) wywołania idą do sekwencera muzyki (`src/music.cpp`, opis w `docs/formats.md`, „Muzyka”):
+`triggerFight` / `triggerShowdown` / `triggerRevolution` / `triggerVictory` / `triggerSituation("dead")` /
+`triggerExplore` co klatkę; sekwencer sam pomija wyzwalacz, gdy stan już pasuje. Walka zaczyna się od razu (czas 0)
+fragmentem `<lokacja>_fight_<pora>_<wariant>`; powrót do eksploracji przy najbliższym wyjściu fragmentu, z przejściem.
+Zwycięstwo: przy uwolnieniu miasta z historii portu (nie ze statusu enklawy 2 – nasze). Bez `g3.mul` – stare kawałki
+z `Ambience` jak wcześniej.
 
 ## Jakość walki wręcz (Fix 410–414, nasze, zgadywane)
 

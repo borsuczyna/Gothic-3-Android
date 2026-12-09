@@ -339,8 +339,12 @@ void Viewer::updateWeather() {
     g3::WeatherState acc;
     float sum = 0;
     std::string line;
+    std::string zoneMusic;
     for(auto& [z,m]:zones) {
       float b = z->blendFactor(pos,m);
+      // the music location (eCWeatherAdmin::Process): a zone over 0.5 (DAT_104884d8) with its MusicLocation; a later
+      // one (larger) overwrites it
+      if(b>0.5f && !z->musicLocation.empty()) zoneMusic = z->musicLocation;
       if(b<=0.f) continue;
       if(sum+b>1.f) b = 1.f-sum;
       g3::WeatherState zs = landState;
@@ -366,6 +370,7 @@ void Viewer::updateWeather() {
       }
     weatherNow = acc;
     weatherZoneSum = sum;
+    weatherZoneMusic = zoneMusic;
     // the log: a line when the zones or their factors (in tens of percents) change
     const std::string key = line.empty() ? std::string(" none") : line;
     if(key!=weatherZoneLogged && world->onLog) {
@@ -380,7 +385,11 @@ void Viewer::updateWeather() {
   // the climate (eEAmbientClimate, the ambient sounds): of the environment of the largest blend factor
   {
     float best = -1;
-    for(auto& [e,w]:envW) if(e!=nullptr && w>best) { best = w; weatherClimate = e->climate; }
+    const g3::WeatherEnvironment* top = nullptr;
+    for(auto& [e,w]:envW) if(e!=nullptr && w>best) { best = w; weatherClimate = e->climate; top = e; }
+    // eCWeatherAdmin +0x28c, GetCurrentMusicLocation: of a zone, else of the environment of the largest factor
+    if(!weatherZoneMusic.empty()) weatherMusicLocation = weatherZoneMusic;
+    else if(top!=nullptr && !top->musicLocation.empty()) weatherMusicLocation = top->musicLocation;
   }
   // eCWeatherAdmin::Process: the state whose blend factor is over 0.5 gives the precipitation its values
   // (ParticlesPerSecond x (blend-0.5)*2) and plays its LoopSample at (blend-0.5)*2 x LoopVolume (the others stopped)
@@ -1077,7 +1086,7 @@ void Viewer::render() {
                        std::to_string(warmTotal) + " pieces of the first frames (places of cities, collision, people near)");
         world->logLoadReport();
         if(ambience) {
-          ambience->prepareMusic();     // decoded behind the last frame of the loading screen
+          if(!musicSeq) ambience->prepareMusic();     // decoded behind the last frame of the loading screen
           ambience->musicSoon();
           }
         camPos = loadAt;
@@ -3438,6 +3447,9 @@ bool Viewer::loadGame(int i) {
   deathMusic = SoundEffect();
   jingle = SoundEffect();
   if(ambience) ambience->unsilence();
+  if(musicSeq) musicSeq->reset();
+  musicDayTime.clear();
+  musicVictory = false;
   focus = takeWhat = World::Focus{};
   sprintOn = fastTime = false;
   heroPos = pos; heroYaw = hy; yaw = cy; pitch = cp; hour = std::fmod(std::max(0.f,hr),24.f);
@@ -4959,8 +4971,10 @@ void Viewer::fightTick(float dt) {
   if(world->heroFightDead()) {
     if(heroDiedAt==0) {
       heroDiedAt = Application::tickCount();
-      playDeathMusic();            // (the situation "dead" of HandleMusicSituation)
-      if(ambience) ambience->silence(20.f);
+      if(!musicSeq) {
+        playDeathMusic();          // (the situation "dead" of HandleMusicSituation; with the sequencer: its own)
+        if(ambience) ambience->silence(20.f);
+        }
       toast = "Nie żyjesz";
       toastUntil = heroDiedAt+5000;
       if(world->onLog) world->onLog(std::string("fight: the hero is dead for good (") +
@@ -4989,7 +5003,7 @@ void Viewer::storyUpdate() {
   if(!talkState.known.count("G3A_ArdeaFreed") && freedNow) {
     talkState.known.insert("G3A_ArdeaFreed");
     talkState.known.insert("G3A_Freed_ardea");
-    playJingle("myrtana_revolutionwon_day_01.ogg");
+    if(musicSeq) musicVictory = true; else playJingle("myrtana_revolutionwon_day_01.ogg");
     if(int f = world->nearestFriend(heroPos); f>=0)
       playShout(world->npcVoice(size_t(f)),"revolutionhero",world->npcPos(size_t(f)));
     if(D.quest("Ardea_Revolution")!=nullptr && talkState.quest("Ardea_Revolution")!=Dialogs::Success) {
@@ -5082,7 +5096,7 @@ void Viewer::storyUpdate() {
   // a town freed from the orcs: as Ardea, its piece of music, a cheer, its quest of the revolution when there is one
   if(auto town = world->takeTownFreed(); !town.empty()) {
     talkState.known.insert("G3A_Freed_" + g3::lowerName(town));
-    playJingle("myrtana_revolutionwon_day_01.ogg");
+    if(musicSeq) musicVictory = true; else playJingle("myrtana_revolutionwon_day_01.ogg");
     if(int f = world->nearestFriend(heroPos); f>=0)
       playShout(world->npcVoice(size_t(f)),"revolutionhero",world->npcPos(size_t(f)));
     std::string Town = town;
@@ -6506,6 +6520,23 @@ void Viewer::updateSounds(float dt) {
         }
       if(!ambience->hasLibrary() && w->onLog)
         w->onLog("ambient: no Library/g3.ams - the port's own backgrounds");
+      // the music of the game (Library/g3.mul, gCMusicModule::PostInitialize 0x10100f80): its sequencer; without the
+      // library or the Ogg decoder the port's own loops of Ambience as before
+      for(auto& f:w->findFiles("g3.mul")) {
+        if(!f.ends_with("g3.mul")) continue;
+        auto lib = std::make_unique<g3::MusicLibrary>();
+        std::string log;
+        const bool ok = g3::loadMusicLibrary(w->readFile(f),*lib,log);
+        if(w->onLog) w->onLog("music: " + f + ": " + log);
+        if(ok) {
+          auto seq = std::make_unique<MusicSequencer>(*sound,std::move(lib),
+                       [w](const std::string& n){ return w->readFile(n); },w->onLog);
+          if(seq->works()) musicSeq = std::move(seq);
+          }
+        break;
+        }
+      if(!musicSeq && w->onLog)
+        w->onLog("music: no sequencer (no Library/g3.mul or no decoder) - the port's own loops");
       }
     catch(const std::exception& e) {
       if(world->onLog)
@@ -6524,7 +6555,7 @@ void Viewer::updateSounds(float dt) {
     ambience->fire(has,p,d);
   }
   // the revolution of Ardea: its own piece of fighting while the raiders live and the hero is in the town
-  if(world!=nullptr && world->raidGoesOn() && settings.music!=0)
+  if(!musicSeq && world!=nullptr && world->raidGoesOn() && settings.music!=0)
     preloadJingle("myrtana_revolutionwon_day_01.ogg");     // ready for the moment the town is won
   if(world!=nullptr)
     ambience->fightPiece((world->raidGoesOn() && world->cityAt(heroPos)=="ardea") || !world->battleAt(heroPos).empty()
@@ -6546,11 +6577,42 @@ void Viewer::updateSounds(float dt) {
                        screen==Screen::Loot || screen==Screen::Trade || screen==Screen::Smithing ||
                        screen==Screen::Hint || (started && screen==Screen::Pause);
   // the music of the place: looked at now and then (a town, else the land)
-  if(world!=nullptr && worldOn && (musicPlaceT -= dt)<=0) {
+  if(!musicSeq && world!=nullptr && worldOn && (musicPlaceT -= dt)<=0) {
     musicPlaceT = 3.f;
     ambience->musicPlace(world->cityAt(heroPos),world->regionAt(heroPos));
     }
-  ambience->update(dt,hour,lis,fw,worldOn,settings.music!=0);
+  ambience->update(dt,hour,lis,fw,worldOn,settings.music!=0 && !musicSeq);
+  if(musicSeq && world!=nullptr) {
+    if(worldOn && started) {
+      // gCMusicModule::Process: the location of the weather (eCWeatherAdmin::GetCurrentMusicLocation) each frame.
+      // OURS: the town the hero is in, when the library has music of that location (the game sets those through
+      // gCEffectCommandMusicTrigger of the town's entities - not read)
+      const Float3 c = walk ? heroPos : camPos;
+      std::string loc = world->cityAt(c);
+      if(!musicSeq->hasLocation(loc)) {
+        loc = weatherMusicLocation;
+        if(!weatherOn) { const std::string land = world->regionAt(c); loc = land=="nordmar" || land=="varant" ? land : "myrtana"; }
+        }
+      musicSeq->setLocation(loc);
+      // gCClock_PS::OnProcess (0x100d6d40): the day time when its part of the day changes
+      const int h = int(std::floor(hour - 24.f*std::floor(hour/24.f)));
+      const char* part = h<6 ? "Night" : h<8 ? "Dawn" : h<20 ? "Day" : h<22 ? "Dusk" : "Night";
+      if(musicDayTime!=part) { musicDayTime = part; musicSeq->setDayTime(part); }
+      // HandleMusicSituation (Script_Game.dll 0x100b4070), each tick while no menu is open
+      if(screen!=Screen::Pause) {
+        const auto ms = world->musicSituation(heroPos);
+        const bool revolution = (world->raidGoesOn() && world->cityAt(heroPos)=="ardea") || !world->battleAt(heroPos).empty();
+        if(ms==World::MusicSituation::Dead)          musicSeq->triggerSituation("dead");
+        else if(revolution)                          musicSeq->triggerRevolution();
+        else if(musicVictory)                        { musicVictory = false; musicSeq->triggerVictory(); }
+        else if(ms==World::MusicSituation::Showdown) musicSeq->triggerShowdown();
+        else if(ms==World::MusicSituation::Fight)    musicSeq->triggerFight();
+        else                                         musicSeq->triggerExplore();
+        }
+      }
+    // the volume of the music: OURS 0.4 (the game's music volume of its options not read); quiet in the menus
+    musicSeq->process(worldOn && started && settings.music!=0 ? 0.4f : 0.f,lis);
+    }
   if(world!=nullptr && ambience->hasLibrary()) {
     // the trees registered by the ambient module: those in the processing range (ge3.ini Entity.ROI 4000) of the
     // hero; looked at twice a second (the port's), the sequencer runs each frame

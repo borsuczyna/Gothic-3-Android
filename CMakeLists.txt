@@ -33,7 +33,7 @@ add_library(g3formats STATIC
   src/g3/actor.cpp
   src/g3/animation.cpp
   src/g3/effects.cpp
-  src/g3/weather.cpp src/g3/navmap.cpp
+  src/g3/weather.cpp src/g3/navmap.cpp src/g3/music.cpp
   src/g3/items.cpp
   src/g3/infos.cpp
   src/x86/x86.cpp
@@ -53,7 +53,7 @@ add_library(g3combat STATIC
   src/combat/game_data.cpp)
 target_include_directories(g3combat PUBLIC src)
 
-set(APP_SOURCES src/main.cpp src/particles.cpp src/precipitation.cpp src/viewer.cpp src/console.cpp src/gamescript.cpp src/world.cpp src/fight.cpp src/ambience.cpp src/dialog.cpp src/video.cpp
+set(APP_SOURCES src/main.cpp src/particles.cpp src/precipitation.cpp src/viewer.cpp src/console.cpp src/gamescript.cpp src/world.cpp src/fight.cpp src/ambience.cpp src/music.cpp src/dialog.cpp src/video.cpp
                 src/gamedll.cpp src/performance.cpp
                 lib/bink/video.cpp lib/bink/frame.cpp)
 if(ANDROID)

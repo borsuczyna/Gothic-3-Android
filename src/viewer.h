@@ -18,6 +18,7 @@
 #include <Tempest/Sound>
 
 #include "ambience.h"
+#include "music.h"
 #include "g3/weather.h"
 #include "gamescript.h"
 #include "gamedll.h"
@@ -122,6 +123,8 @@ class Viewer final : public Tempest::Window {
     bool                     weatherTried = false, weatherOn = false;
     int                      weatherLoggedHour = -1;
     int                      weatherClimate = 0;     // eEAmbientClimate of the environment (the ambient sounds)
+    std::string              weatherMusicLocation = "Myrtana";   // eCWeatherAdmin +0x28c (its default)
+    std::string              weatherZoneMusic;       // of the zones holding the place (over 0.5)
     // the environments of the weather zones (eCWeatherZone_PS WeatherEnvironment, e.g. Cave): each goes on with its
     // own states (eCWeatherAdmin::Process runs eCWeatherEnvironment::Process for every environment)
     std::map<std::string,g3::WeatherSequencer> weatherZoneSeq;
@@ -205,6 +208,9 @@ class Viewer final : public Tempest::Window {
     void                     fightTick(float dt);
     uint64_t                 heroDiedAt = 0;        // killed in the fight (tick count; 0 alive)
     bool                     musicFightWas = false; // the music of fighting playing (logged when it changes)
+    std::unique_ptr<MusicSequencer> musicSeq;       // the music of the game (Library/g3.mul), Fix 567
+    std::string              musicDayTime;          // the day time last given to it (gCClock_PS::OnProcess)
+    bool                     musicVictory = false;  // a revolution won: TriggerVictory once (its MusicPlayed)
     // talking (the dialogues of the game): what the player knows, the quests; the talk going on
     Dialogs::State           talkState;
     struct Talk {

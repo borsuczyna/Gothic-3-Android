@@ -45,8 +45,20 @@ plik lub log od użytkownika.
 
 ## Dźwięk
 
-- **[brak]** Szum wody przy brzegu i rzekach: `Game.dll` `UpdateWaterSounds` 0x101bab90 (`water_coast_01.ogg`
-  według odległości od oceanu z nawigacji).
+- **[brak]** Szum wody przy brzegu i rzekach: `Game.dll` `gCAmbientSequencer::UpdateWaterSounds` 0x101bab90 –
+  wzory odczytane, brakuje stref wody: gra liczy odległość od zarejestrowanych encji `gCWaterZone_PS` (322 w plikach
+  `.node`), których `MeshVisual` ma w nazwie `_Oceanmesh_` albo `_Rivermesh_` (`GetDistanceToOcean` 0x1011fc20,
+  `GetDistanceToRiver` 0x1011fe10). Ocean: max(0, odległość 2D do środka − promień); rzeka: w promieniu×1,25,
+  stosunek = odległość 3D / (promień×1,25). Dźwięki: `water_coast_01.ogg` gdy ocean < 10000, głośność
+  (1−d/10000)×0,3; `water_oceanwaves_01.ogg` gdy ocean < 2000, (1−d/2000)×0,2; `water_river_01.ogg` gdy stosunek ≤ 1,
+  max(0, (1−r×1,4)×0,18). Do zrobienia: czytanie `gCWaterZone_PS` (środek +0x30, promień +0x54) z komórek.
+- **[zgad]** Muzyka (Fix 567–570): głośność 0,4 (opcja głośności muzyki gry nieodczytana).
+- **[nasze]** Muzyka miast: gra ustawia lokację (trelis, braga…) przez `gCEffectCommandMusicTrigger` encji miasta –
+  nieodczytane; port bierze miasto z `cityAt`, gdy biblioteka `g3.mul` ma muzykę tej lokacji. Zwycięstwo
+  (`TriggerVictory`) przy uwolnieniu miasta z historii portu zamiast stanu enklawy 2 i `MusicPlayed`.
+- **[brak]** Polecenia rozmów `PlayMusic` / `SaySound`: obsługi nie znaleziono w DLL (napis tylko w `Script_Game`).
+- **[nasze]** Muzyka menu: osobny utwór `myrtana_title_day_01.ogg`, nie przez sekwencer (gra: lokacja `myrtana`,
+  sytuacja `title`). Stare pętle muzyki w `Ambience` grają tylko bez `g3.mul` / dekodera Ogg.
 - **[zgad]** Głośność dźwięków otoczenia: `Volume × MinDistance / odległość` – nasza interpretacja wygaszania FMOD.
 - **[brak]** Kroki NPC (są tylko kroki bohatera).
 - **[nasze]** Stare tła portu (dzień, noc, wiatr) i losowe ptaki – grają tylko bez `g3.ams`; do usunięcia, gdy
@@ -209,6 +221,12 @@ plik lub log od użytkownika.
   formaty) i sprawdzamy je w DLL i `.pak`.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
+
+- Fix 567–570: przy wczytaniu `music: …g3.mul: 62 fragments (… links), 42 transitions, 8 triggers`; potem
+  `music: trigger …`, `music: fragment myrtana_explore_day_00 (….ogg) from N ms`, `music: state …`. Atak na
+  bohatera → od razu `music: trigger fight (HandleMusicSituation) …` i `music: fragment …_fight_…`; po walce
+  `trigger explore` i `transition ….ogg (fade in …)` przy najbliższym wyjściu fragmentu. Muzyka gra bez przerw.
+  Szukać `not found`, `no fragment … fallbacks`, `not an Ogg Vorbis file`.
 
 - Fix 563–566: zabicie osoby → `crime: … killed by the hero: SendPerceptionMurder (Script_Game.dll): did: …`
   (świadkowie `LastPlayerCrime … 4`, `ZS_Attack`) i `crime: Murder of …`; zabicie bandyty poza miastem → `nobody
