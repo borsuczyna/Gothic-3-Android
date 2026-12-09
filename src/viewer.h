@@ -112,6 +112,9 @@ class Viewer final : public Tempest::Window {
     // of the place (Myrtana, Varant, Nordmar), the state going on and the values of this moment
     std::unique_ptr<g3::WeatherLibrary> weatherLib;
     g3::WeatherSequencer     weatherSeq;
+    // the weather of a loaded game (environment, state now, next one, start in days, duration): put back by the
+    // next weather update when the hero is in that environment
+    std::string              weatherSaved;
     g3::WeatherState         weatherNow;
     bool                     weatherTried = false, weatherOn = false;
     int                      weatherLoggedHour = -1;
@@ -149,6 +152,7 @@ class Viewer final : public Tempest::Window {
     std::string              armour;               // template of the armour he wears (empty: none)
     std::string              shield;               // template of the shield he carries (empty: none)
     static bool              isShield(const g3::ItemTemplate& t);
+    bool                     canEquip(const g3::ItemTemplate& t);   // ReqAttrib met; else refused with a message
     void                     equipShield(const std::string& name);
     std::array<std::string,3> jewels;              // worn: the amulet, two rings (their ModAttrib while worn)
     static bool              isJewel(const g3::ItemTemplate& t);

@@ -25,7 +25,6 @@ plik lub log od użytkownika.
   chmury, których port nie rysuje.
 - **[brak]** Opady w jaskiniach i wnętrzach: gra zmienia środowisko strefą `eCWeatherZone_PS` (Cave bez opadów);
   port tylko pomija krople pod dachem.
-- **[brak]** Zapis stanu pogody w zapisie gry (po wczytaniu losuje się od nowa).
 - **[zgad]** Klimat materiału kroków (efekty `eff_step_*`) dalej według krainy, nie z pogody.
 
 ## Dźwięk
@@ -42,7 +41,6 @@ plik lub log od użytkownika.
 - **[zgad]** Upadek (Fix 521): wzór obrażeń z `OnMovementModeChanged`, ale czas spadania wynika z naszej grawitacji
   `kGravity` = 2200 cm/s² (grawitacja gry jest w `Engine.dll`/PhysX, nieodczytana). Od której wysokości boli –
   sprawdzić na PC. `ZS_Acrobat` bez ruchu; `IsDeadlyDamage` (0x1002da00), efekt stanu 0x80 i gatunek 0x17 pominięte.
-  Nauka `Perk_Acrobatic` przy skoku do wody po ponad 7,45 s spadania (0x10107658) – nie zrobiona.
 - **[zgad]** Pływanie (Fix 522): bohater trzyma się tak, że węzeł głowy w pozie pływania jest na powierzchni;
   wynurzanie/zanurzanie 300 cm/s – nasze. Na co działa `SlowModifier` (0,375) przy brodzeniu – port mnoży prędkość
   lądową. Kamera nad wodą – nasza. Walka i broń w wodzie nie są blokowane. Zanurzenie mierzone jako głębokość wody
@@ -61,8 +59,6 @@ plik lub log od użytkownika.
 
 ## Efekty i cząsteczki
 
-- **[brak]** Iskry i krew przy trafieniu w walce (punkt trafienia jest tylko w logu `fight: contact …`), jeśli efekty
-  `g3.efm` dla trafień nie zostały jeszcze podpięte wszędzie.
 - **[zgad]** `drawFires` – zgadywane płomienie, używane tylko gdy brak mapy efektów.
 
 ## Walka – śmierć, ogłuszenie, dobijanie
@@ -107,16 +103,14 @@ plik lub log od użytkownika.
   parada 1,3/2,3, zachwiania 1,3–2,0; NPC: chory ×0,75, arena na trudnym ×1,25) – port gra ruchy z ich własną
   szybkością; nie wiadomo, czy gra mnoży przez nią szybkość pliku ruchu (`sAICombatMoveInstr`). Kara za wytrzymałość
   (tryb alternatywny) liczona jako stosunek (baza+kara)/baza – nasze odczytanie. Silny atak: flaga bazy 1,5 nieodczytana.
-- **[brak]** Wymagania broni (`ReqAttrib`, Fix 528) tylko pokazane w opisie; gra nie pozwala założyć broni bez nich? –
-  nie odczytano. `DamageHitMultiplier` z szablonu tylko w logu (silnik może go ustawiać przy każdym ciosie).
+- **[zgad]** Odmowa założenia przedmiotu bez wymagań (Fix 539): komunikat `HUD_MissingAttrib` i „DoesntWork” jak w
+  skryptach; czy silnik (`gCInventory_PS::CanEquip`) pokazuje ten sam – nieodczytane. `DamageHitMultiplier` z
+  szablonu tylko w logu (silnik może go ustawiać przy każdym ciosie).
 - **[zgad]** Ochrona własna bohatera (`PROT_*`) dodawana do ochrony pancerza – nasze odczytanie (start: 0, Fix 533).
-- **[zgad]** Klawisz stosu `SetStackHotKey` n → miejsce n paska szybkiego wyboru (Fix 534); numeracji nie odczytano.
 - **[brak]** Nienauczone stosy umiejętności (wszystkie czary i perki z `InventoryAssureStartupItems`) – port liczy tylko
   nauczone; jakość pochodni (8) i slot 6 Orkowej zguby (port zakłada ją jako broń) bez znaczenia w porcie.
 - **[nasze]** Kamera (Fix 535–536): wiązka 9 promieni, zapas 25 cm; rośliny i płoty przy kamerze wycinane rastrem
   (60–170 cm). Kamery gry (`gCCameraAI`?) nie odczytano.
-- **[brak]** Wymagania broni (`ReqAttrib`): log Fix 528 nie pokazał żadnych – w szablonach broni nazwa właściwości inna;
-  szukać w `skan.py`.
 
 ## SI i rutyny
 
@@ -139,14 +133,17 @@ plik lub log od użytkownika.
   czekania (2160 jako sekundy gry) zgadywana.
 - **[brak]** Losowy wolny punkt kotwicy, pełne wiązanie punktów według `RoutineNames`, rutyny zwierząt.
 - **[brak]** Pełne stany i animacje `CurrentTask` dla postaci z mniej niż dwoma punktami.
-- **[brak]** Picie mikstur przez NPC w walce (`SelectRoutineTask` 0x100a9440: życie < 40%, `It_Potion_Health`).
+- **[brak]** Picie mikstur przez NPC w walce (większe: stan SI z animacją): `ZS_Attack_Loop` 0x10014d70 – klasa NPC
+  (`gEClass`) nie 1 ani 2, `GetHitPointsPercent` < 40, ma `It_Potion_Health`, cel bez groźnej broni
+  (`HasDangerousWeapon` 0x10010630) albo dalej niż 700 cm (0x101074c4) → `ZS_Attack_DrinkPotion` 0x10018c50.
+  Też `CanHealSelf` 0x100a66b0 / `ZS_HealSelf` 0x100a6820 poza walką.
 
 ## Interfejs i ustawienia
 
-- **[zgad]** Wybór poziomu trudności jest w menu Inne portu, nie w oknie trudności gry (`HUD_Difficulty_*`), a nazwy
-  są po polsku na sztywno zamiast z tablicy napisów.
+- **[zgad]** Wybór poziomu trudności jest w menu Inne portu, nie w oknie trudności gry (nazwy już z
+  `HUD_Difficulty_*`, Fix 541).
 - **[zgad]** Wymagania nauki u nauczyciela (`ReqSkill1`, `ReqAttrib*`, punkty, złoto) sprawdzane przy wyborze –
-  zgadywane.
+  zgadywane (atrybuty czytane dopiero od Fix 538).
 
 ## Wydajność i grzanie (Fix 524–526, nasze)
 
@@ -171,27 +168,19 @@ plik lub log od użytkownika.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
 
+- Fix 537: łuk myśliwski na miejscu 3 paska (log `InventoryAssureStartupItems` bez `no template:`).
+- Fix 538–539: w opisie broni wiersze wymagań; założenie zbyt ciężkiej broni → komunikat i `equip refused: …`
+  (np. z konsoli `give` mocnej broni); u nauczyciela wymagania atrybutów.
+- Fix 540: skok do wody z dużej wysokości (ponad 7,45 s spadania) – `learned Perk_Acrobatic`.
+- Fix 542: zapis i wczytanie – `weather: from the saved game: …`, pogoda ta sama co przed zapisem.
+
 - Fix 535–536: przy ścianach, beczkach i w ciasnych chatach w Ardei obraz nie przenika przez ściany; krzak przy
   kamerze rzednie zamiast zasłaniać ekran. Jeśli „przenikanie” dotyczyło postaci (bohater lub NPC w beczkach,
   ścianach), to osobna sprawa – zrzut z miejscem.
 
-- Fix 533–534: po Nowej grze `OnGameStartUp (0x100ad180): HP 200/200 …` i `InventoryAssureStartupItems (0x100784a0):
-  It_1H_OrcSlayer_01 x1 [1] … worn It_1H_OrcSlayer_01` (bez `no template:`); Orkowa zguba w ręce, mikstury lecznicze
-  na miejscu 5 paska, karta postaci: siła 100, zręczność 100, życie 200.
-
-- Fix 532: zamiast `unknown item GUID` linie `hero start inventory: …`, `hero start slot N: …` i po Nowej grze
-  `hero start equipment: slot N It_…: weapon / armour worn`; przy nierozpoznanych – nazwa pliku szablonu.
-- Fix 531: przy małej wytrzymałości cios ma zwykłą szybkość i siłę (bez linii `strikes tired`).
-- Fix 527: przy wczytaniu świata `hero start attributes (gCPlayerMemory_PS): N found, HP=…, STR=…` i po Nowej grze
-  `hero start attributes applied: …` (albo `none in the world` – wtedy szukać atrybutów w szablonie PC_Hero).
-  Karta postaci w Ardei: siła, zręczność, życie, punkty nauki jak na PC.
-- Fix 528: `weapons (…): N` i linie `weapons: It_… 25 blade x1.00 STR>=…`; w opisie broni wiersze wymagań.
 - Fix 529–530: w walce koszt ciosu 10 (12 w trybie alternatywnym), silny 20; w trybie alternatywnym
   `blow speed by stamina (0x100042a0, sp …)`.
 
-- Fix 524–526: w Geldern/Ardei linie `profile: split_ms` (logic i draw niższe niż 8–12 i 10–15 ms z poprzedniego
-  logu) i nowa `profile: saving shadow_maps drawn=… kept=… people_posed=… passed_over=…`; czy obraz bez błędów
-  (brakujące obiekty, woda, przezroczyste części, cienie skaczące przy obracaniu kamery).
 - Fix 520: skrzynia z wytrychem: `_AI_Unlock: It_Key_Lockpick used up, N left, lock opened|stays shut (PickBroke)`,
   przy ryzyku `chest …: _AI_Unlock difficulty 1, risky, roll N > 70: lockpick broke (PickBroke)` i głos.
 - Fix 521: skok z wysokości: `hero landed: fell T s, damage … = N, hp …, ZS_HeavyLand` (i `hero fall motions: …`
@@ -201,8 +190,6 @@ plik lub log od użytkownika.
   przy powierzchni (zrzut ekranu) i wychodzi na brzeg.
 - Fix 523: `orc boulder … UseType 102, UseFunc OB_…` przy wczytaniu komórek, `hero orc boulder motions (N files)` i
   przy użyciu `orc boulder …: strength N, hold from …, lift from …: …`.
-- Fix 517: w walce `fight: hero StartSaySVM aargh_0N (Player)` i `sounds svm_player_aargh_00: N files` – bohater
-  krzyczy przy zachwianiu, `down` przy ogłuszeniu, `dead` przy śmierci.
 - Fix 518: zamknięta skrzynia: `chest …, stays shut: …, hero says needkey|needlockpick|…` i głos; w walce przy
   skrzyni `interaction refused: HUD_NotDuringBattle, hero says DoesntWork`; kowadło bez składników `anvil: … not made,
   hero says missingingredients`.
@@ -211,7 +198,6 @@ plik lub log od użytkownika.
 
 - Fix 515: w Ardei linia `collision: N triangles … , M of them alpha-tested parts of K models with a collision
   shape: <nazwy>` – czy wśród nazw są domy; NPC i bohater nie przechodzą przez drewniane ściany.
-- Fix 516: `xnav: way from … (goal not reached, planned again without them)` – NPC dochodzi mimo to.
 
 - Fix 514: `roads: the graph of NavigationMap.xnav: N links (M on a path), K connections …`; potem przy
   prowadzeniu (przewodnik, drużyna) `roads: way of …` zamiast `the roads of the start and of the goal do not meet`.

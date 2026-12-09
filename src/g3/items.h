@@ -45,6 +45,7 @@ struct ItemTemplate {
   // gCDamage_PS DamageHitMultiplier of the damage block (AssessHit, Script_Game 0x1002b... : the blow is
   // DamageAmount x DamageHitMultiplier, made whole by the cast of the game); 0 when the template has none
   float       hitMultiplier = 0;
+  std::string animMesh;   // the actor of an animated item (bows: .xact named after its .fxa)
   // gCItem_PS ReqAttrib1..4Tag / Value: what the hero needs to use it (STR 30, DEX 50 ...)
   std::vector<std::pair<std::string,int>> reqAttribs;
   };

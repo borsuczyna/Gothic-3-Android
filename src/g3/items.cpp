@@ -55,11 +55,11 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         std::memcpy(&v,pr.data,4);
         if(v>0 && v<100) out.hitMultiplier = v;
         }
-      else if(pr.name.size()==12 && pr.name.rfind("ReqAttrib",0)==0 && pr.name.substr(10)=="Tag" && pr.u16(id) && id<S.size()) {
+      else if(pr.name.size()==13 && pr.name.rfind("ReqAttrib",0)==0 && pr.name.substr(10)=="Tag" && pr.u16(id) && id<S.size()) {
         const size_t k = size_t(pr.name[9]-'1');
         if(k<4) { if(reqTags.size()<=k) reqTags.resize(k+1); reqTags[k].first = S[id]; }
         }
-      else if(pr.name.size()==14 && pr.name.rfind("ReqAttrib",0)==0 && pr.name.substr(10)=="Value" && pr.size==4) {
+      else if(pr.name.size()==15 && pr.name.rfind("ReqAttrib",0)==0 && pr.name.substr(10)=="Value" && pr.size==4) {
         const size_t k = size_t(pr.name[9]-'1');
         int32_t v = 0; std::memcpy(&v,pr.data,4);
         if(k<4) { if(reqTags.size()<=k) reqTags.resize(k+1); reqTags[k].second = v; }
@@ -98,6 +98,10 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         std::transform(low.begin(),low.end(),low.begin(),[](unsigned char c){ return char(std::tolower(c)); });
         if(low.find("_body_")!=std::string::npos && low.ends_with(".fxa"))
           out.body = b;
+        // an animated item (bows, crossbows: G3_Weapons_Ranged_Bow_*.fxa with the motion of the string) has no
+        // static mesh: its actor (.xact of the same name) is its model; without it the template was not an item
+        else if(low.ends_with(".fxa") && out.animMesh.empty())
+          out.animMesh = b.substr(0,b.size()-4) + ".xact";
         }
       else if((pr.name=="WorldTopLeft" || pr.name=="WorldBottomRight") && pr.type=="bCVector" && pr.size==12) {
         float v[3];
@@ -109,6 +113,8 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         }
       }
     });
+  if(out.mesh.empty() && out.body.empty() && !out.animMesh.empty())
+    out.mesh = out.animMesh;
   out.blade = bladeLeft && bladeRight;
   for(auto& [tag,v]:reqTags)
     if(!tag.empty() && v>0) out.reqAttribs.emplace_back(tag,v);
@@ -454,12 +460,12 @@ bool g3::loadSkillTemplate(const std::vector<uint8_t>& d, const std::string& fil
         for(int k=0; k<16; ++k) { const uint8_t v = pr.data[3+k]; g += hx[v>>4]; g += hx[v&15]; }
         out.reqSkill = g;
         }
-      else if(pr.name.size()==12 && pr.name.rfind("ReqAttrib",0)==0 && pr.name.substr(10)=="Tag") {
+      else if(pr.name.size()==13 && pr.name.rfind("ReqAttrib",0)==0 && pr.name.substr(10)=="Tag") {
         uint16_t id = 0;
         const int k = pr.name[9]-'1';
         if(k>=0 && k<4 && pr.u16(id) && id<S.size()) tags[k] = S[id];
         }
-      else if(pr.name.size()==14 && pr.name.rfind("ReqAttrib",0)==0 && pr.name.substr(10)=="Value" && pr.size==4) {
+      else if(pr.name.size()==15 && pr.name.rfind("ReqAttrib",0)==0 && pr.name.substr(10)=="Value" && pr.size==4) {
         const int k = pr.name[9]-'1';
         int32_t v = 0; std::memcpy(&v,pr.data,4);
         if(k>=0 && k<4) vals[k] = v;

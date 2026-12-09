@@ -13,6 +13,19 @@
 
 ## Historia
 
+- Fix 542: stan pogody (kraina, obecny i następny stan, początek i czas przejścia) zapisywany w zapisie gry i
+  odtwarzany po wczytaniu – wcześniej pogoda losowała się od nowa.
+- Fix 541: poziom trudności w menu nazwany tekstami gry (`HUD_Menu_Options_Difficulty`, `HUD_Difficulty_Easy` /
+  `_Medium` / `_Hard`) zamiast napisów portu.
+- Fix 540: skok do wody po ponad 7,45 s spadania uczy perku Akrobatyka z komunikatem „Nauczono się” – jak
+  `OnMovementModeChanged` w `Script_Game.dll`.
+- Fix 539: przedmiot (broń, tarcza, pancerz), do którego bohaterowi brakuje atrybutu, nie da się założyć: komunikat
+  `HUD_MissingAttrib` z nazwą atrybutu i wymaganą wartością oraz okrzyk „To nie działa”.
+- Fix 538: wymagania atrybutów (`ReqAttrib1..4Tag/Value`) przedmiotów i umiejętności nie były czytane (zła długość
+  nazwy właściwości) – teraz są: w opisie broni i u nauczycieli.
+- Fix 537: przedmioty z modelem animowanym (łuki, kusze: model `.xact` z `ResourceFilePath`) są rozpoznawane jako
+  przedmioty – łuk myśliwski z ekwipunku startowego trafia do torby i na pasek.
+
 - Fix 536: liście, płoty i inne wycinane karty tuż przed kamerą rzedną we wzór rastra i znikają bliżej niż 60 cm –
   krzak między kamerą a bohaterem nie zasłania już całego obrazu (rośliny nie mają kolizji, więc kamera w nie wjeżdża).
 - Fix 535: kamera nie zagląda w ściany i beczki: zamiast jednego promienia ze środka sprawdza dziewięć – do rogów

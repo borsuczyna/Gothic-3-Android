@@ -284,6 +284,23 @@ void Viewer::updateWeather() {
   if(env==nullptr) return;
   weatherClimate = env->climate;
   const double time = double(gameDay)+double(hour)/24.0;
+  if(!weatherSaved.empty()) {
+    // a loaded game: its weather as it was (before: drawn anew at every loading)
+    std::vector<std::string> f;
+    for(size_t a = 0;;) { const size_t b = weatherSaved.find('\t',a); f.push_back(weatherSaved.substr(a,b-a)); if(b==std::string::npos) break; a = b+1; }
+    if(f.size()==5 && f[0]==env->name) {
+      const auto* cur = weatherLib->find(f[1]);
+      const auto* nxt = weatherLib->find(f[2]);
+      if(cur!=nullptr) {
+        weatherSeq.env = env; weatherSeq.current = cur; weatherSeq.next = nxt!=nullptr ? nxt : cur;
+        weatherSeq.start = std::atof(f[3].c_str()); weatherSeq.duration = float(std::atof(f[4].c_str()));
+        if(weatherSeq.start>time) weatherSeq.start = time;
+        weatherSeq.blend = 0.f;
+        if(world->onLog) world->onLog("weather: from the saved game: " + env->name + ": " + f[1] + " -> " + f[2]);
+        }
+      }
+    weatherSaved.clear();
+    }
   if(weatherSeq.process(*weatherLib,*env,time,[]{ return float(std::rand())/float(RAND_MAX); }) && world->onLog &&
      weatherSeq.current!=nullptr)
     world->onLog("weather: " + env->name + ": " + weatherSeq.current->name + " -> " +
@@ -686,6 +703,16 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
         const bool fx = world->startEffect("eff_ani_dropinwater_01",Float3{heroPos.x,wy,heroPos.z},"ZS_DiveIn: the hero fell into deep water");
         if(world->onLog) world->onLog("hero dives in: water " + (hasGround ? std::to_string(int(wy-g)) + " cm deep" : std::string("without a floor")) +
                                       (fx ? "" : ", no eff_ani_dropinwater_01"));
+        // OnMovementModeChanged: from falling (13) into swimming (7) after more than 7.45 s of falling (the state
+        // time, 0x10107658) the player learns Perk_Acrobatic (TeachSkill) with the message GO_Learned FO_It_...
+        if(fallTime>7.45f && itemCount("Perk_Acrobatic")<=0) {
+          talkState.known.insert("G3A_Skill_perk_acrobatic");
+          if(const auto* sk = world->skillByName("Perk_Acrobatic"))
+            for(auto& gd:sk->guids) talkState.known.insert("G3A_Learned_"+gd);
+          printGameMessage(text("GO_Learned","Nauczono się:") + " " + text("FO_It_Perk_Acrobatic","Akrobatyka"),0);
+          if(world->onLog) world->onLog("hero dives in after " + std::to_string(fallTime).substr(0,4) +
+                                        " s of falling (> 7.45): learned Perk_Acrobatic (OnMovementModeChanged)");
+          }
         }
       if(hasGround && y<=g && fallSpeed>=0) {
         y = g;
@@ -2037,13 +2064,15 @@ void Viewer::menuAction(int a) {
     else if(a==1311) {
       if(invSel>=0 && size_t(invSel)<inventory.size()) {
         const auto& n = inventory[size_t(invSel)].tmpl.name;
-        equipWeapon(weapon==n ? std::string() : n);
+        if(weapon==n || canEquip(inventory[size_t(invSel)].tmpl))
+          equipWeapon(weapon==n ? std::string() : n);
         }
       }
     else if(a==1315) {
       if(invSel>=0 && size_t(invSel)<inventory.size()) {
         const auto& n = inventory[size_t(invSel)].tmpl.name;
-        equipShield(shield==n ? std::string() : n);
+        if(shield==n || canEquip(inventory[size_t(invSel)].tmpl))
+          equipShield(shield==n ? std::string() : n);
         }
       }
     else if(a==1314) {
@@ -2058,7 +2087,8 @@ void Viewer::menuAction(int a) {
     else if(a==1312) {
       if(invSel>=0 && size_t(invSel)<inventory.size()) {
         const auto& n = inventory[size_t(invSel)].tmpl.name;
-        equipArmour(armour==n ? std::string() : n);
+        if(armour==n || canEquip(inventory[size_t(invSel)].tmpl))
+          equipArmour(armour==n ? std::string() : n);
         }
       }
     else if(a==1310) {
@@ -2824,6 +2854,12 @@ bool Viewer::saveGame(int i) {
       out << "yaw=" << heroYaw << "\n" << "camera=" << yaw << " " << pitch << "\n";
       out << "hour=" << hour << "\n" << "day=" << gameDay << "\n" << "gold=" << gold << "\n";
       out << "xp=" << attr.level << " " << attr.xp << " " << attr.lp << "\n";
+      if(weatherSeq.env!=nullptr && weatherSeq.current!=nullptr) {
+        char wb[64];
+        std::snprintf(wb,sizeof(wb),"\t%.6f\t%.6f",weatherSeq.start,double(weatherSeq.duration));
+        out << "weather=" << weatherSeq.env->name << "\t" << weatherSeq.current->name << "\t"
+            << (weatherSeq.next ? weatherSeq.next->name : weatherSeq.current->name) << wb << "\n";
+        }
       out << "attr=" << attr.str << " " << attr.dex << " " << attr.intel << " " << attr.smith << " " << attr.thief << " "
           << attr.alchemy << "\n";
       for(auto& k:talkState.known)
@@ -3130,6 +3166,7 @@ bool Viewer::loadGame(int i) {
     if(k=="yaw")    hy = float(std::atof(v.c_str()));
     if(k=="camera") std::sscanf(v.c_str(),"%f %f",&cy,&cp);
     if(k=="hour")   hr = float(std::atof(v.c_str()));
+    if(k=="weather") weatherSaved = v;
     if(k=="gold")   g  = std::atoi(v.c_str());
     if(k=="day")    day = std::max(1,std::atoi(v.c_str()));
     if(k=="xp")     std::sscanf(v.c_str(),"%d %d %d",&at.level,&at.xp,&at.lp);
@@ -3282,6 +3319,32 @@ bool Viewer::loadGame(int i) {
   if(world->onLog)
     world->onLog("loaded game " + std::to_string(i+1) + ": " + std::to_string(inventory.size()) + " items, " +
                  std::to_string(taken.size()) + " taken from the world");
+  return true;
+  }
+
+// The requirements of a thing to wear (gCItem_PS ReqAttrib1..4: Game.dll gCInventory_PS::CanEquip with its list of
+// SMissingAttrib, gCStats::HasRequiredAttributeValues). Refused: the message HUD_MissingAttrib with $(name) and
+// $(value) and StartSayDoesntWork, as the scripts refuse with the same message (Script_Game 0x10068040). That the
+// engine shows the same message on equipping is a guess
+bool Viewer::canEquip(const g3::ItemTemplate& t) {
+  for(auto& [tag,v]:t.reqAttribs) {
+    const std::string T = upperTag(tag);
+    const int* have = attribByTag(tag);
+    const int hv = have!=nullptr ? *have : T=="HP" ? int(stats.hpMax) : T=="MP" ? int(stats.manaMax) : T=="SP" ? int(stats.staMax) : v;
+    if(hv>=v)
+      continue;
+    std::string msg = text("HUD_MissingAttrib","$(name): $(value)");
+    if(auto at = msg.find("$(value)"); at!=std::string::npos) msg.replace(at,8,std::to_string(v));
+    if(auto at = msg.find("$(name)"); at!=std::string::npos) msg.replace(at,7,text("ATTRIB_"+T,T.c_str()));
+    toast = msg;
+    toastUntil = Application::tickCount()+3000;
+    shoutPick = shoutPick*1664525u+1013904223u;
+    playShout("Player","doesntwork_0"+std::to_string((shoutPick>>8)%3),heroPos);
+    if(world!=nullptr && world->onLog)
+      world->onLog("equip refused: " + t.name + " needs " + T + " " + std::to_string(v) + ", hero has " + std::to_string(hv) +
+                   " (HUD_MissingAttrib, hero says DoesntWork)");
+    return false;
+    }
   return true;
   }
 
@@ -6004,8 +6067,11 @@ void Viewer::paintMenu(Painter& p) {
             item(std::string("Wskazówki: ")+(settings.hints ? "włączone" : "wyłączone"),y,ActHints); y += dy;
             item(std::string("Alternatywny balans: ")+(settings.altBalance ? "włączony" : "wyłączony"),y,ActAltBalance); y += dy;
             {
+              // the names of the game (Game.dll: HUD_Difficulty_Easy / _Medium / _Hard, HUD_Menu_Options_Difficulty)
+              static const char* diffKey[] = {"HUD_Difficulty_Easy","HUD_Difficulty_Medium","HUD_Difficulty_Hard"};
               static const char* diff[] = {"łatwy","średni","trudny"};
-              item(std::string("Poziom trudności: ")+diff[std::clamp(settings.difficulty,0,2)],y,ActDifficulty); y += dy;
+              const int dk = std::clamp(settings.difficulty,0,2);
+              item(text("HUD_Menu_Options_Difficulty","Poziom trudności") + ": " + text(diffKey[dk],diff[dk]),y,ActDifficulty); y += dy;
             }
             item(std::string("Tryb testowy: ")+(settings.test ? "włączony" : "wyłączony"),y,ActTest); y += dy;
             break;
@@ -6725,6 +6791,7 @@ void Viewer::playJingle(const std::string& file) {
 
 void Viewer::startNewGame() {
   resetGame();
+  weatherSaved.clear();
   heroPos = startPos; heroYaw = startYaw0; yaw = startYaw0; pitch = -0.25f;
   placed = false; fallSpeed = 0; walk = true; hour = 9.f;
   started = true;
