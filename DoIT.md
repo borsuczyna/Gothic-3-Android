@@ -170,8 +170,15 @@ plik lub log od użytkownika.
   liczymy po swojemu (raz, gdy ktoś zapamiętał kradzież – nasze, jak `crimesUpdate`).
 - **[brak]** Skrzynie (otwieranie zamkniętej skrzyni jako kradzież) – `SendPerceptionTakeItem` woła się tylko przy
   podnoszeniu przedmiotów z ziemi.
-- **[brak]** Następne skrypty kroku 1: `GetPlayerCrime`, `AssessPlayerSneaking`, `AssessMurder`, części `AssessHit`,
-  `HasAttackReasonToKill`/`Watch`, `GetProtection`, `GetPlayerSkillDamageBonus`.
+- **[brak]** `AssessPlayerSneaking` – port nie ma skradania (`AniState` zawsze 2). `GetProtection` z DLL – gałąź
+  zrównoważenia alternatywnego czyta obiekt zbroi silnika wprost; zostaje `rules::heroProtection`. Reszta
+  `AssessHit` z DLL (zatrzymanie w kodzie CRT 0x100bee3a).
+- **[brak]** Dobijanie (`HasAttackReasonToKill` → `_AI_FinishingAttack`): na razie tylko log przy ogłuszeniu.
+- **[brak]** Premia jakości broni (0x1006af10, `GetQuality`): port nie czyta jakości przedmiotów.
+- **[zgad]** Powód ataku postaci znany tylko, gdy ustawiły go skrypty z DLL; wrogowie portu (bandyci, potwory) mają
+  0 None. Fokus bohatera dla `AssessMurder`: postać, z którą może mówić / ciało do przeszukania.
+- **[nasze]** Bez DLL morderstwo liczy się tylko przy zabiciu pokojowej osoby (świadkowie do 15 m, jak inne
+  przestępstwa).
 
 ## Interfejs i ustawienia
 
@@ -202,6 +209,12 @@ plik lub log od użytkownika.
   formaty) i sprawdzamy je w DLL i `.pak`.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
+
+- Fix 563–566: zabicie osoby → `crime: … killed by the hero: SendPerceptionMurder (Script_Game.dll): did: …`
+  (świadkowie `LastPlayerCrime … 4`, `ZS_Attack`) i `crime: Murder of …`; zabicie bandyty poza miastem → `nobody
+  minds`. Cios bohatera → `scriptdll: GetPlayerSkillDamageBonus (use 2, on …) = 25/50` przy perkach 1H, obrażenia
+  wyższe o tyle. Rozmowa ze strażnikiem → `scriptdll: GetPlayerCrime … (Script_Game.dll, used; ours …)`. Ogłuszenie
+  przez NPC → `HasAttackReasonToKill …`.
 
 - Fix 558–562: po wejściu do miasta `owned rooms of <miasto> (gCAIZone_PS, GetIndoorOwnerZone): N, owners named M`;
   podniesienie przedmiotu w cudzym domu przy domowniku → `theft: SendPerceptionTakeItem …` z `did: […LastPlayerCrime

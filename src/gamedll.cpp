@@ -146,7 +146,7 @@ void ScriptDll::fillEntity(uint32_t addr, uint32_t handle) {
   const uint32_t* sets = nullptr; size_t count = 0;
   if(handle==kHero || isNpc(handle,n))           { sets = person; count = std::size(person); }
   else if((handle&0xFF000000u)==0xB0000000u)     { sets = weapon; count = std::size(weapon); }
-  else if(handle==kItem)                         { sets = item;   count = std::size(item); }
+  else if(handle==kItem || (handle&0xFF000000u)==0xB2000000u) { sets = item; count = std::size(item); }
   else if((handle&0xFF000000u)==0x90000000u)     { sets = zone;   count = std::size(zone); }
   if(sets==nullptr || handle==kNone) {
     for(uint32_t k=0; k<0xa8; k+=4) m.mem.w32(addr+k,handle);
@@ -232,6 +232,7 @@ std::string ScriptDll::who(uint32_t h) const {
   if(isNpc(h,n)) return host.name ? host.name(n) : std::to_string(n);
   if(h==kItem) return item.name;
   if((h&0xFF000000u)==0xB0000000u) return "weapon of " + who(weaponOwner(h));
+  if((h&0xFF000000u)==0xB2000000u) return "slot " + std::to_string(h&0xff) + " of the hero";
   if(isZone(h,n)) {
     std::string owner, name; int sec = 0;
     if(host.ownerZone && host.ownerZone(n,owner,sec,name)) return "room " + name + " of " + (owner.empty() ? "?" : owner);
@@ -652,7 +653,12 @@ void ScriptDll::bindEngine() {
     c.ret(c.arg(0));
     };
   M.bind("?GetCurrentTarget@PSNpc@@QBE?AVEntity@@XZ",   foe);
-  M.bind("?GetCurrentAttacker@PSNpc@@QBE?AVEntity@@XZ", foe);
+  // the attacker: the one set for this call (the killer of the victim of SendPerceptionMurder), else as the target
+  M.bind("?GetCurrentAttacker@PSNpc@@QBE?AVEntity@@XZ", [this,foe](Machine& c) {
+    auto it = attackers.find(entityOf(c.self()));
+    if(it!=attackers.end()) { fillEntity(c.arg(0),it->second); c.ret(c.arg(0)); return; }
+    foe(c);
+    });
   M.bind("?SetCurrentTarget@PSNpc@@QAEXABVEntity@@@Z", [this,self](Machine& c) {
     change("SetCurrentTarget " + who(self(c)) + " " + who(entityOf(c.arg(0))));
     });
@@ -667,7 +673,10 @@ void ScriptDll::bindEngine() {
     c.ret(c.self());
     });
   M.bind("??4PropertyAttackReason@PSNpc@@QAEAAV01@ABW4gEAttackReason@@@Z", [this,self](Machine& c) {
-    change("AttackReason " + who(self(c)) + " " + std::to_string(m.mem.r32(c.arg(0))));
+    const int v = int(m.mem.r32(c.arg(0)));
+    change("AttackReason " + who(self(c)) + " " + std::to_string(v));
+    size_t n;
+    if(!dry && host.setAttackReason && isNpc(self(c),n)) host.setAttackReason(n,v);
     c.ret(c.self());
     });
   M.bind("??4PropertyLastPlayerAR@PSNpc@@QAEAAV01@ABW4gEAttackReason@@@Z", [this,self](Machine& c) {
@@ -870,6 +879,7 @@ void ScriptDll::bindEngine() {
     const uint32_t h = self(c);
     WeaponInfo w;
     if(h==kItem) { c.ret(uint32_t(item.useType)); return; }
+    if((h&0xFF000000u)==0xB2000000u) { c.ret(host.heroSlot && host.heroSlot(int(h&0xff),w) ? uint32_t(std::max(w.useType,0)) : 0u); return; }
     c.ret((h&0xFF000000u)==0xB0000000u && weaponOf(weaponOwner(h),w) ? uint32_t(w.useType) : 0u);
     });
   M.bind("?GetOwner@PSInteraction@@QBE?AVEntity@@XZ", [this,self](Machine& c) {
@@ -931,10 +941,70 @@ void ScriptDll::bindEngine() {
     });
   // the setup of the engine (eSSetupEngine): all its switches off (byte 0x1ea, read by AddEnclaveTheftCount, among
   // them - what it switches is not read)
+  // byte 0x1ea: the alternative balancing (AssessHit takes the protection off as a number with it, as
+  // rules::afterProtection; GetProtection, AddEnclaveTheftCount read it too)
   M.bind("?GetEngineSetup@eCApplication@@QBEABUeSSetupEngine@@XZ", [this](Machine& c) {
     static uint32_t setup = 0;
     if(setup==0) setup = m.alloc(0x800,16);
+    m.mem.w8(setup+0x1ea,host.altBalance && host.altBalance() ? 1 : 0);
     c.ret(setup);
+    });
+
+  // ==== Fix 563: murder, sneaking, the reasons to attack, the skill bonus of a blow ====
+  M.bind("??BPropertyAniState@PSRoutine@@QBE?AW4gEAniState@@XZ", [this,self](Machine& c) {
+    c.ret(host.aniState ? uint32_t(std::max(host.aniState(self(c)),0)) : 2u);
+    });
+  M.bind("??4PropertyAniState@PSRoutine@@QAEAAV01@ABW4gEAniState@@@Z", [this,self](Machine& c) {
+    change("AniState " + who(self(c)) + " " + std::to_string(m.mem.r32(c.arg(0))));
+    c.ret(c.self());
+    });
+  M.bind("??BPropertyAttackReason@PSNpc@@QBE?AW4gEAttackReason@@XZ", [this,self](Machine& c) {
+    c.ret(host.attackReason ? uint32_t(std::max(host.attackReason(self(c)),0)) : 0u);
+    });
+  M.bind("??4PropertyDiscovered@PSNpc@@QAEAAV01@AB_N@Z", [this,self](Machine& c) {
+    change("Discovered " + who(self(c)) + ((m.mem.r8(c.arg(0))) ? " true" : " false"));
+    c.ret(c.self());
+    });
+  M.bind("??BPropertyDiscovered@PSNpc@@QBE_NXZ", [](Machine& c) { c.ret(0); });
+  // the focus of the hero (whom he has in view to strike or speak to)
+  M.bind("?GetFocusEntity@PSFocus@@QBE?AVEntity@@XZ", [this,self](Machine& c) {
+    uint32_t h = kNone;
+    if(self(c)==kHero && host.heroFocus) { const long n = host.heroFocus(); if(n>=0) h = npcHandle(size_t(n)); }
+    fillEntity(c.arg(0),h);
+    c.ret(c.arg(0));
+    });
+  // the inventory of the hero by its slots (gESlot): the stack index of a slot is the slot itself here
+  auto slotInfo = [this](uint32_t owner, int slot, WeaponInfo& w) {
+    if(owner==kHero) {
+      if(slot==1 && weaponOf(kHero,w)) return true;
+      return host.heroSlot && host.heroSlot(slot,w);
+      }
+    return slot==1 && weaponOf(owner,w);            // a person: the weapon in its right hand
+    };
+  M.bind("?GetItemFromSlot@PSInventory@@QBE?AVEntity@@W4gESlot@@@Z", [this,self,slotInfo](Machine& c) {
+    const uint32_t o = self(c);
+    const int slot = int(c.arg(1));
+    WeaponInfo w;
+    uint32_t h = kNone;
+    size_t n;
+    if(slotInfo(o,slot,w)) h = o==kHero ? heroSlotHandle(slot) : isNpc(o,n) ? weaponHandle(n) : kNone;
+    fillEntity(c.arg(0),h);
+    c.ret(c.arg(0));
+    });
+  M.bind("?FindStackIndex@PSInventory@@QBEHW4gESlot@@@Z", [this,self,slotInfo](Machine& c) {
+    WeaponInfo w;
+    const int slot = int(c.arg(0));
+    c.ret(slotInfo(self(c),slot,w) ? uint32_t(slot) : 0xFFFFFFFFu);
+    });
+  M.bind("?GetUseType@PSInventory@@QBE?AW4gEUseType@@H@Z", [this,self,slotInfo](Machine& c) {
+    WeaponInfo w;
+    c.ret(int(c.arg(0))>=0 && slotInfo(self(c),int(c.arg(0)),w) ? uint32_t(std::max(w.useType,0)) : 0u);
+    });
+  M.bind("?GetTemplateItem@PSInventory@@QBE?AVEntity@@H@Z", [this,self,slotInfo](Machine& c) {
+    WeaponInfo w;
+    const int slot = int(c.arg(1));
+    fillEntity(c.arg(0),self(c)==kHero && slot>=0 && slotInfo(kHero,slot,w) ? heroSlotHandle(slot) : kNone);
+    c.ret(c.arg(0));
     });
   M.bind("?IsSkillActive@PSInventory@@QBE_NABVTemplate@@@Z", [this,self](Machine& c) {
     // the perks of the hero (Perk_MasterThief ...): held as items

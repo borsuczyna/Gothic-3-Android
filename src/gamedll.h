@@ -55,6 +55,10 @@ class ScriptDll {
     uint32_t heroTarget = 0;
     // the weapon in the hand of each striker (the fight sets it before IsDeadlyDamage; host.weapon for the others)
     std::map<uint32_t,WeaponInfo> weapons;
+    // who struck whom last (PSNpc::GetCurrentAttacker): set before SendPerceptionMurder (the victim: its killer)
+    std::map<uint32_t,uint32_t> attackers;
+    // the things the hero has on (gESlot: 1 RightHand, 2 LeftHand, 17 Body ...): handles of PSInventory::GetItemFromSlot
+    static uint32_t heroSlotHandle(int slot) { return 0xB2000000u | uint32_t(slot&0xff); }
 
     // what of our world the bound functions read and change
     struct Host {
@@ -107,6 +111,14 @@ class ScriptDll {
       std::function<bool(size_t, std::string&, int&, std::string&)> ownerZone;
       std::function<bool(const std::string&, int)> heroHasItems;
       // the crimes a town knows of the hero (PSEnclave: KnownPlayerCrime, GetCrimeCount of a gEPlayerCrime)
+      // Fix 563: gEAniState of the hero or a person (2 Stand), gEAttackReason (what the scripts set; 0 None), the
+      // hero's focus (PSFocus::GetFocusEntity: a person, -1 none), the item in a slot of the hero (false: none), the
+      // alternative balancing (eSSetupEngine byte 0x1ea)
+      std::function<int(uint32_t)>            aniState;
+      std::function<int(uint32_t)>            attackReason;
+      std::function<long()>                   heroFocus;
+      std::function<bool(int, WeaponInfo&)>   heroSlot;
+      std::function<bool()>                   altBalance;
       std::function<int(const std::string&)>  enclaveKnownCrime;
       std::function<int(const std::string&, int)> enclaveCrimeCount;
       // changes (not called in a dry run)
@@ -125,6 +137,7 @@ class ScriptDll {
       std::function<void(size_t, V3)>         lookAt;          // SetLookAtTarget: the person turns to it
       std::function<void(size_t, int)>        setLastCrime;    // PSNpc LastPlayerCrime (a witness keeps it)
       std::function<void(size_t, const std::string&)> setTask;  // PSRoutine::SetTask (ZS_Attack, ZS_Flee ...)
+      std::function<void(size_t, int)>        setAttackReason; // PSNpc AttackReason
       std::function<void(const std::string&, int)> setEnclaveKnownCrime;
       std::function<void(const std::string&, int, int)> setEnclaveCrimeCount;
       };

@@ -299,6 +299,12 @@ class World {
     // (-1 the hero), the weapon (gEDamageType, gEUseType, the fists), whether the blow takes the last life, our
     // answer and why; -1: no answer
     std::function<int(int, int, int, int, bool, bool, bool, const std::string&)> deadlyScript;
+    // GetPlayerSkillDamageBonus of Script_Game.dll: the one struck, the hero's weapon (gEDamageType, gEUseType, the
+    // fists), the blow before it; -1 no answer
+    std::function<int(int, int, int, bool, int)> skillBonusScript;
+    // one knocked out (ZS_Unconscious) by another (-1 the hero): what the scripts of the game would do next
+    std::function<void(int, int)> knockedOutScript;
+    bool           npcNonlethal(size_t i) const { return i<npcs.size() && npcs[i].nonlethal; }
     void           setFollow(size_t i, int mode, const Float3& to = Float3{});
     // a guide (mode 3) walks this way to its place, not one planned by us (the points measured in the game where
     // the navigation of the game leads; it begins at the first point nearer the place than the guide itself)

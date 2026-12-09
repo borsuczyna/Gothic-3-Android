@@ -22,12 +22,18 @@ int main(int argc, char** argv) {
   h.guardStatus   = [](size_t n) { return int(n%5); };
   h.hasGuardPoint = [](size_t n) { return (n/5)%2==0; };
   h.lastCrime     = [](size_t n) { return int(n%5); };
+  // (the trace: the hero has Perk_1H_2 and Perk_1H_3; people stand 5 m apart along x)
+  h.heroHasItems  = [](const std::string& n, int) { return n=="Perk_1H_2" || n=="Perk_1H_3"; };
+  h.npcPos        = [](size_t n) { return ScriptDll::V3{float(n)*500.f,0,0}; };
+  h.heroPos       = []() { return ScriptDll::V3{0,0,300.f}; };
   if(!d.load(argv[1],h))
     return 1;
   // x86check <dll> --trace NAME[:SELF[:OTHER[:PARAM]]] ... (NAME or 0xADDRESS): each script once, dry; self a person, other the hero unless
   // given (npc, npc2, hero, item, weapon, heroweapon, none); the item (kItem) is It_Test, the hero's target
   if(argc>2 && std::string(argv[2])=="--trace") {
     d.item.name = "It_Test";
+    d.weapons[ScriptDll::kHero] = ScriptDll::WeaponInfo{"It_1H_Test",2,2};
+    d.attackers[ScriptDll::npcHandle(1)] = ScriptDll::kHero;
     d.heroTarget = ScriptDll::kItem;
     auto handle = [](const std::string& w, uint32_t def) {
       if(w=="npc") return ScriptDll::npcHandle(0);

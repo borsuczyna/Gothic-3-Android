@@ -566,6 +566,16 @@ innych encjach miasta i w `sysdyn`. Log: `owned rooms of <miasto> (gCAIZone_PS, 
 - `x86check --trace NAZWA[:SELF[:OTHER[:PARAM]]]`, NAZWA albo `0xADRES` (funkcje pomocnicze bez nazwy), SELF/OTHER:
   `npc`, `npc2`, `hero`, `item`, `weapon`, `heroweapon`, `none`.
 
+### Czwarty zestaw (Fix 563)
+
+`PSRoutine` `AniState` (port: zawsze 2 Stand – nie ma skradania; zgadnięte dla siedzących itd.), `PSNpc`
+`AttackReason` (getter z tego, co ustawiły skrypty; setter zapamiętuje), `Discovered`, `GetCurrentAttacker` z mapy
+`ScriptDll::attackers` (ofiara → zabójca na czas wywołania), `PSFocus::GetFocusEntity` (postać w fokusie bohatera),
+`PSInventory` `GetItemFromSlot`, `FindStackIndex`, `GetUseType(stos)`, `GetTemplateItem` – rzeczy bohatera według
+`gESlot` (1 RightHand: broń ciosu, 2 LeftHand: tarcza, 17 Body: zbroja; indeks stosu = numer slotu; uchwyt
+0xB2000000|slot); `eSSetupEngine` bajt 0x1ea = zrównoważenie alternatywne (`AssessHit` odejmuje wtedy ochronę
+liczbowo, jak `rules::afterProtection`).
+
 ### Drugi zestaw funkcji silnika (Fix 487)
 
 Według rankingu `scriptdll: coverage` dowiązane: `PSNpc::GetEnclave` (miasto postaci), `Entity::GetNPCs` (żywe

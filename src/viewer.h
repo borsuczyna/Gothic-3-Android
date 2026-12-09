@@ -279,6 +279,10 @@ class Viewer final : public Tempest::Window {
     // SendPerceptionTakeItem of Script_Game.dll when the hero takes an item (who saw it, who minds, who attacks);
     // scriptActs: the tasks the scripts set (ZS_Attack ...) are carried out only during it
     void                     theftPerception(const g3::ItemTemplate& it, const Float3& at);
+    // SendPerceptionMurder of Script_Game.dll when the hero killed a person: its witnesses judge it (AssessMurder)
+    void                     murderPerception(size_t victim);
+    std::map<size_t,int>     attackReasons;      // PSNpc AttackReason the scripts set (gEAttackReason)
+    std::set<std::string>    crimeLogged;        // GetPlayerCrime of the script: the answers already in the log
     bool                     scriptActs = false;
     std::set<std::string>    deadlyLogged;       // IsDeadlyDamage of the script: the pairs already in the log
     uint64_t                 chestPending = 0;  // a chest opened: when (its window waits for the kneeling and the lid)

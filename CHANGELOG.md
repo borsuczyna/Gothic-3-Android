@@ -13,6 +13,16 @@
 
 ## Historia
 
+- Fix 566: `GetPlayerCrime` z `Script_Game.dll` daje warunkom rozmów ostatnie przestępstwo znane postaci (z
+  porównaniem w logu). Przy ogłuszeniu przez NPC log podaje `HasAttackReasonToKill` / `Watch` – czy gra by dobiła,
+  czy przyglądała się (dobijania port jeszcze nie ma).
+- Fix 565: cios bohatera dostaje premię z perków według `GetPlayerSkillDamageBonus` (np. `Perk_1H_2` i `_3` po 25,
+  `Perk_OrcSlayer` 25 na orki, `Perk_Paladin` na nieumarłych). Wcześniej port jej nie liczył.
+- Fix 564: zabicie osoby przez bohatera oceniają świadkowie według `SendPerceptionMurder` / `AssessMurder`: zasięg
+  20 m, linia wzroku, postawy, powód ataku. Świadek zapamiętuje morderstwo i atakuje, miasto je liczy. Bez DLL:
+  morderstwo tylko pokojowej osoby.
+- Fix 563: czwarty zestaw funkcji silnika: stan animacji, powód ataku, napastnik, fokus bohatera, rzeczy w slotach,
+  zrównoważenie alternatywne w ustawieniach silnika.
 - Fix 562: kradzież według skryptów gry. Po podniesieniu przedmiotu port woła `SendPerceptionTakeItem` z
   `Script_Game.dll`: postacie w pobliżu oceniają, czy widziały (pole widzenia, 10 m, linia wzroku albo ten sam pokój)
   i czy im to przeszkadza (pokój z właścicielem, strona właściciela, wyjątki gry). Świadek zapamiętuje kradzież, miasto

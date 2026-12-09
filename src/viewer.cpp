@@ -4358,6 +4358,16 @@ void Viewer::guardContext(size_t npc, const std::string& owner) {
   st.lastCrime = lc==st.nums.end() ? 0 : lc->second;
   if(world==nullptr || npc==SIZE_MAX || npc>=world->npcCount())
     return;
+  // GetPlayerCrime (Script_Game.dll 0x10036fd0: its PSNpc LastPlayerCrime) when the scripts run
+  if(scriptDll) {
+    int r = 0;
+    if(scriptDll->callFunction("GetPlayerCrime",ScriptDll::npcHandle(npc),ScriptDll::kHero,0,r) && scriptDll->missingInCall.empty()) {
+      if(crimeLogged.insert(lo+"/"+std::to_string(r)+"/"+std::to_string(st.lastCrime)).second && world->onLog)
+        world->onLog("scriptdll: GetPlayerCrime " + owner + " = " + std::to_string(r) + " (Script_Game.dll, used; ours " +
+                     std::to_string(st.lastCrime) + ")" + (r!=st.lastCrime ? " DIFFERENT" : ""));
+      st.lastCrime = r;
+      }
+    }
   Float3 gp;
   if(world->npcGuardPoint(npc,gp)) {
     st.guardStatus = guardStatusOf(npc);
@@ -4385,6 +4395,15 @@ void Viewer::crimesUpdate() {
   for(auto& c:world->takeCrimes()) {
     if(c.npc>=world->npcCount()) continue;
     const std::string who = world->npcEntity(c.npc);
+    // a person killed by the hero: with the game's scripts its witnesses judge it; without them a murder only of
+    // a peaceful person (one that was not his enemy before he struck it - ours)
+    if(c.type==4) {
+      if(scriptDll) { murderPerception(c.npc); continue; }
+      if(!world->npcNonlethal(c.npc)) {
+        if(world->onLog) world->onLog("crime: " + who + " killed by the hero: an enemy, no murder (ours: Script_Game.dll not loaded)");
+        continue;
+        }
+      }
     if(c.type==2) {
       auto it = crimeSeen.find(c.npc);
       if(it!=crimeSeen.end() && now-it->second<30000) { it->second = now; continue; }
@@ -4483,6 +4502,42 @@ void Viewer::theftPerception(const g3::ItemTemplate& it, const Float3& at) {
       const int n = ++talkState.nums["crime."+town+".3"];
       log("crime: Theft of " + it.name + " in " + town + ", seen by " + std::to_string(witnesses) + "; count " + std::to_string(n) +
           ", level " + std::to_string(crimeLevel(town,3)));
+      }
+    }
+  }
+
+// SendPerceptionMurder (Script_Game.dll 0x10032720; self the one killed): each person that can perceive it
+// (CanReceivePerceptionFrom) judges it in AssessMurder (0x1002eee0): not when the killer is its own attacker or it
+// is in the arena; within 20 m of the victim or the killer (DAT_10107480 = 2000) and a free line of sight to one of
+// them; Panic towards the killer -> ZS_Flee; then by its attitude to both, the reason of the killer
+// (HasAttackReasonToKill), the kinds of the three: 0x10031470 with Murder (13: a crime Murder), Livestock (2) or
+// StopFight (8) - it keeps it and attacks the killer. The killer is the hero here (PSNpc::GetCurrentAttacker of the
+// victim)
+void Viewer::murderPerception(size_t victim) {
+  auto log = [this](const std::string& s) { if(world && world->onLog) world->onLog(s); };
+  const uint32_t hv = ScriptDll::npcHandle(victim);
+  scriptDll->attackers[hv] = ScriptDll::kHero;
+  scriptActs = true;
+  int r = 0;
+  const bool ok = scriptDll->callFunction("SendPerceptionMurder",hv,ScriptDll::kHero,0,r);
+  scriptActs = false;
+  scriptDll->attackers.erase(hv);
+  std::string d;
+  int witnesses = 0;
+  for(auto& x:scriptDll->did) {
+    d += " [" + x + "]";
+    if(x.rfind("LastPlayerCrime ",0)==0) ++witnesses;
+    }
+  const std::string who = world->npcEntity(victim);
+  log("crime: " + who + " killed by the hero: SendPerceptionMurder (Script_Game.dll" + (ok ? "" : ", stopped") + "): " +
+      (d.empty() ? std::string("nobody minds") : "did:" + d) +
+      (scriptDll->missingInCall.empty() ? std::string() : "; engine functions missing: " + scriptDll->missingInCall));
+  if(witnesses>0) {
+    const std::string town = world->cityAt(world->npcPos(victim));
+    if(!town.empty()) {
+      const int n = ++talkState.nums["crime."+town+".4"];
+      log("crime: Murder of " + who + " in " + town + ", seen by " + std::to_string(witnesses) + "; count " + std::to_string(n) +
+          ", level " + std::to_string(crimeLevel(town,4)));
       }
     }
   }
@@ -4655,7 +4710,22 @@ void Viewer::scriptSelfTest() {
     const std::string k = townKey(e);
     if(!k.empty()) talkState.nums["crime."+k+"."+std::to_string(type)] = v;
     };
-  // SetTask: carried out only while the theft is judged (the other scripts still only report theirs). ZS_Attack:
+  // Fix 563: AniState (the port has no sneaking, nobody sits in the fight's view: Stand 2 - GUESSED for the others),
+  // AttackReason (as the scripts set it), the hero's focus, his things by their slots, the alternative balancing
+  host.aniState      = [](uint32_t) { return 2; };
+  host.attackReason  = [this](uint32_t h) { size_t n; if(!ScriptDll::isNpc(h,n)) return 0; auto it = attackReasons.find(n); return it==attackReasons.end() ? 0 : it->second; };
+  host.setAttackReason = [this](size_t n, int v) { attackReasons[n] = v; };
+  host.heroFocus     = [this]() -> long { return focus.valid && (focus.talk || focus.corpse) ? long(focus.npc) : -1; };
+  host.heroSlot      = [this](int slot, ScriptDll::WeaponInfo& w) {
+    // 2 LeftHand: the shield; 17 Body: the armour (the right hand: the weapon of the blow, ScriptDll::weapons)
+    const std::string& name = slot==2 ? shield : slot==17 ? armour : slot==1 ? weapon : std::string();
+    if(name.empty()) return false;
+    for(auto& e:inventory)
+      if(e.tmpl.name==name) { w = ScriptDll::WeaponInfo{name,std::max(e.tmpl.damageType,0),std::max(e.tmpl.useType,0)}; return true; }
+    return false;
+    };
+  host.altBalance    = [this]() { return settings.altBalance!=0; };
+  // SetTask: carried out only while a theft or a murder is judged (the other scripts still only report theirs). ZS_Attack:
   // the person turns against the hero; ZS_Flee: not in the port yet (logged)
   host.setTask       = [this,log](size_t n, const std::string& task) {
     if(!scriptActs) return;
@@ -4714,6 +4784,35 @@ void Viewer::scriptSelfTest() {
                      "; ours " + (ours ? "1" : "0") + ": " + why + ")" + ((r!=0)!=ours ? " DIFFERENT" : ""));
       }
     return used ? (r!=0 ? 1 : 0) : -1;
+    };
+  // one knocked out by a person: HasAttackReasonToKill (0x100103b0: its target, AttackReason Enemy, Murder,
+  // Revolution, Kill - GateGuard / Intruder against the player by the attitude of the zone) - it would finish it
+  // (_AI_FinishingAttack, not in the port); HasAttackReasonToWatch (0x10010550: Duel, Arena, Kill) - it would stand
+  // by. Only the log for now
+  world->knockedOutScript = [this](int a, int v) {
+    if(!scriptDll || a<0) return;
+    const uint32_t ha = ScriptDll::npcHandle(size_t(a)), hv = v<0 ? ScriptDll::kHero : ScriptDll::npcHandle(size_t(v));
+    int kill = 0, watch = 0;
+    const bool ok = scriptDll->callFunction("HasAttackReasonToKill",ha,hv,0,kill) && scriptDll->callFunction("HasAttackReasonToWatch",ha,hv,0,watch);
+    if(world->onLog)
+      world->onLog("scriptdll: " + world->npcEntity(size_t(a)) + " knocked out " + (v<0 ? std::string("PC_Hero") : world->npcEntity(size_t(v))) +
+                   ": HasAttackReasonToKill " + std::to_string(kill) + ", HasAttackReasonToWatch " + std::to_string(watch) +
+                   (ok ? "" : " (stopped)") + (kill ? " - the game would finish it (FinishingAttack, not in the port)" : watch ? " - the game would watch" : ""));
+    };
+  // GetPlayerSkillDamageBonus for the blows of the hero: the bonus of his perks (the port had none before); each
+  // weapon kind, species and answer once in the log
+  world->skillBonusScript = [this](int v, int damageType, int useType, bool fist, int base) {
+    if(!scriptDll) return -1;
+    scriptDll->weapons[ScriptDll::kHero] = ScriptDll::WeaponInfo{fist ? "Fist" : weapon,std::max(damageType,0),std::max(useType,0)};
+    int r = 0;
+    const bool ok = scriptDll->callFunction("GetPlayerSkillDamageBonus",ScriptDll::kHeroWeapon,ScriptDll::npcHandle(size_t(v)),base,r);
+    const bool used = ok && scriptDll->missingInCall.empty();
+    const std::string key = std::to_string(useType) + "/" + std::to_string(world->npcSpecies(size_t(v))) + "/" + std::to_string(r) + (used ? "u" : "n");
+    if(deadlyLogged.insert("skill:"+key).second && world->onLog)
+      world->onLog("scriptdll: GetPlayerSkillDamageBonus (use " + std::to_string(useType) + ", on " + world->npcEntity(size_t(v)) + ", blow " +
+                   std::to_string(base) + ") = " + std::to_string(r) + (used ? " (Script_Game.dll, used; ours 0)" :
+                   ok ? " (not used: missing " + scriptDll->missingInCall + ")" : " (stopped)"));
+    return used ? r : -1;
     };
   char at[96];
   std::snprintf(at,sizeof(at),"IsGateGuard at 0x%08x, GetPlayerCrime at 0x%08x",unsigned(scriptDll->function("IsGateGuard")),

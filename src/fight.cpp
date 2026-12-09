@@ -536,6 +536,10 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
       if(!this->w.deadlyScript || (!a.hero && a.npcIndex<0) || (!v.hero && v.npcIndex<0)) return -1;
       return this->w.deadlyScript(a.hero ? -1 : a.npcIndex,v.hero ? -1 : v.npcIndex,wp.damageType,wp.useType,wp.fist,lastLife,ours,why);
       };
+    cs->skillBonusScript = [this](const combat::WeaponData& wp, const combat::FighterData& v, int base) {
+      if(!this->w.skillBonusScript || v.npcIndex<0) return -1;
+      return this->w.skillBonusScript(v.npcIndex,wp.damageType,wp.useType,wp.fist,base);
+      };
     }
 
   // a companion of the hero: one going with him (JoinPlayer), or one of his friends (Gorn, Diego, Milten, Lester)
@@ -614,6 +618,10 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     if(auto* attacker = slotOf(e.attacker); attacker && companion(w.npcs[attacker->npc]))
       if(auto* victim = slotOf(e.victim); victim && companion(w.npcs[victim->npc]))
         cs->setTarget(e.victim,combat::kNone);
+    // the hero killed a person: the murder is judged by its witnesses (SendPerceptionMurder; World::takeCrimes)
+    if(e.attacker==hero && e.outcome==combat::Outcome::Killed)
+      if(auto* s = slotOf(e.victim); s && w.npcs[s->npc].e.kind.empty() && !w.npcs[s->npc].undead)
+        w.addCrime(s->npc,4);
     // the hero struck someone who was not his enemy: it fights him now (AssessHit)
     if(e.attacker==hero)
       if(auto* s = slotOf(e.victim)) {
@@ -703,7 +711,14 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     else       aarghNext = r<50 ? 0 : 2;
     return now==0 ? "aargh_00" : now==1 ? "aargh_01" : "aargh_02";
     }
-  void onKnockedOut(const combat::HitEvent& e) override { shout(e.victim,"down"); }
+  void onKnockedOut(const combat::HitEvent& e) override {
+    shout(e.victim,"down");
+    if(w.knockedOutScript) {
+      const auto* a = slotOf(e.attacker); const auto* v = slotOf(e.victim);
+      if((a || e.attacker==hero) && (v || e.victim==hero))
+        w.knockedOutScript(a ? int(a->npc) : -1,v ? int(v->npc) : -1);
+      }
+    }
   void onKill(const combat::HitEvent& e) override {
     shout(e.victim,"dead");
     if(auto* s = slotOf(e.victim)) {

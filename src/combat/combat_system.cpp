@@ -801,6 +801,12 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   DamageInput di;
   di.attacker = &att.data; di.weapon = &att.weapon; di.victim = &vic.data; di.action = att.action;
   di.phase = att.dur>0 && att.t/att.dur>0.5f ? 2 : 1;
+  // AssessHit: the blow of the hero gets the bonus of his skills (0x1002e410, given the weapon's damage x its
+  // multiplier and the quality bonus - the port keeps no quality: 0); without the script none (as before)
+  if(att.data.hero && skillBonusScript) {
+    const int b = skillBonusScript(att.weapon,vic.data,att.weapon.fist ? 0 : att.weapon.damage);
+    if(b>0) di.skillBonus = b;
+    }
   e.strength = blowStrength(di);
   e.fist     = att.weapon.fist;
   int dmg = blowDamage(di,tuning_.altBalance);

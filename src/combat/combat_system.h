@@ -49,6 +49,9 @@ class CombatSystem {
     // IsDeadlyDamage as the game's own Script_Game.dll answers it (src/gamedll): the striker, its weapon, the one
     // struck, whether the blow takes the last life, our answer and why; -1: no answer (ours is kept)
     std::function<int(const FighterData&, const WeaponData&, const FighterData&, bool, bool, const std::string&)> deadlyScript;
+    // GetPlayerSkillDamageBonus of the game's script for a blow of the hero (his perks: Perk_1H_2/_3, Perk_Axe_*,
+    // Perk_Staff_*, Perk_OrcSlayer, Perk_Paladin ... +25 each): the one struck, the weapon, the blow before it; -1 none
+    std::function<int(const WeaponData&, const FighterData&, int)> skillBonusScript;
 
     // a fighter: its data, weapon and motions, its body and motions in the engine (kept by the caller, they outlive
     // the fighter), a brain for an NPC (nullptr: the player or nobody)

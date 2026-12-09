@@ -454,6 +454,47 @@ Port (Fix 562): `Viewer::takeItem` po podniesieniu woła `SendPerceptionTakeItem
 `crimesUpdate` – nasze). Log: `theft: SendPerceptionTakeItem It_… (Script_Game.dll): room … ; did: […]` i
 `crime: Theft of … in …, seen by N; count …, level …`. Port nie miał wcześniej kradzieży.
 
+## Morderstwo, premia z umiejętności, powód ataku (Fix 563–566)
+
+- **`SendPerceptionMurder`** (0x10032720, self = zabity): dla każdej postaci z `GetNPCs`, która może odebrać
+  postrzeżenie, **`AssessMurder`** (0x1002eee0, self = świadek, other = zabity, zabójca = `GetCurrentAttacker`
+  zabitego):
+  - nic, gdy świadek sam jest napastnikiem zabitego albo ma `AIMode` 4 (Arena); przy `ZS_Attack` z celem
+    w zabitego albo w zabójcę (u gracza: gdy ma świadka w `PSFocus`) – też nic;
+  - odległość do zabitego i do zabójcy > 2000 cm (`DAT_10107480`) albo brak linii wzroku do obu → nic;
+  - świadek w drużynie gracza (inny niż obaj) → nic; postawa do zabójcy 6 (panika) → `ZS_Flee`;
+  - dalej według postaw (`GetAttitude`) do zabitego i zabójcy, `HasAttackReasonToKill(zabójca, zabity)`,
+    stronnictwa / gatunku zabitego (0 i człowiek/ork/29 – bez reakcji), powodu ataku 20 (Kill): `Discovered` i
+    0x10031470 z powodem 13 Murder (przestępstwo 4), 2 Livestock albo 8 StopFight; neutralny (2) w pewnych
+    przypadkach `FUN_10051040`.
+- Port (Fix 564): zabicie osoby przez bohatera trafia do `World::takeCrimes` jako 4; `crimesUpdate` woła
+  `SendPerceptionMurder` (zabójca = bohater). Świadek: `LastPlayerCrime` 4, `ZS_Attack` na bohatera; miasto liczy
+  morderstwo raz, gdy ktoś je zapamiętał. Bez DLL: morderstwo tylko pokojowej osoby (nasze). Log `crime: … killed by
+  the hero: SendPerceptionMurder …`.
+- **`GetPlayerSkillDamageBonus`** (0x1002e410, self = broń bohatera, other = trafiony, param = cios przed premią):
+  czar – premia równa ciosowi przy perku maga bóstwa czaru; łuk/kusza – `Perk_Bow_3` 25, `_2` +25, łowca
+  (`Perk_Hunter_1` dla gatunków 11, 14, 15, 29; `_2` dla 8–23, 29, 33, 34, 39) + cios, `Perk_OrcHunter` +25 na orki;
+  wręcz – broń w prawej ręce: 1H `Perk_1H_3` 25, `_2` +25 (dwie 1H: `Perk_1H1H_SecretBonus`, `_2`), topór / 2H /
+  halabarda `Perk_Axe_3`/`_2`, kij `Perk_Staff_3`/`_2`; `Perk_OrcSlayer` +25 na orki, `Perk_Paladin` +25 na
+  nieumarłych (0x10010aa0). `AssessHit` dodaje ją do ciosu bohatera (obok premii jakości 0x1006af10 i połowy siły).
+  Port (Fix 565): `combat::DamageInput::skillBonus`, wcześniej 0. Jakość przedmiotów nieczytana (premia jakości 0).
+- **`GetPlayerCrime`** (0x10036fd0) to `LastPlayerCrime` postaci. Port (Fix 566) bierze go ze skryptu w
+  `guardContext`, z porównaniem w logu.
+- **`HasAttackReasonToKill`** (0x100103b0): cel = drugi i powód 12 Enemy, 13 Murder, 19 Revolution, 20 Kill (10
+  GateGuard / 11 Intruder wobec gracza – gdy postawa strefy ≠ 1). **`HasAttackReasonToWatch`** (0x10010550): 17
+  Duel, 18 Arena, 20 Kill. Port (Fix 566): przy ogłuszeniu przez postać tylko log, co zrobiłaby gra (dobijanie nie
+  istnieje w porcie).
+- `gEAttackReason`: 0 None, 1 LeaveZone, 2 Livestock, 3 StopThief, 4 Theft, 5 UseInteractObject, 6 ReactToWeapon,
+  7 Angry, 8 StopFight, 9 ReactToDamage, 10 GateGuard, 11 Intruder, 12 Enemy, 13 Murder, 14 Prey, 15 DriveAway,
+  16 PlayerCommand, 17 Duel, 18 Arena, 19 Revolution, 20 Kill. `gEAIMode`: 0 Routine, 1 Reaction, 2 Combat, 3 Flee,
+  4 Arena, 5 Talk, 6 Down, 7 Dead, 8 Abandoned, 9 PlayerParty (kolejność nazw w `Game.dll`).
+- **Nieprzeniesione:** `AssessPlayerSneaking` (0x1002f5b0: bohater w `AniState` 3 Sneak, postać nie w reakcji /
+  walce, nie przyjaciel, do 700 cm `DAT_101074c4`, widzi → `ZS_ReactToSneak`) – port nie ma skradania.
+  `GetProtection` (0x1002de50): bez zrównoważenia alternatywnego to wzór z `rules::heroProtection` (szata ×2 z
+  `Perk_LightArmor`, inaczej +¼ z `Perk_HeavyArmor`, najwyżej 90); z alternatywnym czyta `gCItem_PS` zbroi wprost z
+  obiektu silnika (wirtualna `+0xec`, pola `+0xcc…`), czego interpreter nie odda. Reszta `AssessHit` zatrzymuje się w
+  kodzie CRT (0x100bee3a).
+
 ## `ZS_HangAround` i `ZS_Smalltalk` (`Script_Game.dll` 0x10093de0, 0x1009f6c0)
 
 - `ZS_HangAround` na punkcie z `gEUseType` 91 (Smalltalk): `0x10009790` szuka innej postaci w `ZS_HangAround` na
