@@ -191,9 +191,9 @@ void CombatSystem::enter(Fighter& f, State s, const MoveData* m, bool loop) {
   f.state = s;
   f.t     = 0;
   f.move  = m && m->valid ? m : nullptr;
-  // a blow begun tired goes slower (all its parts); anything else at its own speed
+  // a blow at its speed (the stamina of the alternative balancing: all its parts); anything else at its own
   const bool blow = s==State::Windup || s==State::Strike || s==State::Recover;
-  if(!blow) { f.rate = 1.f; f.tired = false; }
+  if(!blow) f.rate = 1.f;
   const float rate = blow ? f.rate : 1.f;
   f.dur   = (f.move ? f.move->time() : defaultTime(s))/std::max(0.1f,rate);
   f.carryTotal = f.carryDone = 0;
@@ -205,18 +205,17 @@ bool CombatSystem::startAction(Fighter& f, Action a) {
   if(isAttack(a)) {
     const bool counter = f.counterT>0;
     const float cost = counter ? 0.f : costOf(a);
-    // no stamina at all: no blow; too little: the blow goes, slower and weaker (Tuning::tiredRate, tiredDamage)
+    // no stamina at all: no blow. Too little: the blow goes as any other - _AI_Attack (0x100381a0) checks nothing,
+    // it takes the cost (AddStaminaPoints) and strikes
     if(cost>0.f && f.res.sp()<tuning_.minStaminaToAct) {
       log("fight: " + f.data.name + " too tired for a blow (sp " + std::to_string(int(f.res.sp())) + ")");
       return false;
       }
-    f.tired = cost>0.f && f.res.sp()<cost;
-    if(f.tired) f.res.spendUpTo(cost); else f.res.trySpend(cost);
-    f.rate = f.tired ? tuning_.tiredRate : 1.f;
-    if(f.tired) log("fight: " + f.data.name + " strikes tired (sp " + std::to_string(int(f.res.sp())) + "): slower, weaker");
+    f.res.spendUpTo(cost);
+    f.rate = 1.f;
     // the speed of the move by the stamina left (Script_Game 0x100042a0, the speed handed to sAICombatMoveInstr
     // after the cost is paid): only for the player with the alternative balancing; the vanilla game has none
-    else if(f.data.hero && tuning_.altBalance) {
+    if(f.data.hero && tuning_.altBalance) {
       const auto sr = g3::rules::combatStaminaSpeed(gameAction(a),f.weapon.fist ? 0 : f.weapon.useType,f.res.sp());
       if(sr.penalty<0.f) {
         f.rate = (sr.base+sr.penalty)/sr.base;
@@ -234,11 +233,11 @@ bool CombatSystem::startAction(Fighter& f, Action a) {
     if(counter)
       if(auto* t = find(f.target); t && t->body && f.body && inCone(f,*t))
         f.body->setYaw(yawTo(f.body->position(),t->body->position()));   // a counter: at once, no raising
-    const bool tiredNow = f.tired; const float rateNow = f.rate;
+    const float rateNow = f.rate;
     const auto& b = f.moves.blow(a,f.combo);
     if(counter) enter(f,State::Strike,&b.hit);
     else        enter(f,State::Windup,&b.raise);
-    f.tired = tiredNow; f.rate = rateNow;
+    f.rate = rateNow;
     if(f.state==State::Strike && f.body) {
       // the step of the blow forward: as far as its motion carries (the name of the motion; GetCombatMoveLength)
       const float len = b.hit.moveLength>0 ? b.hit.moveLength : float(std::max(0,g3::rules::combatMoveLength(gameAction(a))));
@@ -807,7 +806,6 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   int dmg = blowDamage(di,tuning_.altBalance);
   if(att.id==player_ && att.combo==2)
     dmg = std::max(1,int(float(dmg)*tuning_.comboFinisherDamage+0.5f));
-  if(att.tired) dmg = std::max(1,int(float(dmg)*tuning_.tiredDamage+0.5f));
   // AssessHit (Script_Game.dll 0x1002b580): a blow that takes the last life kills only when IsDeadlyDamage
   // (0x1002db80) says so; else the one struck goes down unconscious and gets up again (ZS_Unconscious).
   // CanBeKilled false (0x1002cb89): at most 30 a blow, and a blow greater than the life left does nothing.
@@ -931,7 +929,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   log("fight: " + att.data.name + " hits " + vic.data.name + " for " + std::to_string(e.damage) + " (hp " +
       std::to_string(int(vic.res.hp())) + "/" + std::to_string(int(vic.res.hpMax())) + ", " +
       (unconsciousHit ? "last life, knocked out" : r==Reel::Quick ? "quick stumble" : r==Reel::SitDown ? "knocked to sitting" : kept ? "keeps its blow" :
-       r==Reel::None ? "no reel" : "stumble") + (att.tired ? ", tired blow" : "") + ")");
+       r==Reel::None ? "no reel" : "stumble") + ")");
   if(unconsciousHit) { knockOut(vic,att,e.dir,deadlyWhy); events_.onKnockedOut(e); }
   else stagger(vic,r,e.dir,att.move ? att.move->side : 0);
   return e.outcome;
@@ -1086,7 +1084,6 @@ FighterView CombatSystem::view(FighterId id) const {
   v.hero = f->data.hero;
   v.target = f->target;
   v.token = !f->brain || tokens_.has(f->id);
-  v.tired = f->tired;
   v.push = f->kb.vel;
   return v;
   }

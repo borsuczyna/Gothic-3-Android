@@ -124,6 +124,11 @@ struct NpcEntry {
   struct Attrib { std::string tag; int base = 0, modifier = 0; std::optional<int> baseMax, maxModifier; };
   std::vector<Attrib> attribs;
   std::optional<int> xp, lpAttribs, lpPerks;
+  // what it wears and holds: gCInventorySlot objects of its gCInventory_PS (Template: eCTemplateEntityProxy, Slot:
+  // gESlot by the order of its names in Game.dll - 1 RightHand, 2 LeftHand ... 9 Armor ...). Their templates are
+  // not counted in the inventory above
+  struct Slot { int slot = 0; std::string guid; };
+  std::vector<Slot> slots;
   };
 // Navigation of a place (…_NavZones_01_SHyb.node): zones (gCNavZone_PS: a polygon on the ground, e.g. the inside
 // of a house) and paths (gCNavPath_PS: a line of points, e.g. through a door); points in world coordinates (cm)

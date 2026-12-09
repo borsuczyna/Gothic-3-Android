@@ -99,8 +99,10 @@ plik lub log od użytkownika.
 - **[zgad]** Bieg w walce 450 cm/s (ludzie, orkowie), 500 (zwierzęta); kolejka atakujących (nasze, dla czytelności –
   w grze biją wszyscy).
 - **[brak]** NPC grają każdy cios jako zwykły atak – `g3::rules::blowByMove` gotowe, nieużywane.
-- **[nasze]** Zmęczony cios (mniej wytrzymałości niż koszt): wolniejszy ×0,75 i słabszy ×0,6 – gra tego nie ma
-  (zwykły tryb: wytrzymałość nie zmienia szybkości ciosu; Fix 530).
+- **[zgad]** Bez wytrzymałości (poniżej 1) brak ciosu (`minStaminaToAct`) – `_AI_Attack` tego nie sprawdza; czy
+  sprawdza to sterowanie gracza w silniku, nie odczytano.
+- **[brak]** Numery slotów `gESlot` przyjęte po kolejności nazw w Game.dll (1 RightHand … 9 Armor); port zakłada
+  przedmiot ze slotu po jego rodzaju (pancerz, tarcza, broń), nie po numerze slotu.
 - **[brak]** Bazowe prędkości ruchów walki z `0x100042a0` (zwykły atak 1H 0,6, 2H 0,7, silny 1,5/1,0, wirowanie 1,3,
   parada 1,3/2,3, zachwiania 1,3–2,0; NPC: chory ×0,75, arena na trudnym ×1,25) – port gra ruchy z ich własną
   szybkością; nie wiadomo, czy gra mnoży przez nią szybkość pliku ruchu (`sAICombatMoveInstr`). Kara za wytrzymałość
@@ -163,6 +165,9 @@ plik lub log od użytkownika.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
 
+- Fix 532: zamiast `unknown item GUID` linie `hero start inventory: …`, `hero start slot N: …` i po Nowej grze
+  `hero start equipment: slot N It_…: weapon / armour worn`; przy nierozpoznanych – nazwa pliku szablonu.
+- Fix 531: przy małej wytrzymałości cios ma zwykłą szybkość i siłę (bez linii `strikes tired`).
 - Fix 527: przy wczytaniu świata `hero start attributes (gCPlayerMemory_PS): N found, HP=…, STR=…` i po Nowej grze
   `hero start attributes applied: …` (albo `none in the world` – wtedy szukać atrybutów w szablonie PC_Hero).
   Karta postaci w Ardei: siła, zręczność, życie, punkty nauki jak na PC.

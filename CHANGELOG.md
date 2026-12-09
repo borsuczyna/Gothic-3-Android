@@ -13,6 +13,13 @@
 
 ## Historia
 
+- Fix 532: ekwipunek startowy bohatera z encji PC_Hero: identyfikatory szablonów, których port nie znał, są teraz
+  rozpoznawane (przedmioty, pancerze po szablonie części ciała, perki i czary jako znane umiejętności, inne szablony
+  wypisane w logu z nazwą pliku), a przedmioty z jego slotów (`gCInventorySlot`: broń, pancerz, tarcza) są przy nowej
+  grze w ekwipunku i założone. Zapasowy miecz tylko, gdy świat nie daje bohaterowi niczego.
+- Fix 531: usunięty „zmęczony cios” portu (wolniejszy i słabszy cios przy wytrzymałości poniżej kosztu) – gra go nie
+  ma: `_AI_Attack` odejmuje koszt i uderza zwykłym ciosem.
+
 - Fix 530: wytrzymałość a szybkość ciosu jak w `Script_Game.dll` (0x100042a0): w zwykłym trybie wytrzymałość nie
   zmienia szybkości ciosów; przy alternatywnym balansie cios bohatera zwalnia przy niskiej wytrzymałości (zwykły atak
   −0,05 poniżej 50 i −0,10 poniżej 20, silny poniżej 50/30, szybki −0,15/−0,30 poniżej 40/20). Ślad w logu.

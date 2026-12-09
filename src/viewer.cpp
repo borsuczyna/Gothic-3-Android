@@ -2908,7 +2908,25 @@ void Viewer::resetGame() {
     world->setHeroShield("");
     for(const auto& [name,amount]:world->heroStartInventory)
       giveItem(name,amount);
-    if(world->heroStartInventory.empty()) {
+    // the perks and spells he knows from the start (skill stacks of his inventory)
+    for(const auto& sk:world->heroStartSkills) {
+      talkState.known.insert("G3A_Skill_"+g3::lowerName(sk));
+      if(const auto* t = world->skillByName(sk))
+        for(auto& g:t->guids) talkState.known.insert("G3A_Learned_"+g);
+      }
+    // what he wears and holds (gCInventorySlot): the item in the bag (given when the stacks lack it) and worn
+    for(const auto& [slot,name]:world->heroStartEquip) {
+      if(itemCount(name)<=0) giveItem(name,1);
+      const g3::ItemTemplate* t = nullptr;
+      for(auto& e:inventory) if(g3::lowerName(e.tmpl.name)==g3::lowerName(name)) t = &e.tmpl;
+      if(t==nullptr) continue;
+      std::string how = "kept in the bag";
+      if(t->armor)          { equipArmour(t->name); how = "armour worn"; }
+      else if(isShield(*t)) { equipShield(t->name); how = "shield"; }
+      else if(t->damage>0)  { equipWeapon(t->name); how = "weapon"; }
+      if(world->onLog) world->onLog("hero start equipment: slot " + std::to_string(slot) + " " + t->name + ": " + how);
+      }
+    if(world->heroStartInventory.empty() && world->heroStartEquip.empty()) {
       if(world->onLog) world->onLog("hero start inventory: no resolved instance items; using the previous sword fallback");
       giveItem("It_1H_Sword_01",1);
       }

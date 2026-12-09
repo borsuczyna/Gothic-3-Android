@@ -170,9 +170,7 @@ struct Tuning {
   float turnUntil     = 0.35f;        // of the hit: the turning stops (the blade goes where it goes)
   bool  cleave        = false;        // a blow of the player strikes others in its arc too (false: only his target
                                       // when it is in reach, else the first body met - and that one becomes his target)
-  // stamina short: the action still goes, slower and weaker; the jump back needs the whole cost
-  float tiredRate     = 0.75f;        // speed of a blow begun with too little stamina
-  float tiredDamage   = 0.6f;         // its damage
+  // the jump back needs the whole cost
   float regenIdleFactor = 1.6f;       // standing in the stance (no blow, no parade): stamina back faster
   // the parade: a parry throws the attacker out of rhythm harder than a quick stumble
   Reel  parryReel     = Reel::Stumble;

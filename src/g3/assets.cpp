@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include <regex>
+#include <unordered_set>
 
 using namespace g3;
 
@@ -633,6 +634,7 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
   auto isPart = [](const std::array<float,16>& m) {
     return std::fabs(m[12])<300.f && std::fabs(m[13])<300.f && std::fabs(m[14])<300.f;
     };
+  std::unordered_set<size_t> slotProxies;   // the template proxies of gCInventorySlot (not inventory stacks)
   for(size_t i=0; i<ents.size(); ++i) {
     const auto& m = ents[i].second;
     if(isPart(m))
@@ -782,6 +784,7 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
           }
         return result==std::string(32,'0') ? std::string() : result;
         };
+      slotProxies.clear();
       scanPropertyBlocks(d,S,s0,own0,[&](size_t, const std::vector<Property>& properties) {
         for(const auto& prop:properties) {
           auto readEnum = [&](const char* type, std::optional<int>& value) {
@@ -814,6 +817,21 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
               }
             }
           }
+        // a gCInventorySlot: a block with a Template (proxy) and a Slot
+        {
+          const Property* tp = nullptr; int slot = -1;
+          for(const auto& prop:properties) {
+            if(prop.name=="Template" && prop.type=="eCTemplateEntityProxy" && prop.size==0x17) tp = &prop;
+            else if(prop.name=="Slot" && prop.size==6 && prop.type.find("gESlot")!=std::string_view::npos) slot = int(prop.enumValue());
+            }
+          if(tp!=nullptr && slot>=0) {
+            slotProxies.insert(size_t(tp->data-d.data())-4);
+            if(tp->data[2]==1) {
+              const std::string g = guid(tp->data+3);
+              if(!g.empty()) e.slots.push_back({slot,g});
+              }
+            }
+        }
         // a gCAttribute / gCStat of the player memory: a block with a Tag and a BaseValue
         NpcEntry::Attrib at;
         bool tag = false, base = false;
@@ -840,6 +858,7 @@ std::vector<g3::NpcEntry> g3::loadNpcEntities(const std::vector<uint8_t>& d, boo
       const uint16_t amId = am!=S.end() ? uint16_t(am-S.begin()) : uint16_t(0xFFFF);
       for(size_t q=s0; q+23<=own0; ++q) {
         if(std::memcmp(d.data()+q,pre,7)!=0) continue;
+        if(slotProxies.count(q)) { q += 22; continue; }
         std::string g;
         for(int b=0; b<16; ++b) { const uint8_t v = d[q+7+size_t(b)]; g += hx[v>>4]; g += hx[v&15]; }
         int amount = 1;

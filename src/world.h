@@ -100,6 +100,10 @@ class World {
     // BaseMaximum, MaximumModifier) and his XP and learning points; empty when the world does not hold them
     std::vector<g3::NpcEntry::Attrib>       heroStartAttribs;
     std::optional<int>                      heroStartXp, heroStartLpAttribs, heroStartLpPerks;
+    // the perks and spells he knows from the start (inventory stacks of skill templates) and what he wears and
+    // holds (gCInventorySlot of PC_Hero: gESlot, the name of the item)
+    std::vector<std::string>                heroStartSkills;
+    std::vector<std::pair<int,std::string>> heroStartEquip;
     // the work of the first frames of a game, behind the loading screen: one piece a call, how many are left
     size_t warmUp(const Float3& at);
     // First hit of the segment o + d*t, t in [0,maxT] (d normalized); false: nothing hit
@@ -1088,6 +1092,10 @@ class World {
     friend struct FightImpl;
     std::vector<Shout>                shouts;
     std::unordered_map<std::string,g3::ItemTemplate> itemsByGuid;
+    // a template of the hero's start (inventory, slots) by its GUID: an item (also an armour by its body part
+    // template), a skill, or the file of another template (logged); kind "item", "skill", "other", "unknown"
+    std::string resolveHeroTemplate(const std::string& guid, std::string& kind, std::string& file);
+    std::unordered_map<std::string,std::string> templateFileByGuid;   // built once when first needed
     std::vector<g3::RecipeTemplate> recipes;
     void                              armNpc(Npc& n);
     std::vector<Crime>                crimes;

@@ -1704,3 +1704,13 @@ Rzucanie 1,6. Potem: chory NPC ×0,75 (0x101075e0), powód ataku Arena na trudny
 
 Port (`rules::combatStaminaSpeed`): bohater w trybie alternatywnym gra cios z szybkością (baza+kara)/baza – nasze
 odczytanie, bo port nie stosuje samej bazy (patrz DoIT.md).
+
+### Ekwipunek startowy i sloty (Fix 531–532)
+
+- `_AI_Attack` nie sprawdza wytrzymałości przed ciosem: `AddStaminaPoints(-koszt)`, potem `GetStaminaPoints` dla
+  szybkości (0x100042a0) i zwykły cios. Port nie ma już „zmęczonego ciosu”.
+- `gCInventorySlot` (Game.dll): Template +0xc (eCTemplateEntityProxy), Item +0x18 (eCEntityProxy), Slot +0x34
+  (gESlot: None, RightHand, LeftHand, EquipLeftHand, Beard, BackLeft, BackRight, Bow, Crossbow, Armor, Belt, Amulet,
+  Ring1, Ring2, Ammo, Hair, Head, Body, Helmet – kolejność nazw w Game.dll). `gCInventoryStack`: Amount +0x3c,
+  Quality +0x40, QuickSlot +0x44, SortIndex +0x48, Type +0x4c (gEStackType: Normal, Treasure, Merchandise),
+  Learned +0x54.

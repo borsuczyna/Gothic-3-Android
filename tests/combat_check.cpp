@@ -1147,16 +1147,14 @@ int main() {
     d.run(1.2f);
     expect(d.ev.hitstops>=2 && d.ha.holds>0 && d.oa.holds>0,"both stand still a moment on the hit");
   }
-  std::printf("-- a tired blow\n");
+  std::printf("-- a blow with little stamina (the game: as any other)\n");
   {
     Duel d;
-    const_cast<Resources*>(d.cs.resources(d.hero))->setSp(4.f);   // under the cost of a blow (8), over the minimum
+    const_cast<Resources*>(d.cs.resources(d.hero))->setSp(4.f);   // under the cost of a blow (10), over the minimum
     d.cs.input(d.hero,Action::Attack);
     d.run(0.05f);
-    expect(d.cs.view(d.hero).tired,"the blow goes, tired");
-    expect(d.ha.lastRate<1.f,"slower");
-    d.run(1.2f);
-    expect(d.saw(Outcome::Hit) && d.cs.resources(d.orc)->hp()>=170.f,"weaker (not the whole 50)");
+    expect(d.ha.lastRate==1.f,"at its own speed");
+    expect(d.cs.resources(d.hero)->sp()<1.f,"the stamina spent to nothing");
   }
   std::printf("-- soft lock: the target before him, the bar shows the one he hurts\n");
   {

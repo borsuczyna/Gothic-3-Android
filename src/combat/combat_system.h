@@ -37,7 +37,6 @@ struct FighterView {
   bool      hero = false;
   FighterId target = kNone;
   bool      token = true;            // may strike now (the tokens of attacking); false: keep distance, circle
-  bool      tired = false;           // its blow begun with too little stamina (slower, weaker)
   Vec3      push;                    // the push going on (cm/s)
   };
 
@@ -116,8 +115,7 @@ class CombatSystem {
       int              knockDownPhase = 0; // 0 down, 1 held on the ground, 2 getting up
       FighterId        lastAttacker = kNone;
       float            sinceFought = 99.f; // since it last struck or was struck (the HUD, the music)
-      float            rate = 1.f;         // the speed of its blow (tired: slower)
-      bool             tired = false;      // the blow going on begun with too little stamina
+      float            rate = 1.f;         // the speed of its blow (rules::combatStaminaSpeed)
       float            freeze = 0;         // hitstop: stands still this long (s)
       Knockback        kb;                 // the push of a blow going on
       // the step of this frame: the motion (carry) and the push (kb.vel*dt) added up, moved at once through the

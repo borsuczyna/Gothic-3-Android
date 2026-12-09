@@ -1871,6 +1871,34 @@ void World::loadSkills(bool all) const {
                   std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-t0).count()) + " ms)");
   }
 
+std::string World::resolveHeroTemplate(const std::string& guid, std::string& kind, std::string& file) {
+  kind = "unknown"; file.clear();
+  if(auto it = itemsByGuid.find(guid); it!=itemsByGuid.end()) { kind = "item"; return it->second.name; }
+  if(const auto* sk = skillByGuid(guid)) { kind = "skill"; return sk->name; }
+  if(templateFileByGuid.empty())
+    for(auto& f:vfs.find(".tple")) {
+      const auto data = vfs.read(f);
+      for(auto& g:g3::templateGuids(data,14,std::min<size_t>(data.size(),1200)))
+        templateFileByGuid.emplace(g,f);
+      }
+  auto tf = templateFileByGuid.find(guid);
+  if(tf==templateFileByGuid.end())
+    return std::string();
+  file = tf->second;
+  kind = "other";
+  // an armour worn: the slot names its body part template (HumanBodyParts_Body_*); the item of the bag is the
+  // It_ template with the same body (loadItems gave them the body by their picture)
+  g3::ItemTemplate t;
+  if(g3::loadItemTemplate(vfs.read(file),file,t) && t.armor && !t.body.empty()) {
+    for(auto& [g,it]:itemsByGuid)
+      if(it.armor && g3::lowerName(it.body)==g3::lowerName(t.body) && g3::lowerName(it.name).rfind("it_",0)==0) {
+        kind = "item";
+        return it.name;
+        }
+    }
+  return std::string();
+  }
+
 const g3::SkillTemplate* World::skillByGuid(const std::string& guid) const {
   if(guid.empty()) return nullptr;
   loadSkills(false);
@@ -2978,14 +3006,28 @@ void World::loadNpcs() {
             l += "; XP " + opt(e.xp) + ", LPAttribs " + opt(e.lpAttribs) + ", LPPerks " + opt(e.lpPerks);
             onLog(l);
             }
+          heroStartSkills.clear();
+          heroStartEquip.clear();
           for(const auto& [guid,amount]:e.inventory) {
-            const auto it = itemsByGuid.find(guid);
-            if(it==itemsByGuid.end()) {
-              if(onLog) onLog("hero start inventory: unknown item GUID " + guid);
-              continue;
+            std::string kind, file;
+            const std::string name = resolveHeroTemplate(guid,kind,file);
+            if(kind=="item") {
+              heroStartInventory.emplace_back(name,amount);
+              if(onLog) onLog("hero start inventory: " + name + " x" + std::to_string(amount));
               }
-            heroStartInventory.emplace_back(it->second.name,amount);
-            if(onLog) onLog("hero start inventory: " + it->second.name + " x" + std::to_string(amount));
+            else if(kind=="skill") {
+              heroStartSkills.push_back(name);
+              if(onLog) onLog("hero start inventory: skill " + name);
+              }
+            else if(onLog) onLog("hero start inventory: GUID " + guid + " x" + std::to_string(amount) + " is " +
+                                 (file.empty() ? std::string("no template found") : "template " + file + " (neither an item nor a skill: not given)"));
+            }
+          for(const auto& sl:e.slots) {
+            std::string kind, file;
+            const std::string name = resolveHeroTemplate(sl.guid,kind,file);
+            if(kind=="item") heroStartEquip.emplace_back(sl.slot,name);
+            if(onLog) onLog("hero start slot " + std::to_string(sl.slot) + ": " + (kind=="item" ? name : kind=="skill" ? "skill " + name :
+                            file.empty() ? "GUID " + sl.guid + " (no template)" : "template " + file + " (not an item)"));
             }
           }
         continue;
