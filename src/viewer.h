@@ -136,6 +136,8 @@ class Viewer final : public Tempest::Window {
     bool                     shadowValid = false;
     float                    shadowLvp[16] = {};
 
+    void gammaRamp(float& bright, float& contrast) const;
+    void logGammaRamp() const;
     void drawSky(Tempest::Encoder<Tempest::CommandBuffer>& enc, float aspect);
     void drawControls(Tempest::Encoder<Tempest::CommandBuffer>& enc);
 
@@ -333,8 +335,8 @@ class Viewer final : public Tempest::Window {
       // as the options of the game (ge3.ini [Options.Low..VeryHigh], [Options.Gamma]): the profile of quality that
       // sets the others at once (-1: own choice), brightness and contrast (BrightnessScaling, ContrastScaling)
       int quality  = -1;   // 0 low, 1 medium, 2 high, 3 very high
-      int bright   = 2;    // 0..4: x0.8, 0.9, 1.0, 1.1, 1.25
-      int contrast = 1;    // 0..2: 0.9, 1.0, 1.12
+      int bright   = 2;    // 0..4: the game's slider at -100, -50, 0, +50, +100 (Viewer::gammaRamp)
+      int contrast = 1;    // 0..2: the slider at -100, 0, +100
       // ours: the size of the windows of the game (the choices of a talk, its lines) 100, 115, 130, 150 %
       int uiScale  = 0;
       } settings;

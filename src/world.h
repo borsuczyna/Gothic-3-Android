@@ -464,6 +464,9 @@ class World {
     // ge3.ini [Engine.Setup] Render.HDRExposure, HDRGamma, HDRVignette, HDRBlueShiftThreshold, HDRBlueShiftIntensity
     // (defaults of Engine.dll eSSetupEngine: 2.85, 0.6, 0.3, 4.0, 1.0)
     float hdrExposure = 2.85f, hdrGamma = 0.6f, hdrVignette = 0.3f, hdrBSThreshold = 4.f, hdrBSIntensity = 1.f;
+    // ge3.ini [Options.Gamma]: slider x 0.01 x these = the gamma ramp's brightness / contrast (src/viewer.cpp
+    // Viewer::gammaRamp); defaults of Game.dll (0x103d8604, 0x103d8730)
+    float brightnessScaling = 0.2f, contrastScaling = 0.075f;
     bool  aiModeCP = true;      // ge3.ini [Game] AIMode: the extended A.I. of the Community Patch
     // Entity::GetCurrentDifficulty (Script.dll 0x10015270): "Easy" 0, "Hard" 2, anything else 1 (Medium). The port:
     // settings.ini difficulty= (the game keeps it in its options); CanBeKilled reads it

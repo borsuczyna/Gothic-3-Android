@@ -100,8 +100,7 @@ void main() {
   vec3  light  = hemisphere(n) * (inAO * (ne * 0.25 + 0.75)) + sunColor * (nl * lit) + pointLights(inWorld, n);
   vec3  color  = mix(tex.rgb * light, skyColor, inFog);
   color = toneMapFrag(color);
-  // the options Jasność / Kontrast (BrightnessScaling, ContrastScaling of the game): w of ambient and of the sun
-  color = clamp((color * brightScale() - 0.5) * contrastScale() + 0.5, 0.0, 1.0);
+  color = gammaRamp(color);   // the options Jasność / Kontrast
   // alpha blended (BlendMode 2 of the material: cobwebs, flags): the alpha of the picture
   outColor = vec4(color, (inWater > 4.5 && inWater < 5.5) || inWater > 6.5 ? tex.a : 1.0);
   }

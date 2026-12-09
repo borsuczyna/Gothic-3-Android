@@ -7006,7 +7006,18 @@ void World::readGameIni(const std::string& dir, int quality) {
     hdrVignette    = ge3.getF("Engine.Setup","Render.HDRVignette",hdrVignette);
     hdrBSThreshold = ge3.getF("Engine.Setup","Render.HDRBlueShiftThreshold",hdrBSThreshold);
     hdrBSIntensity = ge3.getF("Engine.Setup","Render.HDRBlueShiftIntensity",hdrBSIntensity);
+    brightnessScaling = ge3.getF("Options.Gamma","BrightnessScaling",brightnessScaling);
+    contrastScaling   = ge3.getF("Options.Gamma","ContrastScaling",contrastScaling);
     if(onLog) {
+      // the post effects of the presets (not done by the port yet: ColorGrading = G3_Color_LUT_*.tga through
+      // IP_Noise_ColorLUT.fx, Bloom); logged so the PC's choice can be compared
+      std::string pp = "ge3.ini: gamma ramp BrightnessScaling " + std::to_string(brightnessScaling) +
+                       ", ContrastScaling " + std::to_string(contrastScaling) + "; ColorGrading / Bloom:";
+      for(const char* sec:{"Options.Low","Options.Medium","Options.High","Options.VeryHigh","Options.Custom"})
+        pp += std::string(" ") + (sec+8) + " " + ge3.get(sec,"ColorGrading","?") + "/" + ge3.get(sec,"Bloom","?");
+      pp += "; Options.Video Brightness " + ge3.get("Options.Video","Brightness","?") + ", Contrast " +
+            ge3.get("Options.Video","Contrast","?");
+      onLog(pp);
       char b[200];
       std::snprintf(b,sizeof(b),"ge3.ini: HDR exposure %.2f, gamma %.2f, vignette %.2f, blue shift %.2f / %.2f",
                     double(hdrExposure),double(hdrGamma),double(hdrVignette),double(hdrBSThreshold),double(hdrBSIntensity));

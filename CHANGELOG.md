@@ -13,6 +13,14 @@
 
 ## Historia
 
+- Fix 555: log przy starcie podaje `BrightnessScaling` / `ContrastScaling` z `ge3.ini` `[Options.Gamma]`, wartości
+  `ColorGrading` / `Bloom` wszystkich presetów i zapisane `Brightness` / `Contrast` z `[Options.Video]`, żeby
+  porównać obraz z PC; zmiana opcji pisze linię `gamma ramp (UpdateGammaRamp): …`. Opis rampy i tablicy kolorów
+  `ColorGrading` w `docs/formats.md`.
+- Fix 554: opcje Jasność i Kontrast działają jak w grze: rampa gamma z `eCGfxMixerAdmin::UpdateGammaRamp` – jasność
+  dodawana (suwak × 0,2), kontrast jako exp(3 × suwak × 0,075) wokół 127/255. Pozycje Jasności to −100, −50, 0, +50,
+  +100 jak suwak gry, Kontrast −100, 0, +100. Wcześniej jasność mnożyła kolor tylko obiektów (bez nieba i wody), więc
+  zmiana była słabo widoczna; teraz obejmuje świat, wodę i niebo.
 - Fix 553: wartości HDR z `ge3.ini` (`Render.HDRExposure`, `HDRGamma`, `HDRVignette`, `HDRBlueShift*`), a bez nich
   domyślne z `Engine.dll` (2,85, 0,6, 0,3, 4,0, 1,0); linia `ge3.ini: HDR …` w logu.
 - Fix 552: światła punktowe jak w `ge_default.fx`: dynamiczne (`eCPointLight_PS`) słabną liniowo 1 − d/r, statyczne

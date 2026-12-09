@@ -19,10 +19,13 @@ layout(binding = 2, std140) uniform Scene {
   } scene;
 layout(binding = 3) uniform sampler2D shadowMap;
 
-// the options Jasność / Kontrast (w of ambient and of the sun). Functions declared before the macros below: those
-// replace every token 'ambient' / 'sunColor', also after 'scene.'
-float brightScale()   { return scene.ambient.w; }
-float contrastScale() { return scene.sunColor.w; }
+// the options Jasność / Kontrast as the game's gamma ramp (eCGfxMixerAdmin::UpdateGammaRamp, Engine.dll 0x1008d1c0):
+// out = ((t^g x 255 - 127) x exp(3 x contrast) + 127 + 255 x brightness) / 255, g = exp(-3 x gamma); the port has
+// no gamma option (g = 1). w of ambient: brightness, w of the sun: exp(3 x contrast) (src/viewer.cpp). Declared
+// before the macros below: those replace every token 'ambient' / 'sunColor', also after 'scene.'
+vec3 gammaRamp(vec3 c) {
+  return clamp((c - 127.0 / 255.0) * scene.sunColor.w + 127.0 / 255.0 + scene.ambient.w, 0.0, 1.0);
+  }
 
 // the time of day comes from the program (src/viewer.cpp, lighting)
 #define sunDir   normalize(scene.sun.xyz)

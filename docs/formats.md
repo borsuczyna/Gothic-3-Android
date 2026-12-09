@@ -698,7 +698,21 @@ po `bCVector::Invert` (od słońca), GroundLight z (0, −1, 0). Domyślne pół
   `HDRVignette`, `HDRBlueShiftThreshold`, `HDRBlueShiftIntensity`; domyślne `Engine.dll` (0x10488590…): 2,85, 0,6,
   0,3, 4,0, 1,0.
 
-Port: `shader/common.glsl` (`hemisphere`, `toneMap`, `pointLights`), `shader/mesh.frag`, `water.frag`, `sky.frag`.
+- Jasność / kontrast / gamma (opcje gry): rampa gamma ekranu, nie shader. Suwak −100…100 (`Game.dll` 0x100b0370
+  `SetRange(-100,100)`) × 0,01 × skala z `ge3.ini` `[Options.Gamma]` (`BrightnessScaling` domyślnie 0,2 –
+  0x103d8604, `ContrastScaling` 0,075 – 0x103d8730, `RedScaling`/`GreenScaling`/`BlueScaling`) idzie do
+  `eCGfxMixerAdmin::SetMasterBrightness` / `SetMasterContrast` / `SetMaster*Gamma` (0x100b01f0; zapis w
+  `[Options.Video]` `Brightness`, `Contrast`, `GammaRed/Green/Blue`). `UpdateGammaRamp` (`Engine.dll` 0x1008d1c0),
+  dla t = i/255, i = 0…255: wyjście = ((t^g · 255 − 127) · k + 127 + 255 · b) · 257, obcięte do 0…65535, gdzie
+  b = jasność (master + efekt), k = exp(3 · kontrast), g = exp(−3 · gamma) dla każdego kanału (stałe −3, 3, 255,
+  127, 257 w 0x104887c8, 0x104885b8, 0x10488480, 0x104887c0, 0x104887b8).
+- Przetwarzanie końcowe z presetów `[Options.Low/Medium/High/VeryHigh/Custom]`: m.in. `Bloom`, `DepthOfField`,
+  `ColorGrading`, `Noise`. `ColorGrading` = tablica kolorów `G3_Color_LUT_HDR.tga` (z HDR) albo
+  `G3_Color_LUT_LDR.tga`, 256×16 (16³), przez `IP_Noise_ColorLUT.fx` (technika `ColorLUT`;
+  `eCPostProcessingEffectMain::Create`, `Engine.dll` 0x1019…).
+
+Port: `shader/common.glsl` (`hemisphere`, `toneMap`, `pointLights`, `gammaRamp`), `shader/mesh.frag`, `water.frag`,
+`sky.frag`.
 
 ### Opady (`eCPrecipitation_PS`) – Fix 511
 

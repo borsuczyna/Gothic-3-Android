@@ -8,6 +8,7 @@ layout(push_constant, std140) uniform Push {
   vec4 horizon;   // rgb, w: 1 by day, 0 at night
   vec4 zenith;    // w: fBSThreshold
   vec4 sunColor;  // w: fBSIntensity
+  vec4 ramp;      // the options Jasność / Kontrast: x brightness, y exp(3 x contrast) (shader/common.glsl gammaRamp)
   } push;
 
 // IP_HDRI.fx PS_HDRIBloom, as shader/common.glsl toneMap (the whole picture of the game goes through it)
@@ -89,5 +90,6 @@ void main() {
   // the place on the screen from the direction (sky.vert: dir = fwd + right x p.x - up x p.y, p in -1..1)
   vec2 p = vec2(dot(inDir, push.right.xyz) / dot(push.right.xyz, push.right.xyz),
                 -dot(inDir, push.up.xyz) / dot(push.up.xyz, push.up.xyz));
-  outColor = vec4(toneMap(c, p * 0.5 + 0.5), 1.0);
+  vec3 o = toneMap(c, p * 0.5 + 0.5);
+  outColor = vec4(clamp((o - 127.0 / 255.0) * push.ramp.y + 127.0 / 255.0 + push.ramp.x, 0.0, 1.0), 1.0);
   }

@@ -488,8 +488,30 @@ static Tempest::Color messageColor(int tone, float a) {
     }
   }
 
+// The options Jasność / Kontrast as the game does them (Game.dll 0x100b01f0, Engine.dll eCGfxMixerAdmin): the slider
+// (-100..100) x 0.01 x BrightnessScaling / ContrastScaling of ge3.ini [Options.Gamma] goes into the gamma ramp of the
+// screen (UpdateGammaRamp 0x1008d1c0): brightness added, contrast as exp(3 x value) around 127/255.
+void Viewer::gammaRamp(float& bright, float& contrast) const {
+  static const int bpos[] = {-100,-50,0,50,100}, cpos[] = {-100,0,100};
+  const float bs = world!=nullptr ? world->brightnessScaling : 0.2f;
+  const float cs = world!=nullptr ? world->contrastScaling   : 0.075f;
+  bright   = float(bpos[std::clamp(settings.bright,0,4)])*0.01f*bs;
+  contrast = std::exp(3.f*float(cpos[std::clamp(settings.contrast,0,2)])*0.01f*cs);
+  }
+
+void Viewer::logGammaRamp() const {
+  if(world==nullptr || !world->onLog)
+    return;
+  float b = 0, c = 1;
+  gammaRamp(b,c);
+  char t[200];
+  std::snprintf(t,sizeof(t),"gamma ramp (UpdateGammaRamp): brightness %+.3f (BrightnessScaling %.3f), contrast x%.3f "
+                "(ContrastScaling %.3f)",double(b),double(world->brightnessScaling),double(c),double(world->contrastScaling));
+  world->onLog(t);
+  }
+
 void Viewer::drawSky(Encoder<CommandBuffer>& enc, float aspect) {
-  struct { float right[4], up[4], fwd[4], sun[4], horizon[4], zenith[4], sunColor[4]; } push = {};
+  struct { float right[4], up[4], fwd[4], sun[4], horizon[4], zenith[4], sunColor[4], ramp[4]; } push = {};
   static_assert(sizeof(push)<=128, "push constants");
   const float ty = std::tan(0.5f), tx = ty*aspect;   // vertical field of view: 1 radian (as in render)
   Float3 f = forward();
@@ -508,6 +530,7 @@ void Viewer::drawSky(Encoder<CommandBuffer>& enc, float aspect) {
     push.right[3] = world->hdrExposure; push.up[3] = world->hdrGamma; push.fwd[3] = world->hdrVignette;
     push.zenith[3] = world->hdrBSThreshold; push.sunColor[3] = world->hdrBSIntensity;
     }
+  gammaRamp(push.ramp[0],push.ramp[1]);
   enc.setPipeline(psoSky);
   enc.setPushData(push);
   enc.draw(nullptr,0,3);
@@ -918,11 +941,7 @@ void Viewer::drawShadows(Encoder<CommandBuffer>& enc, SceneUbo& s) {
   s.params[1] = (world!=nullptr && settings.shadows>0) ? 1.f : 0.f;
   s.params[2] = texel;
   s.params[3] = drawDistance()*1.5f;   // far plane (shader/water.frag)
-  {
-    static const float br[] = {0.8f,0.9f,1.f,1.1f,1.25f}, ct[] = {0.9f,1.f,1.12f};
-    s.ambient[3]  = br[std::clamp(settings.bright,0,4)];      // shader/mesh.frag: brightness
-    s.sunColor[3] = ct[std::clamp(settings.contrast,0,2)];    // and contrast
-  }
+  gammaRamp(s.ambient[3],s.sunColor[3]);   // shader/common.glsl gammaRamp: the options Jasność / Kontrast
   s.camera[3] = 20.f;                 // near plane
   if(!redraw)
     return;
@@ -2285,8 +2304,8 @@ void Viewer::menuAction(int a) {
       settings.grass = grass[settings.quality]; settings.shadows = shad[settings.quality]; settings.relief = rel[settings.quality];
       applySettings(); saveSettings(); break;
       }
-    case ActBright:   settings.bright   = (settings.bright+1)%5;   saveSettings(); break;
-    case ActContrast: settings.contrast = (settings.contrast+1)%3; saveSettings(); break;
+    case ActBright:   settings.bright   = (settings.bright+1)%5;   saveSettings(); logGammaRamp(); break;
+    case ActContrast: settings.contrast = (settings.contrast+1)%3; saveSettings(); logGammaRamp(); break;
     case ActUiScale:  settings.uiScale  = (settings.uiScale+1)%4;  saveSettings(); break;
     case ActDay:      settings.day     = (settings.day+1)%3;     saveSettings(); break;
     case ActFps:      settings.fps     = (settings.fps+1)%2;     saveSettings(); break;
@@ -6133,7 +6152,7 @@ void Viewer::paintMenu(Painter& p) {
         switch(optionsPage) {
           case 1: {
             static const char* prof[] = {"niska","średnia","wysoka","bardzo wysoka"};
-            static const char* br[]   = {"80%","90%","100%","110%","125%"};
+            static const char* br[]   = {"-100","-50","0","+50","+100"};
             static const char* ct[]   = {"niski","normalny","wysoki"};
             item(std::string("Jakość grafiki: ")+(settings.quality<0 ? "własna" : prof[settings.quality]),y,ActQuality); y += dy;
             item(std::string("Jasność: ")+br[settings.bright],y,ActBright); y += dy;
