@@ -10,6 +10,11 @@ plik lub log od użytkownika.
 
 ## Oświetlenie i pogoda
 
+- **[zgad]** Spadek światła punktowego z odległością (`(1 − d/Range)²`) i migotanie pochodni – nasze; `Effect`
+  (`eEDynamicLightEffect`), `EffectPhase/Period`, `SpecularColor`, `CastShadows` świateł nieczytane. Statyczne
+  światła (`eCStaticPointLight_PS`) gra wypala w oświetlenie modeli – port liczy je jak dynamiczne.
+- **[dane]** Jasność nocy w Reddock: porównać zrzut z PC o tej samej godzinie (port: skala 0,4 słońca i otoczenia).
+
 - **[brak]** Strefy pogody świata (`eCWeatherZone_PS`, `eCWeatherAdmin::Process`): środowisko wybieramy według
   krainy, jaskinie (środowisko Cave) i Magic_HailStorm nieobsłużone.
 - **[zgad]** Skala 0,4 jasności słońca i otoczenia – port nie ma HDR gry; ekspozycja i inne ustawienia HDR z
@@ -167,6 +172,9 @@ plik lub log od użytkownika.
   formaty) i sprawdzamy je w DLL i `.pak`.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
+
+- Fix 543–544: linie `light … Range N, Intensity N, Color …` i w `cell …: … lights N (all cells: N with
+  Range/Intensity, M guessed by the effect)`; nocą w Reddock ziemia i ściany przy pochodniach jaśniejsze.
 
 - Fix 537: łuk myśliwski na miejscu 3 paska (log `InventoryAssureStartupItems` bez `no template:`).
 - Fix 538–539: w opisie broni wiersze wymagań; założenie zbyt ciężkiej broni → komunikat i `equip refused: …`

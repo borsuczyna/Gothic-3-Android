@@ -1401,11 +1401,12 @@ void World::nearLights(const Float3& p, float night, SceneUbo& ubo) const {
       }
     }
   std::sort(near.begin(),near.end(),[](const Near& a, const Near& b){ return a.d<b.d; });
-  const size_t n = std::min<size_t>(near.size(),8);
+  const size_t n = std::min<size_t>(near.size(),kMaxLights);
   // by day the sun drowns them; candles and glow only show in the dark
   for(size_t i=0; i<n; ++i) {
     const auto& f = *near[i].f;
-    const float strength = (f.flame>=30 ? 1.6f : 1.0f) * (0.15f + 0.85f*night);
+    // a light of the world: its Intensity; a fire without its light read: brighter by the guess of the port
+    const float strength = (f.read ? f.intensity : (f.flame>=30 ? 1.6f : 1.0f)) * (0.15f + 0.85f*night);
     ubo.lightPos[i][0] = f.pos.x; ubo.lightPos[i][1] = f.pos.y; ubo.lightPos[i][2] = f.pos.z;
     ubo.lightPos[i][3] = f.radius;
     for(int c=0; c<3; ++c)
@@ -8249,6 +8250,18 @@ void World::loadCell(int64_t key, Cell& c) {
     f.flame  = flame;
     for(int i=0; i<3; ++i)
       f.color[i] = o.light ? o.lightColor[i] : (i==0 ? 1.f : i==1 ? 0.75f : 0.5f);
+    // the light of the entity itself (eCPointLight_PS Range, Intensity) over the guess by the name of the effect
+    if(o.light && o.lightRange>0) { f.radius = o.lightRange; f.read = true; }
+    if(o.light && o.lightIntensity>0) { f.intensity = o.lightIntensity; f.read = true; }
+    if(f.read) ++lightsRead; else ++lightsGuessed;
+    if(f.read && onLog && lightsLogged<12) {
+      ++lightsLogged;
+      char b[160];
+      std::snprintf(b,sizeof(b),"light %s at %d,%d,%d: Range %.0f, Intensity %.2f, Color %.2f %.2f %.2f",
+                    o.effect.empty() ? "(no effect)" : o.effect.c_str(),int(f.pos.x),int(f.pos.y),int(f.pos.z),
+                    double(o.lightRange),double(o.lightIntensity),double(f.color[0]),double(f.color[1]),double(f.color[2]));
+      onLog(b);
+      }
     c.fires.push_back(f);
     }
   ++st.cells;
@@ -8257,6 +8270,8 @@ void World::loadCell(int64_t key, Cell& c) {
     collisionDirty = true;
   if(onLog)
     onLog("cell " + std::to_string(c.x) + "," + std::to_string(c.z) + ": " + std::to_string(c.instances.size()) + " objects" +
+          ", lights " + std::to_string(c.fires.size()) + " (all cells: " + std::to_string(lightsRead) + " with Range/Intensity, " +
+          std::to_string(lightsGuessed) + " guessed by the effect)" +
           (chestsNew>0 ? ", chests " + std::to_string(chestsNew) + " (locked " + std::to_string(chestsLocked) + ")" : std::string()));
   if(onLog) {
     const auto totalUs = std::chrono::duration_cast<std::chrono::microseconds>(

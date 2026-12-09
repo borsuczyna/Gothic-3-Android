@@ -52,6 +52,8 @@ struct PlacedObject {
   int         shapeMaterial = -1;  // eCCollisionShape Material (eEShapeMaterial: 1 Wood, 4 Stone, 5 Earth, 15 Grass...)
   bool        light = false;       // eCStaticPointLight_PS
   float       lightColor[3] = {1,1,1};
+  float       lightRange = 0;          // Range of the light (cm); 0 not given
+  float       lightIntensity = 0;      // Intensity of eCPointLight_PS; 0 not given
   // an interactive object (gCInteraction_PS UseType; Game.dll gEUseType_Chest = 106) with its inventory and lock:
   // gCInventory_PS TreasureSet1..5 (names of treasure sets), the stacks it holds itself (template GUID, amount),
   // gCLock_PS Status (gELockStatus: 0 locked, 1 unlocked; -1 no lock), Difficulty, Key (template GUID), KeyAmount

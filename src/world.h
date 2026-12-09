@@ -34,6 +34,8 @@
 #include "g3/navmap.h"
 
 // Per frame data of shader/mesh.frag (binding 2)
+// the nearest lights given to the shaders (16: a street of Reddock has more torches than the 8 of before)
+constexpr size_t kMaxLights = 16;
 struct SceneUbo {
   float shadowVP[16];
   float camera[4];
@@ -43,8 +45,8 @@ struct SceneUbo {
   float ambient[4];
   float horizon[4];  // w: 1 by day, 0 at night
   float zenith[4];
-  float lightPos[8][4];  // the nearest fires and lights: xyz position, w radius (cm)
-  float lightCol[8][4];  // rgb colour (strength included), w: a seed for the flicker
+  float lightPos[16][4];  // the nearest fires and lights: xyz position, w radius (cm)
+  float lightCol[16][4];  // rgb colour (strength included), w: a seed for the flicker
   float lightInfo[4];    // x: how many
   };
 
@@ -96,6 +98,7 @@ class World {
     Float3 heroStart;
     float heroStartYaw = 0;
     std::vector<std::pair<std::string,int>> heroStartInventory;
+    size_t lightsRead = 0, lightsGuessed = 0, lightsLogged = 0;   // fires with / without the values of their light
     // the hero's start attributes and stats (gCPlayerMemory_PS of PC_Hero in the world: Tag, BaseValue, Modifier,
     // BaseMaximum, MaximumModifier) and his XP and learning points; empty when the world does not hold them
     std::vector<g3::NpcEntry::Attrib>       heroStartAttribs;
@@ -1008,7 +1011,8 @@ class World {
       std::string                      file;       // _CStat.node, may be empty
       std::vector<g3::PlacedObject>    locations;  // objects of the locations (cities, camps) in this cell
       std::vector<Instance>            instances;
-      struct Fire { Float3 pos; float color[3]; float radius; float flame; };  // flame: height (cm), 0 none
+      // flame: height (cm), 0 none; intensity, read: Intensity / Range of its eCPointLight_PS (else guessed)
+      struct Fire { Float3 pos; float color[3]; float radius; float flame; float intensity = 1.f; bool read = false; };
       std::vector<Fire>                fires;      // fires, torches, candles and other lights
       // the effects of the entities (gCEffect_PS): at the matrix of the entity moved by Offset; started while near
       // (OnEnterProcessingRange), killed when far (OnExitProcessingRange) - Game.dll 0x10061210

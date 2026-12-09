@@ -13,6 +13,12 @@
 
 ## Historia
 
+- Fix 544: do oświetlenia trafia 16 najbliższych świateł zamiast 8 – w uliczkach Reddock i miast pochodni jest więcej,
+  a dalsze nie świeciły wcale.
+- Fix 543: światła świata (pochodnie, ogniska, lampy) mają zasięg i jasność ze swojej encji (`eCPointLight_PS` /
+  `eCStaticPointLight_PS`: `Range`, `Intensity`) zamiast zgadywanych po nazwie efektu (pochodnia 7,5 m, ognisko 11 m).
+  Zgadywanie zostaje tylko dla ognia bez encji światła; log podaje, ile świateł ma odczytane wartości.
+
 - Fix 542: stan pogody (kraina, obecny i następny stan, początek i czas przejścia) zapisywany w zapisie gry i
   odtwarzany po wczytaniu – wcześniej pogoda losowała się od nowa.
 - Fix 541: poziom trudności w menu nazwany tekstami gry (`HUD_Menu_Options_Difficulty`, `HUD_Difficulty_Easy` /

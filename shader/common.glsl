@@ -9,8 +9,8 @@ layout(binding = 2, std140) uniform Scene {
   vec4 ambient;
   vec4 horizon;    // rgb: sky at the horizon (also the fog), w: 1 by day, 0 at night
   vec4 zenith;
-  vec4 lightPos[8];  // xyz position, w radius
-  vec4 lightCol[8];  // rgb colour, w seed of the flicker
+  vec4 lightPos[16];  // xyz position, w radius
+  vec4 lightCol[16];  // rgb colour, w seed of the flicker
   vec4 lightInfo;    // x: count
   } scene;
 layout(binding = 3) uniform sampler2D shadowMap;
@@ -93,7 +93,7 @@ vec3 skyAt(vec3 d) {
 vec3 pointLights(vec3 world, vec3 n) {
   vec3 sum = vec3(0.0);
   int  cnt = int(scene.lightInfo.x);
-  for(int i = 0; i < 8; ++i) {
+  for(int i = 0; i < 16; ++i) {
     if(i >= cnt)
       break;
     vec3  d    = scene.lightPos[i].xyz - world;

@@ -438,6 +438,7 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
 
   // effects (gCEffect_PS: Effect) and lights (eCStaticPointLight_PS: Color, bCFloatColor)
   struct Extra { size_t at; std::string effect; float effectOffset[3] = {}; bool light = false; float color[3] = {1,1,1};
+                 float range = -1, intensity = -1;
                  int useType = -1, lockStatus = -1, lockDifficulty = -1, keyAmount = -1; std::string key;
                  std::string useFunc; bool hasUseFunc = false, usedByPlayer = false, hasUsedByPlayer = false;
                  std::vector<std::string> treasure; int shapeMaterial = -1; };
@@ -468,6 +469,10 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
         e.light = true;
         any = true;
         }
+      // eCPointLight_PS / eCStaticPointLight_PS Range (cm) and eCPointLight_PS Intensity (gothic3sdk
+      // ge_pointlight_ps.h: m_fRange 0x54, m_fIntensity 0x64), in the block of the Color
+      if(pr.name=="Range" && pr.type=="float" && pr.size==4)     std::memcpy(&e.range,pr.data,4);
+      if(pr.name=="Intensity" && pr.type=="float" && pr.size==4) std::memcpy(&e.intensity,pr.data,4);
       // the material of its collision shape (the first): what the steps on it sound like (Game.dll 0x100dd870)
       if(pr.name=="Material" && pr.size==6 && pr.type.find("eEShapeMaterial")!=std::string_view::npos &&
          e.shapeMaterial<0) {
@@ -520,6 +525,8 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
       if(extras[k].light) {
         o.light = true;
         std::memcpy(o.lightColor,extras[k].color,12);
+        if(extras[k].range>0)     o.lightRange = extras[k].range;
+        if(extras[k].intensity>0) o.lightIntensity = extras[k].intensity;
         }
       const auto& x = extras[k];
       if(x.useType>=0)        o.useType = x.useType;
