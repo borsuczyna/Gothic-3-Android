@@ -87,6 +87,11 @@ plik lub log od użytkownika.
   ścieżki, prosto tylko gdy koniec nie znalazł ścieżki. Wejście w graf: połączenia w strefie, w której stoi NPC, i
   6 najbliższych punktów w 40 m (nasze; gra szuka strefy przez `GetZone`).
 - **[nasze]** Bez `.xnav` stare łączenie końców ścieżek (8 m, końce w jednej strefie).
+- **[nasze]** Gdy omijanie NegZones / kół przeszkód nie pozwala dojść do celu, droga jest liczona drugi raz bez nich
+  (Fix 516). Jak planer gry traktuje taki przypadek – nieodczytane.
+- **[zgad]** Kolizja ze świata to trójkąty modeli, nie kształty gry: `eCCollisionShape_PS` z gotowymi siatkami
+  `.xnvmsh` (`_compiledPhysic.pak`) nie jest czytane. Części z maską alfa liczą się do kolizji tylko u encji z
+  kształtem kolizji (Fix 515) – które z nich gra naprawdę blokuje, nie wiadomo.
 - **[zgad]** Tolerancja wysokości NegZone / kół w `blocked` (± 4 m) – nasza; gra sprawdza strefę, do której NPC
   należy (`GetZone`).
 
@@ -116,11 +121,12 @@ plik lub log od użytkownika.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
 
+- Fix 515: w Ardei linia `collision: N triangles … , M of them alpha-tested parts of K models with a collision
+  shape: <nazwy>` – czy wśród nazw są domy; NPC i bohater nie przechodzą przez drewniane ściany.
+- Fix 516: `xnav: way from … (goal not reached, planned again without them)` – NPC dochodzi mimo to.
+
 - Fix 514: `roads: the graph of NavigationMap.xnav: N links (M on a path), K connections …`; potem przy
   prowadzeniu (przewodnik, drużyna) `roads: way of …` zamiast `the roads of the start and of the goal do not meet`.
-
-- Fix 513: linia `xnav: …NavigationMap.xnav: grid …, N NegZones, M circles …, 0 bytes left` (gdy „cut short” –
-  przysłać log); `xnav: way from … kept out of N cells` – NPC omija przeszkody nawigacji.
 
 - Fix 506–508: śmierć ostateczna, ogłuszenie (`ZS_Unconscious` w logu), ochrona początkującego, `Immortal` przy
   wczytywaniu postaci.

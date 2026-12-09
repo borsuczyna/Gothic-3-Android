@@ -13,6 +13,14 @@
 
 ## Historia
 
+- Fix 516: gdy omijanie stref zakazanych i kół przeszkód z `NavigationMap.xnav` nie pozwalało dojść do celu (log: 431
+  komórki pominięte w Ardei, droga kończyła się wcześniej), droga jest liczona drugi raz bez nich. To nasz zapas –
+  zachowanie planera gry w takim przypadku nie jest odczytane.
+- Fix 515: kolizja domów. Części modeli z maską alfa (drewniane ściany ze szparami, płoty, palisady) nie trafiały do
+  kolizji, więc bohater i NPC przechodzili przez ściany domów w Ardei. Teraz liczą się do niej u encji, które w pliku
+  mają kształt kolizji (`eCCollisionShape_PS`); rośliny, woda, materiały mieszane i encje bez kształtu – jak dotąd.
+  Gotowe siatki kolizji gry (`.xnvmsh`) nadal nie są czytane, więc to przybliżenie. Log: `collision: … M of them
+  alpha-tested parts of K models with a collision shape: <nazwy>`.
 - Fix 514: drogi przez świat z grafu gry: połączenia ścieżek ze strefami i punkty drogi z `NavigationMap.xnav` (z odległościami z pliku) zamiast naszego łączenia końców ścieżek (8 m, strefy). Stare łączenie zostaje tylko bez pliku.
 - Fix 513: czytanie mapy nawigacji gry `NavigationMap.xnav` (jak `gCNavigationMap::ReadLists` w `Game.dll`, układ rekordów potwierdzony z edytorem g3dit): strefy zakazane (NegZone), przeszkody (koła i kapsuły), drogi preferowane, przejścia ścieżek, połączenia i graf punktów drogi. Szukanie drogi NPC omija strefy zakazane i przeszkody.
 - Fix 512: dźwięk pogody: pętla `LoopSample` stanu (deszcz `rain_medium_01.ogg`, wiatr śnieżycy Nordmaru i burzy piaskowej Varantu) z głośnością (mieszanie − 0,5) × 2 × `LoopVolume`, jak w `eCWeatherAdmin::Process`.

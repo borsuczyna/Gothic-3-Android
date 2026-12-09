@@ -504,6 +504,9 @@ class World {
       float                             top = 0;   // highest point (model space)
       std::vector<Float3>               cpuPos;    // collision: positions and the indices of the solid parts
       std::vector<uint32_t>             solidIdx;
+      // the alpha-tested parts (not plants, water or blended): solid only when the entity has a collision shape
+      // (eCCollisionShape_PS) - the wooden walls of Ardea are masked and the people walked through them
+      std::vector<uint32_t>             maskedIdx;
       };
     struct Instance {
       const GpuMesh* mesh = nullptr;
@@ -513,6 +516,7 @@ class World {
       float          maxDist = 0;  // > 0: drawn only closer than that (vegetation)
       bool           noRelief = false;
       int8_t         material = 0;  // eEShapeMaterial of its entity's collision shape (0 None)
+      bool           shaped = false; // its entity has an eCCollisionShape_PS: its masked parts are solid too
       };
 
     const GpuMesh*            mesh(const std::string& name);
@@ -863,7 +867,7 @@ class World {
     std::unordered_set<int64_t> placementChecked;
     std::unordered_set<std::string> bonesLogged;   // the kinds whose bone capsules are in the log (Fix 491)
     struct Cell;
-    void                      addObject(Cell& cell, const std::string& mesh, const float* m, float maxDist = 0, int material = 0);
+    void                      addObject(Cell& cell, const std::string& mesh, const float* m, float maxDist = 0, int material = -1);
     void                      loadCell(int64_t key, Cell& cell);
     void                      addBookstand(Cell& cell, const g3::PlacedObject& o);
     void                      addAnvil(Cell& cell, const g3::PlacedObject& o);
@@ -1076,7 +1080,7 @@ class World {
     float                             personRadius(const Npc& n) const;   // how much room a body takes (cm)
     // a way between two points over the ground around the hero (A* on a grid of 75 cm, walls from the collision,
     // steps up to 70 cm), straightened; empty: none found (or no collision there)
-    std::vector<Float3>               findPath(const Float3& from, const Float3& to, int budget = 5000) const;
+    std::vector<Float3>               findPath(const Float3& from, const Float3& to, int budget = 5000, bool useNav = true) const;
     // the navigation map of the game (NavigationMap.xnav, gCNavigationMap::ReadLists): NegZones and obstacle
     // circles that findPath keeps out of; read at the first way looked for
     mutable std::unique_ptr<g3::NavigationMap> navMap;

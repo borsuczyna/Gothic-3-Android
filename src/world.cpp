@@ -2369,7 +2369,7 @@ bool World::takeItem(const Focus& f, g3::ItemTemplate& out) {
   bool solid = false;
   if(it.instance<c.instances.size()) {
     const auto& in = c.instances[it.instance];
-    solid = in.maxDist<=0 && in.mesh!=nullptr && !in.mesh->solidIdx.empty();
+    solid = in.maxDist<=0 && in.mesh!=nullptr && (!in.mesh->solidIdx.empty() || (in.shaped && !in.mesh->maskedIdx.empty()));
     c.instances.erase(c.instances.begin()+std::ptrdiff_t(it.instance));
     }
   c.items.erase(c.items.begin()+std::ptrdiff_t(f.item));
@@ -4792,12 +4792,12 @@ const g3::NavigationMap* World::navigationMap() const {
   return navMap.get();
   }
 
-std::vector<Float3> World::findPath(const Float3& from, const Float3& toFar, int budget) const {
+std::vector<Float3> World::findPath(const Float3& from, const Float3& toFar, int budget, bool useNav) const {
   if(clearLine(from,toFar))
     return {toFar};
   // the NegZones and obstacle circles of the navigation map (gCNegZone_PS, gCCollisionCircle_PS Type Obstacle):
   // cells in them are not walked - unless the start or the goal lies in one (it walks out of it / into it)
-  const g3::NavigationMap* nav = navigationMap();
+  const g3::NavigationMap* nav = useNav ? navigationMap() : nullptr;
   if(nav!=nullptr && (nav->blocked(from.x,from.z,from.y) || nav->blocked(toFar.x,toFar.z,toFar.y))) nav = nullptr;
   int navAvoided = 0;
   constexpr float cell = 75.f;
@@ -4875,8 +4875,12 @@ std::vector<Float3> World::findPath(const Float3& from, const Float3& toFar, int
     ++navAvoidLogged;
     onLog("xnav: way from " + std::to_string(int(from.x)) + "," + std::to_string(int(from.z)) + " to " +
           std::to_string(int(to.x)) + "," + std::to_string(int(to.z)) + " kept out of " + std::to_string(navAvoided) +
-          " cells of NegZones / obstacle circles" + (found<0 ? " (goal not reached)" : ""));
+          " cells of NegZones / obstacle circles" + (found<0 ? " (goal not reached, planned again without them)" : ""));
     }
+  // the zones shut the goal off (Ardea at the start: 431 cells kept out, the way ended short): planned again
+  // without them, so the person still gets there (ours: how the game's own planner treats this is not read)
+  if(found<0 && navAvoided>0)
+    return findPath(from,toFar,budget,false);
   if(found<0)
     found = best;                 // not reached: as near as it gets
   if(found==key(sx,sz))
@@ -6433,11 +6437,14 @@ void World::buildCollision(const Float3& p) {
   col.surf.clear();
   col.buckets.assign(size_t(col.n*col.n),{});
   std::vector<Float3> world;
+  size_t maskedTris = 0;
+  std::unordered_set<const GpuMesh*> maskedMeshes;
   for(auto& [k,c]:cells) {
     if(!c.loaded)
       continue;
     for(auto& in:c.instances) {
-      if(in.maxDist>0 || in.mesh->solidIdx.empty())
+      const bool masked = in.shaped && !in.mesh->maskedIdx.empty();
+      if(in.maxDist>0 || (in.mesh->solidIdx.empty() && !masked))
         continue;
       if(in.center.x+in.radius<col.x0 || in.center.x-in.radius>col.x0+2*kColHalf ||
          in.center.z+in.radius<col.z0 || in.center.z-in.radius>col.z0+2*kColHalf)
@@ -6446,7 +6453,12 @@ void World::buildCollision(const Float3& p) {
       world.resize(pos.size());
       for(size_t i=0; i<pos.size(); ++i)
         world[i] = in.model.transformPoint(pos[i]);
-      auto& idx = in.mesh->solidIdx;
+      for(int list=0; list<(masked ? 2 : 1); ++list) {
+      auto& idx = list==0 ? in.mesh->solidIdx : in.mesh->maskedIdx;
+      if(list==1) {
+        maskedTris += idx.size()/3;
+        maskedMeshes.insert(in.mesh);
+        }
       for(size_t i=0; i+2<idx.size(); i+=3) {
         const Float3& a = world[idx[i]]; const Float3& b = world[idx[i+1]]; const Float3& cc = world[idx[i+2]];
         const float mnx = std::min({a.x,b.x,cc.x}), mxx = std::max({a.x,b.x,cc.x});
@@ -6464,12 +6476,26 @@ void World::buildCollision(const Float3& p) {
             col.buckets[size_t(z*col.n+x)].push_back(t);
         }
       }
+      }
     }
   col.valid = true;
-  if(onLog)
-    onLog("collision: " + std::to_string(col.tris.size()/3) + " triangles around " +
-          std::to_string(int(p.x)) + "," + std::to_string(int(p.z)) + " build_ms=" +
-          std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-buildStart).count()));
+  if(onLog) {
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-buildStart).count();
+    std::string l = "collision: " + std::to_string(col.tris.size()/3) + " triangles around " +
+                    std::to_string(int(p.x)) + "," + std::to_string(int(p.z)) + " build_ms=" + std::to_string(ms);
+    if(maskedTris>0) {
+      // which models: a few names (only for the log, a pass over the loaded models)
+      l += ", " + std::to_string(maskedTris) + " of them alpha-tested parts of " + std::to_string(maskedMeshes.size()) +
+           " models with a collision shape:";
+      int named = 0;
+      for(auto& [name,gm]:meshes)
+        if(gm!=nullptr && maskedMeshes.count(gm.get()) && named<10) {
+          l += " " + name;
+          ++named;
+          }
+      }
+    onLog(l);
+    }
   placementCheck(p);
   }
 
@@ -7443,6 +7469,12 @@ const World::GpuMesh* World::mesh(const std::string& name) {
         if(!plant && !part.water && part.cutoff<=0 && part.blend==0) {
           gm->solidIdx.insert(gm->solidIdx.end(),ibo.begin()+part.first,ibo.end());
           }
+        // alpha-tested but not a plant (wooden walls with gaps, fences, palisades): kept apart, solid only for
+        // entities with a collision shape (the game collides with the eCCollisionShape_PS of the entity, its cooked
+        // .xnvmsh is not read - which of these parts the game really blocks is not known, a guess)
+        if(!plant && !part.water && !landscape && part.cutoff>0 && part.blend==0) {
+          gm->maskedIdx.insert(gm->maskedIdx.end(),ibo.begin()+part.first,ibo.end());
+          }
         }
       // each piece of terrain once: how many parts the file announces and how many came through, by material
       if(landscape && onLog && (m.lost>0 || landCut>0 || (landLogged<40 && key.find("lowpoly")==std::string::npos))) {
@@ -7452,7 +7484,7 @@ const World::GpuMesh* World::mesh(const std::string& name) {
               (landCut>0 ? ", " + std::to_string(landCut) + " were alpha-tested (no more)" : "") + ":" + landInfo +
               (m.note.empty() ? "" : " | " + m.note));
         }
-      if(!gm->solidIdx.empty()) {
+      if(!gm->solidIdx.empty() || !gm->maskedIdx.empty()) {
         gm->cpuPos.resize(vbo.size());
         for(size_t i=0; i<vbo.size(); ++i)
           gm->cpuPos[i] = Float3{vbo[i].pos[0],vbo[i].pos[1],vbo[i].pos[2]};
@@ -7525,6 +7557,7 @@ void World::addObject(Cell& cell, const std::string& name, const float* m, float
   in.radius  = gm->radius*in.model.maxScale();
   in.maxDist = maxDist;
   in.material = int8_t(std::clamp(material,0,127));
+  in.shaped   = material>=0;
   cell.instances.push_back(in);
   ++st.objects;
   }
@@ -7712,7 +7745,7 @@ void World::loadCell(int64_t key, Cell& c) {
     std::string odd;
     int oddN = 0;
     for(auto& o:objects) {
-      addObject(c,o.mesh,o.m,o.vegetation ? kVegetationRange : 0.f,std::max(0,o.shapeMaterial));
+      addObject(c,o.mesh,o.m,o.vegetation ? kVegetationRange : 0.f,o.shapeMaterial);
       addEntityExtras(c,o);
       if(o.useType==64)
         addBookstand(c,o);
@@ -7813,7 +7846,7 @@ void World::loadCell(int64_t key, Cell& c) {
         continue;
         }
       const size_t before = c.instances.size();
-      addObject(c,o.mesh,o.m,0.f,std::max(0,o.shapeMaterial));
+      addObject(c,o.mesh,o.m,0.f,o.shapeMaterial);
       if(o.useType==106 && c.instances.size()>before && !c.chests.empty() && c.chests.back().loc==size_t(&o-c.locations.data()))
         c.chests.back().inst = before;      // its model: the lid moves when it is opened
       }

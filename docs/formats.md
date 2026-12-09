@@ -708,7 +708,13 @@ bool + u16 nazwa klasy, u16 wersja, bool + GUID.
 **Port (Fix 513):** `g3::loadNavigationMap` (`src/g3/navmap.cpp`), wczytywane przy pierwszym `findPath`;
 `NavigationMap::blocked` – punkt w NegZone (wielokąt xz, ± 4 m wysokości) albo w kole lub kapsule typu Obstacle.
 `findPath` nie wchodzi w takie pola (chyba że start albo cel leży w nich). Siatka, PrefPath i przejścia ścieżek są
-czytane, ale jeszcze nieużywane.
+czytane, ale jeszcze nieużywane. Fix 516: gdy przez te pola cel jest nieosiągalny, `findPath` liczy drogę drugi raz
+bez nich (nasze).
+
+**Kolizja (Fix 515):** gra zderza się z kształtami `eCCollisionShape_PS` encji (siatki `.xnvmsh` w
+`_compiledPhysic.pak`, nieczytane). Port bierze trójkąty modelu: części zwykłe zawsze, części z maską alfa
+(`MaskReference`, `BlendMode` maskowany, przezroczyste bloki DXT) tylko u encji, które mają `eCCollisionShape_PS`
+(odczytana właściwość `Material` kształtu). Rośliny, woda i materiały mieszane (`BlendMode` 2 i 7) – bez kolizji.
 
 **Fix 514 – graf dróg:** `World::loadRoads` bierze węzły z sekcji 3h (punkt, gdzie ścieżka wchodzi do strefy) i
 krawędzie z sekcji 4 (punkt drogi i-tego połączenia: indeksy innych połączeń, odległość z pliku; droga powrotna –
