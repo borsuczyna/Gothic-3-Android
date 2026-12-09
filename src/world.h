@@ -415,12 +415,15 @@ class World {
     // a step of the hero (Game.dll 0x100dd0a0..0x100dd870): EFF_Step_Human_<Walk|Run|Sprint>_<Left|Right>_<material>_01
     // by the eEShapeMaterial under his feet; false where the effect map has no such effect (the game: nothing)
     bool heroStepEffect(int gait, bool right, const Float3& feet);
+    bool heroInWaterLogged = false;
     bool hasEffectMap() const { return effectMapState>0; }
     // footsteps of the hero: grows by one with each foot set down; gait of the last one (0 walk, 1 run, 2 sprint)
     uint32_t heroSteps() const { return heroAnim ? heroAnim->steps : 0; }
     int      heroStepGait() const { return heroAnim ? heroAnim->stepGait : 0; }
     bool     heroStepRight() const { return heroAnim && heroAnim->stepRight; }
     size_t collisionTriangles() const { return col.tris.size()/3; }
+    // the highest water surface over (x,z) below yMax (the water parts of the models near the hero); false: none
+    bool   waterHeight(float x, float z, float yMax, float& y) const;
     // Height of the highest surface at (x,z) not above yMax; false: none (or collision not built there yet)
     bool groundHeight(float x, float z, float yMax, float& y) const;
     bool collisionReady() const { return col.valid; }
@@ -507,6 +510,7 @@ class World {
       // the alpha-tested parts (not plants, water or blended): solid only when the entity has a collision shape
       // (eCCollisionShape_PS) - the wooden walls of Ardea are masked and the people walked through them
       std::vector<uint32_t>             maskedIdx;
+      std::vector<uint32_t>             waterIdx;   // the water surfaces (how deep the hero stands in it)
       };
     struct Instance {
       const GpuMesh* mesh = nullptr;
@@ -856,6 +860,8 @@ class World {
       std::vector<Float3>                tris;           // 3 points per triangle, world space
       std::vector<uint8_t>               surf;           // per triangle: Surface
       std::vector<std::vector<uint32_t>> buckets;        // triangles touching each square
+      std::vector<Float3>                waterTris;      // the water surfaces, 3 points per triangle
+      std::vector<std::vector<uint32_t>> waterBuckets;
       };
     Collision                 col;
     bool                      collisionDirty = false;

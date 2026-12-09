@@ -36,6 +36,20 @@ plik lub log od użytkownika.
 - **[brak]** Kroki NPC (są tylko kroki bohatera).
 - **[nasze]** Stare tła portu (dzień, noc, wiatr) i losowe ptaki – grają tylko bez `g3.ams`; do usunięcia, gdy
   `g3.ams` zawsze działa.
+- **[brak]** Dźwięki bohatera, których port jeszcze nie ma, bo brakuje systemu (Fix 517–519):
+  - pływanie (`eff_ani_swim_sound_01`; bohater idzie po dnie, jest tylko plusk przy wpadnięciu);
+  - `PickBroke` (złamany wytrych – brak minigry), `TooHeavy` (głazy orków), `MissingItem` i `LastOneGone` (łuk bez
+    strzał), `NotEnoughLP` przy zatruwaniu ostrza (`OnPlayerUseStack`);
+  - obrażenia od upadku (`OnMovementModeChanged` 0x100adbf0: czas spadania t > 0,9 s → `floor((t − 0,9)² · 160)`,
+    z `Perk_Acrobatic` połowa i `ZS_Acrobat`, śmierć `ZS_RagDollDead` z `DEAD`) – port ma własną grawitację, więc
+    czas spadania nie zgadzałby się z grą.
+- **[brak]** Kto uruchamia `eff_voi_fight_stumble_01..03` (stęknięcia przy zachwianiu) i `eff_ani_eat_*`/`drink_*`:
+  tych nazw nie ma w `Script_Game.dll` ani `Game.dll` – pewnie zdarzenia ruchów `.xmot`, nieczytane.
+- **[zgad]** Jedzenie i picie: dźwięk wybierany po nazwie przedmiotu (mięso, owoc, chleb, miska, napój) – nasze.
+- **[brak]** Przerwy między kwestiami SVM według rodzaju (0x1000bc20: kategorie z różnymi czasami) – nieodczytane,
+  port mówi każdą.
+- **[zgad]** Głębokość pływania 200 cm (`SwimDepth` prawie wszystkich szablonów); własnej wartości bohatera nie
+  czytamy. Powierzchnia wody = części modeli z materiałem wody (po nazwie materiału: `water`, `ocean`, `river`) – nasze.
 
 ## Efekty i cząsteczki
 
@@ -120,6 +134,14 @@ plik lub log od użytkownika.
   formaty) i sprawdzamy je w DLL i `.pak`.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
+
+- Fix 517: w walce `fight: hero StartSaySVM aargh_0N (Player)` i `sounds svm_player_aargh_00: N files` – bohater
+  krzyczy przy zachwianiu, `down` przy ogłuszeniu, `dead` przy śmierci.
+- Fix 518: zamknięta skrzynia: `chest …, stays shut: …, hero says needkey|needlockpick|…` i głos; w walce przy
+  skrzyni `interaction refused: HUD_NotDuringBattle, hero says DoesntWork`; kowadło bez składników `anvil: … not made,
+  hero says missingingredients`.
+- Fix 519: `collision: … water N` (N > 0 przy wodzie), `hero steps in water: N cm deep` i plusk kroków; skok do
+  głębokiej wody `hero dives in: water N cm deep`.
 
 - Fix 515: w Ardei linia `collision: N triangles … , M of them alpha-tested parts of K models with a collision
   shape: <nazwy>` – czy wśród nazw są domy; NPC i bohater nie przechodzą przez drewniane ściany.

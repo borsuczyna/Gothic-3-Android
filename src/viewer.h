@@ -350,7 +350,7 @@ class Viewer final : public Tempest::Window {
     std::string              smithSelected;
     int                      smithScroll = 0;
     std::vector<const g3::RecipeTemplate*> smithingRecipes() const;
-    bool                     canCraftSmithing(const g3::RecipeTemplate& recipe, std::string* reason = nullptr);
+    bool                     canCraftSmithing(const g3::RecipeTemplate& recipe, std::string* reason = nullptr, std::string* say = nullptr);
     void                     craftSmithing();
     void                     paintSmithing(Tempest::Painter& p);
     std::vector<std::string> tradeSellable() const;
@@ -376,7 +376,7 @@ class Viewer final : public Tempest::Window {
     void                     drawEffects(bool draw);
     std::unordered_map<std::string,uint64_t> sfxLast;   // when each sound was last played
     uint64_t                 sfxFar = 0;
-    void                     playFrom(const std::string& pre, const std::string& tail, const Float3& at, float loud, bool fight);
+    void                     playFrom(const std::string& pre, const std::string& tail, const Float3& at, float loud, bool fight, bool svm = false);
     void                     playFile(const std::string& f, const Float3& at, float loud, bool fight);
     // a person with nothing to say answers with a line of its voice (SVM: leave me alone ...), sharper the more
     // often the hero bothers it; false: its voice has no such line

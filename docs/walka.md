@@ -1091,7 +1091,7 @@ Test na komputerze: `combat_check` (cel CMake poza Androidem).
 - **Animacje:** NPC dostaje `fClip`/`fRate`/`fLoop`, a odtwarza je `fightNpcMotion`. Bohater dostaje `HeroAnim::fightClip`, który ma pierwszeństwo w `animateHero`. Gdy walka nie gra ruchu, NPC biegnie (`run`) albo stoi z bronią (`stand2`).
 - **Powalenie i wstawanie:** dobierana jest para `SitKnockDown` i `Stand` dla tej samej broni. Jeśli brakuje jednego z ruchów, zamiast wstawania z nieosiągniętej pozy używane jest zatoczenie. Kolejne trafienia nie przerywają wstawania (przybliżenie portu). Log podaje wybrane nazwy i numery ruchów.
 - **Skrypty `Kill` i `knocked`:** to oddzielne akcje. `Kill` przerywa powalenie, ustawia śmierć i nie wskrzesza bohatera ani nie przywraca mu HP; martwej postaci nie można powalić. `knocked` nie zeruje HP ani nie oznacza śmierci, tylko odtwarza upadek, pięć sekund leżenia i wstawanie. Działa na bohaterze, NPC, orkach i stworzeniach; walczący używają pary klipów z `MoveSet`, a pozostałe postacie używają swoich klipów gatunku z `.pak`. Tymczasowe wskrzeszenie bohatera po zwykłej śmierci w walce pozostaje osobnym uproszczeniem portu.
-- **Okrzyki:** trafienie i śmierć używają kluczy `AARGH`, `DOWN` i `DEAD` z `OnHit`, a przy znalezieniu przeciwnika ork używa `DIEENEMY` (wybór przybliżony). Głos pochodzi z właściwości `Voice` szablonu; log podaje klucz lub brak głosu.
+- **Okrzyki:** trafienie i śmierć używają kluczy `AARGH_00..02`, `DOWN` i `DEAD` (dokładnie: rozdział „Głos i dźwięki bohatera”), a przy znalezieniu przeciwnika ork używa `DIEENEMY` (wybór przybliżony). Głos pochodzi z właściwości `Voice` szablonu; log podaje klucz lub brak głosu.
 - **Kto z kim:** drużyna 0 to bohater, sprzymierzeńcy i milicja, drużyna 1 to wrogowie (`hostile`), drużyna 2 to postronni (`kBystanders`). Do walki wchodzą wrogowie i przyjaciele do 25 m od bohatera, a przy wyciągniętej broni każdy do 9 m. Wychodzą powyżej 30 m albo po śmierci.
 - **SI (`FightImpl::Brain`, zgadywana):**
   - w zasięgu uderza od razu: przerwa 0,35–1,25 s, krótsza dla lepszych; 15% silny cios, 15% szybki;
@@ -1567,3 +1567,53 @@ Według `Game.dll` (`gCAmbientModule`, `gCAmbientSequencer`, `gCAmbientLibrary`,
 
 **Log:** `ambient: …g3.ams: 28 sounds, 24 environments`, `ambient: climate …, environment … (trees a/b/c/d/e/f), Day:
 N sounds (gCAmbientSequencer)` przy każdej zmianie, `ambient: bird_01.wav at N cm, volume …, playing n/max` (pierwsze 30).
+
+## Głos i dźwięki bohatera (Fix 517–519)
+
+Kwestie mówi `StartSaySVM` przez opakowanie 0x1000baf0: działa też dla gracza (bez ruchu twarzy), głos bohatera to
+`Player` (`SVM_Player_<klucz>[_NN]_<Język>.ogg`). Przed kwestią 0x1000bc20 sprawdza `IsHumanoid` i przerwę według
+kategorii (czasy z `.rdata`, kategorie nieodczytane – port ich nie stosuje).
+
+**Walka:**
+- `StartSayAargh` (0x100528a0): wspólny licznik 0x10118a88. Stan 0 → `AARGH_00`, dalej 1 albo 2
+  (`GetRandomNumber(100) > 49` → 2); stany 1 i 2 → `AARGH_01` / `AARGH_02`, dalej 0 albo 2 (< 50 → 0). Wołają go
+  `_AI_QuickStumble` (0x100489c0), `_AI_Stumble` (0x1004aaf0), `ZS_SitKnockDown` (0x10023530), `PipiStumble`,
+  `ZS_Stunned` – tylko dla `IsHumanoid`.
+- `DOWN`: `ZS_Unconscious` (0x10026cd0), `ZS_LieKnockDown` (0x10026a30), `ZS_PiercedKO` (0x10026630).
+- `DEAD`: `ZS_RagDollDead` (0x1001c4a0), `ZS_PiercedDead` (0x1001b2d0).
+- Port: `HitEvent::knockedOut` i `ICombatEvents::onKnockedOut` (ogłuszenie zamiast zachwiania), `FightImpl::shout`
+  z bohaterem (głos `Player`, miejsce bohatera). Log: `fight: hero StartSaySVM <klucz> (Player)`.
+
+**Czynności:**
+- `CanOpen` (0x1006cfe0), zamki: klucz potrzebny i trudność < 1 albo > 3 → `NeedKey`; trudność > 3 → `Impossible`;
+  bez wytrycha → `NeedLockpick` (bez klucza) / `NeedKeyOrLockpick`; bez `Perk_LockPick_1` → `NotEnoughLP` (napis
+  0x10102bac), bez `_2` / `_3` → `TooHard` (0x101001b0). Obok komunikaty `HUD_MissingItem_Interact` /
+  `HUD_MissingSkill`.
+- `PS_Interact` (0x1006da40): z przeciwnikami (licznik > 0) → `HUD_NotDuringBattle` i `StartSayDoesntWork`
+  (0x1006f660: `DoesntWork_00..02` losowo). Kapliczka (UseType 0x6b): `Innos_chosen` przy posągu z „Beliar” w nazwie,
+  `Beliar_chosen` przy „Innos”, `Adanos_chosen` przy którymkolwiek → `No` i `ContinueRoutine`. Port sprawdza nazwę
+  modelu zamiast nazwy encji. Wyczerpana żyła rudy (0x43) i pusty skarb (0x57) → `StartSayNothingToGet`
+  (0x1006f560) – port tych czynności nie ma.
+- `OnPlayerSynthRecipe` (0x1006a9f0): liczba możliwych 0 → `MissingIngredients` + `HUD_NoIngredients`; < 0 →
+  `NotEnoughLP` + `HUD_MissingSkill`.
+- Reszta kwestii bohatera z listy wywołań 0x1000baf0 (port nie ma tych systemów): `MissingItem` (łuk bez strzał,
+  `OnPlayerUseQuickSlot` 0x10064450, 0x10002550), `LastOneGone` (`PS_Ranged_Shoot`), `PickBroke`
+  (`PS_Interact_Chest`), `TooHeavy` (`OB_Light/Medium/Heavy`), `NotEnoughLP` (`OnPlayerUseStack`: trucizna bez
+  `Perk_PoisonBlade`), `Impossible`/`TooHard` (magia, oswajanie).
+
+**Woda i ruch (`Game.dll`):**
+- `gCCharacterMovement_PS::CheckChangedMovementStates` (0x100e5cd0): zanurzenie > 1 → `OnFloorMaterialChanged(3)`
+  (podłoże Water, kroki `eff_step_human_*_water_01` = `sfx_ani_swim_*`). Tryb 7 (pływanie): woda w miejscu głębsza niż
+  `SwimDepth` i zanurzenie co najmniej progu brodzenia, albo zanurzenie ≥ `SwimDepth` (pływający: `SwimDepth − 10`);
+  tryb 10 (brodzenie): zanurzenie ≥ progu (`max(SwimDepth − 50, 85)`; odczyt progu niepewny – Ghidra miesza zmienne).
+- `SetEffectsByMode` (0x100e7c50): tryb 12 `eff_ani_slide_<materiał>` (zapasowo `_earth_01`), 7
+  `eff_ani_swim_waves_01` (przesunięcie y −128), 10 `eff_ani_wade_waves_01` (y 113 albo `max(SwimDepth − 50, 85)`).
+  Te efekty są tylko wizualne (w `g3.efm` bez dźwięku).
+- `OnMovementModeChanged` (Script_Game 0x100adbf0): tryb 13 (upadek) → 7 daje `ZS_DiveIn` (0x100af3e0), a ten
+  `eff_ani_dropinwater_01` (`sfx_ani_fallinwater_01`). Upadek na ziemię: czas spadania t > 0,9 s (0x101075a0) →
+  obrażenia `floor((t − 0,9)² · 160)` (0x10107660; potęga 0x100af980, `floor` 0x100c9710); z `Perk_Acrobatic`
+  połowa i `ZS_Acrobat`; życie < 1 i `IsDeadlyDamage` → `ZS_RagDollDead`, inaczej `ZS_HeavyLand`. Port tego nie ma
+  (własna grawitacja).
+- Port (Fix 519): części wody modeli w osobnej liście kolizji (`World::waterHeight`), kroki na wodzie przy
+  zanurzeniu > 1 cm, plusk przy przejściu stóp przez powierzchnię w spadaniu nad wodą ≥ 200 cm. Log: `collision: …
+  water N`, `hero steps in water: N cm deep`, `hero dives in: …`.

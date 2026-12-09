@@ -560,7 +560,14 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
 
   // ICombatEvents
   void sound(const std::string& name, const combat::Vec3& at) { w.fightSounds.push_back({name,fv(at)}); }
-  void shout(combat::FighterId id, const char* key) {
+  // StartSaySVM (the wrapper 0x1000baf0: the player too, only without the face motion). The hero's voice is Player
+  // (SVM_Player_<key>), at his place
+  void shout(combat::FighterId id, const std::string& key) {
+    if(id==hero) {
+      w.shouts.push_back({"Player",key,fv(cs->view(hero).pos)});
+      if(w.onLog) w.onLog("fight: hero StartSaySVM " + key + " (Player)");
+      return;
+      }
     if(auto* s = slotOf(id)) {
       auto& n = w.npcs[s->npc];
       if(!n.voice.empty()) {
@@ -595,8 +602,10 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
         }
     hitEffect(e);
     logContact(e,"hit");
-    if(e.outcome!=combat::Outcome::Killed && e.reel!=combat::Reel::None)
-      shout(e.victim,e.reel==combat::Reel::SitDown ? "down" : "aargh");
+    // _AI_QuickStumble (0x100489c0), _AI_Stumble (0x1004aaf0), ZS_SitKnockDown (0x10023530): a humanoid struck says
+    // StartSayAargh (0x100528a0); knocked out (ZS_Unconscious 0x10026cd0) it says DOWN instead (onKnockedOut)
+    if(e.outcome!=combat::Outcome::Killed && e.reel!=combat::Reel::None && !e.knockedOut)
+      shout(e.victim,startSayAargh());
     if(auto* attacker = slotOf(e.attacker); attacker && companion(w.npcs[attacker->npc]))
       if(auto* victim = slotOf(e.victim); victim && companion(w.npcs[victim->npc]))
         cs->setTarget(e.victim,combat::kNone);
@@ -679,6 +688,17 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     if(!a && !b)
       sound("sfx_col_fight_wh_me_me_",e.point);
     }
+  // StartSayAargh (0x100528a0): one counter for everybody (0x10118a88): 0 says AARGH_00 and goes on to 1 or 2 (half
+  // and half: GetRandomNumber(100) > 49 gives 2), 1 and 2 say AARGH_01 / AARGH_02 and go on to 0 or 2
+  int aarghNext = 0;
+  std::string startSayAargh() {
+    const int now = aarghNext;
+    const int r = int(w.lifeRnd()*100.f);
+    if(now==0) aarghNext = r>49 ? 2 : 1;
+    else       aarghNext = r<50 ? 0 : 2;
+    return now==0 ? "aargh_00" : now==1 ? "aargh_01" : "aargh_02";
+    }
+  void onKnockedOut(const combat::HitEvent& e) override { shout(e.victim,"down"); }
   void onKill(const combat::HitEvent& e) override {
     shout(e.victim,"dead");
     if(auto* s = slotOf(e.victim)) {
@@ -890,6 +910,7 @@ void World::killHero() {
     }
   fightImpl->heroKilledByScript = true;
   fightImpl->cs->kill(fightImpl->hero);
+  fightImpl->shout(fightImpl->hero,"dead");     // ZS_RagDollDead (0x1001c4a0): StartSaySVM DEAD
   }
 
 bool World::knockHero() {
@@ -898,7 +919,10 @@ bool World::knockHero() {
     heroKnockPending = true;
     return true;
     }
-  return fightImpl->cs->knockDown(fightImpl->hero);
+  // ZS_LieKnockDown (0x10026a30): StartSaySVM DOWN
+  const bool ok = fightImpl->cs->knockDown(fightImpl->hero);
+  if(ok) fightImpl->shout(fightImpl->hero,"down");
+  return ok;
   }
 
 bool World::knockNpc(size_t i) {
@@ -1014,10 +1038,12 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   if(heroKillPending) {
     F.heroKilledByScript = true;
     cs.kill(F.hero);
+    F.shout(F.hero,"dead");
     heroKillPending = false;
     }
   if(heroKnockPending) {
-    if(!cs.knockDown(F.hero) && onLog) onLog("fight: hero has no paired knockdown motions in its .pak set");
+    if(!cs.knockDown(F.hero)) { if(onLog) onLog("fight: hero has no paired knockdown motions in its .pak set"); }
+    else F.shout(F.hero,"down");
     heroKnockPending = false;
     }
   // the weapon put away: no blow, no parade hanging on

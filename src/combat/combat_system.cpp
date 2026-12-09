@@ -859,7 +859,11 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
       vic.carryDone = 0;
       if(!ps.valid) vic.t = std::max(vic.t,tuning_.parryWindow+1e-3f);
       if(vic.dur<=0.f) vic.dur = ps.valid ? ps.time() : 0.4f;
-      if(unconsciousHit) knockOut(vic,att,e.dir,deadlyWhy);
+      if(unconsciousHit) {
+        knockOut(vic,att,e.dir,deadlyWhy);
+        e.knockedOut = true;
+        events_.onKnockedOut(e);
+        }
       log("fight: " + vic.data.name + " holds the blow of " + att.data.name + " on its parade (sp " + std::to_string(int(vic.res.sp())) + ")" +
           (e.guardContact ? (e.shield ? ", blade on its shield" : ", blade on its weapon") : ""));
       if(e.guardContact) bounce(att);
@@ -907,6 +911,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   hitstop(att,vic,tuning_.hitstopHit);
   e.reel    = r;
   e.outcome = broken ? Outcome::GuardBroken : Outcome::Hit;
+  e.knockedOut = unconsciousHit;
   pushVictim(e.outcome);
   bend();
   if(vic.data.hero && (vic.state==State::Stagger || vic.state==State::KnockDown))
@@ -917,7 +922,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
       std::to_string(int(vic.res.hp())) + "/" + std::to_string(int(vic.res.hpMax())) + ", " +
       (unconsciousHit ? "last life, knocked out" : r==Reel::Quick ? "quick stumble" : r==Reel::SitDown ? "knocked to sitting" : kept ? "keeps its blow" :
        r==Reel::None ? "no reel" : "stumble") + (att.tired ? ", tired blow" : "") + ")");
-  if(unconsciousHit) knockOut(vic,att,e.dir,deadlyWhy);
+  if(unconsciousHit) { knockOut(vic,att,e.dir,deadlyWhy); events_.onKnockedOut(e); }
   else stagger(vic,r,e.dir,att.move ? att.move->side : 0);
   return e.outcome;
   }

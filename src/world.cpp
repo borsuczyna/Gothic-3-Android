@@ -2115,25 +2115,40 @@ bool World::openChest(const Focus& f, const std::function<int(const std::string&
   auto has = [&](const char* name) { return count(name)>0 || count(std::string("It_")+name)>0; };
   bool canOpen = o.lockStatus!=0;
   std::string how = canOpen ? "no lock" : "";
+  // CanOpen (Script_Game.dll 0x1006cfe0) has the hero say why it stays shut (StartSaySVM, voice Player): NeedKey,
+  // Impossible (difficulty above 3), NeedLockpick / NeedKeyOrLockpick, NotEnoughLP (no Perk_LockPick_1, string at
+  // 0x10102bac), TooHard (Perk_LockPick_2 or _3 missing)
+  std::string say;
   if(!canOpen && !o.key.empty()) {
     auto k = itemsByGuid.find(o.key);
     if(k!=itemsByGuid.end() && count(k->second.name)>=std::max(1,o.keyAmount)) { canOpen = true; how = "key " + k->second.name; }
     else if(o.lockDifficulty<=0 || o.lockDifficulty>3) {
       msg = missing(text("FO_It_Key","Klucz"));
+      say = "needkey";
       }
     }
   if(!canOpen && msg.empty()) {
-    if(o.lockDifficulty>3)
+    if(o.lockDifficulty>3) {
       msg = text("HUD_ChestLocked","Zamknięte");          // "Impossible": no lockpick opens it
-    else if(count("It_Key_Lockpick")<=0)
+      say = "impossible";
+      }
+    else if(count("It_Key_Lockpick")<=0) {
       msg = missing(o.key.empty() ? text("FO_It_Key_Lockpick","Wytrych")
                                   : text("FO_It_Key","Klucz") + " / " + text("FO_It_Key_Lockpick","Wytrych"));
-    else if(!has("Perk_LockPick_1"))
+      say = o.key.empty() ? "needlockpick" : "needkeyorlockpick";
+      }
+    else if(!has("Perk_LockPick_1")) {
       msg = missingSkill("FO_It_Perk_LockPick_1","Otwieranie zamków");
-    else if(o.lockDifficulty==2 && !has("Perk_LockPick_2"))
+      say = "notenoughlp";
+      }
+    else if(o.lockDifficulty==2 && !has("Perk_LockPick_2")) {
       msg = missingSkill("FO_It_Perk_LockPick_2","Otwieranie zamków 2");
-    else if(o.lockDifficulty==3 && !has("Perk_LockPick_3"))
+      say = "toohard";
+      }
+    else if(o.lockDifficulty==3 && !has("Perk_LockPick_3")) {
       msg = missingSkill("FO_It_Perk_LockPick_3","Otwieranie zamków 3");
+      say = "toohard";
+      }
     else {
       // the game plays its lockpicking (the lockpick breaks when it fails: PickBroke); here it opens at once
       canOpen = true;
@@ -2144,9 +2159,12 @@ bool World::openChest(const Focus& f, const std::function<int(const std::string&
     }
   if(onLog)
     onLog("chest " + o.mesh + ": lock " + std::to_string(o.lockStatus) + ", difficulty " + std::to_string(o.lockDifficulty) +
-          (canOpen ? ", opened (" + how + ")" : ", stays shut: " + msg));
-  if(!canOpen)
+          (canOpen ? ", opened (" + how + ")" : ", stays shut: " + msg) + (say.empty() ? "" : ", hero says " + say));
+  if(!canOpen) {
+    if(!say.empty())
+      shouts.push_back({"Player",say,heroAt});
     return false;
+    }
   // its things: its treasure sets (drawn as for a body: MinTransferStacks..MaxTransferStacks of the stacks) and the
   // stacks it holds itself
   uint32_t rng = uint32_t(ch.id ^ (ch.id>>32))|1u;
@@ -6436,6 +6454,8 @@ void World::buildCollision(const Float3& p) {
   col.tris.clear();
   col.surf.clear();
   col.buckets.assign(size_t(col.n*col.n),{});
+  col.waterTris.clear();
+  col.waterBuckets.assign(size_t(col.n*col.n),{});
   std::vector<Float3> world;
   size_t maskedTris = 0;
   std::unordered_set<const GpuMesh*> maskedMeshes;
@@ -6444,7 +6464,7 @@ void World::buildCollision(const Float3& p) {
       continue;
     for(auto& in:c.instances) {
       const bool masked = in.shaped && !in.mesh->maskedIdx.empty();
-      if(in.maxDist>0 || (in.mesh->solidIdx.empty() && !masked))
+      if(in.maxDist>0 || (in.mesh->solidIdx.empty() && !masked && in.mesh->waterIdx.empty()))
         continue;
       if(in.center.x+in.radius<col.x0 || in.center.x-in.radius>col.x0+2*kColHalf ||
          in.center.z+in.radius<col.z0 || in.center.z-in.radius>col.z0+2*kColHalf)
@@ -6453,12 +6473,15 @@ void World::buildCollision(const Float3& p) {
       world.resize(pos.size());
       for(size_t i=0; i<pos.size(); ++i)
         world[i] = in.model.transformPoint(pos[i]);
-      for(int list=0; list<(masked ? 2 : 1); ++list) {
-      auto& idx = list==0 ? in.mesh->solidIdx : in.mesh->maskedIdx;
-      if(list==1) {
+      for(int list=0; list<3; ++list) {
+      if(list==1 && !masked) continue;
+      auto& idx = list==0 ? in.mesh->solidIdx : list==1 ? in.mesh->maskedIdx : in.mesh->waterIdx;
+      if(list==1 && !idx.empty()) {
         maskedTris += idx.size()/3;
         maskedMeshes.insert(in.mesh);
         }
+      auto& tris    = list==2 ? col.waterTris : col.tris;
+      auto& buckets = list==2 ? col.waterBuckets : col.buckets;
       for(size_t i=0; i+2<idx.size(); i+=3) {
         const Float3& a = world[idx[i]]; const Float3& b = world[idx[i+1]]; const Float3& cc = world[idx[i+2]];
         const float mnx = std::min({a.x,b.x,cc.x}), mxx = std::max({a.x,b.x,cc.x});
@@ -6468,12 +6491,13 @@ void World::buildCollision(const Float3& p) {
         if(bx1<0 || bz1<0 || bx0>=col.n || bz0>=col.n)
           continue;
         bx0 = std::max(bx0,0); bz0 = std::max(bz0,0); bx1 = std::min(bx1,col.n-1); bz1 = std::min(bz1,col.n-1);
-        const uint32_t t = uint32_t(col.tris.size()/3);
-        col.tris.push_back(a); col.tris.push_back(b); col.tris.push_back(cc);
-        col.surf.push_back(uint8_t(in.material));
+        const uint32_t t = uint32_t(tris.size()/3);
+        tris.push_back(a); tris.push_back(b); tris.push_back(cc);
+        if(list!=2)
+          col.surf.push_back(uint8_t(in.material));
         for(int z=bz0; z<=bz1; ++z)
           for(int x=bx0; x<=bx1; ++x)
-            col.buckets[size_t(z*col.n+x)].push_back(t);
+            buckets[size_t(z*col.n+x)].push_back(t);
         }
       }
       }
@@ -6482,7 +6506,8 @@ void World::buildCollision(const Float3& p) {
   if(onLog) {
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-buildStart).count();
     std::string l = "collision: " + std::to_string(col.tris.size()/3) + " triangles around " +
-                    std::to_string(int(p.x)) + "," + std::to_string(int(p.z)) + " build_ms=" + std::to_string(ms);
+                    std::to_string(int(p.x)) + "," + std::to_string(int(p.z)) + " build_ms=" + std::to_string(ms) +
+                    ", water " + std::to_string(col.waterTris.size()/3);
     if(maskedTris>0) {
       // which models: a few names (only for the log, a pass over the loaded models)
       l += ", " + std::to_string(maskedTris) + " of them alpha-tested parts of " + std::to_string(maskedMeshes.size()) +
@@ -6614,6 +6639,29 @@ bool World::raycast(const Float3& o, const Float3& d, float maxT, float& tOut, F
       *normal = bestN;
     if(surface!=nullptr)
       *surface = bestS;
+    }
+  return hit;
+  }
+
+bool World::waterHeight(float x, float z, float yMax, float& y) const {
+  if(!col.valid || col.waterTris.empty())
+    return false;
+  const int bx = int(std::floor((x-col.x0)/kColBucket)), bz = int(std::floor((z-col.z0)/kColBucket));
+  if(bx<0 || bz<0 || bx>=col.n || bz>=col.n)
+    return false;
+  bool hit = false;
+  for(uint32_t t:col.waterBuckets[size_t(bz*col.n+bx)]) {
+    // the point (x,z) in the triangle seen from above: its height there
+    const Float3& a = col.waterTris[t*3]; const Float3& b = col.waterTris[t*3+1]; const Float3& c = col.waterTris[t*3+2];
+    const float d = (b.z-c.z)*(a.x-c.x)+(c.x-b.x)*(a.z-c.z);
+    if(std::fabs(d)<1e-6f)
+      continue;
+    const float u = ((b.z-c.z)*(x-c.x)+(c.x-b.x)*(z-c.z))/d;
+    const float v = ((c.z-a.z)*(x-c.x)+(a.x-c.x)*(z-c.z))/d;
+    if(u<0 || v<0 || u+v>1)
+      continue;
+    const float h = a.y*u+b.y*v+c.y*(1-u-v);
+    if(h<=yMax && (!hit || h>y)) { y = h; hit = true; }
     }
   return hit;
   }
@@ -7286,7 +7334,16 @@ bool World::heroStepEffect(int gait, bool right, const Float3& feet) {
   // the world files (only the ambient sounds .ams have one): Varant taken as 2, Nordmar as 1 - ours
   static const char* names[21] = {nullptr,"wood","metal","water","stone","earth","ice","leather","clay","glass","flesh",
                                   "snow","debris","foliage","magic","grass",nullptr,nullptr,nullptr,"damage","sand"};
-  const uint8_t m = groundMaterial(feet);
+  uint8_t m = groundMaterial(feet);
+  // gCCharacterMovement_PS::CheckChangedMovementStates (Game.dll 0x100e5cd0): feet more than 1 cm under a water
+  // surface: the floor material is Water (OnFloorMaterialChanged(3)) - the steps splash (eff_step_human_*_water)
+  float wy = 0;
+  if(waterHeight(feet.x,feet.z,feet.y+400.f,wy) && wy-feet.y>1.f) {
+    if(onLog && !heroInWaterLogged) onLog("hero steps in water: " + std::to_string(int(wy-feet.y)) + " cm deep (floor material Water)");
+    heroInWaterLogged = true;
+    m = 3;
+    }
+  else heroInWaterLogged = false;
   const char* mat = m<21 ? names[m] : nullptr;
   if(mat==nullptr) {
     const std::string r = regionAt(feet);
@@ -7475,6 +7532,8 @@ const World::GpuMesh* World::mesh(const std::string& name) {
         if(!plant && !part.water && !landscape && part.cutoff>0 && part.blend==0) {
           gm->maskedIdx.insert(gm->maskedIdx.end(),ibo.begin()+part.first,ibo.end());
           }
+        if(part.water)
+          gm->waterIdx.insert(gm->waterIdx.end(),ibo.begin()+part.first,ibo.end());
         }
       // each piece of terrain once: how many parts the file announces and how many came through, by material
       if(landscape && onLog && (m.lost>0 || landCut>0 || (landLogged<40 && key.find("lowpoly")==std::string::npos))) {
@@ -7484,7 +7543,7 @@ const World::GpuMesh* World::mesh(const std::string& name) {
               (landCut>0 ? ", " + std::to_string(landCut) + " were alpha-tested (no more)" : "") + ":" + landInfo +
               (m.note.empty() ? "" : " | " + m.note));
         }
-      if(!gm->solidIdx.empty() || !gm->maskedIdx.empty()) {
+      if(!gm->solidIdx.empty() || !gm->maskedIdx.empty() || !gm->waterIdx.empty()) {
         gm->cpuPos.resize(vbo.size());
         for(size_t i=0; i<vbo.size(); ++i)
           gm->cpuPos[i] = Float3{vbo[i].pos[0],vbo[i].pos[1],vbo[i].pos[2]};

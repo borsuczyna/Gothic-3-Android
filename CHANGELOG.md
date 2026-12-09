@@ -13,6 +13,20 @@
 
 ## Historia
 
+- Fix 519: woda pod nogami bohatera. Powierzchnie wody z modeli trafiają do kolizji (osobno), więc port wie, jak
+  głęboko bohater stoi. Przy zanurzeniu ponad 1 cm kroki brzmią jak w wodzie, tak jak w `Game.dll`
+  (`CheckChangedMovementStates`: podłoże zmienia się na wodę). Wpadnięcie z upadku do wody głębokiej na co najmniej
+  200 cm (`SwimDepth`) daje plusk `eff_ani_dropinwater_01` (`ZS_DiveIn`). Pływania port nadal nie ma.
+- Fix 518: kwestie bohatera przy czynnościach, według `Script_Game.dll`. Zamknięta skrzynia (`CanOpen`): `NeedKey`,
+  `Impossible`, `NeedLockpick`, `NeedKeyOrLockpick`, `NotEnoughLP` (brak umiejętności otwierania zamków),
+  `TooHard` (brak jej 2. lub 3. stopnia). Czynność w trakcie walki (`PS_Interact`): komunikat `HUD_NotDuringBattle` i
+  `DoesntWork_00..02`. Posąg innego boga niż wybrany: `No` i odejście. Kowadło (`OnPlayerSynthRecipe`):
+  `MissingIngredients` albo `NotEnoughLP`. Odtwarzanie kwestii wybiera tylko pliki z dokładnym kluczem (`NeedKey`
+  nie łapie już `NeedKeyOrLockpick`).
+- Fix 517: głos bohatera w walce. Nowy moduł walki (Fix 400) zgubił okrzyki bohatera (głos `Player`). Teraz krzyczy
+  przy zachwianiu i powaleniu na siedząco kolejnymi `AARGH_00/01/02` według licznika `StartSayAargh` (wspólnego dla
+  wszystkich), przy ogłuszeniu `DOWN`, przy śmierci `DEAD`. Te same reguły dotyczą NPC (wcześniej powalenie na
+  siedząco dawało `DOWN`, a gra mówi wtedy `AARGH`). Powalenie i śmierć zlecone przez skrypty też mają `DOWN`/`DEAD`.
 - Fix 516: gdy omijanie stref zakazanych i kół przeszkód z `NavigationMap.xnav` nie pozwalało dojść do celu (log: 431
   komórki pominięte w Ardei, droga kończyła się wcześniej), droga jest liczona drugi raz bez nich. To nasz zapas –
   zachowanie planera gry w takim przypadku nie jest odczytane.

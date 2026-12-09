@@ -79,6 +79,7 @@ struct HitEvent {
   bool      shield = false;
   int       strength = 0;             // rules::hitStrength of the blow (the effect of a parade: 02 below 3, else 03)
   bool      fist = false;             // struck with the fists (no effect of metal on a parade)
+  bool      knockedOut = false;       // the last life taken without a deadly blow: ZS_Unconscious (the shout DOWN)
   };
 
 // What happens, for the sound (sfx_col_fight_*, the shouts), the pictures (the motions are already played through
@@ -97,6 +98,7 @@ class ICombatEvents {
     virtual void onDeath(FighterId /*victim*/, FighterId /*killer*/) {}
     virtual void onEnemyKilled(FighterId /*victim*/, int /*xpReward*/) {}  // killed by the hero (GiveXP)
     virtual void onKill(const HitEvent&) {}                               // the killing blow (any killer)
+    virtual void onKnockedOut(const HitEvent&) {}                         // down unconscious (ZS_Unconscious)
     virtual void onTargetChanged(FighterId /*who*/, FighterId /*target*/) {}   // the soft lock of the player moved
     virtual void onHitstop(FighterId /*who*/, float /*seconds*/) {}       // (camera shake, rumble)
     virtual void onImpulse(FighterId /*who*/, const Vec3& /*velocity*/) {} // a push begun (a blow, a parry recoil)

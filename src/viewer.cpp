@@ -44,6 +44,7 @@ constexpr float kSpeed        = 1500.f;  // units per second at full stick
 constexpr float kWalkSpeed    = 400.f;   // the hero, cm per second: the speeds of the game's run and sprint motions
 constexpr float kRunSpeed     = 600.f;
 constexpr float kStepHeight   = 55.f;    // stairs and small stones are walked over
+constexpr float kSwimDepth    = 200.f;   // gCCharacterMovement_PS SwimDepth of nearly all templates (skan.py: 1755 of 1761)
 constexpr float kGravity      = 2200.f;
 constexpr float kJumpSpeed    = 620.f;
 constexpr float kRadius       = 35.f;
@@ -589,6 +590,18 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       fallSpeed += kGravity*dt;
       float y = heroPos.y-fallSpeed*dt;
       onGround = false;
+      // falling into deep water: OnMovementModeChanged (Script_Game.dll 0x100adbf0) sets ZS_DiveIn when the mode
+      // goes from falling (13) to swimming (7), and ZS_DiveIn (0x100af3e0) starts eff_ani_dropinwater_01. Swimming
+      // (gCCharacterMovement_PS::CheckChangedMovementStates, Game.dll 0x100e5cd0) is water at least SwimDepth deep
+      // (200: the gCCharacterMovement_PS of nearly all templates; the hero's own not read). The port does not swim:
+      // only the splash where the feet go through the surface
+      float wy = 0;
+      if(fallSpeed>0 && world->waterHeight(heroPos.x,heroPos.z,heroPos.y,wy) && y<=wy && heroPos.y>wy &&
+         (!hasGround || wy-g>=kSwimDepth)) {
+        const bool fx = world->startEffect("eff_ani_dropinwater_01",Float3{heroPos.x,wy,heroPos.z},"ZS_DiveIn: the hero fell into deep water");
+        if(world->onLog) world->onLog("hero dives in: water " + (hasGround ? std::to_string(int(wy-g)) + " cm deep" : std::string("without a floor")) +
+                                      (fx ? "" : ", no eff_ani_dropinwater_01"));
+        }
       if(hasGround && y<=g && fallSpeed>=0) {
         y = g;
         fallSpeed = 0;
@@ -1307,6 +1320,19 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       } else if(t.button==BtnTime) {
       fastTime = !fastTime;   // the game runs faster until tapped again (see render)
       } else if(t.button==BtnAction) {
+      // PS_Interact (Script_Game.dll 0x1006da40): with enemies on him the use of a thing (a chest, a bookstand, an
+      // anvil, a statue) is refused - HUD_NotDuringBattle and StartSayDoesntWork (0x1006f660: DoesntWork_00..02 at
+      // random, voice Player)
+      if(walk && focus.valid && (focus.chest || focus.bookstand || focus.anvil || focus.shrine) && !world->heroBusy() &&
+         world->heroInFight()) {
+        toast = text("HUD_NotDuringBattle","Nie podczas walki");
+        toastUntil = Application::tickCount()+3000;
+        shoutPick = shoutPick*1664525u+1013904223u;
+        playShout("Player","doesntwork_0"+std::to_string((shoutPick>>8)%3),heroPos);
+        if(world->onLog) world->onLog("interaction refused: HUD_NotDuringBattle, hero says DoesntWork");
+        for(auto& tt:touches) tt = Touch{};
+        return;
+        }
       if(walk && focus.valid && focus.talk && !world->heroBusy()) {
         // a person: he turns to it and they talk
         heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
@@ -1349,6 +1375,23 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       else if(walk && focus.valid && focus.shrine && !world->heroBusy()) {
         // a statue of Innos or Beliar: he kneels before it and it talks (teaches) - PS_Interact_Shrine
         heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
+        // PS_Interact (Script_Game.dll 0x1006da40, UseType 0x6b): one who chose Innos at a statue of Beliar (and
+        // Beliar at Innos, Adanos at either) says "No" (SVM_Player_No) and goes on - the game tests the name of the
+        // entity, here the name of its model
+        {
+          const auto& on = focus.owner;
+          auto has = [&](const char* g) { return on.find(g)!=std::string::npos; };
+          bool no = false;
+          if(talkState.known.count("Innos_chosen"))       no = has("Beliar");
+          else if(talkState.known.count("Beliar_chosen")) no = has("Innos");
+          else if(talkState.known.count("Adanos_chosen")) no = has("Innos") || has("Beliar");
+          if(no) {
+            playShout("Player","no",heroPos);
+            if(world->onLog) world->onLog("shrine " + on + ": PS_Interact refuses (the hero chose another god), hero says No");
+            for(auto& tt:touches) tt = Touch{};
+            return;
+            }
+        }
         world->startHeroKneel(3);
         talkBeginObject(focus.owner,focus.title,focus.pos-Float3{0,150.f,0});
         for(auto& tt:touches) tt = Touch{};
@@ -6088,16 +6131,33 @@ void Viewer::updateBookSpeech(float dt) {
 void Viewer::playShout(const std::string& voice, const std::string& key, const Float3& at) {
   if(world==nullptr || voice.empty())
     return;
-  playFrom("svm_" + g3::lowerName(voice) + "_" + key,"_" + g3::lowerName(world->gameLanguage()) + ".ogg",at,1.f,false);
+  const std::string pre = "svm_" + g3::lowerName(voice) + "_", tail = "_" + g3::lowerName(world->gameLanguage()) + ".ogg";
+  // StartSayAargh names AARGH_00..02; a voice without those files says any of its AARGH ones (ours)
+  if(key.size()>3 && key[key.size()-3]=='_' && key[key.size()-2]=='0') {
+    playFrom(pre+key,tail,at,1.f,false,true);
+    auto it = shoutFiles.find(pre+key);
+    if(it==shoutFiles.end() || !(it->second.size()==1 && it->second[0].empty()))
+      return;
+    playFrom(pre+key.substr(0,key.size()-3),tail,at,1.f,false,true);
+    return;
+    }
+  playFrom(pre+key,tail,at,1.f,false,true);
   }
 
-void Viewer::playFrom(const std::string& pre, const std::string& tail, const Float3& at, float loud, bool fight) {
+void Viewer::playFrom(const std::string& pre, const std::string& tail, const Float3& at, float loud, bool fight, bool svm) {
   if(!sound || world==nullptr)
     return;
   auto& list = shoutFiles[pre];
   if(list.empty()) {
-    for(auto& f:world->findFiles(pre))
-      if(f.starts_with(pre) && f.ends_with(tail)) list.push_back(f);
+    for(auto& f:world->findFiles(pre)) {
+      if(!f.starts_with(pre) || !f.ends_with(tail) || f.size()<pre.size()+tail.size()) continue;
+      // an SVM key: the key alone or with a number (NeedKey_01), not a longer key (NeedKeyOrLockpick)
+      if(svm) {
+        const std::string mid = f.substr(pre.size(),f.size()-pre.size()-tail.size());
+        if(!mid.empty() && (mid[0]!='_' || mid.size()<2 || mid.find_first_not_of("0123456789",1)!=std::string::npos)) continue;
+        }
+      list.push_back(f);
+      }
     if(world->onLog) world->onLog("sounds " + pre + ": " + std::to_string(list.size()) + " files");
     if(list.empty()) list.push_back("");          // none: not looked for again
     }
@@ -6854,10 +6914,16 @@ std::vector<const g3::RecipeTemplate*> Viewer::smithingRecipes() const {
   return out;
   }
 
-bool Viewer::canCraftSmithing(const g3::RecipeTemplate& recipe, std::string* reason) {
+bool Viewer::canCraftSmithing(const g3::RecipeTemplate& recipe, std::string* reason, std::string* say) {
   auto fail = [&](const std::string& why) {
     if(reason!=nullptr) *reason=why;
     return false;
+    };
+  // OnPlayerSynthRecipe (Script_Game.dll 0x1006a9f0): nothing can be made for want of a skill (a count below 0) -
+  // the hero says NotEnoughLP, for want of things (0) MissingIngredients (StartSaySVM, voice Player)
+  auto failSay = [&](const std::string& why, const char* key) {
+    if(say!=nullptr) *say=key;
+    return fail(why);
     };
   if(world==nullptr) return fail("Dane świata są niedostępne");
   if(itemCount(recipe.name)<=0) return fail("Brak przepisu");
@@ -6865,12 +6931,12 @@ bool Viewer::canCraftSmithing(const g3::RecipeTemplate& recipe, std::string* rea
     const auto* skill=world->skillByGuid(recipe.reqSkill);
     if(skill==nullptr) return fail("Nieznana wymagana umiejętność");
     if(!talkState.known.count("G3A_Skill_"+g3::lowerName(skill->name)))
-      return fail("Brak umiejętności: "+text("FO_It_"+skill->name,skill->name.c_str()));
+      return failSay("Brak umiejętności: "+text("FO_It_"+skill->name,skill->name.c_str()),"notenoughlp");
     }
   if(!recipe.reqAttrib.empty()) {
     const int* value=attribByTag(recipe.reqAttrib);
     if(value==nullptr || *value<recipe.reqAttribValue)
-      return fail("Wymagana cecha "+recipe.reqAttrib+": "+std::to_string(recipe.reqAttribValue));
+      return failSay("Wymagana cecha "+recipe.reqAttrib+": "+std::to_string(recipe.reqAttribValue),"notenoughlp");
     }
   std::map<std::string,int> required;
   for(const auto& ingredient:recipe.ingredients) {
@@ -6884,7 +6950,7 @@ bool Viewer::canCraftSmithing(const g3::RecipeTemplate& recipe, std::string* rea
   if(recipe.resultQuality!=0) return fail("Nieobsługiwana jakość wyniku przepisu");
   for(const auto& [name,amount]:required) {
     if(itemCount(name)<amount)
-      return fail("Za mało: "+text("FO_"+name,name.c_str())+" ("+std::to_string(amount)+")");
+      return failSay("Za mało: "+text("FO_"+name,name.c_str())+" ("+std::to_string(amount)+")","missingingredients");
     }
   if(reason!=nullptr) reason->clear();
   return true;
@@ -6899,10 +6965,14 @@ void Viewer::craftSmithing() {
     return;
     }
   const auto& recipe=**it;
-  std::string reason;
-  if(!canCraftSmithing(recipe,&reason)) {
+  std::string reason, say;
+  if(!canCraftSmithing(recipe,&reason,&say)) {
     toast=reason;
     toastUntil=Application::tickCount()+3000;
+    if(!say.empty()) {
+      playShout("Player",say,heroPos);
+      if(world->onLog) world->onLog("anvil: "+recipe.name+" not made, hero says "+say);
+      }
     return;
     }
   std::map<std::string,int> required;
