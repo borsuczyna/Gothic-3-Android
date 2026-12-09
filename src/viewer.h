@@ -388,10 +388,15 @@ class Viewer final : public Tempest::Window {
     bool                     tradeSelectedFromHero = false;
     bool                     tradeAfter = false;   // the line "show me your goods" told: the goods then
     std::string              smithSelected;
+    int                      craftUse = 57;   // the station in use: 57 anvil, 60 cauldron, 62 alchemy table
     int                      smithScroll = 0;
     std::vector<const g3::RecipeTemplate*> smithingRecipes() const;
     bool                     canCraftSmithing(const g3::RecipeTemplate& recipe, std::string* reason = nullptr, std::string* say = nullptr);
     void                     craftSmithing();
+    size_t                   qualityTarget() const;   // the weapon that gets a quality (in hand, else the strongest)
+    bool                     useOnWeapon(size_t at);   // a poison potion or a bless scroll/rune on the weapon in hand
+    void                     sharpenWeapon();   // the grindstone (OpenSharpen): ApplyQuality 0x20 on the weapon in hand
+    static int               qualityBonus(uint32_t quality, int base);   // GetQualityBonus (0x1006af10)
     void                     paintSmithing(Tempest::Painter& p);
     std::vector<std::string> tradeSellable() const;
     // beaten (1: knocked down, gets up) or killed (2: then the saved games); how long so far
@@ -465,7 +470,9 @@ class Viewer final : public Tempest::Window {
     Mat4                     lastVp;            // the view and projection of the last frame: names over the heads
     std::array<float,4>      takeRect = {0,0,0,0};
     bool                     takePressed = false;
-    struct InvItem { g3::ItemTemplate tmpl; std::string title; int count = 0; };
+    // quality: gCInventoryStack quality flags (Script_Game.dll 0x10068040, 0x1006af10): 0x4 poisoned, 0x20 sharpened, 0x40
+    // blessed, 0x100 damaged. In the port it belongs to the entry (the whole stack of that name), not to one copy.
+    struct InvItem { g3::ItemTemplate tmpl; std::string title; int count = 0; uint32_t quality = 0; };
     std::vector<InvItem>     inventory;
     int                      gold = 0;
     std::string              toast;

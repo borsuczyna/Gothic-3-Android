@@ -622,6 +622,17 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     if(e.attacker==hero && e.outcome==combat::Outcome::Killed)
       if(auto* s = slotOf(e.victim); s && w.npcs[s->npc].e.kind.empty() && !w.npcs[s->npc].undead)
         w.addCrime(s->npc,4);
+    // AssessHit (Script_Game.dll 0x1002b580): a blow that took life from a victim by a poisoned weapon (quality 0x4;
+    // CanBePoisoned 0x1002d180) sets its status effect 4. It lasts max(10, 60 - (LevelMax+Level)/2) x 12 seconds
+    // (0x100b0520). (The conditions of CanBePoisoned are only partly read: here any blow that took life)
+    if(e.attacker==hero && w.heroWeaponPoisoned && e.damage>0 && e.outcome!=combat::Outcome::Killed)
+      if(auto* s = slotOf(e.victim)) {
+        auto& n = w.npcs[s->npc];
+        const int lv = std::max(0,n.level), lm = std::max(lv,n.levelMax);
+        const float secs = float(std::max(10,60-(lm+lv)/2)*12);
+        if(n.poisonLeft<=0.f && w.onLog) w.onLog("fight: " + n.e.name + " poisoned by the hero's weapon for " + std::to_string(int(secs)) + " s");
+        n.poisonLeft = secs;
+        }
     // the hero struck someone who was not his enemy: it fights him now (AssessHit)
     if(e.attacker==hero)
       if(auto* s = slotOf(e.victim)) {
@@ -1016,6 +1027,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   if(!fightImpl) fightImpl.reset(new FightImpl(*this));
   auto& F  = *fightImpl;
   auto& cs = *F.cs;
+  heroWeaponPoisoned = hf.weaponPoisoned;
   F.heroBody.pos = heroPos;
   F.heroBody.ang = heroYaw;
 
@@ -1459,6 +1471,20 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
         }
   F.gone.clear();
 
+  // poison: the life regeneration of the NPC process (0x100b0360) is lowered by 5 while the status effect 4 lasts. Ours:
+  // -5 life once a second (the call rate of that process is not read), never below 1 (the game knocks it out instead:
+  // ZS_Unconscious when its life is gone)
+  for(auto& s:F.slots) {
+    auto& n = npcs[s.npc];
+    if(n.poisonLeft<=0.f) continue;
+    n.poisonLeft -= dt; n.poisonTick += dt;
+    if(n.poisonLeft<=0.f) { n.poisonLeft = 0; n.poisonTick = 0; if(onLog) onLog("fight: " + n.e.name + " no longer poisoned"); continue; }
+    if(n.poisonTick>=1.f) {
+      n.poisonTick -= 1.f;
+      if(const auto* r = cs.resources(s.id); r && r->hp()>1.f)
+        cs.setResources(s.id,std::max(1.f,r->hp()-5.f),r->hpMax(),r->sp(),r->spMax());
+      }
+    }
   heroPos = F.heroBody.pos;
   heroYaw = F.heroBody.ang;
   if(const auto* r = cs.resources(F.hero)) { hf.hp = r->hp(); hf.sp = r->sp(); }

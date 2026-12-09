@@ -135,7 +135,8 @@ class World {
       bool        corpse = false; // a fallen enemy to search (npc)
       bool        chest  = false; // a chest (cell, item = its index in the chests of the cell)
       bool        bookstand = false; // a bookstand (cell, item = its index in the bookstands of the cell)
-      bool        anvil = false;
+      bool        anvil = false;     // a crafting station: anvil 57, cauldron 60, alchemy table 62 (craftUse)
+      int         craftUse = 57;
       bool        shrine = false;    // a statue of a god (gEUseType_Shrine = 107): talked to, owner = its entity
       bool        boulder = false;   // an orc boulder (gEUseType_OrcBoulder = 102): useFunc OB_Light / _Medium / ...
       std::string owner;
@@ -246,6 +247,7 @@ class World {
         }
       }
     // The fight (src/combat, Fix 403): what the viewer gives of the hero each frame and gets back (hp, stamina)
+    bool heroWeaponPoisoned = false;   // from HeroFight: the blows of the hero poison (AssessHit -> CanBePoisoned)
     struct HeroFight {
       int   level = 1, strength = 10, fightLevel = 0;
       int   protection[3] = {0,0,0};     // blade, impact, missile (percent)
@@ -255,6 +257,7 @@ class World {
       bool  bladeKnown = false;
       combat::Vec3 bladeFrom, bladeTo;
       bool  armed = false, shield = false, invulnerable = false;
+      bool  weaponPoisoned = false;      // the weapon in hand has quality 0x4 (a poison potion put on it)
       };
     // one frame of the fight: the hero's feet and yaw in and out (a blow carries him, the focus turns him)
     void           fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf);
@@ -509,7 +512,7 @@ class World {
     // the hero bends down and takes something: false when the motions are missing (take at once then)
     // height: of the item above his feet (cm): low ones he bends down for, higher ones he reaches with his hand
     bool startHeroTake(float height, bool plant = false);
-    // kneeling (or standing) at a use: 0 chest, 1 a body searched, 2 a bookstand; a bookstand ends by itself
+    // kneeling (or standing) at a use: 0 chest, 1 a body searched, 2 a bookstand, 3 a statue, 4 anvil, 5 alchemy table, 6 cauldron (kept while the window is open); a bookstand ends by itself
     // unless held while its lines are spoken
     bool startHeroKneel(int kind);
     void endHeroKneel(int onlyKind = -1);
@@ -670,6 +673,7 @@ class World {
       int                                   heavyLand = -1;
       float                                 kneelTime = 0;   // in the middle step (s)
       int                                   bookBegin = -1, bookLoop = -1, bookEnd = -1;
+      int                                   craftBegin[3] = {-1,-1,-1}, craftLoop[3] = {-1,-1,-1};   // anvil, alchemy, cauldron (kneelKind 4..6)
       int                                   pickBegin = -1, pickEnd = -1;   // a plant from the ground (_PickGround_)
       uint32_t                              grabs = 0;
       uint32_t                              uses = 0;
@@ -771,6 +775,7 @@ class World {
       int                                   level = -1;
       int                                   levelMax = -1;      // LevelMax of its template (it grows up to it)
       float                                 hp = 0, hpMax = 0;
+      float                                 poisonLeft = 0, poisonTick = 0;   // PSNpc status effect 4: seconds left, to the next -5 life
       int                                   fight = 0;          // 1: fighting (src/combat)
       bool                                  down() const { return fight==5 || fight==6; }
       bool                                  weaponInHand() const { return hostile || fight==1 || !e.kind.empty(); }
@@ -1060,7 +1065,7 @@ class World {
       // loc: its object in locations; inst: its model in instances (none: SIZE_MAX)
       struct Chest { Float3 pos; uint64_t id; size_t loc; size_t inst = SIZE_MAX; };
       std::vector<Chest>               chests;     // chests (gEUseType_Chest) standing there
-      struct Stand { Float3 pos; Float3 fwd; std::optional<std::string> useFunc; std::string id; bool usedByPlayer = false; };
+      struct Stand { Float3 pos; Float3 fwd; std::optional<std::string> useFunc; std::string id; bool usedByPlayer = false; int use = 64; };
       std::vector<Stand>               bookstands; // bookstands (gEUseType_Bookstand = 64), static and of the locations
       std::vector<Stand>               anvils;
       struct Shrine { Float3 pos; std::string owner; };

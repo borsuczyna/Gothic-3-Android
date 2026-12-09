@@ -1814,21 +1814,41 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         }
       else if(walk && focus.valid && focus.anvil && !world->heroBusy()) {
         heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
-        if(itemCount("It_Hammer_Smith")==0) giveItem("It_Hammer_Smith",1);
-        if(itemCount("It_Sword_01")==0) giveItem("It_Sword_01",1);
+        craftUse = focus.craftUse;
+        if(craftUse==59) {
+          sharpenWeapon();
+          for(auto& tt:touches) tt = Touch{};
+          return;
+          }
+        if(craftUse==57) {
+          if(itemCount("It_Hammer_Smith")==0) giveItem("It_Hammer_Smith",1);
+          if(itemCount("It_Sword_01")==0) giveItem("It_Sword_01",1);
+          }
         if(focus.useFunc && !focus.useFunc->empty()) {
           const auto end=focus.useFunc->find('#');
           const auto event=focus.useFunc->substr(0,end);
           if(!event.empty()) talkState.known.insert(event);
-          if(world->onLog) world->onLog("anvil event: "+event);
+          if(world->onLog) world->onLog("station "+std::to_string(craftUse)+" event: "+event);
           }
         smithScroll = 0;
         smithSelected.clear();
         const auto recipes = smithingRecipes();
         if(!recipes.empty()) smithSelected = recipes.front()->name;
         screen = Screen::Smithing;
-        if(world->onLog) world->onLog("anvil: opening smithing with " + std::to_string(recipes.size()) +
-                                      " known smith recipes");
+        // the hero works at the station while the window is open (kneelKind 4 anvil, 5 alchemy, 6 cauldron)
+        if(!world->startHeroKneel(craftUse==57 ? 4 : craftUse==62 ? 5 : 6) && world->onLog)
+          world->onLog("station "+std::to_string(craftUse)+": no work motion played (weapon in hand or motions missing)");
+        if(world->onLog) {
+          world->onLog("station " + std::to_string(craftUse) + ": opening craft window with " + std::to_string(recipes.size()) +
+                       " known recipes");
+                    std::map<int,std::pair<int,std::string>> seen;
+          for(const auto& r:world->recipeTemplates()) {
+            auto& e=seen[r.craft];
+            if(e.first++==0) e.second=r.name;
+            }
+          for(const auto& [craft,e]:seen)
+            world->onLog("recipes: Craft="+std::to_string(craft)+" count "+std::to_string(e.first)+" (first "+e.second+")");
+          }
         for(auto& tt:touches) tt = Touch{};
         return;
         }
@@ -2150,7 +2170,7 @@ void Viewer::menuAction(int a) {
     }
   if(a==6001) { hintNoMore = !hintNoMore; return; }
   if(screen==Screen::Smithing) {
-    if(a==5601) { screen = Screen::Game; smithSelected.clear(); return; }
+    if(a==5601) { screen = Screen::Game; smithSelected.clear(); if(world) world->endHeroKneel(); return; }
     if(a==5602) { smithScroll = std::max(0,smithScroll-1); return; }
     if(a==5603) {
       const auto list=smithingRecipes();
@@ -3453,6 +3473,12 @@ bool Viewer::loadGame(int i) {
       else if(world->onLog)
         world->onLog("load: unknown item " + name);
       }
+    if(k=="quality") {
+      auto sp = v.find(' ');
+      if(sp!=std::string::npos)
+        for(auto& e:inv)
+          if(e.tmpl.name==v.substr(sp+1)) e.quality = uint32_t(std::strtoul(v.c_str(),nullptr,10));
+      }
     if(k.rfind("quick",0)==0) {
       const int s = std::atoi(k.c_str()+5);
       if(s>=0 && s<10) q[size_t(s)] = v;
@@ -3661,6 +3687,8 @@ bool Viewer::useItem(size_t at) {
   auto& e = inventory[at];
   if(g3::lowerName(e.tmpl.name).find("teleport")!=std::string::npos)
     return castTeleport(at);
+  if(const auto ln=g3::lowerName(e.tmpl.name); ln=="it_potion_poison" || ln=="it_scroll_blessweapon" || ln=="it_spell_blessweapon")
+    return useOnWeapon(at);
   if(e.tmpl.category!=4 || e.tmpl.mods.empty())
     return false;
   std::string what;
@@ -5012,8 +5040,11 @@ void Viewer::fightTick(float dt) {
   hf.shield = !shield.empty();
   for(auto& e:inventory)
     if(!weapon.empty() && e.tmpl.name==weapon) {
-      hf.weaponDamage = e.tmpl.damage; hf.damageType = e.tmpl.damageType>0 ? e.tmpl.damageType : 2;
+      // GetQualityBonus (0x1006af10) is added to the blow in AssessHit; here to the damage of the weapon (the game adds it
+      // to the blow after its multiplier - not read how that differs)
+      hf.weaponDamage = e.tmpl.damage+qualityBonus(e.quality,e.tmpl.damage); hf.damageType = e.tmpl.damageType>0 ? e.tmpl.damageType : 2;
       hf.useType = std::max(0,e.tmpl.useType);
+      hf.weaponPoisoned = (e.quality&0x4)!=0;
       hf.weaponMesh = e.tmpl.mesh; hf.bladeKnown = e.tmpl.blade;
       hf.bladeFrom = {e.tmpl.bladeFrom[0],e.tmpl.bladeFrom[1],e.tmpl.bladeFrom[2]};
       hf.bladeTo = {e.tmpl.bladeTo[0],e.tmpl.bladeTo[1],e.tmpl.bladeTo[2]};
@@ -7757,9 +7788,15 @@ void Viewer::paintTrade(Painter& p) {
 std::vector<const g3::RecipeTemplate*> Viewer::smithingRecipes() const {
   std::vector<const g3::RecipeTemplate*> out;
   if(world==nullptr) return out;
-  for(const auto& recipe:world->recipeTemplates())
-    if(recipe.craft==3 && itemCount(recipe.name)>0)
-      out.push_back(&recipe);
+  // gCRecipe_PS Craft is gESkillCategory (Game.dll names, in order: 0 Combat, 1 Hunting, 2 Magic, 3 Smithing, 4 Theft,
+  // 5 Alchemy, 6 Misc, 7 Cooking). Anvil -> Smithing, alchemy table -> Alchemy, cauldron -> Cooking
+  // (Script_Game.dll 0x1006cb20 is called with 3, 5, 7 by the Smithing, Alchemy and Cooking windows; the barbecue
+  // handler 0x10071db0 opens no window)
+  const int craft = craftUse==57 ? 3 : craftUse==62 ? 5 : 7;
+  for(const auto& recipe:world->recipeTemplates()) {
+    if(itemCount(recipe.name)<=0 || recipe.craft!=craft) continue;
+    out.push_back(&recipe);
+    }
   std::sort(out.begin(),out.end(),[](const auto* a,const auto* b) { return a->name<b->name; });
   return out;
   }
@@ -7806,11 +7843,119 @@ bool Viewer::canCraftSmithing(const g3::RecipeTemplate& recipe, std::string* rea
   return true;
   }
 
+// GetQualityBonus (Script_Game.dll 0x1006af10): damaged (0x100) takes half the base, sharpened (0x20), 0x40 (blessed) and
+// 0x80 add 10 each
+int Viewer::qualityBonus(uint32_t quality, int base) {
+  int bonus = 0;
+  if(quality&0x100) bonus -= base/2;
+  if(quality&0x20) bonus += 10;
+  if(quality&0x40) bonus += 10;
+  if(quality&0x80) bonus += 10;
+  return bonus;
+  }
+
+// The grindstone (PS_Interact_GrindStone 0x10071530 -> GUI2::OpenSharpen): sharpening the weapon is ApplyQuality 0x20
+// (0x10068040). Needs Perk_SharpenBlade (HUD_MissingSkill + StartSayDoesntWork), refuses an already sharp weapon
+// (HUD_AlreadySharp) and one with quality 8 or 0x10 (cannot be changed); eff_inv_sharpen_01; nothing is used up. The
+// port has no window to choose the weapon: it is the one in hand.
+// Items that put a quality on the weapon (OnPlayerUseStack, Script_Game.dll 0x1006a2f6 case 0x36, then ApplyQuality in
+// 0x10068040): It_Potion_Poison (Perk_PoisonBlade, else HUD_MissingSkill + NotEnoughLP) -> 0x4, one potion used up,
+// eff_inv_poison_01; It_Scroll_BlessWeapon -> 0x40, the scroll used up; the rune It_Spell_BlessWeapon (Spl_BlessWeapon
+// learned) -> 0x40 for 100 mana (HUD_MissingAttrib otherwise), eff_inv_bless_01. A weapon already poisoned/blessed
+// (HUD_AlreadyPoisoned/HUD_AlreadyBlessed) or with quality 8/0x10 (HUD_AlreadyMagic) is refused with DoesntWork.
+// The game opens a window to pick the weapon; the port takes the one in hand. The blows of a poisoned weapon
+// poison the one struck (fight.cpp onHit).
+// Which weapon gets the quality. The game opens a window to pick one (OpenPoison, OpenBless, OpenSharpen); the port has
+// none: the weapon in hand, else the strongest melee weapon in the bag (category 1, no bow/crossbow by its damage type 3)
+size_t Viewer::qualityTarget() const {
+  size_t best=inventory.size();
+  for(size_t i=0; i<inventory.size(); ++i) {
+    const auto& e=inventory[i];
+    if(!weapon.empty() && e.tmpl.name==weapon) return i;
+    if(e.tmpl.category!=1 || e.tmpl.damageType==3 || e.tmpl.damage<=0) continue;
+    if(best==inventory.size() || e.tmpl.damage>inventory[best].tmpl.damage) best=i;
+    }
+  return best;
+  }
+
+bool Viewer::useOnWeapon(size_t at) {
+  if(world==nullptr || at>=inventory.size()) return false;
+  const std::string name=g3::lowerName(inventory[at].tmpl.name);
+  const bool poison=name=="it_potion_poison", rune=name=="it_spell_blessweapon";
+  const uint32_t flag=poison ? 0x4u : 0x40u;
+  auto deny=[&](const std::string& msg,const char* why,bool say) {
+    toast=msg; toastUntil=Application::tickCount()+3000;
+    if(say) {
+      shoutPick=shoutPick*1664525u+1013904223u;
+      playShout("Player","doesntwork_0"+std::to_string((shoutPick>>8)%3),heroPos);
+      }
+    world->startEffect("eff_inv_deny_01",heroPos,"deny");
+    if(world->onLog) world->onLog(std::string("use on weapon: ")+inventory[at].tmpl.name+" refused ("+why+")");
+    return true;
+    };
+  if(poison && itemCount("Perk_PoisonBlade")<=0) {
+    playShout("Player","notenoughlp",heroPos);
+    return deny(text("HUD_MissingSkill","Brakuje umiejętności: $(name)"),"Perk_PoisonBlade missing",false);
+    }
+  if(rune && itemCount("Spl_BlessWeapon")<=0 && !talkState.known.count("G3A_Skill_spl_blessweapon"))
+    return deny("Nie znasz tego zaklęcia","Spl_BlessWeapon not learned",false);
+  const size_t target=qualityTarget();
+  if(target>=inventory.size()) return deny("Nie masz broni","no weapon",false);
+  InvItem* it=&inventory[target];
+  if(it->count>1 && world->onLog) world->onLog("quality: "+it->tmpl.name+" is a stack of "+std::to_string(it->count)+" - the port gives the quality to all of them (the game: one copy)");
+  if(it->quality&0x18) return deny(text("HUD_AlreadyMagic","Ta broń jest już magiczna"),"quality 8/0x10",true);
+  if(it->quality&flag)
+    return deny(poison ? text("HUD_AlreadyPoisoned","Broń jest już zatruta") : text("HUD_AlreadyBlessed","Broń jest już pobłogosławiona"),
+                "already has it",true);
+  if(rune) {
+    if(stats.mana<100.f) return deny(text("HUD_MissingAttrib","Za mało many"),"mana below 100",true);
+    stats.mana-=100.f;
+    }
+  it->quality|=flag;
+  world->startEffect(poison ? "eff_inv_poison_01" : "eff_inv_bless_01",heroPos,"weapon quality");
+  toast=(poison ? "Zatruto: " : "Pobłogosławiono: ")+it->title; toastUntil=Application::tickCount()+3000;
+  if(world->onLog) world->onLog("use on weapon: "+it->tmpl.name+" quality "+std::to_string(it->quality)+" by "+inventory[at].tmpl.name+
+                                (poison ? " (its blows poison)" : ", damage +"+std::to_string(qualityBonus(it->quality,it->tmpl.damage))));
+  if(!rune) {
+    auto& used=inventory[at];
+    if(--used.count<=0) {
+      const std::string nm=used.tmpl.name;
+      inventory.erase(inventory.begin()+long(at));
+      for(auto& q:quick) if(q==nm) q.clear();
+      }
+    }
+  return true;
+  }
+
+void Viewer::sharpenWeapon() {
+  auto refuse=[&](const std::string& msg,const char* why) {
+    toast=msg; toastUntil=Application::tickCount()+3000;
+    shoutPick=shoutPick*1664525u+1013904223u;
+    playShout("Player","doesntwork_0"+std::to_string((shoutPick>>8)%3),heroPos);
+    if(world->onLog) world->onLog(std::string("grindstone: refused (")+why+"), hero says DoesntWork");
+    };
+  const size_t target=qualityTarget();
+  if(target>=inventory.size()) { refuse("Nie masz broni","no weapon"); return; }
+  InvItem* it=&inventory[target];
+  if(it->count>1 && world->onLog) world->onLog("quality: "+it->tmpl.name+" is a stack of "+std::to_string(it->count)+" - the port gives the quality to all of them (the game: one copy)");
+  if(it->quality&0x28 || it->quality&0x10) { refuse(it->quality&0x20 ? text("HUD_AlreadySharp","Broń jest już naostrzona") : "Tej broni nie da się ulepszyć","quality"); return; }
+  if(itemCount("Perk_SharpenBlade")<=0 && !talkState.known.count("G3A_Skill_perk_sharpenblade")) {
+    refuse(text("HUD_MissingSkill","Brakuje umiejętności: $(name)"),"Perk_SharpenBlade missing");
+    return;
+    }
+  it->quality |= 0x20;
+  world->startEffect("eff_inv_sharpen_01",heroPos,"sharpen");
+  playSfx("sfx_inv_sharpen_",heroPos);   // inventory/sfx_inv_sharpen_01..06 (which one the game plays is not read)
+  toast="Naostrzono: "+it->title; toastUntil=Application::tickCount()+3000;
+  if(world->onLog) world->onLog("grindstone: "+it->tmpl.name+" sharpened, quality "+std::to_string(it->quality)+", damage "+
+                                std::to_string(it->tmpl.damage)+" -> +"+std::to_string(qualityBonus(it->quality,it->tmpl.damage)));
+  }
+
 void Viewer::craftSmithing() {
   const auto list=smithingRecipes();
   const auto it=std::find_if(list.begin(),list.end(),[&](const auto* r) { return r->name==smithSelected; });
   if(it==list.end()) {
-    toast="Nie masz żadnego przepisu kowalskiego";
+    toast="Nie masz żadnego przepisu do tego stanowiska";
     toastUntil=Application::tickCount()+3000;
     return;
     }
@@ -7821,7 +7966,7 @@ void Viewer::craftSmithing() {
     toastUntil=Application::tickCount()+3000;
     if(!say.empty()) {
       playShout("Player",say,heroPos);
-      if(world->onLog) world->onLog("anvil: "+recipe.name+" not made, hero says "+say);
+      if(world->onLog) world->onLog("station "+std::to_string(craftUse)+": "+recipe.name+" not made, hero says "+say);
       }
     return;
     }
@@ -7832,10 +7977,15 @@ void Viewer::craftSmithing() {
   for(const auto& [name,amount]:required) giveItem(name,-amount);
   if(const auto* result=world->itemByGuid(recipe.result))
     giveItem(result->name,recipe.resultAmount);
-  toast="Wykuto: "+text("FO_"+world->itemByGuid(recipe.result)->name,
+  // the sound of the anvil (foley/ani/interact/sfx_ani_anvil_A00.ogg); the cauldron stirs (sfx_ani_couldron_stir_*);
+  // no sound is known for the alchemy table (logged)
+  if(craftUse==57) playSfx("sfx_ani_anvil_A00",heroPos);
+  else if(craftUse==60) playSfx("sfx_ani_couldron_stir_",heroPos);   // (sic: the files are spelled "couldron")
+  else if(world->onLog) world->onLog("station "+std::to_string(craftUse)+": no sound known for this craft");
+  toast=std::string(craftUse==57 ? "Wykuto: " : craftUse==62 ? "Uwarzono: " : "Przygotowano: ")+text("FO_"+world->itemByGuid(recipe.result)->name,
                         world->itemByGuid(recipe.result)->name.c_str());
   toastUntil=Application::tickCount()+3000;
-  if(world->onLog) world->onLog("anvil: crafted "+recipe.name+" -> "+recipe.result+
+  if(world->onLog) world->onLog("station "+std::to_string(craftUse)+": crafted "+recipe.name+" -> "+recipe.result+
                                 " x"+std::to_string(recipe.resultAmount));
   }
 
@@ -7854,7 +8004,7 @@ void Viewer::paintSmithing(Painter& p) {
     p.setFont(font); p.setBrush(Brush(color));
     p.drawText(int(pxX),int(pxY),s);
     };
-  put(fontTitle,25,"KOWALSTWO",x+24.f*scale,y+40.f*scale,gold);
+  put(fontTitle,25,craftUse==57 ? "KOWALSTWO" : craftUse==62 ? "ALCHEMIA" : "GOTOWANIE",x+24.f*scale,y+40.f*scale,gold);
   const auto recipes=smithingRecipes();
   const float listX=x+24.f*scale, listY=y+70.f*scale, listW=width*0.42f;
   const int first=std::min(smithScroll,std::max(0,int(recipes.size())-8));
@@ -7886,7 +8036,7 @@ void Viewer::paintSmithing(Painter& p) {
     lineY+=15.f*scale;
     std::string reason;
     const bool allowed=canCraftSmithing(recipe,&reason);
-    put(fontSmall,15,allowed?"Gotowy do wykucia":reason,detailX,lineY,allowed?light:Color(0.92f,0.42f,0.34f,1.f));
+    put(fontSmall,15,allowed?(craftUse==57 ? "Gotowy do wykucia" : "Gotowy do przygotowania"):reason,detailX,lineY,allowed?light:Color(0.92f,0.42f,0.34f,1.f));
     const auto* result=world->itemByGuid(recipe.result);
     if(result!=nullptr)
       put(fontItem,17,"WYNIK: "+world->itemTitle(*result)+" x"+std::to_string(recipe.resultAmount),
@@ -7900,7 +8050,7 @@ void Viewer::paintSmithing(Painter& p) {
     };
   const float by=y+height-60.f*scale;
   const bool can=selected!=recipes.end() && canCraftSmithing(**selected);
-  button(x+width-310.f*scale,by,180.f*scale,"WYKUJ",5600,can);
+  button(x+width-310.f*scale,by,180.f*scale,craftUse==57 ? "WYKUJ" : craftUse==62 ? "WARZ" : "PRZYGOTUJ",5600,can);
   button(x+width-112.f*scale,by,88.f*scale,"WYJDŹ",5601,true);
   if(first>0) button(listX,listY+height-115.f*scale,70.f*scale,"GÓRA",5602,true);
   if(first+count<int(recipes.size())) button(listX+80.f*scale,listY+height-115.f*scale,70.f*scale,"DÓŁ",5603,true);
