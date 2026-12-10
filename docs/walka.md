@@ -454,6 +454,19 @@ Port (Fix 562): `Viewer::takeItem` po podniesieniu woła `SendPerceptionTakeItem
 `crimesUpdate` – nasze). Log: `theft: SendPerceptionTakeItem It_… (Script_Game.dll): room … ; did: […]` i
 `crime: Theft of … in …, seen by N; count …, level …`. Port nie miał wcześniej kradzieży.
 
+**Źródła kradzieży (Fix 583–584):** w `Script_Game.dll` przestępstwo kradzieży powstaje przez:
+- `SendPerceptionTakeItem` (0x10032840) – woła ją `PS_Normal_Take` (0x10082240, podnoszenie, także złota) i
+  `MagicTelekinesis` (0x10056170); port: `Viewer::takeItem` → `theftPerception`;
+- `SendPerceptionUseInteractObject` (0x10032a90) – `PS_Interact_Chest` (0x10070210) i szybkie otwarcie w
+  `PS_Normal_Loop` (0x100815f0, `UseType` 106: zamknięta → `HUD_ChestLocked`; w walce `HUD_NotDuringBattle`; łup
+  wygenerowany i pusty → bez percepcji);
+- `PickPocket` (0x1003dd70), polecenie rozmowy: progi `LevelMax` 30 / 45 / 50 z `Perk_PickPocket_2/3`, szansa
+  `GetTheft/2 − LevelMax + 85` przeciw `GetRandomNumber(100)`, złapany → 0x10031470(…, 4) i `PSInfoManager::End`;
+  udany → `GeneratePickpocketInventory` (0x1003e1d0) dla zestawów `TreasureDistribution` 7, `PickedPocket`,
+  `SetCrimeCount(3)+1` (bez tego przy alt. zrównoważeniu z `Perk_MasterThief`). Warunek rozmowy 18 w
+  `gCInfo_PS::AreConditionsFulfilled` (Game 0x101c3370): `Perk_PickPocket_1`, `gCDialog_PS` +0x2c ≠ 1, zestaw 7.
+  Log: `pickpocket: <postać> robbed: roll …, got …` / `pickpocket: … caught the hero …` / `… hero says TooHard`.
+
 **Ucieczka `ZS_Flee` (Fix 580):** `ZS_Flee` (0x1001da80): `AIMode` ≠ 4 → kwestia `RunAway`, a gdy enklawa postaci ma
 `Status` 2 – `RunRevolution` (przez 0x1000baf0); `AIMode` 4, 0x100247f0 (przerwanie czynności), `_AI_StandUp`; punkt
 ucieczki 0x100086e0: `Entity::GetNearestFleePoint` (`gCNavigationMap` 0x10123120: punkty ucieczki strefy nawigacji,

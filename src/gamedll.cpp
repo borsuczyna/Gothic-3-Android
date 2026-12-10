@@ -44,6 +44,8 @@ bool ScriptDll::load(const std::string& path, Host h) {
   }
 
 uint32_t ScriptDll::function(const std::string& name) const {
+  // a function of the scripts by its address ("0x10031470": the helpers that take spu, self, other, param)
+  if(name.rfind("0x",0)==0) return uint32_t(std::stoul(name,nullptr,16));
   auto it = scripts.find(name);
   return it==scripts.end() ? 0 : it->second;
   }

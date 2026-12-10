@@ -266,6 +266,7 @@ class Viewer final : public Tempest::Window {
     // guards and crimes (gCNPC_PS GuardPoint / GuardStatus, PSEnclave crime counts): the conditions of the person
     // asked about, the gate guards (AssessActivePerception), the crimes seen in a town, its level (0..3)
     void                     guardContext(size_t npc, const std::string& owner);
+    bool                     pickPocket(size_t npc);   // the dialog command PickPocket (0x1003dd70); true: caught
     int                      guardStatusOf(size_t npc) const;
     void                     guardsUpdate();
     void                     crimesUpdate();

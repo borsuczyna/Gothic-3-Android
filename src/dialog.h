@@ -39,6 +39,7 @@ class Dialogs {
       // GuardStatus, the distance of the hero to its guard point now and when warned, its news of crimes
       std::string ctxOwner;
       bool        guardPost = false, guardNews = false, bossNews = false;
+      bool        pickPocket = false;   // PickPocket (18): Perk_PickPocket_1, not picked yet, a Pickpocket treasure set
       int         guardStatus = 3, lastCrime = 0;
       float       guardHere = 0, guardLast = 0;
       int quest(const std::string& q) const { auto i = quests.find(q); return i==quests.end() ? NotStarted : i->second; }

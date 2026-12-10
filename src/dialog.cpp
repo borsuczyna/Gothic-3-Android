@@ -153,6 +153,9 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
     case 27:                    // SecondWarn: FirstWarnGiven, and the hero came 80 cm nearer to the guard point than
                                 // when warned (LastDistToGuardPoint - 80, 0x101c4c5f)
       return itemsOk && ctx && st.guardPost && st.guardStatus==1 && st.guardHere<st.guardLast-80.f;
+    case 18:                    // PickPocket (0x101c3370): the player has Perk_PickPocket_1, the person's PickedPocket
+                                // (gCDialog_PS +0x2c) is not set, one of its TreasureSet1..5 has the distribution 7
+      return itemsOk && ctx && st.pickPocket;
     case 31:                    // EnclaveCrime: the script HasGuardNews (Script_Game 0x100bcf00) of the person
       return itemsOk && ctx && st.guardNews;
     case 32:                    // PoliticalCrime: HasBossNews (0x100bd050)

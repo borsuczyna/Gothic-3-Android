@@ -180,6 +180,12 @@ plik lub log od użytkownika.
   (`HasStatusEffects`), jakość przedmiotu (`GetQuality`), upuszczanie przedmiotów (`IsDropped` zawsze false).
 - **[brak]** `AddEnclaveTheftCount` (0x10060930) i `SetPoliticalPlayerCrime` tylko w logu; licznik kradzieży miasta
   liczymy po swojemu (raz, gdy ktoś zapamiętał kradzież – nasze, jak `crimesUpdate`).
+- **[brak]** Kradzież kieszonkowa: przy zrównoważeniu alternatywnym `GiveXP` po udanej kradzieży (ilość
+  nieodczytana); `AddEnclaveTheftCount` przy przekazaniu przedmiotu tylko w opisie; komunikat `PSInfoManager::Give`
+  – port daje przedmiot przez `giveItem`. Postać przemieniona (`IsTransformed`) – inna gałąź `GetTheft` pominięta.
+- **[brak]** `MagicTelekinesis` (0x10056170) też woła `SendPerceptionTakeItem` – port nie ma tego czaru.
+- **[brak]** `PS_Normal_Loop`: skrzynia nie otwiera się w walce (`HUD_NotDuringBattle`; warunek liczby wrogów
+  nieodczytany).
 - **[zgad]** `gCSVMManager::GetStringID` zwraca sam klucz (używa go tylko `_AI_Say`); `FormatSampleName` składa
   `SVM_<głos>_<klucz>` – tylko do ruchu twarzy, którego port nie gra (`StartFacialAni` pomijane).
 - **[zgad]** Powód ataku w walce, którą port zaczyna sam: 9 `ReactToDamage`, gdy cel atakuje tę postać (albo

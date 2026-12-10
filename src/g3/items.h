@@ -86,6 +86,7 @@ std::vector<std::string> templateGuids(const std::vector<uint8_t>& data, size_t 
 struct TreasureSet {
   std::vector<std::pair<std::string,int>> stacks;
   int minStacks = 0, maxStacks = 0;
+  int distribution = -1;   // gETreasureDistribution (TreasureDistribution; 7 Pickpocket), -1 not given
   };
 TreasureSet loadTreasureSet(const std::vector<uint8_t>& data);
 // A perk or a spell to learn (the template a TeachSkill of an info points to: gCSkill_PS / gCMagic_PS): its name

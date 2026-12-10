@@ -2388,7 +2388,8 @@ bool World::openChest(const Focus& f, const std::function<int(const std::string&
     };
   auto opened = chestLoot.find(ch.id);
   if(opened!=chestLoot.end()) {        // opened before: the lock stays open (Status set to unlocked)
-    if(watched()) return false;
+    // PS_Normal_Loop (0x100815f0): a chest whose plunder was made and is empty opens without asking anyone
+    if(!opened->second.empty() && watched()) return false;
     out = opened->second;
     startChestAnim(ci->second,ch,o);
     return true;
@@ -2807,6 +2808,30 @@ const g3::ItemTemplate* World::findItemTemplate(const std::string& name) {
 const g3::ItemTemplate* World::itemByGuid(const std::string& guid) const {
   const auto it=itemsByGuid.find(guid);
   return it==itemsByGuid.end() ? nullptr : &it->second;
+  }
+
+std::vector<std::vector<std::pair<std::string,int>>> World::pickpocketSets(size_t i) {
+  std::vector<std::vector<std::pair<std::string,int>>> out;
+  if(i>=npcs.size()) return out;
+  auto& n = npcs[i];
+  if(!n.armed) { armNpc(n); }
+  for(auto& ts:n.treasure) {
+    const std::string want = "_" + g3::lowerName(ts) + ".tple";
+    for(auto& f:vfs.find(want)) {
+      if(!f.ends_with(want)) continue;
+      auto set = g3::loadTreasureSet(vfs.read(f));
+      if(set.distribution==7) {
+        std::vector<std::pair<std::string,int>> st;
+        for(auto& [g,a]:set.stacks) {
+          auto it = itemsByGuid.find(g);
+          if(it!=itemsByGuid.end()) st.emplace_back(it->second.name,a);
+          }
+        if(!st.empty()) out.push_back(std::move(st));
+        }
+      break;
+      }
+    }
+  return out;
   }
 
 std::vector<std::pair<std::string,int>> World::lootNpc(size_t i) {

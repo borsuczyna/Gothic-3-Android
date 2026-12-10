@@ -435,6 +435,8 @@ g3::TreasureSet g3::loadTreasureSet(const std::vector<uint8_t>& d) {
         out.stacks.emplace_back(g,pending);
         pending = 1;
         }
+      else if(pr.name=="TreasureDistribution" && pr.size==6)
+        out.distribution = int(pr.enumValue());
       else if((pr.name=="MinTransferStacks" || pr.name=="MaxTransferStacks") && pr.size==4) {
         int32_t v = 0;
         std::memcpy(&v,pr.data,4);

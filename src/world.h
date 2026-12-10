@@ -421,6 +421,10 @@ class World {
     // the things on a fallen enemy (its treasure sets: plunder, weapon; of the trophies of beasts only the meat
     // until the skills of hunting are there); once
     std::vector<std::pair<std::string,int>> lootNpc(size_t i);
+    // its treasure sets of TreasureDistribution 7 (Pickpocket; gCInfo_PS::AreConditionsFulfilled 0x101c3370 case 18
+    // looks for one among TreasureSet1..5): the stacks of each (item name, amount)
+    std::vector<std::vector<std::pair<std::string,int>>> pickpocketSets(size_t i);
+    int            npcLevelMax(size_t i) const { return i<npcs.size() ? std::max(npcs[i].levelMax,npcs[i].level) : -1; }
     // the goods of a trader: its treasure sets TS_Trader_* and TS_Refresh_* (all their stacks), made once; what the
     // hero bought is gone from them, what he sold is added
     std::vector<std::pair<std::string,int>>& tradeGoods(size_t i);

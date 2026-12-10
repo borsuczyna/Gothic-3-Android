@@ -4457,8 +4457,11 @@ void Viewer::guardContext(size_t npc, const std::string& owner) {
   const std::string lo = g3::lowerName(owner);
   auto lc = st.nums.find("lastcrime."+lo);
   st.lastCrime = lc==st.nums.end() ? 0 : lc->second;
+  st.pickPocket = false;
   if(world==nullptr || npc==SIZE_MAX || npc>=world->npcCount())
     return;
+  // PickPocket (gEInfoCondType 18): the perk, not picked yet (PSDialog PickedPocket), a Pickpocket treasure set
+  st.pickPocket = itemCount("Perk_PickPocket_1")>0 && !st.known.count("G3A_PickedPocket_"+lo) && !world->pickpocketSets(npc).empty();
   // GetPlayerCrime (Script_Game.dll 0x10036fd0: its PSNpc LastPlayerCrime) when the scripts run
   if(scriptDll) {
     int r = 0;
@@ -4711,6 +4714,66 @@ void Viewer::sayAttackReasons(uint32_t target) {
                    (d.empty() ? std::string(" nothing said") : d) +
                    (scriptDll->missingInCall.empty() ? std::string() : "; engine functions missing: " + scriptDll->missingInCall));
     }
+  }
+
+// PickPocket (Script_Game.dll 0x1003dd70; self the player, other the person). By LevelMax of the person: 50 and up
+// (counted as 50) and 45..49 need Perk_PickPocket_3 (else the hero says Impossible), 30..44 Perk_PickPocket_2 (else
+// TooHard). GetTheft (0x100339f0: PSPlayerMemory::GetTheft of the player) / 2 - LevelMax + 85 against
+// GetRandomNumber(100): above it the person caught him - 0x10031470 with the reason Theft (4) and the talk ends. Else
+// GeneratePickpocketInventory (0x1003e1d0) for each of TreasureSet1..5 of TreasureDistribution 7: one stack at
+// random, of its amount n: n/2 + GetRandomNumber(n/2), at least 1, to the player (PSInfoManager::Give); PickedPocket
+// set; its town counts a Theft (PSEnclave::SetCrimeCount 3, +1) unless the alternative balancing and
+// Perk_MasterThief; with the alternative balancing GiveXP (its amount not read: not given here)
+bool Viewer::pickPocket(size_t npc) {
+  auto log = [this](const std::string& s) { if(world && world->onLog) world->onLog(s); };
+  if(world==nullptr || npc>=world->npcCount()) return false;
+  const std::string who = world->npcEntity(npc), lo = g3::lowerName(who);
+  int lm = world->npcLevelMax(npc);
+  if(lm<0) lm = 0;
+  const char* refuse = nullptr;
+  if(lm>=45) { if(lm>50) lm = 50; if(itemCount("Perk_PickPocket_3")<=0) refuse = "Impossible"; }
+  else if(lm>=30 && itemCount("Perk_PickPocket_2")<=0) refuse = "TooHard";
+  if(refuse) {
+    playShout("Player",g3::lowerName(refuse),heroPos);
+    log(std::string("pickpocket: ") + who + " LevelMax " + std::to_string(lm) + ": hero says " + refuse + " (perk missing)");
+    return false;
+    }
+  const int chance = attr.thief/2 - lm + 85;
+  const int roll = std::rand()%100;
+  if(roll>chance) {
+    log("pickpocket: " + who + " caught the hero: roll " + std::to_string(roll) + " > Theft " + std::to_string(attr.thief) +
+        "/2 - LevelMax " + std::to_string(lm) + " + 85 = " + std::to_string(chance));
+    if(scriptDll) {
+      scriptActs = true;
+      int r = 0;
+      const bool ok = scriptDll->callFunction("0x10031470",ScriptDll::npcHandle(npc),ScriptDll::kHero,4,r);
+      scriptActs = false;
+      std::string d;
+      for(auto& x:scriptDll->did) d += " [" + x + "]";
+      log("theft: pickpocket caught, 0x10031470 Theft (Script_Game.dll" + std::string(ok ? "" : ", stopped") + "):" +
+          (d.empty() ? std::string(" nothing") : d) +
+          (scriptDll->missingInCall.empty() ? std::string() : "; engine functions missing: " + scriptDll->missingInCall));
+      sayAttackReasons();
+      }
+    else world->npcAttackHero(npc);
+    return true;
+    }
+  std::string got;
+  for(auto& st:world->pickpocketSets(npc)) {
+    const auto& s = st[size_t(std::rand())%st.size()];
+    const int half = s.second/2;
+    const int amount = std::max(1,half + (half>0 ? std::rand()%half : 0));
+    giveItem(s.first,amount);
+    got += " " + std::to_string(amount) + " " + s.first;
+    }
+  talkState.known.insert("G3A_PickedPocket_"+lo);
+  const bool master = settings.altBalance!=0 && itemCount("Perk_MasterThief")>0;
+  const std::string town = world->cityAt(world->npcPos(npc));
+  int count = -1;
+  if(!master && !town.empty()) count = ++talkState.nums["crime."+town+".3"];
+  log("pickpocket: " + who + " robbed: roll " + std::to_string(roll) + " <= " + std::to_string(chance) + ", got" +
+      (got.empty() ? std::string(" nothing") : got) + (count>=0 ? "; theft count of its town " + std::to_string(count) : std::string()));
+  return false;
   }
 
 void Viewer::scriptSelfTest() {
@@ -5953,7 +6016,10 @@ void Viewer::talkNext() {
       talk.speaking = true;
       return;
       }
-    if(scriptCommand(l)) {}      // items, experience, events, sectors, quests (also the console)
+    if(c=="pickpocket") {
+      if(pickPocket(talk.npc)) talk.endAfter = true;   // caught: PSInfoManager::End
+      }
+    else if(scriptCommand(l)) {}      // items, experience, events, sectors, quests (also the console)
     else if(c=="joinplayer" && !lowerEq(l.id1,"false")) {
       // goes with the hero from now on
       world->setFollow(talk.npc,1);

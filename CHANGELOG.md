@@ -13,6 +13,18 @@
 
 ## Historia
 
+- Fix 584: pusta, już ograbiona skrzynia otwiera się bez pytania świadków (`PS_Normal_Loop` 0x100815f0 pomija
+  `SendPerceptionUseInteractObject`, gdy łup skrzyni jest wygenerowany i pusty).
+- Fix 583: kradzież kieszonkowa: warunek rozmowy 18 `PickPocket` (`gCInfo_PS::AreConditionsFulfilled` 0x101c3370:
+  gracz ma `Perk_PickPocket_1`, postać nie była jeszcze okradziona, ma zestaw łupu o `TreasureDistribution` 7) i
+  polecenie `pickpocket` według `PickPocket` (0x1003dd70): `LevelMax` postaci 45 i więcej wymaga
+  `Perk_PickPocket_3` (inaczej bohater mówi `Impossible`), 30–44 `Perk_PickPocket_2` (`TooHard`); szansa:
+  `GetRandomNumber(100)` ≤ złodziejstwo/2 − `LevelMax` + 85. Złapany: 0x10031470 z powodem 4 Theft (świadek
+  zapamiętuje kradzież, atakuje albo ucieka) i rozmowa się kończy. Udana: z każdego zestawu kieszonkowego losowy stos,
+  ilość n/2 + losowo do n/2 (co najmniej 1), miasto liczy kradzież (poza zrównoważeniem alternatywnym z
+  `Perk_MasterThief`). Czytnik zestawów łupu zna teraz `TreasureDistribution`. Podnoszenie przedmiotów i złota z
+  ziemi już wcześniej szło przez `SendPerceptionTakeItem` (`PS_Normal_Take` 0x10082240).
+
 - Fix 582: kradzież ze skrzyń: `SendPerceptionUseInteractObject` woła się przy każdym otwarciu skrzyni (bez zamka,
   kluczem, wytrychem, także drugi raz), jak drugi krok `PS_Interact_Chest` (0x10070210) przed `_AI_Unlock` – wcześniej
   port pytał świadków tylko przy wytrychu, więc otwarcie cudzej, niezamkniętej skrzyni na oczach właściciela nie było
