@@ -2348,7 +2348,8 @@ void Viewer::menuAction(int a) {
     else if(a>=1500 && a<1510) { skillGroup = a-1500; skillSel = -1; }
     else if(a>=1510 && a<1520) { spellGroup = a-1510; spellSel = -1; }
     else if(a>=1600 && a<1800) { if(invPage==2) spellSel = a-1600; else skillSel = a-1600; }
-    else if(a>=1800 && a<1990) { docSel = a-1800; docScroll = 0; }
+    else if(a>=1800 && a<1960) docSel = a-1800;
+    else if(a>=1960 && a<1965) { docTab = a-1960; docSel = -1; docScroll = 0; }
     else if(a==1990) docScroll = std::max(0.f,docScroll-1.f);
     else if(a==1991) docScroll += 1.f;
     else if(a>=1200 && a<1300)
@@ -2854,7 +2855,7 @@ void Viewer::paintInventory(Painter& p) {
     paintQuests(p,pg);
   else {
   // ---- the character (IDD_VIEW_CHARACTER at 14,16): experience, attributes, protection
-  if(invPage!=2) {
+  if(invPage!=2 && invPage!=3) {
     const float vx = 14, vy = 16;
     sprite(p,hud::character,X(vx),Y(vy),312*S,638*S);
     auto row = [&](float top, const std::string& l, const std::string& v) {
@@ -3064,88 +3065,199 @@ void Viewer::paintInventory(Painter& p) {
       }
     }
   else if(invPage==3) {
-    // ---- the documents: the written things the hero carries (gEItemCategory 7 Written; maps too) on the left, the
-    // one selected read on the right as gCHUDViewDocument2 shows it (Header, LeftText, RightText of its gCBook_PS /
-    // gCLetter_PS / gCRecipe_PS; a map: its picture is not drawn here)
+    // ---- the documents as on the PC: on the right the list (the place of the bag, 634,16) with the five tabs of
+    // gCHUDViewDocument2 - HL_Recipes_SMT, HL_Recipes_Cooking, HL_Recipes_ALC, HL_Books, HL_Maps (Game.dll strings;
+    // their icons G3_HUD_Icon_Document_*), the title of the tab, a row a thing: its icon, its name; on the left the
+    // one selected read: a book (and a letter) open, Header and LeftText on its left page, RightText on the right; a
+    // map: its picture. Places measured on a screenshot of the PC game (1600 x 1000); g3.gui.res not read for them
+    static const char* tabKey[5]  = {"HL_Recipes_SMT","HL_Recipes_Cooking","HL_Recipes_ALC","HL_Books","HL_Maps"};
+    static const char* tabFall[5] = {"Przepisy kowalskie","Przepisy kucharskie","Przepisy alchemiczne","Księgi i listy","Mapy"};
+    static const char* tabIcon[5] = {"g3_hud_icon_document_recipe_smithing","g3_hud_icon_document_recipe_cooking",
+                                     "g3_hud_icon_document_recipe_alchemy","g3_hud_icon_document_book","g3_hud_icon_document_map"};
+    auto tabOf = [](const g3::ItemTemplate& t) {
+      if(t.docKind==4 || (t.docKind==0 && t.map)) return 4;
+      if(t.docKind==3) return t.recipeCraft==7 ? 1 : t.recipeCraft==5 ? 2 : 0;   // gESkillCategory 7 Cooking, 5 Alchemy
+      return 3;
+      };
     std::vector<int> docs;
-    for(size_t i=0; i<inventory.size(); ++i)
-      if(inventory[i].tmpl.category==7 || inventory[i].tmpl.map || !inventory[i].tmpl.docLeft.empty() || !inventory[i].tmpl.docHeader.empty())
-        docs.push_back(int(i));
-    const float vx = 325, vy = 16, vw = 621, vh = 638;
-    sprite(p,hud::stoneDark,X(vx),Y(vy),vw*S,vh*S,Color(0.30f,0.25f,0.18f,0.97f));
-    sprite(p,hud::frameGold,X(vx),Y(vy),vw*S,vh*S,Color(0.85f,0.72f,0.55f,1.f));
-    // the list over the character view's place
+    for(size_t i=0; i<inventory.size(); ++i) {
+      const auto& t = inventory[i].tmpl;
+      if((t.docKind!=0 || t.map || t.category==7) && tabOf(t)==docTab) docs.push_back(int(i));
+      }
+    std::sort(docs.begin(),docs.end(),[&](int a, int b) { return inventory[size_t(a)].title<inventory[size_t(b)].title; });
+    if(docSel>=int(docs.size())) docSel = -1;
+    if(docSel<0 && !docs.empty()) docSel = 0;
+    auto imgSprite = [&](const g3::UiImage* im, HudSprite& out) {
+      if(im==nullptr) return false;
+      out = HudSprite{im->tex.c_str(),im->x,im->y,im->w,im->h};
+      return true;
+      };
+    // ---- the list
     {
-      const float lx = 14, ly = 16;
-      sprite(p,hud::stoneDark,X(lx),Y(ly),312*S,638*S,Color(0.16f,0.13f,0.10f,0.96f));
-      sprite(p,hud::frameGold,X(lx),Y(ly),312*S,638*S,Color(0.85f,0.72f,0.55f,1.f));
-      centred(fontTitle,22,text("HL_INV_Documents","Dokumenty"),X(lx+20),X(lx+292),Y(ly+40),head);
-      if(docs.empty()) centred(fontItem,15,"Brak dokumentów",X(lx+20),X(lx+292),Y(ly+90),dim);
-      for(size_t k=0; k<docs.size() && k<24; ++k) {
-        const float ry = ly+58+23.f*float(k);
-        const bool on = int(k)==docSel;
-        if(on) sprite(p,hud::stoneDark,X(lx+16),Y(ry),280*S,23*S,Color(0.20f,0.42f,0.42f,0.9f));
-        put(fontItem,15,inventory[size_t(docs[k])].title,X(lx+24),Y(ry+17),on ? head : light);
-        menuItems.push_back({X(lx+16),Y(ry),280*S,23*S,1800+int(k)});
+      const float vx = 634, vy = 16;
+      HudSprite back = hud::inventory;
+      sprite(p,back,X(vx),Y(vy),312*S,638*S);
+      centred(fontTitle,22,text(tabKey[docTab],tabFall[docTab]),X(vx+26),X(vx+284),Y(vy+33),head);
+      for(int i=0; i<5; ++i) {
+        const float tx = vx+29.4f+50.6f*float(i), ty = vy+43, tw = 47.6f, th = 31;
+        const bool  sel = i==docTab;
+        sprite(p,hud::stoneDark,X(tx),Y(ty),tw*S,th*S,sel ? Color(0.20f,0.52f,0.26f,1.f) : Color(0.10f,0.32f,0.15f,1.f));
+        sprite(p,hud::frameThin,X(tx),Y(ty),tw*S,th*S,sel ? Color(1.f,0.95f,0.75f,1.f) : Color(0.75f,0.65f,0.48f,1.f));
+        HudSprite ic;
+        if(imgSprite(uiImage(tabIcon[i]),ic)) {
+          const float k = std::min((tw-10)/ic.w,(th-6)/ic.h);
+          sprite(p,ic,X(tx+tw*0.5f-ic.w*k*0.5f),Y(ty+th*0.5f-ic.h*k*0.5f),ic.w*k*S,ic.h*k*S);
+          }
+        menuItems.push_back({X(tx),Y(ty),tw*S,th*S,1960+i});
+        }
+      const float ly = vy+85.4f, pitch = 48, rh = 43;
+      const int rows = 11;
+      const int maxScroll = std::max(0,int(docs.size())-rows);
+      docScroll = std::clamp(docScroll,0.f,float(maxScroll));
+      const int first = int(docScroll);
+      for(int r=0; r<rows; ++r) {
+        const float y = ly+pitch*float(r);
+        const int k = first+r;
+        const bool on = k==docSel && k<int(docs.size());
+        sprite(p,hud::stoneDark,X(vx+28),Y(y),44*S,rh*S,Color(0.17f,0.15f,0.12f,1.f));
+        sprite(p,hud::frameThin,X(vx+28),Y(y),44*S,rh*S,Color(0.55f,0.48f,0.36f,1.f));
+        sprite(p,hud::stoneDark,X(vx+78.6f),Y(y),185.4f*S,rh*S,on ? Color(0.30f,0.27f,0.22f,1.f) : Color(0.17f,0.15f,0.12f,1.f));
+        sprite(p,hud::frameThin,X(vx+78.6f),Y(y),185.4f*S,rh*S,on ? Color(1.f,0.95f,0.75f,1.f) : Color(0.55f,0.48f,0.36f,1.f));
+        if(k>=int(docs.size())) continue;
+        const auto& e = inventory[size_t(docs[size_t(k)])];
+        std::string key = g3::lowerName(e.tmpl.icon);
+        if(auto d = key.rfind('.'); d!=std::string::npos) key.resize(d);
+        HudSprite ic;
+        if(!key.empty() && imgSprite(uiImage(key),ic)) sprite(p,ic,X(vx+31),Y(y+3),38*S,(rh-6)*S);
+        else thumb(e.tmpl.mesh,X(vx+31),Y(y+3),38*S);
+        std::string name = e.title;
+        fontItem.setPixelSize(16*S);
+        while(name.size()>4 && textW(fontItem,name)>172*S) { name.pop_back(); while(!name.empty() && (uint8_t(name.back())&0xC0)==0x80) name.pop_back(); }
+        if(name!=e.title) name += "…";
+        put(fontItem,16,name,X(vx+86),Y(y+27.6f),light);
+        menuItems.push_back({X(vx+28),Y(y),236*S,rh*S,1800+k});
+        }
+      // the scroll bar of the theme
+      const float sx = vx+268, sw = 16, lh = pitch*float(rows)-5;
+      sprite(p,hud::scrollTrack,X(sx+3),Y(ly+sw),(sw-6)*S,(lh-sw*2)*S,Color(0.45f,0.33f,0.25f,1.f));
+      if(maxScroll>0) {
+        const float th = std::max(24.f,(lh-sw*2)*float(rows)/float(rows+maxScroll));
+        const float ty = ly+sw+(lh-sw*2-th)*docScroll/float(maxScroll);
+        sprite(p,hud::scrollThumb,X(sx+2),Y(ty),(sw-4)*S,th*S,Color(0.62f,0.50f,0.36f,1.f));
+        }
+      sprite(p,hud::arrowUp,  X(sx),Y(ly),sw*S,sw*S);
+      sprite(p,hud::arrowDown,X(sx),Y(ly+lh-sw),sw*S,sw*S);
+      menuItems.push_back({X(sx-6),Y(ly-6),(sw+12)*S,(sw+30)*S,1990});
+      menuItems.push_back({X(sx-6),Y(ly+lh-sw-24),(sw+12)*S,(sw+30)*S,1991});
+    }
+    // ---- the view of the document (14,16 .. 634,654): a dark glass with the frame of the theme [zgad: its picture
+    // not found], over it the picture of the book / letter / map
+    {
+      const float vx = 14, vy = 16, vw = 620, vh = 638;
+      sprite(p,hud::stoneDark,X(vx),Y(vy),vw*S,vh*S,Color(0.10f,0.09f,0.08f,0.55f));
+      sprite(p,hud::frameGold,X(vx),Y(vy),vw*S,vh*S,Color(0.85f,0.72f,0.55f,1.f));
+      if(docSel>=0 && world!=nullptr) {
+        const auto& e = inventory[size_t(docs[size_t(docSel)])];
+        const auto& t = e.tmpl;
+        auto txt = [&](const std::string& v) {
+          if(v.empty()) return std::string();
+          const std::string s = world->gameText(v);
+          return s.empty() ? v : s;
+          };
+        std::string header = txt(t.docHeader), left = txt(t.docLeft), rightT = txt(t.docRight);
+        const bool fromDesc = left.empty() && rightT.empty();
+        if(fromDesc) left = world->itemDescription(t);
+        if(header.empty()) header = e.title;
+        const int kind = t.docKind!=0 ? t.docKind : t.map ? 4 : 1;
+        // the picture: on g3_hud_backgrounds_16.dds the book (about 594 x 501), on _15 the letter, the recipe, the map
+        // of the world; by name when g3.igl names them so, else by size
+        const g3::UiImage* pic = nullptr;
+        {
+          const char* want = kind==4 ? "map" : kind==3 ? "recipe" : kind==2 ? "letter" : "book";
+          uiImage("");
+          for(auto& [n,im]:uiImgs)
+            if(im.tex.find("backgrounds")!=std::string::npos && n.find(want)!=std::string::npos && im.w>=300 && im.h>=300 &&
+               (pic==nullptr || im.w*im.h>pic->w*pic->h)) pic = &im;
+          if(pic==nullptr && kind!=4) {
+            for(auto& [n,im]:uiImgs)
+              if(im.tex=="g3_hud_backgrounds_16.dds" && im.w>=560 && im.w<=640 && im.h>=470 && im.h<=540) pic = &im;
+            }
+          }
+        float bx = 29.7f, by = 84.5f, bw = 593.7f, bh = 500.8f;
+        HudSprite ps;
+        if(imgSprite(pic,ps)) {
+          const float k = std::min(1.f,std::min((vw-20)/ps.w,(vh-20)/ps.h));
+          bw = ps.w*k; bh = ps.h*k;
+          bx = vx+vw*0.5f-bw*0.5f; by = 335.f-bh*0.5f;
+          if(kind==1 || kind==2) { bx = 29.7f; by = 84.5f; bw = std::min(bw,593.7f*1.05f); }
+          sprite(p,ps,X(bx),Y(by),bw*S,bh*S);
+          }
+        else
+          sprite(p,hud::stoneDark,X(bx),Y(by),bw*S,bh*S,Color(0.80f,0.68f,0.48f,1.f));
+        // a map: its own picture (Bitmap) over the page when the game has it
+        bool mapDrawn = false;
+        if(kind==4 && !t.docBitmap.empty()) {
+          std::string bm = t.docBitmap;
+          if(auto d = bm.rfind('.'); d!=std::string::npos) bm.resize(d);
+          if(const Texture2d* tx = world->uiTexture(bm)) {
+            const float k = std::min((bw-40)/float(tx->w()),(bh-40)/float(tx->h()));
+            const float mw = float(tx->w())*k, mh = float(tx->h())*k;
+            p.setBrush(Brush(*tx,PaintDevice::Alpha,ClampMode::ClampToEdge));
+            p.drawRect(X(bx+bw*0.5f-mw*0.5f),Y(by+bh*0.5f-mh*0.5f),mw*S,mh*S,0.f,0.f,float(tx->w()),float(tx->h()));
+            mapDrawn = true;
+            }
+          }
+        if(docLogged.insert(t.name).second && world->onLog)
+          world->onLog("document " + t.name + ": kind " + std::to_string(kind) + " (1 book 2 letter 3 recipe 4 map), tab " +
+                       tabKey[docTab] + ", picture " + (pic ? pic->name + " " + std::to_string(int(pic->w)) + "x" + std::to_string(int(pic->h)) : std::string("none")) +
+                       ", Header '" + t.docHeader + "' LeftText '" + t.docLeft + "' RightText '" + t.docRight + "' Bitmap '" +
+                       t.docBitmap + "'" + (mapDrawn ? " (drawn)" : "") + (fromDesc ? " (no text of its own: its description shown)" : ""));
+        if(!mapDrawn) {
+          // the ink of the pages, without the dark shadow of the other texts
+          const Color ink(0.30f,0.17f,0.08f,1.f), glow(1.f,0.93f,0.78f,0.30f);
+          auto inkPut = [&](Font& f, float px, const std::string& s, float x, float base) {
+            f.setPixelSize(px*S);
+            p.setFont(f);
+            p.setBrush(Brush(glow));
+            p.drawText(int(x+S),int(base+S),s);
+            p.setBrush(Brush(ink));
+            p.drawText(int(x),int(base),s);
+            };
+          auto wrap = [&](Font& f, float px, const std::string& src, float width) {
+            f.setPixelSize(px*S);
+            std::vector<std::string> out;
+            std::string line, word;
+            auto flush = [&]() {
+              if(word.empty()) return;
+              const std::string tt = line.empty() ? word : line + " " + word;
+              if(!line.empty() && textW(f,tt)>width*S) { out.push_back(line); line = word; } else line = tt;
+              word.clear();
+              };
+            for(size_t i=0; i<src.size(); ++i) {
+              const char ch = src[i];
+              const bool nl = ch=='\n' || (ch=='\\' && i+1<src.size() && (src[i+1]=='n' || src[i+1]=='N'));
+              if(nl) { if(ch=='\\') ++i; flush(); out.push_back(line); line.clear(); continue; }
+              if(ch==' ' || ch=='\r' || ch=='\t') flush(); else word += ch;
+              }
+            flush();
+            if(!line.empty()) out.push_back(line);
+            return out;
+            };
+          // in parts of the measured book (593.7 x 500.8): the left page from 29.3, the right from 319.8, 236 wide;
+          // the header (bold italic, 21.5 a line) from 42, the text 33 below it, the right page from 57.6; 16.9 a line
+          const float kx = bw/593.7f, ky = bh/500.8f;
+          const float colW = 236*kx, lx = bx+29.3f*kx, rx = bx+319.8f*kx, bottom = by+455*ky, lh = 16.9f*ky;
+          float yy = by+42*ky;
+          for(auto& l:wrap(fontTitle,17,header,colW)) { inkPut(fontTitle,17,l,X(lx),Y(yy)); yy += 21.5f*ky; }
+          yy += 33*ky-21.5f*ky;
+          std::vector<std::string> a = wrap(fontItem,14.5f,left,colW), b = wrap(fontItem,14.5f,rightT,colW);
+          const int rowsL = std::max(0,int((bottom-yy)/lh)+1), rowsR = int((bottom-(by+57.6f*ky))/lh)+1;
+          if(b.empty() && int(a.size())>rowsL) { b.assign(a.begin()+rowsL,a.end()); a.resize(size_t(rowsL)); }
+          for(int k=0; k<rowsL && k<int(a.size()); ++k) inkPut(fontItem,14.5f,a[size_t(k)],X(lx),Y(yy+lh*float(k)));
+          for(int k=0; k<rowsR && k<int(b.size()); ++k) inkPut(fontItem,14.5f,b[size_t(k)],X(rx),Y(by+57.6f*ky+lh*float(k)));
+          }
         }
     }
-    if(docSel>=int(docs.size())) docSel = -1;
-    if(docSel>=0 && world!=nullptr) {
-      const auto& e = inventory[size_t(docs[size_t(docSel)])];
-      auto txt = [&](const std::string& v) {
-        if(v.empty()) return std::string();
-        const std::string t = world->gameText(v);
-        return t.empty() ? v : t;
-        };
-      std::string header = txt(e.tmpl.docHeader), left = txt(e.tmpl.docLeft), rightT = txt(e.tmpl.docRight);
-      const bool fromDesc = left.empty() && rightT.empty();
-      if(fromDesc) left = world->itemDescription(e.tmpl);
-      if(header.empty()) header = e.title;
-      if(docLogged.insert(e.tmpl.name).second && world->onLog)
-        world->onLog("document " + e.tmpl.name + ": Header '" + e.tmpl.docHeader + "' LeftText '" + e.tmpl.docLeft + "' RightText '" +
-                     e.tmpl.docRight + "' Bitmap '" + e.tmpl.docBitmap + "'" + (fromDesc ? " (no text of its own: its description shown)" : "") +
-                     (e.tmpl.map ? " (a map)" : ""));
-      centred(fontTitle,22,header,X(vx+20),X(vx+vw-20),Y(vy+44),Color(0.25f,0.16f,0.08f,1.f));
-      // two columns as the open book of the game (LeftText, RightText); a long text goes on in the second column
-      fontTitle.setPixelSize(15*S);
-      auto wrap = [&](const std::string& src, float width) {
-        std::vector<std::string> out;
-        std::string line, word;
-        auto flush = [&]() {
-          if(word.empty()) return;
-          const std::string tt = line.empty() ? word : line + " " + word;
-          if(!line.empty() && textW(fontTitle,tt)>width*S) { out.push_back(line); line = word; } else line = tt;
-          word.clear();
-          };
-        for(size_t i=0; i<src.size(); ++i) {
-          const char ch = src[i];
-          if(ch=='\\' && i+1<src.size() && (src[i+1]=='n' || src[i+1]=='N')) { flush(); out.push_back(line); line.clear(); ++i; continue; }
-          if(ch=='\n') { flush(); out.push_back(line); line.clear(); continue; }
-          if(ch==' ' || ch=='\r' || ch=='\t') flush(); else word += ch;
-          }
-        flush();
-        if(!line.empty()) out.push_back(line);
-        return out;
-        };
-      const float colW = 270, top = vy+74, rowH = 19;
-      const int rows = int((vh-110)/rowH);
-      std::vector<std::string> a = wrap(left,colW), b = wrap(rightT,colW);
-      if(b.empty() && int(a.size())>rows) { b.assign(a.begin()+rows,a.end()); a.resize(size_t(rows)); }
-      const int skip = int(docScroll)*rows;
-      const Color ink(0.22f,0.14f,0.07f,1.f);
-      auto column = [&](const std::vector<std::string>& ls, float cx, int from) {
-        for(int k=0; k<rows && from+k<int(ls.size()); ++k)
-          put(fontTitle,15,ls[size_t(from+k)],X(cx),Y(top+rowH*float(k+1)),ink);
-        };
-      column(a,vx+30,skip);
-      column(b,vx+vw*0.5f+12,skip);
-      if(int(std::max(a.size(),b.size()))>rows) {
-        sprite(p,hud::arrowUp,X(vx+vw-50),Y(vy+20),30*S,30*S);
-        sprite(p,hud::arrowDown,X(vx+vw-50),Y(vy+vh-50),30*S,30*S);
-        menuItems.push_back({X(vx+vw-56),Y(vy+14),42*S,42*S,1990});
-        menuItems.push_back({X(vx+vw-56),Y(vy+vh-56),42*S,42*S,1991});
-        }
-      }
     }
   else {
   // ---- the bag (IDD_VIEW_INVENTORY at 634,16): the category, its five tabs, the list, the gold

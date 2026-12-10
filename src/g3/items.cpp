@@ -17,6 +17,13 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
   std::vector<std::pair<std::string,int>> reqTags;
   out = ItemTemplate{};
   out.guids = templateGuids(d,14,std::min<size_t>(end,1200));
+  {
+    // gCHUDViewDocument2::SetStack (Game.dll): book and recipe -> book, book and map -> map, letter and map -> book,
+    // letter and recipe -> book, recipe and map -> letter
+    bool B = false, L = false, R = false, M = false;
+    for(auto& s:S) { if(s=="gCBook_PS") B = true; else if(s=="gCLetter_PS") L = true; else if(s=="gCRecipe_PS") R = true; else if(s=="gCMap_PS") M = true; }
+    out.docKind = B&&M ? 4 : B ? 1 : L&&(M||R) ? 1 : R&&M ? 2 : L ? 2 : R ? 3 : M ? 4 : 0;
+  }
   scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
     // (a block of gCDamage_PS: it has DamageHitMultiplier; gCDamageReceiver_PS has a DamageType too)
     bool damageBlock = false;
@@ -53,6 +60,8 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         out.useType = int(pr.enumValue());
       else if(pr.name=="Category" && pr.size==6)
         out.category = pr.enumValue();
+      else if(pr.name=="Craft" && pr.size==6)
+        out.recipeCraft = int(pr.enumValue());
       else if((pr.name=="Header" || pr.name=="LeftText" || pr.name=="RightText" || pr.name=="Bitmap") && pr.size>=2 &&
               pr.u16(id) && id<S.size())
         (pr.name=="Header" ? out.docHeader : pr.name=="LeftText" ? out.docLeft : pr.name=="RightText" ? out.docRight : out.docBitmap) = S[id];

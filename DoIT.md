@@ -232,7 +232,9 @@ plik lub log od użytkownika.
   PC (`g3.gui.res` nie odczytany). Nauczony perk: wariant ikony z `g3.igl` (`icon …: variants …` w logu), a bez niego
   ikona barwiona na czerwono. Księga pokazuje tylko nauczone zaklęcia; miejsce księgi na stronie (środek) zgadywane.
   Puste pola siatek rysowane przez port – jeśli tło już je ma, będą ciemniejsze.
-- **[nasze]** Strona Dokumenty (Fix 590): układ nasz (brak zrzutu z PC).
+- **[zgad]** Strona Dokumenty (Fix 595): położenia zmierzone na zrzucie z PC; tło lewego widoku (ciemna szyba z ramką)
+  i tło listy (tło ekwipunku) nasze, obraz księgi szukany w `g3.igl` po nazwie lub rozmiarze (ok. 594 × 501 na
+  arkuszu 16). Listu, przepisu i mapy nie widziałem na PC – układ tekstu jak w księdze.
 - **[brak]** Dokumenty: obraz mapy (`gCMap_PS`, `WorldTopLeft`/`WorldBottomRight`) i `Bitmap` dokumentu nie są
   rysowane; `Header`/`LeftText`/`RightText` czytane jako indeks napisu (u16) – jeśli w logu puste, inny zapis
   `eCLocString` w szablonach.
@@ -263,6 +265,8 @@ plik lub log od użytkownika.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
 
+- Fix 595–596: karta 3 → `document It_…: kind N …, picture <nazwa> WxH` – czy księgi mają `kind 1`, a obraz księgi
+  się znalazł; zakładki z ikonami.
 - Fix 592–594: `g3.igl (eCImageAdmin::LoadGroupList): N images…` (jeśli `not found` albo 0 – plik ma inną nazwę lub
   zapis), `skills page: … (K with an icon in g3.igl) … back <arkusz> x,y wxh`, `spell book: …`, `icon it_perk_…:
   variants …`. Porównać okna ze zrzutami z PC.

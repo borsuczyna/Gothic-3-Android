@@ -13,6 +13,14 @@
 
 ## Historia
 
+- Fix 596: rodzaj dokumentu z szablonu przedmiotu: klasy `gCBook_PS`, `gCLetter_PS`, `gCRecipe_PS`, `gCMap_PS` w jego
+  tablicy napisów, dwie naraz rozstrzygane jak w `gCHUDViewDocument2::SetStack` (księga + przepis → księga, księga +
+  mapa → mapa, list + mapa → księga, list + przepis → księga, przepis + mapa → list); przepis: `Craft`.
+- Fix 595: strona Dokumenty jak na PC. Po prawej (miejsce ekwipunku) lista z tytułem zakładki i pięcioma zakładkami
+  `HL_Recipes_SMT`, `HL_Recipes_Cooking`, `HL_Recipes_ALC`, `HL_Books`, `HL_Maps` z ikonami
+  `G3_HUD_Icon_Document_*` (z `g3.igl`), wiersz na rzecz: ikona i nazwa, pasek przewijania. Po lewej otwarta księga:
+  `Header` i `LeftText` na lewej stronie, `RightText` na prawej, brązowym atramentem; mapa: jej obraz (`Bitmap`).
+  Położenia zmierzone na zrzucie z PC. Ślad: `document <nazwa>: kind N …, tab …, picture …`.
 - Fix 594: obrazki interfejsu po nazwie z `g3.igl`. Gra pakuje obrazki `.tga` interfejsu (ikony przedmiotów, tła
   okien) w arkusze `.dds` i zapisuje ich spis w `g3.igl` (`eCImageAdmin::LoadGroupList`, `Engine.dll` 0x10108d70,
   wczytywany z `Game.dll` 0x1007b220; grupa `eCImageGroup::Read` 0x1010d640: nazwa obrazka, arkusz, prostokąt).

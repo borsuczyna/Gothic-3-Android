@@ -337,6 +337,7 @@ class Viewer final : public Tempest::Window {
     // the skills page (its 7 groups HL_Skills_STR..Misc), the spell book (HL_Innos, HL_Beliar, HL_Adanos), the
     // documents: the group shown, the entry selected
     int                      skillGroup = 0, skillSel = -1, spellGroup = 0, spellSel = -1, docSel = -1;
+    int                      docTab = 3;   // the tab of the documents: HL_Books
     float                    docScroll = 0;
     std::set<std::string>    docLogged;
     // the pictures of the interface by their names (g3.igl): name -> sheet and place; variants of icons found
