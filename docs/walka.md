@@ -802,6 +802,55 @@ Skrypty i konsola (`src/gamescript.cpp`):
 Pozostałe stany (`ZS_Flee`, `ZS_GuidePlayer`, `ZS_HealSelf`, reakcje `ZS_ReactTo*`, magia) dalej trafiają do listy
 brakujących funkcji w logu.
 
+### Narzędzia pracy i czasy czynności (Fix 626–627)
+
+Stany pracy `Script_Game.dll` dają postaci przedmioty do rąk na dwa sposoby:
+- `_AI_HoldItems` (0x10045f30): pierwszy szablon trafia do lewej ręki (`gESlot` 2), drugi do prawej (`gESlot` 1).
+  Dwa jednakowe szablony (pałeczki do bębna) idą po jednym do każdej ręki (`AssureItems` 2 + `SplitStack`);
+- `PSInventory::HoldStacks(lewa, prawa)` – `Game.dll` `gCInventory_PS::HoldStacks` (0x100b8370) woła
+  `HoldStackRightHand` z drugim argumentem i `HoldStackLeftHand` z pierwszym.
+
+| stan | lewa ręka | prawa ręka | akcja `_AI_Action` |
+|---|---|---|---|
+| `ZS_Smith_Anvil` (0x100a1250), `_Forge` | `It_Sword` | `It_Hammer_Smith` | 87, 89 |
+| `ZS_Smith_Cool` | `It_Sword` | `It_Hammer_Smith` | 90 |
+| `ZS_Smith_GrindStone`, `ZS_Grind` | `It_Sword` | – | 92 |
+| `ZS_Cook`, `ZS_Alchemy_Cauldron` | – | `It_Scoop` | 93 |
+| `ZS_Alchemy_Alchemy` | – | `It_Potion` | 95 |
+| `ZS_Digger_PickOre` (0x1008f820), `_PickGround` | `It_Pickaxe` | – | 98, 103 |
+| `ZS_Digger_DigGround` | `It_Shovel` | – | 104 |
+| `ZS_Farmer_RakeField` | `It_Rake` | – | 108 |
+| `ZS_Woodwork_SawLog` | – | `It_Saw` | 106 |
+| `ZS_Woodwork_Repair` | – | `It_Hammer` | 105 |
+| `ZS_Lumberjack` | – | `It_2H_Axe_Lumberjack` (`AssureItems` + `_AI_HoldInventoryItems`) | 107 |
+| `ZS_Bard` | `It_Lute` | – | – |
+| `ZS_CarryStones` | `It_CarryFront_Stone` | – | – |
+| `ZS_SlaveBabe_CleanFloor` | – | `It_Brush` | 109 |
+| `ZS_SlaveBabe_SweepFloor`, `ZS_Trader_SweepFloor` | `It_Broom` | – | 109 |
+| `ZS_SlaveBabe_FanBoss` | `It_Fan` | – | 113 |
+| `ZS_OrcParty_OrcDrum` | `It_DrumStick` | `It_DrumStick` | 85 |
+| `ZS_HangAround_FryMeat` | `It_Meat` | `It_Stick` | 73 |
+
+Czas akcji pracy: `(GetRandomNumber(3)+2)·60` s, czyli 2–4 minuty (10 s w trybie testowym skryptów, bajt
+0x10118aaa). Potem stan wraca do stanu głównego (`ZS_Smith` …), który wybiera czynność według typu punktu:
+`ZS_Smith` (0x100a0a40) 57 Anvil → `_Anvil`, 58 Forge → `_Forge`, 86 WaterBarrel → `_Cool`. Kowal nie zmienia
+czynności sam: zmienia się tylko punkt rutyny.
+
+`SelectRoutineDestination` (0x100a7050) i kotwice: gdy punkt rutyny ma w `gCInteraction_PS` kotwicę (`AnchorPoint`)
+inną niż obecny cel albo kotwica jest typu 1 lub 2, kandydatami są punkty interakcji kotwicy; inaczej sam punkt.
+Pętla 0x100a7a50 bierze **pierwszego** wolnego kandydata według `IsFreeDestination` (0x100a9d00: brak innego
+użytkownika i `UserCount` < `MaxUsers` kotwicy, `MaxUsers` 0 = liczba jej punktów) i ustawia go przez
+`SetCurrentDestinationPoint` (0x100a7ca0: zwalnia stary punkt, `UserCount` ±1). Losowanie (`GetRandomNumber`) jest
+tylko przy kotwicy typu 1 (punkty wędrówki `GetRoamingPointsByName`); typ 2 to `GetNextPatrolPoint`. W danych gry
+kotwice są rzadkie: w największym regionie 50 z 7978 punktów interakcji ma `AnchorPoint`, encji `gCAnchor_PS` jest
+13 (`AnchorType` 0 albo 1, `MaxUsers` 0).
+
+Port: `World::workTools` (tabela wyżej) i `World::npcTools`. Narzędzia są rysowane w slotach
+`Slot_RightHand_Weapon` i `Slot_LeftHand_Weapon`, gdy postać stoi na swoim punkcie i gra ruch czynności. Nie dzieje
+się to w drodze, w walce, w rozmowie z bohaterem ani po powaleniu. Log: `tools: <postać> ZS_Smith_Anvil holds left
+It_Sword right It_Hammer_Smith`; gdy brak szablonu albo modelu – przyczyna. `World::routineTime` to cała tabela
+`GetRoutineTime` (także dla gatunków zwierząt).
+
 ### `ZS_HangAround` i życie stojących (Fix 308–309)
 
 `ZS_HangAround` (Script_Game 0x10093de0) działa tylko na punkcie docelowym rutyny:

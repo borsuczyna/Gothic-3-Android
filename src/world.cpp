@@ -3887,6 +3887,7 @@ std::unique_ptr<World::NpcChar> World::buildNpc(const g3::NpcEntry& e) {
   ch->skeleton.finish();
   ch->backSlot = ch->skeleton.find(backSlotName);
   ch->handSlot = ch->skeleton.find("Slot_RightHand_Weapon");
+  ch->leftSlot = ch->skeleton.find("Slot_LeftHand_Weapon");
   if(ch->handSlot<0)
     for(int i=0; size_t(i)<ch->skeleton.size() && ch->handSlot<0; ++i) {
       const auto nm = g3::lowerName(ch->skeleton.nodeName(i));
@@ -4425,6 +4426,20 @@ std::vector<Float3> World::navRoute(const Float3& from, const Float3& to) const 
   return out;
   }
 
+// GetRoutineTime (Script_Game.dll 0x100a99d0): 0 the sleeping point, 1 the working point, 2 the relaxing point, by
+// gESpecies and the hour of the world (the constants 4, 5, 6, 20, 23 at 0x101073ec..0x101073fc; the switch table at
+// 0x100a9bd8): humans and orcs 0-6 sleep, 6-20 work, 20-24 rest; scavenger, boar, bison, rhino, pig, cow sleep 23-5;
+// wolf, sabertooth, ripper sleep 4-6; the shadowbeast sleeps 6-20; all others always work
+int World::routineTime(int species, float h) {
+  switch(species) {
+    case 0: case 5:                              return h<6.f ? 0 : (h<20.f ? 1 : 2);
+    case 9: case 11: case 14: case 15: case 33: case 34: return h<5.f || h>=23.f ? 0 : 1;
+    case 10: case 12: case 16:                   return h>=4.f && h<6.f ? 0 : 1;
+    case 13:                                     return h>=6.f && h<20.f ? 0 : 1;
+    default:                                     return 1;
+    }
+  }
+
 // The plan of the day as the scripts of the game (docs/walka.md, "Rutyna dnia"): 0-6 sleep, 6-20 work, 20-24 rest,
 // each at its place (else the working point, else home); only people with two of the three points walk.
 // Near: it walks there and then sits, sleeps or stands; far: it is there at once.
@@ -4442,7 +4457,7 @@ void World::planDay(Npc& n, float dt, bool near) {
   // the working point (1), from 20 the relaxing point (2). SelectRoutineDestination's helper (0x10008600) takes
   // that point, and the working point when the person has none of it (not the one before, as before: a sleeper
   // without a bed went to its bench)
-  const int rt = h<6.f ? 0 : (h<20.f ? 1 : 2);
+  const int rt = routineTime(n.species<0 ? (n.e.kind=="orc" ? 5 : 0) : n.species,h);
   const int ph = rt==0 ? 2 : (rt==2 ? 1 : 0);          // the index of place[]: 0 work, 1 rest, 2 sleep
   // gCNavigationAdmin::CallTheNextOnProcessRoutine (Game.dll 0x101205a0) runs OnProcessRoutine only for people with
   // at least two of the three points (or roaming/patrol points): the others stay where the world file put them,
@@ -4751,6 +4766,78 @@ int World::taskMotion(const Npc& n, const char* act) const {
     return motion!=kind->second.task.end() && motion->second>=0 ? motion->second : 0;
     }
   return taskMotion(act);
+  }
+
+// The tools of the work states of Script_Game.dll: _AI_HoldItems (0x10045f30: its first template into the left
+// hand, gESlot 2, its second into the right, gESlot 1; two of the same: one in each) and PSInventory::HoldStacks
+// (Game.dll gCInventory_PS::HoldStacks 0x100b8370: its first stack to HoldStackLeftHand, its second to the right):
+//   ZS_Smith_Anvil / _Forge (0x100a1250...) HoldStacks(It_Sword, It_Hammer_Smith), _Cool L It_Sword R It_Hammer_Smith,
+//   _GrindStone and ZS_Grind L It_Sword; ZS_Cook and ZS_Alchemy_Cauldron R It_Scoop, ZS_Alchemy_Alchemy R It_Potion;
+//   ZS_Digger_PickOre / _PickGround L It_Pickaxe, _DigGround L It_Shovel; ZS_Farmer_RakeField L It_Rake;
+//   ZS_Woodwork_SawLog R It_Saw, _Repair R It_Hammer; ZS_Lumberjack It_2H_Axe_Lumberjack (AssureItems, then
+//   _AI_HoldInventoryItems: as its weapon, the right hand); ZS_Bard L It_Lute; ZS_CarryStones L It_CarryFront_Stone;
+//   ZS_SlaveBabe_CleanFloor R It_Brush, _SweepFloor and ZS_Trader_SweepFloor L It_Broom, _FanBoss L It_Fan;
+//   ZS_OrcParty_OrcDrum It_DrumStick in both; ZS_HangAround_FryMeat HoldStacks(It_Meat, It_Stick)
+void World::workTools(const std::string& task, const std::string& sub, const char*& left, const char*& right) {
+  left = right = nullptr;
+  if(task=="ZS_Smith") {
+    left = "It_Sword";
+    if(sub!="GrindStone") right = "It_Hammer_Smith";
+    }
+  else if(task=="ZS_Grind")                             left = "It_Sword";
+  else if(task=="ZS_Cook")                              right = "It_Scoop";
+  else if(task=="ZS_Alchemy")                           right = sub=="Cauldron" ? "It_Scoop" : "It_Potion";
+  else if(task=="ZS_Digger")                            left = sub=="DigGround" ? "It_Shovel" : "It_Pickaxe";
+  else if(task=="ZS_Farmer" && sub=="RakeField")        left = "It_Rake";
+  else if(task=="ZS_Woodwork")                          right = sub=="Repair" ? "It_Hammer" : "It_Saw";
+  else if(task=="ZS_Lumberjack")                        right = "It_2H_Axe_Lumberjack";
+  else if(task=="ZS_Bard")                              left = "It_Lute";
+  else if(task=="ZS_CarryStones")                       left = "It_CarryFront_Stone";
+  else if(task=="ZS_SlaveBabe") {
+    if(sub=="CleanFloor")                               right = "It_Brush";
+    else if(sub=="SweepFloor")                          left = "It_Broom";
+    else if(sub=="FanBoss")                             left = "It_Fan";
+    }
+  else if(task=="ZS_Trader" && sub=="SweepFloor")       left = "It_Broom";
+  else if(task=="ZS_OrcParty" && sub=="OrcDrum")        left = right = "It_DrumStick";
+  else if(task=="ZS_HangAround" && sub=="FryMeat")      { left = "It_Meat"; right = "It_Stick"; }
+  }
+
+// The tools in the hands of a person at its work: while it stands at its point playing the motion of the work
+// (not walking there, not fighting, not talking with the hero, not down); put away when it leaves
+void World::npcTools(Npc& n) {
+  const bool work = n.walk!=1 && n.action>0 && !n.weaponInHand() && !n.down() && !n.knocked && n.fight==0 &&
+                    int(&n-npcs.data())!=talkNpc && n.flee==0;
+  if(work==n.toolOn && (!work || (n.task==n.toolTask && n.taskSub==n.toolSub)))
+    return;
+  n.toolOn = work; n.toolTask = n.task; n.toolSub = n.taskSub;
+  n.toolL = n.toolR = nullptr;
+  if(!work)
+    return;
+  const char* l = nullptr;
+  const char* r = nullptr;
+  workTools(n.task,n.taskSub,l,r);
+  if(l==nullptr && r==nullptr)
+    return;
+  std::string why;
+  auto get = [&](const char* name) -> const GpuMesh* {
+    if(name==nullptr) return nullptr;
+    auto it = toolMeshes.find(name);
+    if(it!=toolMeshes.end()) return it->second;
+    const GpuMesh* m = nullptr;
+    const auto* t = findItemTemplate(name);
+    if(t==nullptr) why += std::string(" ") + name + ": no template";
+    else if(t->mesh.empty()) why += std::string(" ") + name + ": no model";
+    else if((m = mesh(t->mesh))==nullptr) why += std::string(" ") + name + ": model " + t->mesh + " not loaded";
+    toolMeshes[name] = m;
+    return m;
+    };
+  n.toolL = get(l);
+  n.toolR = get(r);
+  if(onLog)
+    onLog("tools: " + n.e.name + " " + n.task + (n.taskSub.empty() ? "" : "_" + n.taskSub) + " holds" +
+          (l ? std::string(" left ") + l + (n.toolL ? "" : " (none)") : "") + (r ? std::string(" right ") + r + (n.toolR ? "" : " (none)") : "") +
+          (why.empty() ? "" : ";" + why));
   }
 
 // SelectRoutineTask (Script_Game.dll 0x100a9440), after its checks of the arena, the guide, the party and the
@@ -7294,6 +7381,19 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
                               c.tShown/std::max(dur,0.05f));
       n.weaponLocal = m;
       }
+    // the tools of its work: in the slots of the hands
+    npcTools(n);
+    auto slotPose = [&](int slot) {
+      const g3::Affine g = c.skeleton.global(c.mats,slot);
+      Mat4 m;
+      for(int r=0; r<3; ++r)
+        for(int k=0; k<3; ++k)
+          m.m[r*4+k] = g.r[k][r];
+      m.m[12] = g.t[0]; m.m[13] = g.t[1]; m.m[14] = g.t[2];
+      return m;
+      };
+    if(n.toolR && c.handSlot>=0) n.toolRLocal = slotPose(c.handSlot);
+    if(n.toolL && c.leftSlot>=0) n.toolLLocal = slotPose(c.leftSlot);
     auto& fr = c.frames[frame%c.frames.size()];
     fr->vbo.update(c.out);
     c.drawFrame = int(frame%c.frames.size());
@@ -9157,6 +9257,14 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
         w.center = w.model.transformPoint(n.weapon->center); w.radius = n.weapon->radius;
         one(w);
         }
+      for(int k=0; k<2; ++k) {
+        const GpuMesh* tm = k==0 ? n.toolR : n.toolL;
+        if(tm==nullptr || (k==0 ? n.ch->handSlot : n.ch->leftSlot)<0) continue;
+        Instance w;
+        w.mesh = tm; w.model = (k==0 ? n.toolRLocal : n.toolLLocal)*n.model;
+        w.center = w.model.transformPoint(tm->center); w.radius = tm->radius;
+        one(w);
+        }
       }
   }
 
@@ -9305,6 +9413,14 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
             Instance w;
             w.mesh = n.weapon; w.model = n.weaponLocal*n.model;
             w.center = w.model.transformPoint(n.weapon->center); w.radius = n.weapon->radius;
+            people.push_back(w);
+            }
+          for(int k=0; k<2; ++k) {
+            const GpuMesh* tm = k==0 ? n.toolR : n.toolL;
+            if(tm==nullptr || (k==0 ? n.ch->handSlot : n.ch->leftSlot)<0) continue;
+            Instance w;
+            w.mesh = tm; w.model = (k==0 ? n.toolRLocal : n.toolLLocal)*n.model;
+            w.center = w.model.transformPoint(tm->center); w.radius = tm->radius;
             people.push_back(w);
             }
           }

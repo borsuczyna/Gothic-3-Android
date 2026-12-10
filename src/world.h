@@ -790,6 +790,7 @@ class World {
       bool                                  speaking = false;
       float                                 talkLeft = 0;   // seconds of its line left: gestures meanwhile
       int                                   handSlot = -1;  // Slot_RightHand_Weapon
+      int                                   leftSlot = -1;  // Slot_LeftHand_Weapon (the tools held in the left hand)
       int                                   backSlot = -1;  // the weapon put away: the slot on the back of the hero
       // its motions: those of the people (npcMotions) or of its kind of creature
       const std::vector<std::unique_ptr<g3::Motion>>* motions = nullptr;
@@ -850,6 +851,13 @@ class World {
       combat::Vec3                          weaponBladeFrom, weaponBladeTo;
       float                                 fMass = -1.f;       // kg for the push of a blow (<0: not put together yet)
       Mat4                                  weaponLocal;
+      // the tools of its work in its hands (_AI_HoldItems / PSInventory::HoldStacks of the ZS_ work states: the hammer
+      // and the blade at the anvil, the pickaxe, the saw, the lute ...): while it works at its point
+      const GpuMesh*                        toolL = nullptr;
+      const GpuMesh*                        toolR = nullptr;
+      Mat4                                  toolLLocal, toolRLocal;
+      bool                                  toolOn = false;
+      std::string                           toolTask, toolSub;
       bool                                  armed = false;      // weapon looked for
       std::string                           voice;              // Voice of its template (shouts)
       std::vector<std::string>              treasure;           // its treasure sets (TS_Plunder_..., TS_Trophy_...)
@@ -1150,6 +1158,11 @@ class World {
     // the motions of the states at their points (anvil, forge, sitstool, pickore ...): the action word -> npcMotions
     std::unordered_map<std::string,int> npcTaskMotion;
     int                               taskMotion(const char* act) const;
+    // the items a work state puts into the hands (left, right: item templates; nullptr none)
+    static int                        routineTime(int species, float hour);
+    static void                       workTools(const std::string& task, const std::string& sub, const char*& left, const char*& right);
+    void                              npcTools(Npc& n);
+    std::unordered_map<std::string,const GpuMesh*> toolMeshes;
     int                               taskMotion(const Npc& n, const char* act) const;
     bool                              seatedMotion(int m) const;   // sitting, lying, kneeling (not a work at a point)
     bool                              zoneStep(Npc& n, float dt, const Float3& hero, bool near);

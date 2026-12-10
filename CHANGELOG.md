@@ -13,6 +13,17 @@
 
 ## Historia
 
+- Fix 628: `GetRoutineTime` (0x100a99d0) jako cała funkcja `World::routineTime` według `gESpecies` (stałe 4, 5, 6,
+  20, 23 i tablica skoków 0x100a9bd8 z DLL): ludzie i orkowie jak dotąd. Gatunek postaci brany z jej szablonu.
+  Tabela zwierząt jest gotowa, ale zwierzęta nie mają jeszcze rutyny dnia.
+- Fix 627: opis stanów pracy w `docs/walka.md`: czas akcji `(GetRandomNumber(3)+2)·60` s, wybór czynności kowala
+  według typu punktu, wybór pierwszego wolnego punktu kotwicy (`SelectRoutineDestination`, `IsFreeDestination`,
+  `SetCurrentDestinationPoint`) i ile kotwic jest w danych gry.
+- Fix 626: narzędzia w rękach pracujących, jak w `Script_Game.dll` (`_AI_HoldItems`: pierwszy szablon lewa ręka,
+  drugi prawa; `HoldStacks(lewa, prawa)` z `Game.dll`): kowal z mieczem i młotem, kopacz z kilofem albo łopatą, cieśla
+  z piłą albo młotkiem, drwal z siekierą, kucharz i alchemik z chochlą albo miksturą, bard z lutnią, niewolnice z
+  miotłą, szczotką albo wachlarzem, orkowie z pałeczkami do bębna, smażący mięso z kijem i mięsem. Rysowane w slotach
+  dłoni szkieletu, gdy postać pracuje na swoim punkcie. Ślad: `tools: <postać> <stan> holds left … right …`.
 - Fix 625: log nawigacji: dla plików stref z `gCAIZone_PS` (i plików Reddock) liczba stref, stref z `gCAIZone_PS`,
   z poziomem ochrony i z właścicielem – po teście z Fix 622 Reddock nadal nie miał stref z właścicielem, a na PC
   Sebastian obserwuje bohatera; linia `navzones <plik>: …` pokaże, czy dane ich nie mają, czy port ich nie czyta.

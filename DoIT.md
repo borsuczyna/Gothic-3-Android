@@ -159,7 +159,13 @@ plik lub log od użytkownika.
 
 - **[zgad]** Rutyny dnia (`World::planDay`): tabela godzin 0–6 sen, 6–20 praca, 20–24 odpoczynek; jednostka czasu
   czekania (2160 jako sekundy gry) zgadywana.
-- **[brak]** Losowy wolny punkt kotwicy, pełne wiązanie punktów według `RoutineNames`, rutyny zwierząt.
+- **[brak]** Kotwice (`gCAnchor_PS`): pierwszy wolny punkt interakcji kotwicy, `UserCount`/`MaxUsers`, wędrówka
+  (typ 1) i patrol (typ 2) – odczytane (`docs/walka.md`), nieprzeniesione; w danych gry rzadkie.
+- **[brak]** Rutyny zwierząt: tabela godzin jest (`World::routineTime`, Fix 628), ale zwierzęta nie przechodzą przez
+  `planDay` (brak ich punktów). Pełne wiązanie punktów według `RoutineNames`.
+- **[zgad]** Narzędzia pracy (Fix 626): siekiera drwala w prawej ręce (gra daje ją przez `_AI_HoldInventoryItems`,
+  slot nieodczytany); położenie przedmiotu w slocie bez przesunięć z szablonu. `ZS_Break` (skręt `It_Joint`) i
+  `_AI_Enjoy` nieprzeniesione.
 - **[brak]** Pełne stany i animacje `CurrentTask` dla postaci z mniej niż dwoma punktami.
 - **[brak]** Picie mikstur przez NPC w walce (większe: stan SI z animacją): `ZS_Attack_Loop` 0x10014d70 – klasa NPC
   (`gEClass`) nie 1 ani 2, `GetHitPointsPercent` < 40, ma `It_Potion_Health`, cel bez groźnej broni
