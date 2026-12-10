@@ -6532,7 +6532,8 @@ void Viewer::talkNext() {
     if(c=="saykeepitup" && g3::lowerName(l.text).rfind("info_",0)!=0) {
       // SayKeepItUp (the 18 lessons of attributes, +1 and +5 of each): no line of the talk of its own - the
       // speaker (the teacher) says its SVM KeepItUp ("Dalej", "Tak trzymaj"...) in its voice, a random one of
-      // svm_<voice>_KeepItUp_NN. The key is the name of the command (the code of the command in Game.dll not read)
+      // svm_<voice>_KeepItUp_00..04 (files of every voice, Polish_ogg). The key is the name of the command (the code of
+      // the command in Game.dll not read)
       const bool hero = lowerEq(l.entity1,"player");
       const std::string voice = hero ? std::string("Player") : talk.npc!=SIZE_MAX ? world->npcVoice(talk.npc) : std::string();
       playShout(voice,"KeepItUp",hero || talk.npc==SIZE_MAX ? heroPos : world->npcPos(talk.npc));
@@ -7780,9 +7781,10 @@ void Viewer::updateBookSpeech(float dt) {
   }
 
 // A shout of the fight: SVM_<voice>_<key>[_NN]_<Language>.ogg, one of them at random, quieter far away
-void Viewer::playShout(const std::string& voice, const std::string& key, const Float3& at) {
+void Viewer::playShout(const std::string& voice, const std::string& keyIn, const Float3& at) {
   if(world==nullptr || voice.empty())
     return;
+  const std::string key = g3::lowerName(keyIn);    // the names of the files are matched in lower case
   const std::string pre = "svm_" + g3::lowerName(voice) + "_", tail = "_" + g3::lowerName(world->gameLanguage()) + ".ogg";
   // StartSayAargh names AARGH_00..02; a voice without those files says any of its AARGH ones (ours)
   if(key.size()>3 && key[key.size()-3]=='_' && key[key.size()-2]=='0') {

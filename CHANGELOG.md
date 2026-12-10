@@ -13,6 +13,10 @@
 
 ## Historia
 
+- Fix 607: okrzyk `KeepItUp` nauczyciela (Fix 605) naprawdę się odtwarza. Pliki są (`SVM_<głos>_KeepItUp_00..04_Polish.ogg`
+  dla każdego głosu, lista od użytkownika), ale port porównuje nazwy plików małymi literami, a klucz był podany jako
+  `KeepItUp` – nie pasował żaden plik. `playShout` zmienia teraz każdy klucz na małe litery.
+
 - Fix 606: szablony `GENOMETP` (bez opakowania GENOMFLE, np. wszystkie `Items_Skills_*_It_Perk_*.tple`) są czytane:
   za nagłówkiem `GENOMETP`, u16 0x3E, u16 1, u8 1 jest u32 liczba i własna tablica napisów (u16 długość + znaki),
   do której odwołują się bloki właściwości jak w GENOMFLE (w szablonach GENOMFLE ten sam nagłówek ma kolejne indeksy
