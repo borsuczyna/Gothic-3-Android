@@ -4318,6 +4318,44 @@ void World::ownerZonesOutside() {
     }
   }
 
+// The navigation zones (gCNavZone_PS of all navigation files): by the name of its entity, and the smallest one a
+// point stands in (the height: within 400 cm of the mean of its points - GUESSED, as the other zone tests)
+long World::navZoneNamed(const std::string& name) {
+  loadRoads();
+  const std::string n = g3::lowerName(name);
+  for(size_t i=0; i<roads.zones.size(); ++i) if(g3::lowerName(roads.zones[i].name)==n) return long(i);
+  return -1;
+  }
+
+long World::navZoneAt(const Float3& p) {
+  loadRoads();
+  long best = -1; float bestA = 0;
+  for(size_t i=0; i<roads.zones.size(); ++i) {
+    const auto& z = roads.zones[i];
+    if(p.x<z.minX || p.x>z.maxX || p.z<z.minZ || p.z>z.maxZ || std::fabs(p.y-z.y)>400.f) continue;
+    bool in = false;
+    for(size_t a=0, b=z.poly.size()-1; a<z.poly.size(); b=a++) {
+      const auto& A = z.poly[a]; const auto& B = z.poly[b];
+      if((A.z>p.z)!=(B.z>p.z) && p.x<(B.x-A.x)*(p.z-A.z)/(B.z-A.z)+A.x) in = !in;
+      }
+    const float ar = (z.maxX-z.minX)*(z.maxZ-z.minZ);
+    if(in && (best<0 || ar<bestA)) { best = long(i); bestA = ar; }
+    }
+  return best;
+  }
+
+Float3 World::navZoneCentre(long i) const {
+  if(i<0 || size_t(i)>=roads.zones.size()) return Float3{};
+  const auto& z = roads.zones[size_t(i)];
+  Float3 c{};
+  for(auto& p:z.poly) c = c+p;
+  return c*(1.f/float(z.poly.size()));
+  }
+
+std::string World::navZoneName(long i) const {
+  return i<0 || size_t(i)>=roads.zones.size() ? std::string() : roads.zones[size_t(i)].name;
+  }
+
 // Entity::GetZone (Script.dll 0x10019410, gCNavigationAdmin::GetZone) as far as the port knows the zones: the owned
 // zone of any Type the point stands in (the smallest when they overlap); the height as above (GUESSED)
 long World::ownerZoneAt(const Float3& p) const {
@@ -5953,6 +5991,8 @@ void World::loadRoads() {
   if(roads.loaded) return;
   roads.loaded = true;
   std::vector<std::vector<Float3>> zones;
+  std::vector<std::string> zoneNames;
+  std::map<std::string,std::array<int,4>> aiPerFile;   // zones, with gCAIZone_PS, of them SecurityLevel > 0, with an owner
   struct End { int pt; };
   std::vector<int> ends;
   size_t files = 0, paths = 0;
@@ -5966,7 +6006,10 @@ void World::loadRoads() {
       if(!sh.path) {
         std::vector<Float3> z;
         for(auto& p:sh.pts) z.push_back(Float3{p[0],p[1],p[2]});
-        if(z.size()>=3) zones.push_back(std::move(z));
+        auto& a = aiPerFile[f];
+        ++a[0];
+        if(sh.aiZone) { ++a[1]; if(sh.security>0) ++a[2]; if(!sh.owner.empty()) ++a[3]; }
+        if(z.size()>=3) { zones.push_back(std::move(z)); zoneNames.push_back(sh.name); }
         continue;
         }
       ++paths;
@@ -6058,7 +6101,15 @@ void World::loadRoads() {
       if(dx*dx+dz*dz<800.f*800.f && std::fabs(a.y-b.y)<300.f) { link(ends[i],ends[j]); ++links; }
       }
   // the ends inside one zone: the zone is walked across
-  for(auto& z:zones) {
+  // Fix 624: what the navigation files hold of gCAIZone_PS (the owned zones of Reddock were not found: "navigation of
+  // reddock: 0 rooms, 0 doors")
+  if(onLog)
+    for(auto& [f,a]:aiPerFile)
+      if(a[1]>0 || f.find("reddock")!=std::string::npos)
+        onLog("navzones " + f + ": zones " + std::to_string(a[0]) + ", gCAIZone_PS " + std::to_string(a[1]) + " (SecurityLevel > 0: " +
+              std::to_string(a[2]) + ", owner: " + std::to_string(a[3]) + ")");
+  for(size_t zi=0; zi<zones.size(); ++zi) {
+    auto& z = zones[zi];
     float minX = z[0].x, maxX = minX, minZ = z[0].z, maxZ = minZ, y = 0;
     for(auto& p:z) { minX = std::min(minX,p.x); maxX = std::max(maxX,p.x); minZ = std::min(minZ,p.z); maxZ = std::max(maxZ,p.z); y += p.y; }
     y /= float(z.size());
@@ -6078,7 +6129,7 @@ void World::loadRoads() {
     // (the port's rule) the ends in one zone joined; with the file its connections did it
     if(!roads.fromXnav)
       for(size_t a=0; a<in.size(); ++a) for(size_t b=a+1; b<in.size(); ++b) { link(in[a],in[b]); ++links; }
-    roads.zones.push_back({z,minX,maxX,minZ,maxZ,y,std::move(in)});
+    roads.zones.push_back({z,minX,maxX,minZ,maxZ,y,std::move(in),zoneNames[zi]});
     }
   if(onLog)
     onLog("roads: " + std::to_string(files) + " navigation files, " + std::to_string(paths) + " paths, " +

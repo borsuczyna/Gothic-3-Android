@@ -1214,7 +1214,7 @@ void Viewer::render() {
       if(screen!=Screen::Dialog && screen!=Screen::Trade)
         world->endHeroKneel(3);     // the talk with the statue over: he gets up     // the window of a body gone some other way (a loaded game): he gets up
       if(walk) storyUpdate();
-      if(walk) { crimesUpdate(); guardsUpdate(); zonesUpdate(); scriptSelfTest(); scriptTick(); }
+      if(walk) { crimesUpdate(); guardsUpdate(); zonesUpdate(); arenaUpdate(); scriptSelfTest(); scriptTick(); }
       sleepUpdate();
       const bool worldRunning = started && (screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint);
       auto shouts = world->takeShouts();
@@ -5010,6 +5010,108 @@ std::string Viewer::questTitle(const std::string& quest) const {
   return t.empty() ? quest : t;
   }
 
+// SendToArena (Script_Game.dll 0x100a7f80): SetCurrentDestinationPoint (0x100a7ca0: the arena becomes its
+// destination, IsOnDestination false), FullStop, ContinueRoutine - its routine sends it there. ZS_Arena (0x100119a0):
+// AIMode 5, AttackReason 18 (Arena), _AI_Goto_Ext to the destination, hit and stamina points to their maximum,
+// RefreshWeaponry, it faces the hero, _AI_SelectWeapon, then ZS_Arena_Loop with the callback OnArena. OnArena
+// (0x10011e60): the hero's current zone is the zone of its destination -> AssessTarget (0x10031470) with reason 18: the
+// fight. ZS_Arena_Loop (0x10011f40): the arena's Status (gCArena_PS) back to 0 while it fights - YouLeftTheArena,
+// GO_ArenaWarning (message type 13), ZS_Attack_Arena_End. gCQuest_PS::OnLeave (Game 0x10158e90): the hero leaves the
+// arena during the fight -> Lost. The arena: a navigation zone of that name, else the entity of that name and the
+// zone it stands in; none: 1000 cm around it (GUESSED)
+void Viewer::sendToArena(const std::string& quest, const std::string& fighter, const std::string& arena, const std::string& folder) {
+  if(world==nullptr) return;
+  auto log = [this](const std::string& s) { if(world->onLog) world->onLog(s); };
+  const int i = world->npcByEntity(fighter);
+  if(i<0) { log("arena: SendToArena " + fighter + ": not in the world"); return; }
+  ArenaFight a;
+  a.quest = quest; a.arena = arena; a.npc = size_t(i);
+  std::string how;
+  a.zone = world->navZoneNamed(arena);
+  if(a.zone>=0) { a.pos = world->navZoneCentre(a.zone); how = "navigation zone " + arena; }
+  else {
+    // the town of the info's folder (Myrtana/Reddock_City/ -> reddock)
+    std::string town = g3::lowerName(folder);
+    while(!town.empty() && town.back()=='/') town.pop_back();
+    if(auto s = town.rfind('/'); s!=std::string::npos) town = town.substr(s+1);
+    for(const char* suf:{"_city","_outdoor"}) { const size_t n = std::strlen(suf); if(town.size()>n && town.compare(town.size()-n,n,suf)==0) town.resize(town.size()-n); }
+    if(!world->entityPos(arena,town,a.pos) && !world->entityPos(arena,"",a.pos)) {
+      log("arena: SendToArena " + fighter + " to " + arena + ": the arena not found (town " + town + "), it stays");
+      return;
+      }
+    a.zone = world->navZoneAt(a.pos);
+    how = "entity " + arena + (a.zone>=0 ? ", its zone " + world->navZoneName(a.zone) : ", no zone: 1000 cm around it (GUESSED)");
+    }
+  arenas.erase(std::remove_if(arenas.begin(),arenas.end(),[&](const ArenaFight& x) { return x.npc==a.npc; }),arenas.end());
+  arenas.push_back(a);
+  world->npcCalm(a.npc);
+  world->setFollow(a.npc,4,a.pos);
+  attackReasons[a.npc] = 18;
+  log("arena: SendToArena (0x100a7f80) " + fighter + " -> " + arena + " at " + std::to_string(int(a.pos.x)) + "," +
+      std::to_string(int(a.pos.y)) + "," + std::to_string(int(a.pos.z)) + " (" + how + "), quest " + quest);
+  dbg::scriptCall("SendToArena",dbg::Via::Port,fighter,arena);
+  }
+
+bool Viewer::inArena(const ArenaFight& a, const Float3& p) {
+  if(a.zone>=0) return world->navZoneAt(p)==a.zone;
+  const float dx = p.x-a.pos.x, dz = p.z-a.pos.z;
+  return dx*dx+dz*dz<1000.f*1000.f && std::fabs(p.y-a.pos.y)<400.f;
+  }
+
+void Viewer::arenaUpdate() {
+  if(world==nullptr || arenas.empty()) return;
+  auto log = [this](const std::string& s) { if(world->onLog) world->onLog(s); };
+  for(auto& a:arenas) {
+    if(a.phase==3) continue;
+    const std::string who = world->npcEntity(a.npc);
+    const int st = talkState.status(a.quest);
+    if(st!=1 || !world->npcAlive(a.npc)) {
+      if(a.phase==2 && world->npcAlive(a.npc)) world->npcCalm(a.npc);
+      log("arena: " + who + " " + a.quest + " over (quest status " + std::to_string(st) + ")");
+      a.phase = 3;
+      continue;
+      }
+    const Float3 p = world->npcPos(a.npc);
+    if(a.phase==0) {
+      const float dx = p.x-a.pos.x, dz = p.z-a.pos.z;
+      if(world->followMode(a.npc)==0 || dx*dx+dz*dz<300.f*300.f) {
+        // ZS_Arena: points to their maximum, RefreshWeaponry, faces the hero, _AI_SelectWeapon; ZS_Arena_Loop
+        world->npcHeal(a.npc);
+        world->npcFace(a.npc,heroPos);
+        a.phase = 1;
+        log("arena: " + who + " ZS_Arena at " + std::to_string(int(p.x)) + "," + std::to_string(int(p.z)) +
+            ": hit and stamina points full, waits for the hero (ZS_Arena_Loop, OnArena)");
+        }
+      continue;
+      }
+    const bool heroIn = inArena(a,heroPos);
+    if(a.phase==1) {
+      world->npcFace(a.npc,heroPos);
+      if(heroIn) {
+        // OnArena: AssessTarget with gEAttackReason 18 Arena
+        world->npcAttackHero(a.npc);
+        if(world->attackStarted) world->attackStarted(a.npc,-1,18);
+        a.phase = 2;
+        log("arena: OnArena (0x10011e60): the hero in the arena - " + who + " AssessTarget reason 18 Arena, the fight");
+        }
+      continue;
+      }
+    if(a.phase==2) {
+      if(world->npcDefeated(a.npc)) continue;   // the quest's goal (the fighter defeated) ends it
+      if(!heroIn && !world->npcHostile(a.npc)) continue;
+      if(!heroIn) {
+        // ZS_Arena_Loop: YouLeftTheArena, GO_ArenaWarning, ZS_Attack_Arena_End; OnLeave: Lost
+        world->npcShout(a.npc,"youleftthearena");
+        printGameMessage(text("GO_ArenaWarning","Opuściłeś arenę!"),13);
+        world->npcCalm(a.npc);
+        questStatus(a.quest,6,"the hero left the arena during the fight (gCQuest_PS::OnLeave)");
+        log("arena: the hero left the arena: " + who + " YouLeftTheArena, GO_ArenaWarning, ZS_Attack_Arena_End; " + a.quest + " Lost");
+        a.phase = 3;
+        }
+      }
+    }
+  }
+
 // gCInfo_PS::OnEndInfo (Game 0x101c1270) by the ConditionType of the info told, and OnDelivery (0x101c2620) for
 // Delivery / PartDelivery. Dialogs::told did the status (Activator / Reactivator Running, Delivery Success); here
 // the rest of the two functions, logged as "quest-core: info ..."
@@ -5034,8 +5136,10 @@ void Viewer::questAfterInfo(const g3::Info& in) {
       // of OnTouchZone): the person comes by its own infos (Join / SlaveJoin)
       log(head + ": BringNpc running, StartBringNPC is empty in the game (the persons join by their infos)");
     else if(d->type==5 || d->type==12) {
-      log(head + ": SendToArena (0x100a7f80) for the DeliveryEntities, AIFullStop / AIContinueRoutine - not in the port");
-      dbg::scriptCall("SendToArena",dbg::Via::Missing,in.quest,"arena portu brak");
+      // SendToArena (0x100a7f80) for each DeliveryEntity with the DestinationEntity (the arena), then AIFullStop /
+      // AIContinueRoutine: its routine takes it to the arena (ZS_Arena)
+      for(auto& e:d->delivery) sendToArena(in.quest,e,d->destination,in.folder);
+      if(d->delivery.empty()) log(head + ": SendToArena: no DeliveryEntities");
       }
     }
   else if(in.cond==11) {

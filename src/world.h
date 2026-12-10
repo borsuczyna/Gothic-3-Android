@@ -335,6 +335,7 @@ class World {
     std::string    npcTown(size_t i) const { return i<npcs.size() ? npcs[i].town : std::string(); }
     float          npcHp(size_t i) const { return i<npcs.size() ? npcs[i].hp : 0.f; }
     float          npcHpMax(size_t i) const { return i<npcs.size() ? npcs[i].hpMax : 0.f; }
+    void           npcHeal(size_t i) { if(i<npcs.size() && npcs[i].hpMax>0 && !npcs[i].down()) npcs[i].hp = npcs[i].hpMax; }
     int            npcLevel(size_t i) const { return i<npcs.size() ? npcs[i].level : -1; }
     // the crimes of the hero (gEPlayerCrime: 1 Livestock, 2 Attack, 3 Theft, 4 Murder) on whom, since the last call
     struct Crime { size_t npc; int type; };
@@ -431,6 +432,9 @@ class World {
     // lines said by the people (SVM of the game: smalltalk): the voice, what, where
     struct Shout { std::string voice, key; Float3 pos; };
     std::vector<Shout> takeShouts() { return std::move(shouts); }
+    void           npcShout(size_t i, const std::string& key) {
+      if(i<npcs.size() && !npcs[i].voice.empty()) shouts.push_back({npcs[i].voice,key,npcs[i].pos});
+      }
     // sectors switched on and off by the story (SetSectorStatus): their people come and go
     void           setSector(const std::string& name, bool on);
     void           resetSectors();
@@ -1183,6 +1187,11 @@ class World {
     long             indoorOwnerZoneAt(const Float3& p) const;          // -1: none (Type 1 only)
     long             ownerZoneAt(const Float3& p) const;                // -1: none (any Type: GetZone, Fix 622)
     void             ownerZonesOutside();                               // Fix 622: those of no town's files
+    // Fix 624: the navigation zones (gCNavZone_PS of all navigation files): by name, at a point (-1: none)
+    long             navZoneNamed(const std::string& name);
+    long             navZoneAt(const Float3& p);
+    Float3           navZoneCentre(long i) const;
+    std::string      navZoneName(long i) const;
     const OwnerZone* ownerZone(size_t i) const { return i<ownerZones.size() ? &ownerZones[i] : nullptr; }
   private:
     std::vector<OwnerZone>            ownerZones;
@@ -1284,7 +1293,7 @@ class World {
       std::vector<std::vector<int>>    next;
       std::vector<std::vector<float>>  cost;      // beside next: the length of the step (< 0: the straight distance)
       bool                             fromXnav = false;   // linked by the waypoints of NavigationMap.xnav
-      struct Zone { std::vector<Float3> poly; float minX, maxX, minZ, maxZ, y; std::vector<int> ends; };
+      struct Zone { std::vector<Float3> poly; float minX, maxX, minZ, maxZ, y; std::vector<int> ends; std::string name; };
       std::vector<Zone>                zones;
       bool                             loaded = false;
       };

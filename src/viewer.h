@@ -367,6 +367,18 @@ class Viewer final : public Tempest::Window {
     bool                     questStatus(const std::string& quest, int to, const std::string& why, int from = -1);
     // what gCInfo_PS::OnEndInfo (0x101c1270) and OnDelivery (0x101c2620) do for the quest of an info told
     void                     questAfterInfo(const g3::Info& in);
+    // Fix 624: the arena (SendToArena 0x100a7f80, ZS_Arena 0x100119a0, OnArena 0x10011e60, ZS_Arena_Loop 0x10011f40)
+    struct ArenaFight {
+      std::string quest, arena;
+      size_t      npc = 0;
+      Float3      pos;
+      long        zone = -1;      // the navigation zone of the arena (-1: none known, a radius instead)
+      int         phase = 0;      // 0 going there, 1 waiting (ZS_Arena_Loop), 2 fighting, 3 over
+      };
+    std::vector<ArenaFight>  arenas;
+    void                     sendToArena(const std::string& quest, const std::string& fighter, const std::string& arena, const std::string& folder);
+    void                     arenaUpdate();
+    bool                     inArena(const ArenaFight& a, const Float3& p);
     std::string              questTitle(const std::string& quest) const;
     // the pages of the side bar (gEHUDPage): 0 inventory, 1 skills, 2 spells, 3 documents, 4 quests
     int                      invPage = 0;

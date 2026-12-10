@@ -13,6 +13,14 @@
 
 ## Historia
 
+- Fix 625: log nawigacji: dla plików stref z `gCAIZone_PS` (i plików Reddock) liczba stref, stref z `gCAIZone_PS`,
+  z poziomem ochrony i z właścicielem – po teście z Fix 622 Reddock nadal nie miał stref z właścicielem, a na PC
+  Sebastian obserwuje bohatera; linia `navzones <plik>: …` pokaże, czy dane ich nie mają, czy port ich nie czyta.
+- Fix 624: arena (`SendToArena` 0x100a7f80, `ZS_Arena` 0x100119a0, `OnArena` 0x10011e60, `ZS_Arena_Loop`
+  0x10011f40): po rozpoczęciu zadania areny (np. `Copper_Arena`) przeciwnik idzie na arenę, ma pełne życie, czeka
+  zwrócony do bohatera, a gdy bohater wejdzie w strefę areny – atakuje z powodem 18 (Arena). Wyjście bohatera z areny
+  w trakcie walki: `GO_ArenaWarning`, koniec walki, zadanie Lost (`gCQuest_PS::OnLeave`). Pokonanie przeciwnika
+  kończy zadanie jak dotąd. Wcześniej `SendToArena` było tylko w logu jako brak.
 - Fix 623: spanie w kolejności z logu PC: bohater najpierw kładzie się do łóżka (`PS_Interact_SleepBed`), rozmowa
   łóżka z wyborem godziny otwiera się na leżąco, po wyborze mija czas i bohater wstaje; rozmowa zakończona bez wyboru –
   wstaje od razu. Wcześniej wybór godziny był na stojąco, a kładzenie się dopiero po nim.

@@ -238,8 +238,10 @@ plik lub log od użytkownika.
   (potrzebny sam `Game.dll`). Do tego czasu cele bez rozmowy sprawdza port po swojemu (`questGoals`, `G3A_Goal_`), a
   liczniki zdarzeń świata (`OnNPCKilled`, `OnNPCDefeated`, `OnReceiveItem`, `OnEnter`, `OnSpellCast`,
   `OnEnclaveStateChanged`) nie są prowadzone.
-- **[brak]** Porażki z `OnNPCKilled` (śmierć `DestinationEntity` / postaci z listy → Failed / Obsolete), arena
-  (`SendToArena`, `gCArena_PS`, `OnLeave` → Lost), `SpellCast`.
+- **[brak]** Porażki z `OnNPCKilled` (śmierć `DestinationEntity` / postaci z listy → Failed / Obsolete), `SpellCast`.
+- **[zgadywane, Fix 624]** Arena: obszar areny = strefa nawigacji o nazwie `DestinationEntity` albo strefa, w której
+  stoi encja o tej nazwie; bez strefy 1000 cm wokół (zgadnięte). Porażka bohatera na arenie (`OnNPCDefeated` → Lost)
+  i stan areny po wczytaniu zapisu – jeszcze nie.
 - **[zgad]** Nazwy w nagrodach: `PoliticalSuccess` / `EnclaveSuccess` jako klucze reputacji portu (te same co
   `ModReputPol` / `ModReputEnc`?), `AttribSuccess` przez `attribByTag` (inne nazwy → `NOT MAPPED` w logu).
 - **[zgad]** Report / DriveAway: oddanie kończy zadanie od razu (w grze licznik + `CheckDeliveryEntitiesStatus`).
