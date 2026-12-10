@@ -13,6 +13,11 @@
 
 ## Historia
 
+- Fix 582: kradzież ze skrzyń: `SendPerceptionUseInteractObject` woła się przy każdym otwarciu skrzyni (bez zamka,
+  kluczem, wytrychem, także drugi raz), jak drugi krok `PS_Interact_Chest` (0x10070210) przed `_AI_Unlock` – wcześniej
+  port pytał świadków tylko przy wytrychu, więc otwarcie cudzej, niezamkniętej skrzyni na oczach właściciela nie było
+  kradzieżą. Gdy ktoś zareaguje, skrzynia się nie otwiera. Log podaje też pokój z właścicielem, w którym stoi bohater.
+
 - Fix 581: okrzyki z walki portu: gdy walka portu kieruje postać na cel (bohatera albo inną postać), port woła
   `StartSayAttackReason` (0x100512d0) z `Script_Game.dll`, jak `ZS_Attack` (0x10014480) na starcie – z powodem 9
   `ReactToDamage` (bohater ją uderzył albo cel na nią naciera: `YouDareHitMe`) albo 12 `Enemy` (`DieEnemy_00..02`,

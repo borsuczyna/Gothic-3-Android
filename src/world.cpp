@@ -2378,8 +2378,17 @@ bool World::openChest(const Focus& f, const std::function<int(const std::string&
   const auto& ch = ci->second.chests[f.item];
   const auto& o  = ci->second.locations[ch.loc];
   id = ch.id;
+  // PS_Interact_Chest (Script_Game.dll 0x10070210), its second step: every use of a chest (CanOpen passed: no lock,
+  // the key, a lockpick; opened before too) first tells the people near (SendPerceptionUseInteractObject 0x10032a90);
+  // someone minding it -> PS_Interact_End: not opened, no lockpick used (_AI_Unlock comes after it)
+  auto watched = [&]() {
+    if(!lockpickWatched || !lockpickWatched(o.mesh,Float3{o.m[12],o.m[13],o.m[14]})) return false;
+    if(onLog) onLog("chest " + o.mesh + ": PS_Interact_Chest: SendPerceptionUseInteractObject - seen, PS_Interact_End (not opened)");
+    return true;
+    };
   auto opened = chestLoot.find(ch.id);
   if(opened!=chestLoot.end()) {        // opened before: the lock stays open (Status set to unlocked)
+    if(watched()) return false;
     out = opened->second;
     startChestAnim(ci->second,ch,o);
     return true;
@@ -2401,6 +2410,7 @@ bool World::openChest(const Focus& f, const std::function<int(const std::string&
   auto has = [&](const char* name) { return count(name)>0 || count(std::string("It_")+name)>0; };
   bool canOpen = o.lockStatus!=0;
   std::string how = canOpen ? "no lock" : "";
+  bool asked = false;                  // SendPerceptionUseInteractObject done (the lockpick branch)
   // CanOpen (Script_Game.dll 0x1006cfe0) has the hero say why it stays shut (StartSaySVM, voice Player): NeedKey,
   // Impossible (difficulty above 3), NeedLockpick / NeedKeyOrLockpick, NotEnoughLP (no Perk_LockPick_1, string at
   // 0x10102bac), TooHard (Perk_LockPick_2 or _3 missing)
@@ -2440,11 +2450,8 @@ bool World::openChest(const Focus& f, const std::function<int(const std::string&
       // one It_Key_Lockpick deleted); a lock of Difficulty 1 without Perk_LockPick_2, or of Difficulty 2 without
       // Perk_LockPick_3, is a risk: GetRandomNumber(100) > 70 leaves it shut, PS_Interact_Chest (0x10070210) then
       // has the hero say PickBroke and ends the interaction
-      if(lockpickWatched && lockpickWatched(o.mesh,Float3{o.m[12],o.m[13],o.m[14]})) {
-        if(onLog)
-          onLog("chest " + o.mesh + ": PS_Interact_Chest: SendPerceptionUseInteractObject - seen, PS_Interact_End (no lockpick used)");
-        return false;
-        }
+      if(watched()) return false;
+      asked = true;
       if(lockpicked!=nullptr)
         *lockpicked = true;
       const bool risky = (o.lockDifficulty==1 && !has("Perk_LockPick_2")) || (o.lockDifficulty==2 && !has("Perk_LockPick_3"));
@@ -2465,6 +2472,7 @@ bool World::openChest(const Focus& f, const std::function<int(const std::string&
       how = std::string("lockpick") + (risky ? ", risky, roll " + std::to_string(roll) + " <= 70" : ", no risk");
       }
     }
+  if(canOpen && !asked && watched()) return false;
   if(onLog)
     onLog("chest " + o.mesh + ": lock " + std::to_string(o.lockStatus) + ", difficulty " + std::to_string(o.lockDifficulty) +
           (canOpen ? ", opened (" + how + ")" : ", stays shut: " + msg) + (say.empty() ? "" : ", hero says " + say));

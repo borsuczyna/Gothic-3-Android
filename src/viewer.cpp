@@ -4654,7 +4654,7 @@ void Viewer::murderPerception(size_t victim) {
 bool Viewer::lockpickPerception(const std::string& chest, const Float3& at) {
   auto log = [this](const std::string& s) { if(world && world->onLog) world->onLog(s); };
   if(!scriptDll) {
-    log("theft: lockpick on " + chest + "; Script_Game.dll not loaded: not judged");
+    log("theft: chest " + chest + " used; Script_Game.dll not loaded: not judged");
     return false;
     }
   scriptDll->item = ScriptDll::ItemInfo{chest,{at.x,at.y,at.z},106,false};
@@ -4670,14 +4670,18 @@ bool Viewer::lockpickPerception(const std::string& chest, const Float3& at) {
     d += " [" + x + "]";
     if(x.rfind("LastPlayerCrime ",0)==0) ++witnesses;
     }
-  log("theft: SendPerceptionUseInteractObject " + chest + " (Script_Game.dll" + (ok ? "" : ", stopped") + "): returned " +
+  const long zone = world->indoorOwnerZoneAt(heroPos);
+  std::string room = "none";
+  if(const auto* z = zone>=0 ? world->ownerZone(size_t(zone)) : nullptr)
+    room = z->name + " of " + (z->owner.empty() ? "? (" + z->ownerGuid.substr(0,8) + ")" : z->owner) + ", SecurityLevel " + std::to_string(z->security);
+  log("theft: SendPerceptionUseInteractObject " + chest + " (Script_Game.dll" + (ok ? "" : ", stopped") + "): room " + room + "; returned " +
       std::to_string(r) + "; " + (d.empty() ? std::string("nobody minds") : "did:" + d) +
       (scriptDll->missingInCall.empty() ? std::string() : "; engine functions missing: " + scriptDll->missingInCall));
   if(witnesses>0) {
     const std::string town = world->cityAt(heroPos);
     if(!town.empty()) {
       const int n = ++talkState.nums["crime."+town+".3"];
-      log("crime: Theft (lockpick on " + chest + ") in " + town + ", seen by " + std::to_string(witnesses) + "; count " +
+      log("crime: Theft (chest " + chest + ") in " + town + ", seen by " + std::to_string(witnesses) + "; count " +
           std::to_string(n) + ", level " + std::to_string(crimeLevel(town,3)));
       }
     }

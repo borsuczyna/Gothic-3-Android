@@ -473,7 +473,7 @@ Port: `World::npcFlee` / `fleePick` / `fleeStep`; zgadywane rzeczy w `DoIT.md`. 
 `Viewer::sayAttackReasons` z `AttackReason` 9 (cel naciera na nią albo bohater ją uderzył) lub 12; tylko postacie
 z `Voice`. Log: `scriptdll: <postać> StartSayAttackReason, AttackReason N (Script_Game.dll): [StartSaySVM …]`.
 
-**Wytrych przy skrzyni (Fix 579):** `PS_Interact_Chest` (0x10070210), gdy zostaje tylko wytrych, przed `_AI_Unlock`
+**Skrzynie (Fix 579, 582):** `PS_Interact_Chest` (0x10070210) przy każdym użyciu skrzyni (po `CanOpen`: bez zamka, kluczem albo wytrychem), przed `_AI_Unlock`
 woła `SendPerceptionUseInteractObject` (0x10032a90; self = gracz, other = skrzynia): dla każdej postaci
 `CanReceivePerceptionFrom` i `AssessUseInteractObject` (0x100316f0): cel postaci, `IsBotheredByPlayerTheftOf`,
 `AIMode` ≠ 4, odległość ≤ 1000 cm (`DAT_10107588`), widzi (0x10008f70) → 0x10031470(postać, gracz, powód 5
