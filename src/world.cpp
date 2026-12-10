@@ -4170,7 +4170,18 @@ void World::resolvePlaces(const std::string& city) {
         auto it = found.find(g);
         if(it==found.end()) continue;
         auto& p = n->place[k];
-        p.pos  = Float3{it->second.m[12],it->second.m[13],it->second.m[14]};
+        // Fix 617: a person whose points lie in two towns (Javier: Ardea and Reddock) got the point of the town loaded
+        // last, 690 m away, and walked there at night until it stuck. Of two points found, the nearer one to where
+        // it stands stays (ours: the routine of the game picks by RoutineNames, which the port does not follow here)
+        const Float3 np{it->second.m[12],it->second.m[13],it->second.m[14]};
+        if(p.ok) {
+          auto d2 = [&](const Float3& a) { const float x = a.x-n->pos.x, z = a.z-n->pos.z; return x*x+z*z; };
+          if(d2(np)>=d2(p.pos)) break;
+          if(onLog) onLog("places: " + n->e.name + " point " + std::to_string(k) + " of " + city + " nearer (" +
+                          std::to_string(int(std::sqrt(d2(np)))) + " cm) than the one of another town (" +
+                          std::to_string(int(std::sqrt(d2(p.pos)))) + " cm)");
+          }
+        p.pos  = np;
         p.yaw  = std::atan2(it->second.m[8],it->second.m[10]);
         p.use  = it->second.use;
         p.name = it->second.name;

@@ -13,6 +13,17 @@
 
 ## Historia
 
+- Fix 617: łóżko, Kliff, Javier. (1) Rozmowy łóżek (`G3_Object_Interact_Bed_01..06`, godziny 0, 8, 12, 20) były
+  otwarte, ale bez etykiety wyboru: port brał ją tylko z `Description` bohatera, a łóżka mają `Description` bez
+  `player` – teraz `Description` jest etykietą zawsze. Gdy rozmowa z rzeczą nie ma nic, log wypisuje wszystkie jej
+  rozmowy (warunek, typ, rodzic, etykieta, polecenia). (2) Warunki rozmów `MobJoin` (28), `SlaveJoin` (29) i `MobDismiss`
+  (33) z `gCInfo_PS::AreConditionsFulfilled` (0x101c3370): flagi `MobEnabled` / `SlaveryEnabled` rozmówcy (polecenia
+  `SetMobEnabled` / `SetSlaveryEnabled`) i to, czy idzie z bohaterem (`MobJoin` dodatkowo `Reto_FreeMine` w toku); po
+  takiej rozmowie gra woła `JoinPlayerMob` / `JoinPlayerSlavery` / `DismissPlayerMob` (`OnEndInfo`) – port: postać idzie
+  z bohaterem / zostaje. Kliff po `SetSlaveryEnabled true` może teraz pójść z bohaterem do Javiera. (3) Postać z punktami
+  rutyny w dwóch miastach (Javier: Ardea i Reddock) dostawała punkt miasta wczytanego później, 690 m dalej, i w nocy szła
+  tam, aż utknęła; z dwóch punktów zostaje bliższy (nasze – log `places: … nearer …`).
+
 - Fix 616: umiejętności startowe w starszych zapisach. `InventoryAssureStartupItems` gry daje na start wyuczone
   `Perk_PotionHP`, `Perk_Bow_1`, `Perk_Smith_1`, `Perk_1H_1`, `Perk_LockPick_1` (proste zamki) i `Perk_Sneak_1`; port robił
   to tylko przy nowej grze (od Fix 537), więc zapisy sprzed tej poprawki ich nie miały – skrzynie z zamkiem pisały

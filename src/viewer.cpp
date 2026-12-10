@@ -6442,6 +6442,7 @@ void Viewer::talkBegin(size_t npc, const std::string& title, const std::string& 
     if(world->onLog && D.has(talk.owner) && (!pester.count(npc) || Application::tickCount()-pester[npc].first>60000)) {
       // (once until it is bothered no more: the brush offs one after another wrote it again and again)
       world->onLog("talk with " + talk.owner + ": nothing open; closed:" + D.closedReport(talk.owner,talkState,items));
+      if(npc==SIZE_MAX) world->onLog("  infos of " + talk.owner + ":" + D.dump(talk.owner,talkState,items));
       size_t k = 0;
       for(auto& q:D.questsOf(talk.owner,talkState))
         if(k++<6) world->onLog("  " + D.questReport(q,talkState,items));
@@ -7006,6 +7007,17 @@ void Viewer::talkNext() {
       const auto r = script.call(sc);
       if(r.done && world->onLog) world->onLog("dialog script " + l.command + ": " + r.text);
       }
+    }
+  // gCInfo_PS::OnEndInfo (Game.dll 0x101c1270) by the condition of the info: MobJoin (28) -> the script
+  // JoinPlayerMob, SlaveJoin (29) -> JoinPlayerSlavery, MobDismiss (33) -> DismissPlayerMob, with the one talked to
+  // (Fix 617; the port carries them out as JoinPlayerParty / DismissPlayerParty: their own code not read yet)
+  if((in.cond==28 || in.cond==29 || in.cond==33) && talk.npc!=SIZE_MAX) {
+    const bool join = in.cond!=33;
+    const auto r = script.call(join ? "JoinPlayerParty" : "DismissPlayerParty",{world->npcEntity(talk.npc)});
+    const std::string k = "G3A_Party_" + g3::lowerName(talk.owner);
+    if(join) talkState.known.insert(k); else talkState.known.erase(k);
+    if(world->onLog) world->onLog("info " + in.name + " c" + std::to_string(in.cond) + ": " +
+                                  (in.cond==28 ? "JoinPlayerMob" : in.cond==29 ? "JoinPlayerSlavery" : "DismissPlayerMob") + " " + talk.owner + ": " + r.text);
     }
   {
     const int qs = Dialogs::told(in,talkState);

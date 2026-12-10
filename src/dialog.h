@@ -99,6 +99,8 @@ class Dialogs {
     // reached from the start of the game and what blocks the most of them
     std::vector<std::string>     census(const std::function<bool(const std::string&)>& commandDone) const;
     std::string                  closedReport(const std::string& owner, const State& st, const ItemCount& items, size_t max = 40) const;
+    // every info of the owner: name, condition, type, parent, told, open, label, commands (the log of a talk with nothing)
+    std::string                  dump(const std::string& owner, const State& st, const ItemCount& items) const;
     // Teach (16): why the lesson is closed (no teacher, not taught, not in its lists, learned), empty when open;
     // for the log the hero's lessons with the teacher of this talk; the menus of lessons closed (a new talk)
     std::string                  teachWhy(const g3::Info& in, const State& st) const;

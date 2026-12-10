@@ -286,6 +286,19 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
       return itemsOk && st.known.count("G3A_Party_"+lower(in.owner))==0;
     case 15:                    // Dismiss: goes with the hero
       return itemsOk && st.known.count("G3A_Party_"+lower(in.owner))>0;
+    case 28: case 29: case 33: {
+      // Fix 617 (gCInfo_PS::AreConditionsFulfilled 0x101c3370): the flags of the gCDialog_PS of the one talked to
+      // (+0x2a MobEnabled, +0x2b SlaveryEnabled: SetMobEnabled / SetSlaveryEnabled of the talks) and its party.
+      // MobJoin (28): MobEnabled, not with the hero yet, the quest Reto_FreeMine running; SlaveJoin (29):
+      // SlaveryEnabled, not with the hero yet; MobDismiss (33): MobEnabled and with the hero. (the infos of PC_Hero
+      // ask the other side of the talk)
+      const std::string who = lower(in.owner)=="pc_hero" ? lower(st.teachOwner) : lower(in.owner);
+      const bool with = st.known.count("G3A_Party_"+who)>0;
+      if(in.cond==29) return itemsOk && st.known.count("G3A_Slavery_"+who)>0 && !with;
+      if(!st.known.count("G3A_Mob_"+who)) return false;
+      if(in.cond==33) return itemsOk && with;
+      return itemsOk && !with && st.quest("Reto_FreeMine")==Running;
+      }
     case 24: case 25:           // EnclaveFriend, PoliticalFriend: the hero a friend of its group / its side. The
                                 // attitudes of the groups are not kept yet: open (a guess, the check not read)
       return itemsOk && (q<0 || q!=Success);
@@ -456,7 +469,7 @@ std::vector<std::string> Dialogs::census(const std::function<bool(const std::str
     for(auto& l:in.lines) ++cmds[lower(l.command)];
     }
   // the conditions open() knows (the others never open)
-  static const std::set<int> condKnown = {0,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,19,20,21,22,24,25,26,27,31,32,52};
+  static const std::set<int> condKnown = {0,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,19,20,21,22,24,25,26,27,28,29,31,32,33,52};
   {
     std::string a = "story: infos " + std::to_string(infos.size()) + " by condition:", b;
     for(auto& [c,n]:conds) {
@@ -630,6 +643,21 @@ std::vector<std::string> Dialogs::questsOf(const std::string& owner, const State
   return out;
   }
 
+std::string Dialogs::dump(const std::string& owner, const State& st, const ItemCount& items) const {
+  auto it = byOwner.find(lower(owner));
+  if(it==byOwner.end())
+    return {};
+  std::string s;
+  for(size_t i:it->second) {
+    const auto& in = infos[i];
+    s += " " + in.name + "[c" + std::to_string(in.cond) + " t" + std::to_string(in.type) + (in.parent.empty() ? "" : " parent " + in.parent) +
+         (st.known.count(in.name) ? " told" : "") + (open(in,st,items) ? " open" : " closed") + " label '" + label(in) + "':";
+    for(auto& l:in.lines) s += " " + l.command + "(" + l.entity1 + "," + l.id1 + ")";
+    s += "]";
+    }
+  return s;
+  }
+
 std::string Dialogs::closedReport(const std::string& owner, const State& st, const ItemCount& items, size_t max) const {
   auto it = byOwner.find(lower(owner));
   if(it==byOwner.end())
@@ -710,6 +738,11 @@ const Dialogs::QuestDef* Dialogs::quest(const std::string& name) const {
 std::string Dialogs::label(const g3::Info& in) {
   for(auto& l:in.lines)
     if((l.command=="Say" || l.command=="Description") && lower(l.entity1)=="player" && !l.text.empty())
+      return l.text;
+  // Description is the label of a choice whoever it names (the infos of the beds, Fix 617: their Description is not
+  // the player's)
+  for(auto& l:in.lines)
+    if(l.command=="Description" && !l.text.empty())
       return l.text;
   return {};
   }
