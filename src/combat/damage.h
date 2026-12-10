@@ -7,6 +7,8 @@
 
 #include "combat/data.h"
 
+#include <string>
+
 namespace combat {
 
 struct DamageInput {
@@ -22,6 +24,9 @@ struct DamageInput {
 // the life a blow takes before the parade: AssessHit (hero: weapon + half the strength; NPC: its strength, the
 // weapon in its hand not counting; a creature on a man or an orc a tenth) - protection - by the move; at least 0
 int blowDamage(const DamageInput& in, bool alt);
+
+// for the log: which protection AssessHit took (GetProtection 0x1002de50 by gEDamageType) and how
+std::string protectionNote(const DamageInput& in, bool alt);
 
 // the blow before the protection and the move (AssessHit: what the parade costs half of in stamina, 0x1002c656)
 int blowBeforeProtection(const DamageInput& in);

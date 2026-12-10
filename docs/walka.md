@@ -426,6 +426,52 @@ nie nasze przybliżenie. Log przy ciosie w ostatnie życie, raz dla pary i wynik
 `scriptdll: IsDeadlyDamage A -> B (damage type …, use …) = 0/1 (Script_Game.dll, used; ours 0/1: …) [DIFFERENT]`.
 W walce `fight: AssessHit: … IsDeadlyDamage false (Script_Game.dll IsDeadlyDamage false, ours …)`.
 
+## Ochrona, statusy i obrażenia (Fix 652–654)
+
+**Ochrona bohatera – `GetProtection` (0x1002de50).** Rodzaj z `gEDamageType` broni zadającego (typ − 1):
+1 Impact → `GetProtectionImpact` (0x10034690), 2 Blade → `…Blade` (0x10034560), 3 Missile → `…Missile` (0x100347c0),
+4 Fire → `…Fire` (0x100348c0), 5 Ice → `…Ice` (0x10034a10), 6 Lightning → `…Lightning` (0x10034b60), inne (0 None) → Impact.
+`GetProtection<rodzaj>` bohatera: `PSPlayerMemory::GetProtection<rodzaj>` (Script.dll 0x10011290: `gCPlayerMemory_PS::GetValue("PROT_<rodzaj>")` –
+wartość atrybutu: własna i dodatki noszonych rzeczy) × 0,4 (double 0x1020be78; alternatywny balans: /5), najwyżej 80;
+ogień +10 z `Perk_ResistHeat`, lód +10 z `Perk_ResistCold` (po limicie 80). NPC: `LevelMax` (z poprawką trudności,
+0x10036db0) × 1,5 (0x1020be68), najwyżej 80. Potem `GetProtection` (bohater, pancerz ze slotu 0x11):
+
+| Balans | Szata + `Perk_LightArmor` | Nie szata (także bez pancerza) + `Perk_HeavyArmor` | Limit |
+|---|---|---|---|
+| zwykły | ×2 | + 1/4 | 90 |
+| alternatywny (bajt 0x1ea) | + PROT pancerza / 5 | + PROT pancerza / 20 (tylko z pancerzem) | brak |
+
+**Karta postaci – `GetProtectionForHUD` (0x1002ea60):** wartość `PROT_<rodzaj>` pamięci gracza bez × 0,4 i bez
+limitu; zwykły balans: szata + LightArmor ×2, inaczej HeavyArmor + 1/4; alternatywny: + PROT pancerza (szata) albo
++ 1/4 PROT pancerza (HeavyArmor). Liczba, bez procentów.
+
+**Obrażenia po ochronie – `AssessHit` (0x1002b580, 0x1002c21f):** cios − ochrona × cios / 100. Wyjątek w alternatywnym
+balansie: trafiony to bohater (nie przemieniony), broń nie łuk/kusza (`FUN_1002af70`) ani czar – ochrona odejmowana jako
+liczba; gdy zostaje < 1, a cios > 39 albo ruch to HackAttack (14), PowerAttack (2), SprintAttack (9): (`GetRandomNumber(2)`
++ 1) % ciosu. Dalej w alternatywnym balansie: `AttackReason` Arena (18) trafionego nie-bohatera → połowa (port nie zna
+walk areny); pociski na trudnym poziomie – mnożnik nieodczytany (port nie ma pocisków w walce).
+`OnDamage` (0x100ab220) tylko woła `AssessHit`. Łuk to `gEUseType` 5, kusza 6 (szablony gry), ich obrażenia Missile.
+
+**Statusy po ciosie, który zabrał życie i zostawił je (`AssessHit` 0x1002c75c–0x1002c8f0):**
+
+| Funkcja | Adres | Warunek | Skutek |
+|---|---|---|---|
+| `CanBurn` | 0x1002d530 | nie gatunki 3, 4, 7, 0x30, 0x31, 0x34; bohater bez `Perk_ResistHeat`; wręcz: broń z jakością 0x8 i życie − cios < 100; pocisk: typ Fire albo jakość 0x8 z mnożnikiem ≥ stałej 0x10107468, albo tor 3 | status 1, `eff_magic_firespell_target_01` |
+| `CanBePoisoned` | 0x1002d180 | nie nieumarły (0x10010aa0); bohater bez `Perk_ImmuneToPoison`; NPC tylko bronią bohatera; jakość 0x4 i (łuk/kusza, obrażenia nie Blade, albo ruch PierceAttack 11 / HackAttack 14) | status 4 |
+| `CanBeDiseased` | 0x1002d370 | jak wyżej, `Perk_ImmuneToDisease`, jakość 0x2 | status 8 |
+| `CanFreeze` | 0x1002d7b0 | te same gatunki wyłączone, `Perk_ResistCold`, jakość 0x10 i życie − cios < 50; pocisk typu Ice | `ZS_Freeze` na max(5, cios/20) × 12 |
+
+PierceAttack w człowieka/orka (0x10010f20) → `ZS_PierceStumble`. Statusy w procesie NPC: ogień gaśnie po 121 s zegara
+gry albo w wodzie (0x100b0890), trucizna po `max(10, 60 − (LevelMax+Level)/2) × 12` s (bohater 30 × 12; 0x100b0930);
+regeneracja życia −5 przy truciźnie i przy ogniu (0x100b0360). Sekundy to `gCClock_PS::GetTimeStampInSeconds` (zegar gry
+– jego tempo względem czasu rzeczywistego nieodczytane).
+
+Port: ochrona bohatera i karta (Fix 652), rodzaj ochrony i alternatywny balans (Fix 653), trucizna wg `CanBePoisoned`
+(Fix 654). Ogień, choroba, zamrożenie – nie (szablony broni nie przekazują jeszcze jakości 0x8/0x10 do ekwipunku).
+Ślad w logu: `hero protection (PROT total -> GetProtection 0x1002de50, …): blade N -> M% (HUD K), …`, przy ciosie
+`…, protection blade N% (damage type 2)`, przy truciźnie `fight: X poisoned … (CanBePoisoned: …)` albo
+`fight: X not poisoned: …`.
+
 ## Kradzież: `SendPerceptionTakeItem` (`Script_Game.dll` 0x10032840, Fix 562)
 
 Silnik woła ją, gdy ktoś bierze przedmiot (self = biorący, other = przedmiot; cel biorącego = przedmiot):

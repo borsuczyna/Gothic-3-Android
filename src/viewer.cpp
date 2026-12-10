@@ -3082,7 +3082,7 @@ void Viewer::paintInventory(Painter& p) {
     const char* fall[6] = {"Ochrona przed ostrzami","Ochrona przed uderzeniami","Ochrona przed pociskami",
                            "Ochrona przed ogniem","Ochrona przed lodem","Ochrona przed energią"};
     for(int i=0; i<6; ++i)
-      row(tops[i],text(keys[i],fall[i]),i<3 ? std::to_string(heroProtection(i)) + "%" : std::string("0%"));
+      row(tops[i],text(keys[i],fall[i]),std::to_string(heroProtectionHud(i)));   // GetProtectionForHUD: a number
   }
 
   if(invPage==1 || invPage==2) {
@@ -4366,17 +4366,48 @@ void Viewer::equipArmour(const std::string& name) {
     }
   }
 
+// PROT_<kind> of the hero's player memory (gCPlayerMemory_PS::GetValue): his own and the ModAttrib PROT_<kind> of
+// what he wears (the armour, the shield, the jewellery - added to the value while worn); the armour's own too
+int Viewer::heroProtTotal(int type, int* armourProt, bool* robe) const {
+  static const char* tags[6] = {"PROT_BLADE","PROT_IMPACT","PROT_MISSILE","PROT_FIRE","PROT_ICE","PROT_LIGHTNING"};
+  if(armourProt) *armourProt = 0;
+  if(robe) *robe = false;
+  if(type<0 || type>5) return 0;
+  int total = attr.prot[type];
+  auto modsOf = [&](const std::string& name, bool isArmour) {
+    if(name.empty()) return;
+    for(auto& e:inventory) {
+      if(e.tmpl.name!=name) continue;
+      int v = 0;
+      for(auto& m:e.tmpl.mods) if(m.tag==tags[type] && m.op==0) v += m.value;
+      total += v;
+      if(isArmour) { if(armourProt) *armourProt = v; if(robe) *robe = e.tmpl.robe; }
+      return;
+      }
+    };
+  modsOf(armour,true);
+  modsOf(shield,false);
+  for(auto& j:jewels) modsOf(j,false);
+  return total;
+  }
+
+// GetProtection (Script_Game.dll 0x1002de50) of the hero: rules::heroProtection
 int Viewer::heroProtection(int type) const {
-  if(type<0 || type>2)
-    return 0;
-  // the hero's own protection (PROT_* of his player memory) and the armour's on top of it
-  if(armour.empty())
-    return attr.prot[type];
-  for(auto& e:inventory)
-    if(e.tmpl.name==armour)
-      return attr.prot[type] + g3::rules::heroProtection(e.tmpl.prot[type],e.tmpl.robe,itemCount("Perk_LightArmor")>0,itemCount("Perk_HeavyArmor")>0,
-                                       settings.altBalance!=0);
-  return attr.prot[type];
+  if(type<0 || type>5) return 0;
+  int arm = 0; bool robe = false;
+  const int total = heroProtTotal(type,&arm,&robe);
+  return g3::rules::heroProtection(total,arm,type,!armour.empty(),robe,itemCount("Perk_LightArmor")>0,
+                                   itemCount("Perk_HeavyArmor")>0,itemCount("Perk_ResistHeat")>0,
+                                   itemCount("Perk_ResistCold")>0,settings.altBalance!=0);
+  }
+
+// GetProtectionForHUD (0x1002ea60): what the character view shows
+int Viewer::heroProtectionHud(int type) const {
+  if(type<0 || type>5) return 0;
+  int arm = 0; bool robe = false;
+  const int total = heroProtTotal(type,&arm,&robe);
+  return g3::rules::heroProtectionHud(total,arm,!armour.empty(),robe,itemCount("Perk_LightArmor")>0,
+                                      itemCount("Perk_HeavyArmor")>0,settings.altBalance!=0);
   }
 
 // Jewellery: amulets (It_Am_*) and rings (It_Ring_*, the artefact rings) - gEItemCategory 2 without protection
@@ -6855,6 +6886,21 @@ void Viewer::fightTick(float dt) {
                                   (weapon.empty() ? std::string("none") : weapon) + " useType " + std::to_string(ut) + ")");
     }
   for(int k=0; k<3; ++k) hf.protection[k] = heroProtection(k);
+  {
+    // the hero's protection as the scripts give it, once per change (GetProtection 0x1002de50 for the blows,
+    // GetProtectionForHUD 0x1002ea60 for the view)
+    static std::string lastProt;
+    std::string line;
+    static const char* nm[6] = {"blade","impact","missile","fire","ice","lightning"};
+    for(int k=0; k<6; ++k)
+      line += std::string(k ? ", " : "") + nm[k] + " " + std::to_string(heroProtTotal(k)) + " -> " +
+              std::to_string(heroProtection(k)) + "% (HUD " + std::to_string(heroProtectionHud(k)) + ")";
+    if(line!=lastProt && world->onLog) {
+      lastProt = line;
+      world->onLog("hero protection (PROT total -> GetProtection 0x1002de50, armour " + (armour.empty() ? std::string("none") : armour) +
+                   (settings.altBalance ? ", alternative balance" : "") + "): " + line);
+      }
+  }
   hf.hp = stats.hp; hf.hpMax = stats.hpMax; hf.sp = stats.sta; hf.spMax = stats.staMax;
   hf.invulnerable = conGod;
   hf.armed  = world->heroArmed();

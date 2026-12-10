@@ -13,6 +13,20 @@
 
 ## Historia
 
+- Fix 654: trucizna z broni wg `CanBePoisoned` (Script_Game.dll 0x1002d180): nie działa na nieumarłych, a broń z jakością
+  0x4 zatruwa tylko łukiem/kuszą, bronią o obrażeniach innych niż ostrze albo pchnięciem (PierceAttack) i rąbaniem
+  (HackAttack); wcześniej każdy cios. Ślad w logu z powodem.
+- Fix 653: ochrona dobierana do rodzaju obrażeń jak w `GetProtection` (pocisk → ochrona przed pociskami, brak typu →
+  obuch; wcześniej pocisk brał ochronę przed ostrzem). Alternatywny balans odejmuje ochronę jako liczbę tylko bohaterowi
+  trafionemu wręcz, z minimum 1–2 % ciosu przy ciosie > 39 albo HackAttack/PowerAttack/SprintAttack (`AssessHit`
+  0x1002c21f); NPC zawsze procentowo. Linia trafienia w logu podaje użytą ochronę.
+- Fix 652: ochrona bohatera jak w `GetProtection` (0x1002de50) i `GetProtection<rodzaj>` (0x10034560…): cała wartość
+  `PROT_*` (własna + pancerz + tarcza + biżuteria) × 0,4 (alternatywnie /5), najwyżej 80, ogień/lód +10 z
+  `Perk_ResistHeat`/`Perk_ResistCold`, potem `Perk_LightArmor` ×2 / `Perk_HeavyArmor` +¼ i limit 90; w alternatywnym
+  balansie perki dodają PROT pancerza /5 i /20. Wcześniej własna ochrona bohatera była dodawana poza wzorem, a tarcza i
+  biżuteria pomijane. Karta postaci pokazuje wartości z `GetProtectionForHUD` (0x1002ea60) dla wszystkich sześciu
+  rodzajów (wcześniej procenty, ogień/lód/energia zawsze 0). Linia `hero protection …` w logu.
+
 - Fix 651: pulpity jak w Script_Game.dll: kolejność `PS_Interact` (0x1006da40: użyty → `BS_NothingNew`) →
   `PS_Interact_Bookstand` (0x10073030: puste `ScriptUseFunc` → `BS_NothingNew`, `zdarzenie#` → `SetGameEvent`) → stan.
   Nowy `BS_Chronicles` (0x10066190): bez zdarzenia `Dargoth_Chronicles` tylko `NotReadyYet` (pulpit zostaje nieużyty),

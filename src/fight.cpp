@@ -624,16 +624,33 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     if(e.attacker==hero && e.outcome==combat::Outcome::Killed)
       if(auto* s = slotOf(e.victim); s && w.npcs[s->npc].e.kind.empty() && !w.npcs[s->npc].undead)
         w.addCrime(s->npc,4);
-    // AssessHit (Script_Game.dll 0x1002b580): a blow that took life from a victim by a poisoned weapon (quality 0x4;
-    // CanBePoisoned 0x1002d180) sets its status effect 4. It lasts max(10, 60 - (LevelMax+Level)/2) x 12 seconds
-    // (0x100b0520). (The conditions of CanBePoisoned are only partly read: here any blow that took life)
-    if(e.attacker==hero && w.heroWeaponPoisoned && e.damage>0 && e.outcome!=combat::Outcome::Killed)
+    // AssessHit (Script_Game.dll 0x1002b580, 0x1002c8a0): a blow that took life and left some sets the status effect 4
+    // when CanBePoisoned (0x1002d180) says so: never the undead (0x10010aa0), the hero with Perk_ImmuneToPoison, an
+    // NPC by a weapon not the hero's; a weapon of quality 0x4 poisons when it is a bow or a crossbow (gEUseType 5, 6), its damage not
+    // Blade (gEDamageType 2), or the blow a PierceAttack (11) or HackAttack (14). It lasts max(10, 60 -
+    // (LevelMax+Level)/2) x 12 seconds (0x100b0520).
+    if(e.attacker==hero && w.heroWeaponPoisoned && !e.fist && e.damage>0 && e.outcome!=combat::Outcome::Killed && !e.knockedOut)
       if(auto* s = slotOf(e.victim)) {
         auto& n = w.npcs[s->npc];
-        const int lv = std::max(0,n.level), lm = std::max(lv,n.levelMax);
-        const float secs = float(std::max(10,60-(lm+lv)/2)*12);
-        if(n.poisonLeft<=0.f && w.onLog) w.onLog("fight: " + n.e.name + " poisoned by the hero's weapon for " + std::to_string(int(secs)) + " s");
-        n.poisonLeft = secs;
+        const int act = combat::gameAction(e.action);
+        const bool ranged = w.heroHandUseType==5 || w.heroHandUseType==6;
+        const bool notBlade = w.heroHandDamageType!=2;
+        const bool pierceHack = act==11 || act==14;
+        if(n.undead) {
+          if(w.onLog) w.onLog("fight: " + n.e.name + " not poisoned: undead (CanBePoisoned 0x1002d180)");
+          }
+        else if(!(ranged || notBlade || pierceHack)) {
+          if(w.onLog) w.onLog("fight: " + n.e.name + " not poisoned: a blade blow (gEAction " + std::to_string(act) +
+                              ") poisons only as PierceAttack or HackAttack (CanBePoisoned 0x1002d180)");
+          }
+        else {
+          const int lv = std::max(0,n.level), lm = std::max(lv,n.levelMax);
+          const float secs = float(std::max(10,60-(lm+lv)/2)*12);
+          if(n.poisonLeft<=0.f && w.onLog)
+            w.onLog("fight: " + n.e.name + " poisoned by the hero's weapon for " + std::to_string(int(secs)) + " s (CanBePoisoned: " +
+                    (ranged ? "ranged" : notBlade ? "damage type " + std::to_string(w.heroHandDamageType) : "gEAction " + std::to_string(act)) + ")");
+          n.poisonLeft = secs;
+          }
         }
     // the hero struck someone who was not his enemy: it fights him now (AssessHit)
     if(e.attacker==hero)
@@ -1032,6 +1049,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   auto& F  = *fightImpl;
   auto& cs = *F.cs;
   heroWeaponPoisoned = hf.weaponPoisoned;
+  heroHandDamageType = hf.damageType; heroHandUseType = hf.useType;
   F.heroBody.pos = heroPos;
   F.heroBody.ang = heroYaw;
 

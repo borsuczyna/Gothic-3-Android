@@ -295,6 +295,7 @@ class World {
       }
     // The fight (src/combat, Fix 403): what the viewer gives of the hero each frame and gets back (hp, stamina)
     bool heroWeaponPoisoned = false;   // from HeroFight: the blows of the hero poison (AssessHit -> CanBePoisoned)
+    int  heroHandDamageType = 2, heroHandUseType = 0;     // of the weapon in his hand (CanBePoisoned 0x1002d180)
     struct HeroFight {
       int   level = 1, strength = 10, fightLevel = 0;
       int   protection[3] = {0,0,0};     // blade, impact, missile (percent)

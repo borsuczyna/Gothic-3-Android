@@ -17,11 +17,29 @@ int combat::blowDamage(const DamageInput& in, bool alt) {
   // a creature (neither a man nor an orc) on one that is: a tenth, a summoned one half (OnHit 0x1002bff3)
   if(!a.hero && !v.hero && !humanOrOrc(a) && humanOrOrc(v))
     dmg = rules::creatureBlowOnPerson(dmg,a.summoned);
-  // the protection against the kind of damage of the weapon (gEDamageType 1 Impact, 2 Blade; fists: Impact)
+  // the protection against the kind of damage of the weapon (GetProtection: gEDamageType 1 Impact, 2 Blade, 3 Missile;
+  // fists and none: Impact)
   const int dt = in.weapon && !in.weapon->fist ? in.weapon->damageType : 1;
-  const int prot = v.protection[dt==1 ? 1 : 0];
-  dmg = rules::afterProtection(dmg,prot,alt);
+  const int kind = rules::protectionKind(dt);
+  const int prot = kind<3 ? v.protection[kind] : 0;
+  // the alternative balance takes the protection off as a number only for the hero struck not from afar (a bow is
+  // gEUseType 5, a crossbow 6 in the templates of the game; their damage Missile 3)
+  const bool ranged = in.weapon && !in.weapon->fist && (in.weapon->useType==5 || in.weapon->useType==6);
+  static uint32_t roll = 12345u;
+  roll = roll*1664525u+1013904223u;
+  dmg = rules::afterProtection(dmg,prot,alt && v.hero && !ranged,gameAction(in.action),int((roll>>16)&1u));
   return rules::blowByMove(dmg,gameAction(in.action),in.phase>=2);
+  }
+
+std::string combat::protectionNote(const DamageInput& in, bool alt) {
+  if(!in.attacker || !in.victim) return std::string();
+  static const char* nm[6] = {"blade","impact","missile","fire","ice","lightning"};
+  const int dt = in.weapon && !in.weapon->fist ? in.weapon->damageType : 1;
+  const int kind = rules::protectionKind(dt);
+  const bool ranged = in.weapon && !in.weapon->fist && (in.weapon->useType==5 || in.weapon->useType==6);
+  const bool asNumber = alt && in.victim->hero && !ranged;
+  return std::string(", protection ") + nm[kind] + " " + std::to_string(kind<3 ? in.victim->protection[kind] : 0) +
+         (asNumber ? " taken off as a number (alternative balance)" : "%") + " (damage type " + std::to_string(dt) + ")";
   }
 
 int combat::blowBeforeProtection(const DamageInput& in) {

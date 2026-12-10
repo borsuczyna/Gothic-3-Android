@@ -310,6 +310,20 @@ plik lub log od użytkownika.
 - **[brak]** Skrypt przedmiotu (`gCItem_PS::ExecuteScript`, Game.dll 0x100b9df0: `SetGameEvent`, `RunQuest`,
   `AddQuestLog`, `ShowGameMessage`… przy użyciu przedmiotu) – port go nie czyta; listy mogą w grze ustawiać zdarzenia.
 
+## Ochrona i statusy (Fix 652–654)
+
+- **[brak]** Ogień, choroba, zamrożenie od broni (`CanBurn` 0x1002d530, `CanBeDiseased` 0x1002d370, `CanFreeze`
+  0x1002d7b0): szablon broni ma `gCItem_PS.Quality` (0x8 ogień, 0x10 lód, 0x2 choroba), port go nie czyta do ekwipunku;
+  brak `ZS_Freeze` i płonięcia (status 1, `eff_magic_firespell_target_01`, gaśnie po 121 s zegara gry lub w wodzie).
+- **[brak]** Tempo zegara gry (`gCClock_PS`, `GetTimeStampInSeconds`) względem sekund – czasy trucizny i ognia w porcie
+  liczone jako sekundy rzeczywiste (`max(10, …) × 12` s), może być za długo.
+- **[brak]** Alternatywny balans: połowa obrażeń w walce z powodem `Arena` (18) i mnożnik pocisków na trudnym poziomie –
+  port nie ma powodu ataku Arena ani pocisków w walce.
+- **[zgad]** Losowanie 1–2 % ciosu przy pełnej ochronie (alternatywny balans) – generator portu zamiast
+  `Entity::GetRandomNumber(2)`.
+- **[brak]** Hełmy: do `PROT_*` bohatera liczone są pancerz, tarcza i biżuteria; port nie ma osobnego slotu hełmu.
+- **[zgad]** Karta postaci pokazuje liczbę z `GetProtectionForHUD` bez „%” – wygląd na PC do porównania.
+
 ## Interfejs i ustawienia
 
 - **[zgad]** Wybór poziomu trudności jest w menu Inne portu, nie w oknie trudności gry (nazwy już z
@@ -368,6 +382,12 @@ plik lub log od użytkownika.
   formaty) i sprawdzamy je w DLL i `.pak`.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
+
+- Fix 652: przy wejściu do walki i zmianie pancerza `hero protection (PROT total -> GetProtection 0x1002de50, armour …):
+  blade N -> M% (HUD K), …` – M ≈ 0,4 × N (najwyżej 80, z perkiem ×2 / +¼, najwyżej 90); karta postaci pokazuje K.
+- Fix 653: przy trafieniu `fight: A hits B for N (…), protection blade|impact|missile P% (damage type T)`.
+- Fix 654: zatruta broń: `fight: X poisoned by the hero's weapon for … s (CanBePoisoned: …)` tylko przy pchnięciu
+  (PierceAttack), rąbaniu (HackAttack), broni obuchowej albo łuku; zwykły cios mieczem `not poisoned: a blade blow …`.
 
 - Fix 650: przy wczytaniu komórek `bookstand <model> at x,y,z, UseType 64, ScriptUseFunc BS_Alchemy|BS_AncientWisdom|<empty>`
   (wcześniej zawsze `<absent>`); głazy orków `UseFunc OB_Heavy|OB_Medium|OB_Faring_Boulder` i progi siły w
@@ -463,4 +483,4 @@ plik lub log od użytkownika.
   „possible cave or roof” w Reddock to skalny nawis nad osadą (bohater chodzi na tej samej wysokości).
 - Fix 509–510: linie `weather:` (wczytany plik, zmiana stanu, co godzinę kolory słońca i otoczenia); Reddock o 18.
 
-- **[brak]** Rzemiosło: ruchy przy stanowiskach grają tylko bez broni w ręku (kolejny ruch przy zamknięciu okna: brak `End`), brak dźwięku stołu alchemicznego (kocioł: `sfx_ani_couldron_stir_*`, kamień: `sfx_inv_sharpen_*` – wybór wariantu zgadywany). Jakość: zrobione tylko ostrzenie (kamień); trucizna: zgadywane tempo −5 życia/s i `CanBePoisoned` (0x1002d180) w grze zatruwa tylko pociskiem, nie-ostrzem albo przy parametrze 0xb/0xe, port zatruwa każdym ciosem; okno wyboru broni zastąpione bronią w ręku lub najsilniejszą z plecaka, jakość per wpis a nie per sztuka (rozdzielenie stosów wymaga zmian w kilkunastu miejscach liczących przedmioty po nazwie: handel, wyposażenie, pasek; log `quality: … is a stack of N` ostrzega), receptury z jakością ≠ 0 blokowane.
+- **[brak]** Rzemiosło: ruchy przy stanowiskach grają tylko bez broni w ręku (kolejny ruch przy zamknięciu okna: brak `End`), brak dźwięku stołu alchemicznego (kocioł: `sfx_ani_couldron_stir_*`, kamień: `sfx_inv_sharpen_*` – wybór wariantu zgadywany). Jakość: zrobione tylko ostrzenie (kamień); trucizna: zgadywane tempo −5 życia/s (od Fix 654 warunki `CanBePoisoned` jak w grze); okno wyboru broni zastąpione bronią w ręku lub najsilniejszą z plecaka, jakość per wpis a nie per sztuka (rozdzielenie stosów wymaga zmian w kilkunastu miejscach liczących przedmioty po nazwie: handel, wyposażenie, pasek; log `quality: … is a stack of N` ostrzega), receptury z jakością ≠ 0 blokowane.

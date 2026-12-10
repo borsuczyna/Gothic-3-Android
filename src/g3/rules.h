@@ -13,17 +13,60 @@ namespace g3::rules {
 
 enum DamageType { Blade = 0, Impact = 1, Missile = 2 };
 
-// The protection of the hero against a kind of damage, in percent (GetProtection): from the armour he wears
-// (ModAttrib PROT_*), x0.4 (alternative: /5), at most 80; a robe with the skill LightArmor x2, another armour with
-// HeavyArmor + 1/4; at most 90.
-inline int heroProtection(int armour, bool robe, bool lightArmorSkill, bool heavyArmorSkill, bool alt) {
-  int p = alt ? armour/5 : int(float(armour)*0.4f);
+// The protection of the hero against a kind of damage, in percent (Script_Game.dll GetProtection 0x1002de50 and
+// GetProtectionBlade/Impact/Missile/Fire/Ice/Lightning 0x10034560..0x10034b60). total: the PROT_<kind> of his player
+// memory (PSPlayerMemory::GetProtectionBlades... = gCPlayerMemory_PS::GetValue: his own and what the worn things
+// add); armour: the PROT_<kind> of the armour worn (stack slot 0x11; 0 none); type: 0 blade, 1 impact, 2 missile,
+// 3 fire, 4 ice, 5 lightning.
+//  - total x 0.4 (double at 0x1020be78; the alternative balance: / 5), at most 80; fire +10 with Perk_ResistHeat,
+//    ice +10 with Perk_ResistCold (after the 80);
+//  - the usual balance: a robe and Perk_LightArmor x2, else (not a robe - no armour too) Perk_HeavyArmor + 1/4;
+//    at most 90;
+//  - the alternative balance: a robe and Perk_LightArmor + armour / 5, an armour and Perk_HeavyArmor + armour / 20
+//    (only with an armour worn), no upper limit.
+inline int heroProtection(int total, int armour, int type, bool hasArmour, bool robe, bool lightArmorSkill,
+                          bool heavyArmorSkill, bool resistHeat, bool resistCold, bool alt) {
+  int p = alt ? total/5 : int(float(total)*0.4f);
   p = std::min(p,80);
-  if(robe && lightArmorSkill)
-    p *= 2;
-  else if(!robe && heavyArmorSkill)
-    p += p/4;
-  return std::clamp(p,0,90);
+  if(type==3 && resistHeat) p += 10;
+  if(type==4 && resistCold) p += 10;
+  if(!alt) {
+    if(robe && lightArmorSkill)       p *= 2;
+    else if(!robe && heavyArmorSkill) p += p/4;
+    return std::min(p,90);
+    }
+  if(hasArmour && robe && lightArmorSkill)       p += armour/5;
+  else if(hasArmour && !robe && heavyArmorSkill) p += armour/20;
+  return p;
+  }
+
+// What the character view shows (GetProtectionForHUD 0x1002ea60): the PROT_<kind> of the player memory as it is
+// (no x 0.4, no limit); the usual balance: a robe and Perk_LightArmor x2, else Perk_HeavyArmor + 1/4; the
+// alternative: a robe and Perk_LightArmor + the armour's own, an armour and Perk_HeavyArmor + a quarter of it.
+inline int heroProtectionHud(int total, int armour, bool hasArmour, bool robe, bool lightArmorSkill, bool heavyArmorSkill,
+                             bool alt) {
+  int p = total;
+  if(!alt) {
+    if(robe && lightArmorSkill)       p *= 2;
+    else if(!robe && heavyArmorSkill) p += p/4;
+    return p;
+    }
+  if(hasArmour && robe && lightArmorSkill)       p += armour;
+  else if(hasArmour && !robe && heavyArmorSkill) p += armour/4;
+  return p;
+  }
+
+// The protection against the damage of a weapon (GetProtection: gEDamageType - 1 picks it): 1 Impact, 2 Blade,
+// 3 Missile, 4 Fire, 5 Ice, 6 Lightning; anything else (0 None) Impact. Returns 0 blade .. 5 lightning
+inline int protectionKind(int damageType) {
+  switch(damageType) {
+    case 2: return 0;
+    case 3: return 2;
+    case 4: return 3;
+    case 5: return 4;
+    case 6: return 5;
+    default: return 1;
+    }
   }
 
 // A blow of the hero (AssessHit, the hero hitting): the damage of the weapon x its hit multiplier (doubled at the
@@ -59,12 +102,18 @@ inline StaminaSpeed combatStaminaSpeed(int action, int useType, float sp) {
   return r;
   }
 
-// What the protection of the one hit leaves of a blow (AssessHit): in percent (alternative: the protection is
-// taken off as a number; a blow it stops wholly still does 1 or 2 % with a strong or power attack).
-inline int afterProtection(int damage, int protection, bool alt) {
-  if(!alt)
+// What the protection of the one hit leaves of a blow (AssessHit 0x1002b580, 0x1002c21f..0x1002c25a): in percent,
+// blow - protection x blow / 100. With the alternative balance, when the hero is struck by a blow not from afar
+// (not a bow or a crossbow - FUN_1002af70 -, he not transformed): the protection taken off as a number; a blow it stops wholly
+// (under 1) still does (1 or 2) % (Entity::GetRandomNumber(2) + 1) when it was over 39 or a HackAttack (14),
+// PowerAttack (2) or SprintAttack (9). roll: 0 or 1.
+inline int afterProtection(int damage, int protection, bool altOnHero, int action = 0, int roll = 0) {
+  if(!altOnHero)
     return std::max(0,damage - damage*protection/100);
-  return std::max(0,damage - protection);
+  int left = damage - protection;
+  if(left<1 && (damage>39 || action==14 || action==2 || action==9))
+    left = (roll+1)*damage/100;
+  return std::max(0,left);
   }
 
 // The characters (GetLevel, GetLevelMax, GetCurrentLevel, GetHitPointsMax, GetStrength, GetProtection* of the
