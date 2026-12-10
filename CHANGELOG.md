@@ -13,6 +13,19 @@
 
 ## Historia
 
+- Fix 651: pulpity jak w Script_Game.dll: kolejność `PS_Interact` (0x1006da40: użyty → `BS_NothingNew`) →
+  `PS_Interact_Bookstand` (0x10073030: puste `ScriptUseFunc` → `BS_NothingNew`, `zdarzenie#` → `SetGameEvent`) → stan.
+  Nowy `BS_Chronicles` (0x10066190): bez zdarzenia `Dargoth_Chronicles` tylko `NotReadyYet` (pulpit zostaje nieużyty),
+  z nim `Chronicles_00..03`, `RunQuest PC_Hero_FindChumanas`, `SucceedQuest PC_Hero_FifthTemple`, `SetSectorStatus
+  G3_Nordmar_01_Monastery_Chronicles_Story_01`. Przyrost atrybutu podpisany kluczami gry `ATTRIB_INT/ALC/SMT`
+  (wcześniej zgadnięte klucze), usunięty nasz napis „Nic nowego” (gra tylko mówi kwestię). Ślad w logu
+  `bookstand: <ScriptUseFunc> -> <stan> (Script_Game.dll 0x…): text …, gives …, hero says …, because …`. Kamienne
+  tablice (`UseType` 99) obsługiwane jak pulpity (w świecie tablice Varantu i tak mają `UseType` 64).
+- Fix 650: działanie obiektów czytane z właściwości `ScriptUseFunc` (tak nazywa się w plikach gry; port szukał
+  `UseFunc` i nie znajdował go nigdzie). Pulpity dostają swoje `BS_Alchemy` (24), `BS_AncientWisdom` (21),
+  `BS_Chronicles` (1) zamiast „Brak danych działania pulpitu”, a głazy orków `OB_Heavy/Medium/Faring_Boulder` – progi
+  siły (wcześniej każdy głaz dało się podnieść).
+
 - Fix 649: Przy skradaniu bohater obraca się w miejscu ruchami `Hero_Sneak_None_None_P0_Move_Turn90`, a nie
   ruchami chodu. Nazwy plików skradania i prędkość 150 cm/s potwierdzone listą plików gry. W `DoIT.md` dopisane
   nieużywane zestawy skradania z pochodnią, kosturem, łukiem, kuszą i zaklęciem.

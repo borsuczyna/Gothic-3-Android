@@ -300,6 +300,16 @@ plik lub log od użytkownika.
   tolerancja) – nieodczytane. `AniDirection` tylko w logu. Inne obiekty (kowadło, pulpit, posąg) dalej bez podejścia.
 - **[zgad]** Kierunek obrotu kwaternionu `OffsetPose` wybierany według tego, który patrzy na skrzynię.
 
+## Pulpity (Fix 650–651)
+
+- **[brak]** Losowanie `NothingNew_00..02` – generator portu (gra: własny `Random`, nieodczytany); przyrost atrybutu
+  w toaście (`PrintAddValue` gry ma swój wygląd – nieodczytany). Nazwa `FO_Bookstand` zgadnięta.
+- **[brak]** Użycie pulpitu zapisywane po id z modelu i pozycji (nie GUID encji); `UsedByPlayer` z pliku tylko czytany.
+- **[brak]** `BS_Chronicles`: `SetSectorStatus G3_Nordmar_01_Monastery_Chronicles_Story_01` – czy port ma osoby/obiekty
+  w tym sektorze, nie sprawdzone.
+- **[brak]** Skrypt przedmiotu (`gCItem_PS::ExecuteScript`, Game.dll 0x100b9df0: `SetGameEvent`, `RunQuest`,
+  `AddQuestLog`, `ShowGameMessage`… przy użyciu przedmiotu) – port go nie czyta; listy mogą w grze ustawiać zdarzenia.
+
 ## Interfejs i ustawienia
 
 - **[zgad]** Wybór poziomu trudności jest w menu Inne portu, nie w oknie trudności gry (nazwy już z
@@ -358,6 +368,13 @@ plik lub log od użytkownika.
   formaty) i sprawdzamy je w DLL i `.pak`.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
+
+- Fix 650: przy wczytaniu komórek `bookstand <model> at x,y,z, UseType 64, ScriptUseFunc BS_Alchemy|BS_AncientWisdom|<empty>`
+  (wcześniej zawsze `<absent>`); głazy orków `UseFunc OB_Heavy|OB_Medium|OB_Faring_Boulder` i progi siły w
+  `orc boulder …: strength N, hold from 150|200, lift from 200|250`.
+- Fix 651: przy pulpicie `bookstand: BS_… -> bs_… (Script_Game.dll 0x…): text …, gives INT +5 …, hero says
+  svm_player_…` i `bookstand speech …: svm_player_…_polish.ogg, subtitle …`; drugi raz ten sam pulpit `because
+  UsedByPlayer …`. Kroniki w klasztorze Nordmaru: bez zdarzenia `because game event Dargoth_Chronicles not set`.
 
 - Fix 610–613: przy wczytaniu `scriptdll: zone reaction times: TaskTime … (0x101073ec), second warning … (0x10107534,
   as double …)` – czy liczby są sensowne (sekundy). Wejście do cudzego domu w mieście (np. Montera, Faring) →

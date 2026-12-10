@@ -527,9 +527,10 @@ std::vector<PlacedObject> g3::loadSectorObjects(const std::vector<uint8_t>& d, S
         uint32_t n = 0, v = 0; std::memcpy(&n,pr.data+1,4);
         if(n>0) { std::memcpy(&v,pr.data+5,4); e.aniDirection = int(v); any = true; }
         }
-      // chests and other things used: gCInteraction_PS, gCInventory_PS, gCLock_PS
+      // chests and other things used: gCInteraction_PS, gCInventory_PS, gCLock_PS (the script of its use is called
+      // ScriptUseFunc in the files of the game, in the templates and in the placed entities alike)
       if(pr.name=="UseType" && pr.size==6) { e.useType = int(pr.enumValue()); any = true; }
-      if(pr.name=="UseFunc" && pr.type=="bCString" && pr.u16(id) && id<S.size()) {
+      if((pr.name=="ScriptUseFunc" || pr.name=="UseFunc") && pr.type=="bCString" && pr.u16(id) && id<S.size()) {
         e.useFunc = S[id]; e.hasUseFunc = true; any = true;
         }
       if(pr.name=="UsedByPlayer" && pr.type=="bool" && pr.size==1) {
