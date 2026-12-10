@@ -4978,6 +4978,21 @@ void Viewer::questChanged(const std::string& quest, int state) {
     if(d!=nullptr && world->onLog) {
       if(d->type==12 || d->type==13)
         world->onLog("quest " + quest + ": automatic objective type " + std::to_string(d->type) + " not implemented");
+      if(d->type==6) {
+        // BringNpc: OnEndInfo of the Activator only sets it Running (only FollowNpc, 7, gets more) - the person comes
+        // along through PartyEnabled and the hero's Join ("come with me"); its state now
+        std::string w = "quest " + quest + ": BringNpc to " + d->destination + ":";
+        for(auto& e:d->delivery) {
+          const int i = world->npcByEntity(e);
+          const std::string lo = g3::lowerName(e);
+          w += " " + e + (i<0 ? std::string(" (not in the world)") :
+                          " (PartyEnabled " + std::to_string(talkState.known.count("G3A_PartyOn_"+lo)) + ", in party " +
+                          std::to_string(talkState.known.count("G3A_Party_"+lo)) + ", follow " +
+                          std::to_string(world->followMode(size_t(i))) + ", alive " + std::to_string(world->npcAlive(size_t(i))) +
+                          ", down " + std::to_string(world->npcDefeated(size_t(i))) + ", task " + world->npcTask(size_t(i)) + ")");
+          }
+        world->onLog(w);
+        }
       if((d->type==2 || d->type==3 || d->type==4 || d->type==5 || d->type==6 || d->type==11) &&
          std::any_of(d->amounts.begin(),d->amounts.end(),[](int n) { return n>1; }))
         world->onLog("quest " + quest + ": multiple named target counts not tracked");
@@ -6191,6 +6206,21 @@ void Viewer::storyUpdate() {
           const int j = world->npcByEntity(d->destination);
           if(j<0 || !world->npcAlive(size_t(j)) || world->npcDefeated(size_t(j))) break;
           const Float3 b = world->npcPos(size_t(j));
+          if(world->onLog && Application::tickCount()>=bringLogAt[q]) {
+            // every 20 s: whether the ones brought follow and how far they are from the destination
+            bringLogAt[q] = Application::tickCount()+20000;
+            std::string w = "bring " + q + ":";
+            for(auto& e:d->delivery) {
+              const int i = world->npcByEntity(e);
+              if(i<0) { w += " " + e + " not in the world"; continue; }
+              const Float3 a = world->npcPos(size_t(i));
+              w += " " + e + " follow " + std::to_string(world->followMode(size_t(i))) + ", " +
+                   std::to_string(int(std::sqrt((a.x-b.x)*(a.x-b.x)+(a.z-b.z)*(a.z-b.z))/100.f)) + " m from " +
+                   d->destination + " (goal under 8 m)" + (world->npcAlive(size_t(i)) ? "" : ", dead") +
+                   (world->npcDefeated(size_t(i)) ? ", down" : "");
+              }
+            world->onLog(w);
+            }
           reached = Dialogs::allSingleDeliveries(*d,[&](const std::string& e) {
             const int i = world->npcByEntity(e);
             if(i<0 || !world->npcAlive(size_t(i)) || world->npcDefeated(size_t(i))) return false;
@@ -6661,7 +6691,8 @@ bool Viewer::scriptCommand(const g3::InfoLine& l) {
     const std::string k = std::string(c=="setslaveryenabled" ? "G3A_Slavery_" : c=="setmobenabled" ? "G3A_Mob_" : "G3A_PartyOn_") + g3::lowerName(who);
     const bool on = argBool(l.id1);
     if(on) talkState.known.insert(k); else talkState.known.erase(k);
-    if(world->onLog) world->onLog("dialog " + l.command + " " + who + ": " + (on ? "true" : "false") + " (PSDialog)");
+    if(world->onLog) world->onLog("dialog " + l.command + " " + who + ": " + (on ? "true" : "false") + " (PSDialog)" +
+                                  (c=="setpartyenabled" ? std::string(on ? " - the hero's Join (come with me) opens with it" : "") : std::string()));
     }
   else if(c=="setrevolutionenabled" || c=="setraidenabled") {
     // (27 / 28) PSEnclave Revolution / Raid of Entity1 (a town) = bool of ID1, when Entity1 is not None
@@ -7005,8 +7036,24 @@ void Viewer::talkNext() {
       sc.args   = {l.id1,l.id2};
       sc.from   = "dialog " + in.name;
       const auto r = script.call(sc);
-      if(r.done && world->onLog) world->onLog("dialog script " + l.command + ": " + r.text);
+      if(world->onLog && (r.done || !r.text.empty()))
+        world->onLog("dialog script " + l.command + " [" + l.entity1 + "] " + l.id1 + " " + l.id2 + ": " +
+                     (r.done ? "" : "FAILED: ") + r.text);
       }
+    }
+  // OnEndInfo 14 Join / 15 Dismiss (Game 0x101c1270, branches of their own, as MobJoin / MobDismiss below): the one
+  // talked to joins the hero's party (ZS_FollowPlayer) or leaves it. Carried out as JoinPlayerParty /
+  // DismissPlayerParty like Fix 617 (the code of the two branches not read in full)
+  if((in.cond==14 || in.cond==15) && talk.npc!=SIZE_MAX) {
+    const bool join = in.cond==14;
+    const auto r = script.call(join ? "JoinPlayerParty" : "DismissPlayerParty",{world->npcEntity(talk.npc)});
+    const std::string k = "G3A_Party_" + g3::lowerName(talk.owner);
+    if(join) talkState.known.insert(k); else talkState.known.erase(k);
+    const size_t n = talk.npc;
+    if(world->onLog) world->onLog("party: info " + in.name + " c" + std::to_string(in.cond) + (join ? " Join " : " Dismiss ") +
+                                  talk.owner + ": " + r.text + "; follow " + std::to_string(world->followMode(n)) + ", alive " +
+                                  std::to_string(world->npcAlive(n)) + ", down " + std::to_string(world->npcDefeated(n)) +
+                                  ", task " + world->npcTask(n));
     }
   // gCInfo_PS::OnEndInfo (Game.dll 0x101c1270) by the condition of the info: MobJoin (28) -> the script
   // JoinPlayerMob, SlaveJoin (29) -> JoinPlayerSlavery, MobDismiss (33) -> DismissPlayerMob, with the one talked to

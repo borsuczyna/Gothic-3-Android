@@ -13,6 +13,17 @@
 
 ## Historia
 
+- Fix 618: dołączanie towarzyszy przez `PartyEnabled`. Od Fix 614 `SetPartyEnabled` (`IS_Running_ProcessInfo` nr 24)
+  tylko ustawia flagę `PartyEnabled` rozmówcy (`G3A_PartyOn_<postać>`), jak w DLL – ale flagi nic nie czytało, a
+  wspólne kwestie bohatera „Chodź ze mną” (`Join`, 14) i „Zaczekaj tu” (`Dismiss`, 15) nie trafiały do wyborów i po
+  wybraniu nic nie robiły. Teraz: `Join` otwarty, gdy rozmówca ma `PartyEnabled` i nie idzie z bohaterem, `Dismiss`,
+  gdy idzie (kwestie `PC_Hero` dotyczą rozmówcy); po rozmowie (`OnEndInfo` 14/15) postać dołącza
+  (`JoinPlayerParty`) albo odchodzi (`DismissPlayerParty`), jak przy `MobJoin` z Fix 617. Że `Join` sprawdza właśnie
+  `PartyEnabled` – z przesunięć flag `gCDialog_PS` (+0x29); kod gałęzi nieczytany w całości. Diagnostyka zadań
+  „przyprowadź postać” (`BringNpc`, typ 6): przy starcie stan każdej postaci (flaga, drużyna, podążanie, życie,
+  powalenie, stan ZS), potem co 20 s odległość od celu. Log: `party: info … Join …`, `quest …: BringNpc to …`,
+  `bring …: X follow N, M m from Y`; nieudane polecenia skryptu rozmowy: `dialog script … FAILED: …`.
+
 - Fix 617: łóżko, Kliff, Javier. (1) Rozmowy łóżek (`G3_Object_Interact_Bed_01..06`, godziny 0, 8, 12, 20) były
   otwarte, ale bez etykiety wyboru: port brał ją tylko z `Description` bohatera, a łóżka mają `Description` bez
   `player` – teraz `Description` jest etykietą zawsze. Gdy rozmowa z rzeczą nie ma nic, log wypisuje wszystkie jej

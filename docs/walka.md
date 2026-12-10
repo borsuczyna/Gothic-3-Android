@@ -848,6 +848,19 @@ Teksty i głosy pochodzą z plików gracza, nie z repozytorium. Zgadywane: nie o
 
 ## Koniec rozmowy i zadania (`gCInfo_PS::OnEndInfo`, Game.dll 0x101c1270)
 
+Towarzysze (Fix 614, 617, 618) – trzy drogi dołączenia, każda: flaga `PSDialog` z polecenia rozmowy, warunek
+rozmowy, gałąź `OnEndInfo`:
+
+| flaga (polecenie, nr w `IS_Running_ProcessInfo`) | warunek rozmowy | po rozmowie |
+|---|---|---|
+| `PartyEnabled` (`SetPartyEnabled`, 24; +0x29) | 14 Join / 15 Dismiss | dołącza / odchodzi (port: `JoinPlayerParty` / `DismissPlayerParty`) |
+| `MobEnabled` (`SetMobEnabled`, 25; +0x2a) | 28 MobJoin (+ `Reto_FreeMine` w toku) / 33 MobDismiss | `JoinPlayerMob` / `DismissPlayerMob` |
+| `SlaveryEnabled` (`SetSlaveryEnabled`, 26; +0x2b) | 29 SlaveJoin | `JoinPlayerSlavery` (Kliff) |
+
+Kwestie bohatera (`PC_Hero`) z tymi warunkami dotyczą rozmówcy. Zadanie `BringNpc` (6): Activator tylko ustawia
+*Running*; postać przychodzi przez jedną z dróg wyżej, cel – postacie z `DeliveryEntities` bliżej niż 8 m od
+`DestinationEntity` (port). Flagi startowe `PartyEnabled` z plików świata/szablonów – nieczytane.
+
 Po wypowiedzeniu rozmowy gra przełącza się na jej warunku (`gEInfoCondType`; tablica skoków 0x101c25c0, indeksy
 bajtowe 0x101c25f4 dla wartości 6..36):
 - **6 Activator** i **21 Reactivator** (ta sama gałąź 0x101c12b9) ustawiają zadanie na *Running*

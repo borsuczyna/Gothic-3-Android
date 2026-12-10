@@ -282,10 +282,18 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
       return itemsOk && q==Closed;
     case 22:                    // Won (an arena fight): succeeded
       return itemsOk && q==Success;
-    case 14:                    // Join: not with the hero yet (G3A_Party_<owner>: Viewer keeps it)
-      return itemsOk && st.known.count("G3A_Party_"+lower(in.owner))==0;
-    case 15:                    // Dismiss: goes with the hero
-      return itemsOk && st.known.count("G3A_Party_"+lower(in.owner))>0;
+    case 14: case 15: {         // Join / Dismiss (AreConditionsFulfilled 0x101c3370): PartyEnabled of the gCDialog_PS
+                                // of the one talked to (+0x29; SetPartyEnabled, IS_Running_ProcessInfo 24:
+                                // G3A_PartyOn_<who>) and not with the hero yet / with him (G3A_Party_<who>: Viewer
+                                // keeps it). The infos of PC_Hero ("come with me", shared by all) ask the other side
+                                // of the talk. That Join asks PartyEnabled is read from the offsets of the flags (the
+                                // code of the branch not read in full)
+      const std::string who = lower(in.owner)=="pc_hero" ? lower(st.teachOwner) : lower(in.owner);
+      if(!itemsOk || who.empty() || who=="pc_hero") return false;
+      const bool party = st.known.count("G3A_Party_"+who)>0;
+      if(in.cond==15) return party;
+      return !party && st.known.count("G3A_PartyOn_"+who)>0;
+      }
     case 28: case 29: case 33: {
       // Fix 617 (gCInfo_PS::AreConditionsFulfilled 0x101c3370): the flags of the gCDialog_PS of the one talked to
       // (+0x2a MobEnabled, +0x2b SlaveryEnabled: SetMobEnabled / SetSlaveryEnabled of the talks) and its party.
@@ -370,6 +378,17 @@ std::vector<const g3::Info*> Dialogs::choices(const std::string& owner, const St
           }
         else if(in.cond==52 && open(in,st,items) && !label(in).empty())
           add(&in);
+        }
+    }
+  if(!key.empty() && key!="pc_hero" && key==lower(st.teachOwner)) {
+    // Join (14) and Dismiss (15) of the hero (PC_Hero): "come with me" / "wait here" with whoever he talks to
+    auto h = byOwner.find("pc_hero");
+    if(h!=byOwner.end())
+      for(auto i:h->second) {
+        const auto& in = infos[i];
+        if((in.cond==14 || in.cond==15) && (in.type==3 || in.type==4) && open(in,st,items) && !label(in).empty() &&
+           std::find(out.begin(),out.end(),&in)==out.end())
+          out.push_back(&in);
         }
     }
   if(!key.empty() && (st.known.count("G3A_Trade_"+key) || testTrade) &&

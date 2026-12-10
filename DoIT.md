@@ -255,6 +255,9 @@ plik lub log od użytkownika.
   okrzyku się nie ruszają (są `SVM_…_KeepItUp_NN_*.xlip`, nieużywane).
 - **[nasze]** Okrzyki SVM bez napisów na ekranie (Fix 609, życzenie gracza) – czy gra na PC je podpisuje, nie
   sprawdzone.
+- **[zgad]** Join/Dismiss (Fix 618): `Join` wymaga `PartyEnabled` (przesunięcie +0x29), skutek jak `JoinPlayerParty` –
+  gałęzie `OnEndInfo` 14/15 do odczytu w `Game.dll`. `PartyEnabled` ustawione w plikach świata/szablonach (bez
+  `SetPartyEnabled`) – nieczytane; polecenie konsoli `SetPartyEnabled` nadal od razu każe iść za bohaterem.
 - **[nasze]** Przewijanie palcem listy wyborów w rozmowie (Fix 597) – zamiast kółka myszy z PC.
 - **[zgad]** Lekcje nauki jako kwestie `PC_Hero` (Fix 591): menu, `Powrót`, powtarzalność lekcji atrybutów i powrót
   do góry w nowej rozmowie – nasze; sprawdzić w logu (`lessons …`) i na PC, jak wygląda lista nauki.

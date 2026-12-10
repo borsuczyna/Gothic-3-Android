@@ -360,6 +360,7 @@ class Viewer final : public Tempest::Window {
     std::string              questTitle(const std::string& quest) const;
     // the pages of the side bar (gEHUDPage): 0 inventory, 1 skills, 2 spells, 3 documents, 4 quests
     int                      invPage = 0;
+    std::map<std::string,uint64_t> bringLogAt;           // BringNpc quests: when their state goes to the log next
     int                      lastFightLevelKey = -1;   // fighting level and weapon use type last written to the log
     // the skills page (its 7 groups HL_Skills_STR..Misc), the spell book (HL_Innos, HL_Beliar, HL_Adanos), the
     // documents: the group shown, the entry selected

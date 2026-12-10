@@ -146,6 +146,25 @@ int main() {
     st.teachOwner = "Other";
     check(teach.choices("Thief",st,{}).empty(),"lessons offered for another teacher");
   }
+  {
+    // the hero's "come with me" (Join 14) and "wait here" (Dismiss 15): with whoever has PartyEnabled
+    Dialogs party;
+    g3::Info join, dismiss;
+    join.owner = "PC_Hero"; join.name = "join"; join.cond = 14; join.type = 3; join.permanent = true;
+    join.lines.push_back({"Description","player","","","","come"});
+    dismiss.owner = "PC_Hero"; dismiss.name = "dismiss"; dismiss.cond = 15; dismiss.type = 3; dismiss.permanent = true;
+    dismiss.lines.push_back({"Description","player","","","","wait"});
+    party.load({join,dismiss});
+    Dialogs::State st;
+    st.teachOwner = "Kliff";
+    check(party.choices("Kliff",st,{}).empty(),"Join offered without PartyEnabled");
+    st.known.insert("G3A_PartyOn_kliff");
+    auto c = party.choices("Kliff",st,{});
+    check(c.size()==1 && c[0]->name=="join","Join not offered with PartyEnabled");
+    st.known.insert("G3A_Party_kliff");
+    c = party.choices("Kliff",st,{});
+    check(c.size()==1 && c[0]->name=="dismiss","Dismiss not offered to a companion");
+  }
   g3::Info info;
   info.name = "start";
   info.quest = "TestQuest";
