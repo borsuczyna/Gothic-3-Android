@@ -140,6 +140,8 @@ class World {
       bool        shrine = false;    // a statue of a god (gEUseType_Shrine = 107): talked to, owner = its entity
       bool        boulder = false;   // an orc boulder (gEUseType_OrcBoulder = 102): useFunc OB_Light / _Medium / ...
       bool        bed = false;       // a bed (74) or a place to sleep on the ground (75): PS_Interact_SleepBed / _SleepGround
+      bool        use = false;       // another thing to use (Cell::uses): useType
+      int         useType = -1;
       int         bedUse = 74;
       Float3      bedPos;            // its place and the way one lies in it (the z axis of the object, as the seats)
       float       bedYaw = 0;
@@ -556,6 +558,8 @@ class World {
       bool  jumped = false;    // jumped in this frame
       int   water  = 0;        // gECharMovementMode in water: 0 none, 1 wading (10), 2 swimming (7)
       int   turn   = 0;        // turning on the spot: -1 left, 1 right
+      bool  slide  = false;    // sliding down a slope (movement mode 12, ZS_Slide)
+      bool  slideFront = false;   // GetSlideStartedFrontally: facing up the slope when it began
       };
     // Plays the motions of the hero (stand, walk, run, sprint, turn, jump, fall, now and then an idle one)
     // and skins his meshes into the vertex buffer of this frame in flight.
@@ -582,6 +586,19 @@ class World {
     bool startHeroBoulder(int upTo);
     // ZS_HeavyLand (Script_Game.dll 0x100ae9b0): the hard landing after a fall that hurt; false without its motion
     bool startHeroHeavyLand();
+    // PS_Swim / ZS_DiveIn (Script_Game.dll 0x100af700 / 0x100af3e0): HoldStacks(-1, -1) - the hands are emptied at
+    // once, the weapon goes back without the motion of putting it away; false when nothing was in the hands
+    bool heroHolsterNow();
+    // a float of the hero's own template (Humans_Master_PC_Hero.tple: gCCharacterMovement_PS SwimDepth, StepHeight,
+    // SteepGroundAngleMin ...); false when the template or the property is missing. why: the file (the log)
+    bool heroTemplateFloat(const char* name, float& out, std::string* why = nullptr) const;
+    // the other things the hero uses (Cell::uses), by gEUseType
+    static bool isUseType(int useType) {
+      return useType==61 || useType==67 || useType==72 || useType==86 || useType==99 || useType==100;
+      }
+    // an ore vein (PickOre 67) dug out: GeneratePickOreInventory (0x10072d60) for each of its TreasureSet1..5 of
+    // gETreasureDistribution Mining (6): every stack (item name, amount) of it
+    std::vector<std::pair<std::string,int>> miningStacks(const Focus& f) const;
     // the weapon of the hero (an .xcmsh; empty: none): on his back, drawn into the right hand
     void setHeroWeapon(const std::string& mesh);
     bool heroHasWeapon() const { return heroWeapon!=nullptr; }
@@ -723,6 +740,7 @@ class World {
       size_t                                seqAt = 0;
       std::vector<int>                      boulder[3];      // TiltOrcBoulder, HoldOrcBoulder, LiftOrcBoulder
       int                                   heavyLand = -1;
+      int                                   slide[2] = {-1,-1};   // ZS_Slide (gEAction 59): the loop, back / front
       float                                 kneelTime = 0;   // in the middle step (s)
       int                                   bookBegin = -1, bookLoop = -1, bookEnd = -1;
       int                                   craftBegin[3] = {-1,-1,-1}, craftLoop[3] = {-1,-1,-1};   // anvil, alchemy, cauldron (kneelKind 4..6)
@@ -1023,6 +1041,7 @@ class World {
     void                      loadCell(int64_t key, Cell& cell);
     void                      addBookstand(Cell& cell, const g3::PlacedObject& o);
     void                      addAnvil(Cell& cell, const g3::PlacedObject& o);
+    void                      addUse(Cell& cell, const g3::PlacedObject& o);
     void                      addBed(Cell& cell, const g3::PlacedObject& o);
     void                      addShrine(Cell& cell, const g3::PlacedObject& o);
     void                      addBoulder(Cell& cell, const g3::PlacedObject& o);
@@ -1038,6 +1057,7 @@ class World {
     uint32_t                  animSkipped = 0, animPosed = 0;   // people skinned / passed over (profile line)
   private:
     int                       boulderLogged = 0;
+    int                       useLogged = 0;
     int                       bookstandLogged = 0;
     int                       shrineLogged = 0;
     static int64_t            cellKey(int x, int z) { return (int64_t(x)<<32) ^ int64_t(uint32_t(z)); }
@@ -1141,9 +1161,13 @@ class World {
       struct Chest { Float3 pos; uint64_t id; size_t loc; size_t inst = SIZE_MAX; };
       std::vector<Chest>               chests;     // chests (gEUseType_Chest) standing there
       struct Stand { Float3 pos; Float3 fwd; std::optional<std::string> useFunc; std::string id; bool usedByPlayer = false; int use = 64;
-                     std::string mesh; float yaw = 0; };   // mesh, yaw: the beds (the owner of their talks, the way one lies)
+                     std::string mesh; float yaw = 0;    // mesh, yaw: the beds (the owner of their talks, the way one lies)
+                     std::vector<std::string> treasure; };  // TreasureSet1..5 of its gCInventory_PS (the ore veins)
       std::vector<Stand>               bookstands; // bookstands (gEUseType_Bookstand = 64), static and of the locations
       std::vector<Stand>               anvils;
+      // the other things the hero uses (PS_Interact, Script_Game.dll 0x1006da40, by gEUseType): Barbecue 61, PickOre 67,
+      // SawLog 72, WaterBarrel 86, Stoneplate 99, OrcDrum 100 (World::kUseTypes)
+      std::vector<Stand>               uses;
       std::vector<Stand>               beds;       // beds (gEUseType 74 SleepBed) and places to sleep on the ground (75)
       struct Shrine { Float3 pos; std::string owner; };
       std::vector<Shrine>              shrines;    // statues of Innos and Beliar (gEUseType_Shrine = 107)

@@ -694,6 +694,37 @@ class Viewer final : public Tempest::Window {
     float    fallTime   = 0;
     void     heroLanded(float t);
     void     useBoulder(const World::Focus& f);
+    // the other things to use (World::Focus::use): PS_Interact_Barbecue, _PickOre, _SawLog, _DrinkWaterBarrel,
+    // _Stoneplate, _OrcDrum of Script_Game.dll
+    void     useThing(const World::Focus& f);
+    // PS_Interact (Script_Game.dll 0x1006da40): what a station or a thing needs before it is used (the recipes of its
+    // craft, the tool, the skill); false: refused - the message HUD_MissingItem_Interact / HUD_MissingSkill of the game
+    // and the hero's line (CantProduce, MissingItem, DoesntWork_00)
+    bool     interactAllowed(int useType, const std::string& title);
+    // the movement of the hero as his template gives it (gCCharacterMovement_PS of Humans_Master_PC_Hero.tple, read
+    // once; until then and where missing the values of nearly all templates, skan.py)
+    struct HeroMove {
+      bool  read       = false;
+      float swimDepth  = 200.f;     // SwimDepth: swimming (7) from this depth on
+      float stepHeight = 65.f;      // StepHeight: wading (10) from this depth on
+      float slow       = 0.375f;    // SlowModifier: GetSpeedByMode(10)
+      float fwdMax     = 0.f;       // ForwardSpeedMax (0: not read - the port's run speed)
+      float steepMin   = -1.f;      // SteepGroundAngleMin / Max (degrees; < 0: not read - no sliding)
+      float steepMax   = -1.f;
+      float slideMax   = 0.f;       // SlideSpeedMax (cm/s; 0: not read)
+      float walkDown   = 0.f;       // WalkDownSpeedScale (CalcGroundSlopeTransScale: going down a steep slope)
+      };
+    HeroMove heroMove;
+    void     readHeroMove();
+    // gCCharacterMovement_PS::CanSlide (Game.dll 0x100ea700) on the ground under him and the slide itself (mode 12);
+    // dir/len: where the stick pushes him
+    void     slideUpdate(float dt, const Float3& dir, float len, bool hasGround);
+    // ZS_Slide (Script_Game.dll 0x100aee00, movement mode 12): sliding down a slope too steep, how fast (cm/s along
+    // the slope), how long (the state time: PS_Slide_Jump after 0.6 s), down which way (x, z)
+    bool     sliding    = false, slideFront = false;
+    float    slideSpeed = 0, slideTime = 0;
+    Float3   slideDir;
+    float    slideFxAt  = 0;
     bool     turning    = false;
     float    fallSpeed = 0;       // > 0: down
     bool     onGround  = false;

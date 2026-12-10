@@ -671,8 +671,16 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       }
     }
 
+  if(!heroMove.read && world->collisionReady())
+    readHeroMove();
   // (also in a blow, reeling, down in the fight: the stick waits)
   const bool busy = world->heroBusy() || world->heroFightBusy() || world->heroFightDead();
+  // sliding (movement mode 12): gCCharacterMovement_PS::GetMovementIsSelfControled is false from mode 12 on - the
+  // stick does not move him, the slope does
+  if(sliding) {
+    mx = mz = 0;
+    run = false;
+    }
   if(busy) {
     // taking an item (bending down, reaching out): he stands still, the stick waits
     mx = mz = 0;
@@ -753,7 +761,7 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       heroSprint = false;
       }
     else if(heroWater==1) {
-      top *= kSlowModifier;
+      top *= heroMove.slow;
       heroSprint = false;
       }
     const float  step = top*len*dt;
@@ -832,7 +840,8 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     float g = 0;
     // the water over his feet (swimming they hang under it)
     float wy = 0;
-    const bool inWater = world->waterHeight(heroPos.x,heroPos.z,heroPos.y+kSwimDepth+50.f,wy) && wy>heroPos.y+1.f;
+    const float swimDepth = heroMove.swimDepth;
+    const bool inWater = world->waterHeight(heroPos.x,heroPos.z,heroPos.y+swimDepth+50.f,wy) && wy>heroPos.y+1.f;
     const bool hasGround = world->groundHeight(heroPos.x,heroPos.z,heroWater==2 && inWater ? wy+10.f : heroPos.y+kStepHeight,g);
     // CheckChangedMovementStates (Game.dll 0x100e5cd0): swimming (7) in water at least SwimDepth deep, and one who
     // swims goes on while it is SwimDepth - 10 (0x10308188 = 10); wading (10) from StepHeight on. (The depth here: of
@@ -841,8 +850,8 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       int w = 0;
       if(inWater) {
         const float depth = hasGround ? wy-g : 1e9f;
-        if(depth>=kSwimDepth || (heroWater==2 && depth>=kSwimDepth-10.f)) w = 2;
-        else if(depth>=kWadeDepth && onGround) w = 1;
+        if(depth>=swimDepth || (heroWater==2 && depth>=swimDepth-10.f)) w = 2;
+        else if(depth>=heroMove.stepHeight && onGround) w = 1;
         }
       if(w!=heroWater) {
         if(world->onLog)
@@ -852,6 +861,17 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
                                std::to_string(int(world->heroWaterMotionSpeed(2,0))) + " cm/s" : std::string()));
         if(w==2 && !onGround)
           fallTime = 0;          // into the water from a fall: ZS_DiveIn, no fall damage
+        if(w==2) {
+          // PS_Swim (Script_Game.dll 0x100af700) and ZS_DiveIn (0x100af3e0): ResetAll, HoldStacks(-1, -1) - nothing
+          // stays in the hands (the weapon back at once, without the motion of putting it away); a torch in the left
+          // hand (UseType 24) is lost (DeleteItems) - the port holds no torch
+          const bool emptied = world->heroHolsterNow();
+          if(world->onLog) world->onLog(std::string("PS_Swim: HoldStacks(-1,-1)") + (emptied ? ", the weapon put back" : ", hands already empty"));
+          }
+        if(sliding) {
+          sliding = false;
+          if(world->onLog) world->onLog("ZS_Slide: ends, into the water");
+          }
         heroWater = w;
         }
       if(inWater) heroWaterY = wy;
@@ -861,14 +881,23 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       // swimming: held at the surface (the feet that deep under it), on the floor where it rises higher; no jump.
       // Rising and sinking to that height: 300 cm/s (our value, the game's own physics not read)
       jumpReq = false;
-      const float sd = world->heroSwimFeetDepth()>0.f ? world->heroSwimFeetDepth() : kSwimDepth-30.f;
+      const float sd = world->heroSwimFeetDepth()>0.f ? world->heroSwimFeetDepth() : swimDepth-30.f;
       const float target = hasGround ? std::max(wy-sd,g) : wy-sd;
       heroPos.y += std::clamp(target-heroPos.y,-300.f*dt,300.f*dt);
       fallSpeed = 0;
       fallTime  = 0;
       onGround  = true;
       }
+    else if(jumpReq && sliding && slideTime<=0.6f) {
+      // OnSlide (Script_Game.dll 0x100af0e0): the key of the jump does something only after 0.6 s of the state
+      // (0x101074e8)
+      }
     else if(jumpReq && onGround && !busy && !world->heroFightBlocking()) {
+      if(sliding) {
+        // PS_Slide_Jump (0x100af1d0): FullStop and _AI_Jump out of the slide
+        sliding = false;
+        if(world->onLog) world->onLog("PS_Slide_Jump: jumps out of the slide after " + std::to_string(slideTime).substr(0,4) + " s");
+        }
       fallSpeed  = -kJumpSpeed;
       onGround   = false;
       heroJumped = true;
@@ -896,7 +925,7 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       // go through the surface, then he swims (heroWater, the next frame)
       float wy = 0;
       if(fallSpeed>0 && world->waterHeight(heroPos.x,heroPos.z,heroPos.y,wy) && y<=wy && heroPos.y>wy &&
-         (!hasGround || wy-g>=kSwimDepth)) {
+         (!hasGround || wy-g>=swimDepth)) {
         const bool fx = world->startEffect("eff_ani_dropinwater_01",Float3{heroPos.x,wy,heroPos.z},"ZS_DiveIn: the hero fell into deep water");
         if(world->onLog) world->onLog("hero dives in: water " + (hasGround ? std::to_string(int(wy-g)) + " cm deep" : std::string("without a floor")) +
                                       (fx ? "" : ", no eff_ani_dropinwater_01"));
@@ -923,6 +952,7 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       if(!hasGround)
         fallSpeed = 0;          // nothing below (not loaded yet): hold
       }
+    slideUpdate(dt,dir,len,hasGround);
     }
 
   // standing: he turns after the camera once it looks well aside, with the motion of turning
@@ -1241,6 +1271,8 @@ void Viewer::render() {
       st.jumped = heroJumped;
       st.water  = heroWater;
       st.turn   = heroTurn;
+      st.slide  = sliding;
+      st.slideFront = slideFront;
       heroJumped = false;
       world->animateHero(dt,st,frame);
       }
@@ -1667,7 +1699,12 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       } else if(t.button==BtnMode) {
       setWalk(!walk);
       } else if(t.button==BtnWeapon) {
-      if(walk && world!=nullptr) {
+      if(walk && world!=nullptr && heroWater==2) {
+        // PS_Swim: the hands stay empty while he swims (HoldStacks(-1, -1) at its start; that the weapon cannot be
+        // drawn again in the water is ours - the game's key handler in PS_Swim_Loop not read)
+        if(world->onLog) world->onLog("weapon: not while swimming (PS_Swim)");
+        }
+      else if(walk && world!=nullptr) {
         const bool armed = world->heroArmed();
         if(world->heroToggleWeapon())
           drawEffects(!armed);
@@ -1686,7 +1723,8 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       // PS_Interact (Script_Game.dll 0x1006da40): with enemies on him the use of a thing (a chest, a bookstand, an
       // anvil, a statue) is refused - HUD_NotDuringBattle and StartSayDoesntWork (0x1006f660: DoesntWork_00..02 at
       // random, voice Player)
-      if(walk && focus.valid && (focus.chest || focus.bookstand || focus.anvil || focus.shrine || focus.bed) && !world->heroBusy() &&
+      if(walk && focus.valid && (focus.chest || focus.bookstand || focus.anvil || focus.shrine || focus.bed || focus.use || focus.boulder) &&
+         !world->heroBusy() &&
          world->heroInFight()) {
         toast = text("HUD_NotDuringBattle","Nie podczas walki");
         toastUntil = Application::tickCount()+3000;
@@ -1734,6 +1772,12 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       else if(walk && focus.valid && focus.boulder && !world->heroBusy() && heroWater==0) {
         heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
         useBoulder(focus);
+        for(auto& tt:touches) tt = Touch{};
+        return;
+        }
+      else if(walk && focus.valid && focus.use && !world->heroBusy() && heroWater==0) {
+        heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
+        useThing(focus);
         for(auto& tt:touches) tt = Touch{};
         return;
         }
@@ -1855,15 +1899,17 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         }
       else if(walk && focus.valid && focus.anvil && !world->heroBusy()) {
         heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
+        // PS_Interact (0x1006da40): the recipes of the craft and the tool first (before, the port gave a smith's
+        // hammer and a sword at the anvil - not in the game)
+        if(!interactAllowed(focus.craftUse,focus.title)) {
+          for(auto& tt:touches) tt = Touch{};
+          return;
+          }
         craftUse = focus.craftUse;
         if(craftUse==59) {
           sharpenWeapon();
           for(auto& tt:touches) tt = Touch{};
           return;
-          }
-        if(craftUse==57) {
-          if(itemCount("It_Hammer_Smith")==0) giveItem("It_Hammer_Smith",1);
-          if(itemCount("It_Sword_01")==0) giveItem("It_Sword_01",1);
           }
         if(focus.useFunc && !focus.useFunc->empty()) {
           const auto end=focus.useFunc->find('#');
@@ -4894,28 +4940,301 @@ void Viewer::paintHud(Painter& p) {
 
 void Viewer::heroLanded(float t) {
   // OnMovementModeChanged (Script_Game.dll 0x100adbf0), from falling (13) to the ground: t the state time of
-  // ZS_Fall; past 0.9 s (0x101075a0) the damage is floor((t - 0.9)^2 * 160) (0x10107660), halved with
-  // Perk_Acrobatic (then ZS_Acrobat), AddHitPoints(-damage); below 1 hp ZS_RagDollDead (DEAD), else ZS_HeavyLand.
-  // None in god mode. (How long a fall lasts follows our gravity, kGravity: the game's own is in Engine.dll, not
-  // read - so the height that hurts is ours.)
+  // ZS_Fall; past 0.9 s (0x101075a0) the damage is floor((t - 0.9)^2 * 160) (0x10107660). None in god mode
+  // (IsCheatGodEnabled). With Perk_Acrobatic half of it and ZS_Acrobat; AddHitPoints(-damage) (0x10035b50: the life
+  // kept within 0..max). Without the alternative balancing (eSSetupEngine byte 0x1ea) the acrobat is not asked
+  // whether he dies; otherwise below 1 hp and CanBeKilled (0x1002da00: not for the player on Easy / Medium below
+  // level 3) ZS_RagDollDead, else (no Perk_Acrobatic) ZS_HeavyLand. (How long a fall lasts follows our gravity,
+  // kGravity: the game's own is in Engine.dll, not read - so the height that hurts is ours.)
   if(world==nullptr || t<=0.9f)
     return;
   const bool acro = itemCount("Perk_Acrobatic")>0;
   int dmg = int(std::floor((t-0.9f)*(t-0.9f)*160.f));
-  if(acro) dmg /= 2;
   if(conGod) dmg = 0;
-  stats.hp = std::max(0.f,stats.hp-float(dmg));
-  const bool dead = stats.hp<1.f && dmg>0;
-  bool heavy = false;
-  if(dead)
+  if(dmg<=0) {
+    if(world->onLog) world->onLog("hero landed: fell " + std::to_string(t).substr(0,4) + " s, no damage" + (conGod ? " (god mode)" : ""));
+    return;
+    }
+  if(acro) dmg /= 2;
+  stats.hp = std::clamp(stats.hp-float(dmg),0.f,stats.hpMax);
+  std::string why;
+  bool dead = false, heavy = false;
+  if(acro && !settings.altBalance)
+    why = ", ZS_Acrobat (no death check without the alternative balancing)";
+  else if(stats.hp<1.f) {
+    const bool canBeKilled = !(world->difficulty<=1 && world->heroLevel<3);
+    if(canBeKilled) dead = true;
+    else why = ", CanBeKilled false (Easy/Medium, level " + std::to_string(world->heroLevel) + " < 3): lives";
+    }
+  if(dead) {
     world->killHero();          // ZS_RagDollDead: StartSaySVM DEAD
-  else if(!acro)
+    why = ", ZS_RagDollDead";
+    }
+  else if(!acro) {
     heavy = world->startHeroHeavyLand();
+    why += heavy ? ", ZS_HeavyLand" : ", ZS_HeavyLand (no motion of it)";
+    }
+  else if(why.empty())
+    why = ", ZS_Acrobat";
   if(world->onLog)
     world->onLog("hero landed: fell " + std::to_string(t).substr(0,4) + " s, damage floor((t-0.9)^2*160)" +
-                 (acro ? "/2 (Perk_Acrobatic, ZS_Acrobat)" : "") + " = " + std::to_string(dmg) + ", hp " +
-                 std::to_string(int(stats.hp)) + (dead ? ", ZS_RagDollDead" : acro ? "" : heavy ? ", ZS_HeavyLand" :
-                 ", ZS_HeavyLand (no motion of it)"));
+                 (acro ? "/2 (Perk_Acrobatic)" : "") + " = " + std::to_string(dmg) + ", hp " + std::to_string(int(stats.hp)) + why);
+  }
+
+void Viewer::readHeroMove() {
+  heroMove.read = true;
+  std::string file, got;
+  auto rd = [&](const char* n, float& v) {
+    float x = 0;
+    if(world->heroTemplateFloat(n,x,&file)) {
+      v = x;
+      char b[64];
+      std::snprintf(b,sizeof(b)," %s %.3g",n,double(x));
+      got += b;
+      }
+    else
+      got += std::string(" ") + n + " -";
+    };
+  rd("SwimDepth",heroMove.swimDepth);
+  rd("StepHeight",heroMove.stepHeight);
+  rd("SlowModifier",heroMove.slow);
+  rd("ForwardSpeedMax",heroMove.fwdMax);
+  rd("SteepGroundAngleMin",heroMove.steepMin);
+  rd("SteepGroundAngleMax",heroMove.steepMax);
+  rd("SlideSpeedMax",heroMove.slideMax);
+  rd("WalkDownSpeedScale",heroMove.walkDown);
+  // nonsense in the template: the values of nearly all templates back (and no sliding without both angles)
+  if(!(heroMove.swimDepth>20.f)) heroMove.swimDepth = 200.f;
+  if(!(heroMove.stepHeight>0.f)) heroMove.stepHeight = 65.f;
+  if(!(heroMove.slow>0.f)) heroMove.slow = 0.375f;
+  if(heroMove.steepMin<0.f || heroMove.steepMax<=heroMove.steepMin) heroMove.steepMax = -1.f;
+  if(world->onLog)
+    world->onLog("hero movement (gCCharacterMovement_PS of " + file + "):" + got +
+                 (heroMove.steepMax>0.f ? "" : "; no sliding (the angles are missing)"));
+  }
+
+void Viewer::slideUpdate(float dt, const Float3& dir, float len, bool hasGround) {
+  if(world==nullptr || heroMove.steepMax<=0.f) {
+    sliding = false;
+    return;
+    }
+  // the ground under him: its slope (the angle of its normal to the vertical) and the way down it
+  float  ang = 0;
+  Float3 down{0,0,0};
+  bool   slope = false;
+  if(onGround && hasGround && heroWater==0) {
+    float  t = 0;
+    Float3 nn;
+    if(world->raycast(heroPos+Float3{0,40.f,0},Float3{0,-1,0},120.f,t,&nn) && nn.y>0.05f) {
+      ang = std::acos(std::clamp(nn.y,-1.f,1.f))*57.29578f;
+      const float hl = std::sqrt(nn.x*nn.x+nn.z*nn.z);
+      if(hl>1e-4f) { down = Float3{nn.x/hl,0,nn.z/hl}; slope = true; }
+      }
+    }
+  const bool busy = world->heroBusy() || world->heroFightBusy() || world->heroFightDead();
+  // gCCharacterMovement_PS::CanSlide (Game.dll 0x100ea700) with CalcGroundSlopeTransScale (0x100ebc80): the scale
+  // of the way he is pushed - down the slope (or standing) 1 up to SteepGroundAngleMin, then
+  // frac * WalkDownSpeedScale + 1, past SteepGroundAngleMax 2 * WalkDownSpeedScale; up the slope 1, 1 - frac, 0
+  // (frac = (angle - min) / (max - min)). He slides when (pushed with a scale over 1, or not pushed) on ground
+  // steeper than Max; or pushed up with a scale below 0.3 at under 10% of ForwardSpeedMax (0x10308130); or a scale
+  // below 0.05 (0x103082b8); or going down with a scale over 1, frac over 0.7 (0x10308078) and a speed over 30% of
+  // ForwardSpeedMax (0x103080bc)
+  bool  can = false;
+  float scale = 1.f, frac = 0.f;
+  if(slope && !busy) {
+    const float mn = heroMove.steepMin, mxA = heroMove.steepMax;
+    frac = (ang-mn)/(mxA-mn);
+    const bool  pushed = len>0.05f && !sliding;
+    const float dm = pushed ? dot(dir*(1.f/len),down) : 0.f;
+    if(dm>=0.f) scale = ang>mxA ? 2.f*heroMove.walkDown : ang>mn ? frac*heroMove.walkDown+1.f : 1.f;
+    else        scale = ang>mxA ? 0.f : ang>mn ? 1.f-frac : 1.f;
+    const float fwd   = heroMove.fwdMax>0.f ? heroMove.fwdMax : kRunSpeed;
+    const float speed = sliding ? slideSpeed : heroSpeed;
+    if(!((pushed && scale<=1.f) || ang<=mxA)) can = true;
+    else if(pushed && scale<0.3f && speed<fwd*0.1f) can = true;
+    else if(scale<0.05f) can = true;
+    else if(scale<=1.f) can = false;
+    else can = frac>0.7f && speed>fwd*0.3f;
+    }
+  auto slideFx = [&]() {
+    // SetEffectsByMode (Game.dll 0x100e7c50), mode 12: eff_ani_slide_<the material>, else eff_ani_slide_earth_01
+    static const char* names[21] = {nullptr,"wood","metal","water","stone","earth","ice","leather","clay","glass","flesh",
+                                    "snow","debris","foliage","magic","grass",nullptr,nullptr,nullptr,"damage","sand"};
+    const uint8_t m = world->groundMaterial(heroPos);
+    const char* mat = m<21 ? names[m] : nullptr;
+    if(mat!=nullptr && (world->startEffect(std::string("eff_ani_slide_")+mat,heroPos,"ZS_Slide",false) ||
+                        world->startEffect(std::string("eff_ani_slide_")+mat+"_01",heroPos,"ZS_Slide",false)))
+      return;
+    world->startEffect("eff_ani_slide_earth_01",heroPos,"ZS_Slide",false);
+    };
+  if(can && !sliding) {
+    // SetMovementMode(12): SlideStartedFrontally = the normal of the ground against where he looks below 0 (he
+    // looks up the slope); ZS_Slide (0x100aee00): ResetAll, ResetInteraction, gEAction 59 -> ZS_Slide_Loop
+    sliding    = true;
+    slideTime  = 0;
+    slideSpeed = heroSpeed;
+    slideFront = dot(Float3{std::sin(heroYaw),0,std::cos(heroYaw)},down)<0.f;
+    slideFxAt  = 0;
+    if(world->onLog) {
+      char b[200];
+      std::snprintf(b,sizeof(b),"ZS_Slide: ground %.0f deg (SteepGroundAngleMin %.0f, Max %.0f), scale %.2f, %s, speed %.0f cm/s",
+                    double(ang),double(heroMove.steepMin),double(heroMove.steepMax),double(scale),
+                    slideFront ? "facing up (front)" : "facing down (back)",double(heroSpeed));
+      world->onLog(b);
+      }
+    }
+  else if(!can && sliding) {
+    sliding = false;
+    if(world->onLog)
+      world->onLog("ZS_Slide: ends after " + std::to_string(slideTime).substr(0,4) + " s, ground " + std::to_string(int(ang)) + " deg");
+    }
+  if(!sliding)
+    return;
+  slideTime += dt;
+  // the body goes down the slope by the physics of the game (PhysX in Engine.dll, not read): here our gravity along
+  // the slope, at most SlideSpeedMax (ProcessPhysicsMovements, Game.dll 0x100e5110, holds the speed to it)
+  slideSpeed += kGravity*std::sin(ang/57.29578f)*dt;
+  if(heroMove.slideMax>0.f) slideSpeed = std::min(slideSpeed,heroMove.slideMax);
+  const float  step = slideSpeed*std::cos(ang/57.29578f)*dt;
+  const Float3 next = heroPos+down*step;
+  float  t = 0, g2 = 0;
+  Float3 nn;
+  if(world->raycast(heroPos+Float3{0,kStepHeight+10.f,0},down,step+kRadius,t,&nn) && std::fabs(nn.y)<0.6f)
+    slideSpeed = 0;            // a wall below him: stopped (the next frame decides again)
+  else if(world->groundHeight(next.x,next.z,heroPos.y+kStepHeight,g2))
+    heroPos = Float3{next.x,heroPos.y,next.z};
+  slideFxAt -= dt;
+  if(slideFxAt<=0.f) {
+    slideFx();
+    slideFxAt = 0.4f;          // the game holds the effect on him; here started again where he is (ours)
+    }
+  }
+
+bool Viewer::interactAllowed(int useType, const std::string& title) {
+  // PS_Interact (Script_Game.dll 0x1006da40) before the state of the use: the texts of the game in the message line
+  // (tone 13) - HUD_MissingItem_Interact followed by the name of the thing (the order a guess, as of the chests),
+  // HUD_MissingSkill with $(name) - and the line of the hero (StartSaySVM through 0x1000baf0, voice Player)
+  auto refuse = [&](const std::string& msg, const std::string& say, const std::string& why) {
+    printGameMessage(msg,13);
+    toast = msg;
+    toastUntil = Application::tickCount()+3000;
+    playShout("Player",g3::lowerName(say),heroPos);
+    if(world->onLog) world->onLog("PS_Interact: UseType " + std::to_string(useType) + " (" + title + ") refused: " + why +
+                                  ", hero says " + say);
+    return false;
+    };
+  auto missing = [&](const std::string& key, const char* polish) {
+    std::string t = text("HUD_MissingItem_Interact","Potrzebujesz:");
+    while(!t.empty() && t.back()==' ') t.pop_back();
+    return t + " " + text(key,polish);
+    };
+  // FUN_1006cb20: one of the hero's items is a recipe (gCRecipe_PS) of that craft (gESkillCategory 3 Smithing,
+  // 5 Alchemy, 7 Cooking)
+  auto hasRecipe = [&](int craft) {
+    for(const auto& r:world->recipeTemplates())
+      if(r.craft==craft && itemCount(r.name)>0) return true;
+    return false;
+    };
+  auto tool = [&](const char* item, const char* fo, const char* polish, int n = 1) {
+    if(itemCount(item)>=n) return true;
+    return refuse(missing(fo,polish),"MissingItem",std::string(item) + (n>1 ? " x" + std::to_string(n) : std::string()) + " missing");
+    };
+  switch(useType) {
+    case 57:   // Anvil: a smithing recipe, the smith's hammer
+      if(!hasRecipe(3)) return refuse(missing("HL_Recipes_SMT","Przepisy kowalskie"),"CantProduce","no recipe of Smithing (3)");
+      return tool("It_Hammer_Smith","FO_It_Hammer_Smith","Młot kowalski");
+    case 59: { // GrindStone: Perk_SharpenBlade, then a weapon of DamageType Blade (2) among his things (FUN_1006cc70)
+      if(itemCount("Perk_SharpenBlade")<=0 && !talkState.known.count("G3A_Skill_perk_sharpenblade")) {
+        std::string t = text("HUD_MissingSkill","Brakuje umiejętności: $(name)");
+        const std::string name = text("FO_It_Perk_SharpenBlade","Ostrzenie broni");
+        const auto at = t.find("$(name)");
+        t = at==std::string::npos ? t + " " + name : t.replace(at,7,name);
+        return refuse(t,"DoesntWork_00","Perk_SharpenBlade missing");
+        }
+      bool blade = false;
+      for(auto& e:inventory) if(e.tmpl.damageType==2) { blade = true; break; }
+      if(!blade) return refuse(missing("HUD_BladeWeapon","Broń sieczna"),"MissingItem","no weapon of DamageType Blade");
+      return true;
+      }
+    case 60:   // Cauldron: a cooking recipe, the scoop
+      if(!hasRecipe(7)) return refuse(missing("HL_Recipes_Cooking","Przepisy kucharskie"),"CantProduce","no recipe of Cooking (7)");
+      return tool("It_Scoop","FO_It_Scoop","Chochla");
+    case 62:   // Alchemy: an alchemy recipe
+      if(!hasRecipe(5)) return refuse(missing("HL_Recipes_ALC","Przepisy alchemiczne"),"CantProduce","no recipe of Alchemy (5)");
+      return true;
+    case 67:   // PickOre: the pickaxe
+      return tool("It_Pickaxe","FO_It_Pickaxe","Kilof");
+    case 72:   // SawLog: the saw
+      return tool("It_Saw","FO_It_Saw","Piła");
+    case 100:  // OrcDrum: two drumsticks
+      return tool("It_DrumStick","FO_It_Drumstick","Pałeczki",2);
+    default:
+      return true;
+    }
+  }
+
+void Viewer::useThing(const World::Focus& f) {
+  // Script_Game.dll, the states PS_Interact sets by the UseType of the thing (0x1006f30b...). Each holds its tool
+  // (_AI_HoldItems), plays the action (_AI_ChangeAction / _AI_Action) and, when the thing has a UseFunc, sets it as
+  // a game event of the player (PSPlayerMemory::SetGameEvent); the motions of these actions are not played by the
+  // port (their names not read) - he turns to the thing and the use is done at once
+  const std::string usedKey = "G3A_Used_" + f.useId;
+  const bool used = f.usedByPlayer || talkState.known.count(usedKey)>0;
+  std::string what;
+  if(f.useType==67 && used) {
+    // PS_Interact (0x1006e9a8): an ore vein already dug out (UsedByPlayer) - StartSayNothingToGet (0x1006f560)
+    playShout("Player","nothingtoget",heroPos);
+    if(world->onLog) world->onLog("PS_Interact_PickOre " + f.owner + ": UsedByPlayer, StartSayNothingToGet");
+    return;
+    }
+  if((f.useType==99) && used) {
+    // Stoneplate (like a bookstand): UsedByPlayer -> BS_NothingNew
+    shoutPick = shoutPick*1664525u+1013904223u;
+    startBookSpeech({"nothingnew_0"+std::to_string((shoutPick>>8)%3)});
+    if(world->onLog) world->onLog("PS_Interact_Stoneplate " + f.owner + ": UsedByPlayer, BS_NothingNew");
+    return;
+    }
+  if(!interactAllowed(f.useType,f.title))
+    return;
+  if(f.useType==67) {
+    // PS_Interact_PickOre (0x10072830) -> GeneratePickOreInventory (0x10072d60) for TreasureSet1..5 of the vein: of
+    // a set of gETreasureDistribution Mining (6) every stack, its amount twice with Perk_Mining, the message
+    // GO_Mining ($(value) $(name), tone 3) and CreateItems; then UsedByPlayer = true
+    const bool perk = itemCount("Perk_Mining")>0 || talkState.known.count("G3A_Skill_perk_mining")>0;
+    const auto stacks = world->miningStacks(f);
+    for(auto& [name,amount]:stacks) {
+      const int n = perk ? amount*2 : amount;
+      giveItem(name,n);
+      std::string m = text("GO_Mining","$(value) x $(name)");
+      std::string title = name;
+      if(const auto* t = world->findItemTemplate(name)) title = world->itemTitle(*t);
+      if(auto at = m.find("$(value)"); at!=std::string::npos) m.replace(at,8,std::to_string(n));
+      if(auto at = m.find("$(name)"); at!=std::string::npos) m.replace(at,7,title);
+      printGameMessage(m,3);
+      what += " " + name + " x" + std::to_string(n);
+      }
+    talkState.known.insert(usedKey);
+    what = (stacks.empty() ? std::string(" nothing (no set of TreasureDistribution Mining)") : what) +
+           (perk ? " (Perk_Mining: x2)" : "");
+    }
+  else if(f.useType==99) {
+    // PS_Interact_Stoneplate (0x10073440): the action, then BS_NothingNew (the stone plates teach nothing more)
+    talkState.known.insert(usedKey);
+    shoutPick = shoutPick*1664525u+1013904223u;
+    startBookSpeech({"nothingnew_0"+std::to_string((shoutPick>>8)%3)});
+    what = " BS_NothingNew";
+    }
+  if(f.useFunc && !f.useFunc->empty()) {
+    talkState.known.insert(*f.useFunc);
+    what += ", game event " + *f.useFunc;
+    }
+  static const std::pair<int,const char*> states[] = {{61,"PS_Interact_Barbecue"},{67,"PS_Interact_PickOre"},{72,"PS_Interact_SawLog"},
+                                                      {86,"PS_Interact_DrinkWaterBarrel"},{99,"PS_Interact_Stoneplate"},
+                                                      {100,"PS_Interact_OrcDrum"}};
+  const char* st = "PS_Interact";
+  for(auto& [u,n]:states) if(u==f.useType) st = n;
+  if(world->onLog) world->onLog(std::string(st) + " " + f.owner + " (UseType " + std::to_string(f.useType) + "):" +
+                                (what.empty() ? std::string(" done") : what) + " (motions not played)");
   }
 
 void Viewer::useBoulder(const World::Focus& f) {
@@ -4926,7 +5245,9 @@ void Viewer::useBoulder(const World::Focus& f) {
   // Faring_Boulder_Success. The hero plays tilt, hold and lift as far as his strength goes (the order of the
   // states PS_Interact_TiltOrcBoulder -> Hold -> Lift: their names, the transitions not read). The boulder itself
   // stays (its own motions _I_ not played).
-  const std::string fn = f.useFunc ? g3::lowerName(*f.useFunc) : std::string();
+  // PS_Interact_TiltOrcBoulder (0x100765b0): an empty UseFunc becomes OB_Light
+  std::string fn = f.useFunc ? g3::lowerName(*f.useFunc) : std::string();
+  if(fn.empty()) fn = "ob_light";
   int hold = 0, lift = 0;
   if(fn=="ob_light")                 { hold = 100; lift = 150; }
   else if(fn=="ob_medium")           { hold = 150; lift = 200; }

@@ -685,6 +685,19 @@ void World::loadHeroMotions() {
       }
     heroLog += "hero fall motions:" + names + "; heavy landing " + std::to_string(a.heavyLand) + "\n";
   }
+  // sliding (ZS_Slide, gEAction 59): the motions of the hero with Slide in the name, looped; one with Front in it
+  // for the slide begun facing up the slope (the names are not read from the game: all are logged)
+  {
+    std::string names;
+    for(auto& f:vfs.find("slide")) {
+      if(!f.starts_with("hero_") || !f.ends_with(".xmot")) continue;
+      names += " " + f;
+      const int k = f.find("front")!=std::string::npos ? 1 : 0;
+      if(a.slide[k]<0) a.slide[k] = add(f,0,false);
+      }
+    heroLog += "hero slide motions:" + names + "; used back " + std::to_string(a.slide[0]) + ", front " +
+               std::to_string(a.slide[1]) + "\n";
+  }
   // the fight of src/combat: the blows of the combination, the parade, reeling, falling (looped ones: held poses)
   {
     std::string fl;
@@ -984,6 +997,48 @@ bool World::startHeroBoulder(int upTo) {
   return true;
   }
 
+bool World::heroHolsterNow() {
+  if(!heroAnim || (heroAnim->stance!=1 && heroAnim->drawing==0 && !heroAnim->inHand))
+    return false;
+  useSet(*heroAnim,0);
+  heroAnim->inHand    = false;
+  heroAnim->drawing   = 0;
+  heroAnim->drawPhase = 0;
+  return true;
+  }
+
+bool World::heroTemplateFloat(const char* name, float& out, std::string* why) const {
+  // the template of the hero (as in the world: PC_Hero), the file <folder>_PC_Hero.tple
+  for(auto& f:vfs.find("_pc_hero.tple")) {
+    if(!f.ends_with("_pc_hero.tple")) continue;
+    if(why) *why = f;
+    return g3::templateFloat(vfs.read(f),name,out);
+    }
+  if(why) *why = "no *_PC_Hero.tple";
+  return false;
+  }
+
+std::vector<std::pair<std::string,int>> World::miningStacks(const Focus& f) const {
+  std::vector<std::pair<std::string,int>> out;
+  auto ci = cells.find(f.cell);
+  if(!f.use || ci==cells.end() || f.item>=ci->second.uses.size())
+    return out;
+  for(auto& ts:ci->second.uses[f.item].treasure) {
+    const std::string want = "_" + g3::lowerName(ts) + ".tple";
+    for(auto& file:vfs.find(want)) {
+      if(!file.ends_with(want)) continue;
+      const auto set = g3::loadTreasureSet(vfs.read(file));
+      if(set.distribution==6)               // gETreasureDistribution_Mining
+        for(auto& [g,a]:set.stacks) {
+          auto it = itemsByGuid.find(g);
+          if(it!=itemsByGuid.end()) out.emplace_back(it->second.name,a);
+          }
+      break;
+      }
+    }
+  return out;
+  }
+
 bool World::startHeroHeavyLand() {
   if(!heroAnim || heroAnim->heavyLand<0 || !heroAnim->seq.empty()) return false;
   heroAnim->seq   = {heroAnim->heavyLand};
@@ -1002,7 +1057,7 @@ void World::endHeroKneel(int onlyKind) {
   }
 
 bool World::focusIsPlant(const Focus& f) const {
-  if(!f.valid || f.talk || f.corpse || f.chest || f.bookstand || f.anvil || f.shrine || f.boulder)
+  if(!f.valid || f.talk || f.corpse || f.chest || f.bookstand || f.anvil || f.shrine || f.boulder || f.use || f.bed)
     return false;
   auto ci = cells.find(f.cell);
   if(ci==cells.end() || f.item>=ci->second.items.size() || ci->second.items[f.item].tmpl==nullptr)
@@ -1111,7 +1166,12 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   const bool paradeWalk = fightMotion && !st.air && st.speed>20.f && heroMoves.paradeHold.valid &&
                           a.fightClip==heroMoves.paradeHold.clip;
   bool paradeUpper = false;
-  if(paradeWalk) {
+  if(st.slide && !st.air && (a.slide[0]>=0 || a.slide[1]>=0)) {
+    // ZS_Slide_Loop (Script_Game.dll 0x100aef10): the motion of gEAction 59 looped while he slides; the one of the
+    // front when the slide began facing up the slope (GetSlideStartedFrontally), else the other
+    want = st.slideFront ? pick(a.slide[1],a.slide[0]) : pick(a.slide[0],a.slide[1]);
+    }
+  else if(paradeWalk) {
     const int d = std::clamp(st.dir,0,3);
     const auto& pw = heroMoves.paradeWalk[size_t(d)];
     if(pw.valid) want = pw.clip;
@@ -2332,6 +2392,40 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
         }
       }
     }
+  // the other things to use (Cell::uses): as the stations
+  for(auto& [k,c]:cells) {
+    if(!c.loaded) continue;
+    for(size_t i=0; i<c.uses.size(); ++i) {
+      Float3 d = c.uses[i].pos-feet;
+      if(d.y<-80.f || d.y>200.f) continue;
+      d.y = 0;
+      const float dist = d.length();
+      if(dist>240.f) continue;
+      const float ahead = dist>1.f ? dot(d*(1.f/dist),dir) : 1.f;
+      if(ahead<0.3f) continue;
+      const float score = dist*(1.6f-ahead);
+      if(score<best) {
+        best = score;
+        f = Focus{};
+        f.valid = true; f.use = true; f.cell = k; f.item = i;
+        f.useType = c.uses[i].use;
+        // gEUseType names (Game.dll); the FO_ key is a guess (as of the stations)
+        static const std::pair<int,const char*> useName[] = {{61,"Barbecue"},{67,"PickOre"},{72,"SawLog"},
+                                                             {86,"WaterBarrel"},{99,"Stoneplate"},{100,"OrcDrum"}};
+        static const char* usePl[] = {"Ruszt","Żyła rudy","Kłoda","Beczka z wodą","Kamienna tablica","Bęben orków"};
+        for(int n=0; n<6; ++n)
+          if(useName[n].first==f.useType) {
+            f.title = strings.get(std::string("FO_")+useName[n].second);
+            if(f.title.empty()) f.title = usePl[n];
+            }
+        f.pos = c.uses[i].pos+Float3{0,100.f,0};
+        f.useFunc = c.uses[i].useFunc;
+        f.useId = c.uses[i].id;
+        f.usedByPlayer = c.uses[i].usedByPlayer;
+        f.owner = c.uses[i].mesh;
+        }
+      }
+    }
   // the people (gCFocus_PS of the game: characters up to 5 m ahead); their name floats over the head
   // (FocusNameBone Head_Head_End). An item right before him still comes first.
   for(size_t i=0; i<npcs.size(); ++i) {
@@ -2750,7 +2844,7 @@ void World::takeChestLoot(uint64_t id, std::vector<std::pair<std::string,int>> l
   }
 
 bool World::takeItem(const Focus& f, g3::ItemTemplate& out) {
-  if(!f.valid || f.talk || f.corpse || f.chest || f.bookstand || f.anvil || f.shrine || f.boulder)
+  if(!f.valid || f.talk || f.corpse || f.chest || f.bookstand || f.anvil || f.shrine || f.boulder || f.use || f.bed)
     return false;
   auto ci = cells.find(f.cell);
   if(ci==cells.end() || !ci->second.loaded || f.item>=ci->second.items.size())
@@ -8875,6 +8969,22 @@ void World::addAnvil(Cell& c, const g3::PlacedObject& o) {
   c.anvils.push_back({Float3{o.m[12],o.m[13],o.m[14]},Float3{},o.useFunc,interactionId(o),o.usedByPlayer,o.useType});
   }
 
+void World::addUse(Cell& c, const g3::PlacedObject& o) {
+  Cell::Stand s{Float3{o.m[12],o.m[13],o.m[14]},Float3{},o.useFunc,interactionId(o),o.usedByPlayer,o.useType};
+  s.mesh     = o.mesh;
+  s.treasure = o.treasure;
+  c.uses.push_back(std::move(s));
+  if(onLog && useLogged<30) {
+    ++useLogged;
+    std::string ts;
+    for(auto& t:o.treasure) ts += " " + t;
+    onLog("interaction " + o.mesh + " at " + std::to_string(int(o.m[12])) + "," + std::to_string(int(o.m[13])) + "," +
+          std::to_string(int(o.m[14])) + ": UseType " + std::to_string(o.useType) + ", UseFunc " +
+          (o.useFunc ? *o.useFunc : std::string("<absent>")) + (o.usedByPlayer ? ", UsedByPlayer" : "") +
+          (ts.empty() ? std::string() : ", treasure sets" + ts));
+    }
+  }
+
 void World::addBoulder(Cell& c, const g3::PlacedObject& o) {
   // an orc boulder: its ScriptUseFunc (OB_Light, OB_Medium, OB_Heavy, OB_Faring_Boulder) says how strong one must
   // be to hold it and to lift it
@@ -8925,6 +9035,8 @@ void World::loadCell(int64_t key, Cell& c) {
         addBookstand(c,o);
       if(o.useType==57 || o.useType==59 || o.useType==60 || o.useType==62)
         addAnvil(c,o);
+      if(isUseType(o.useType))
+        addUse(c,o);
       if(o.useType==74 || o.useType==75)
         addBed(c,o);
       if(o.useType==107)
@@ -8971,6 +9083,8 @@ void World::loadCell(int64_t key, Cell& c) {
       addBookstand(c,o);
     if(o.useType==57 || o.useType==59 || o.useType==60 || o.useType==62)
       addAnvil(c,o);
+    if(isUseType(o.useType))
+      addUse(c,o);
     if(o.useType==74 || o.useType==75)
       addBed(c,o);
     if(o.useType==107)

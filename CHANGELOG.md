@@ -13,6 +13,31 @@
 
 ## Historia
 
+- Fix 642: głazy orków: pusty `UseFunc` działa jak `OB_Light` (`PS_Interact_TiltOrcBoulder` 0x100765b0); wcześniej
+  bohater podnosił taki głaz bez względu na siłę. Kolejność Tilt → Hold → Lift potwierdzona w DLL (każdy stan ustawia
+  następny albo `PS_Interact_End`).
+- Fix 641: nowe czynności z `PS_Interact` (0x1006da40): żyła rudy (`PickOre` 67) – potrzebny `It_Pickaxe`, rudę daje
+  `GeneratePickOreInventory` (0x10072d60) z zestawów łupu żyły o `TreasureDistribution` Mining (6), ×2 z `Perk_Mining`,
+  komunikat `GO_Mining`, potem żyła wyczerpana (`StartSayNothingToGet`); kłoda (`SawLog` 72, `It_Saw`), bęben orków
+  (`OrcDrum` 100, dwie `It_DrumStick`), ruszt (`Barbecue` 61), beczka z wodą (`WaterBarrel` 86), kamienna tablica
+  (`Stoneplate` 99, `BS_NothingNew`). Każda ustawia `UseFunc` jako zdarzenie gry. Ruchów tych czynności port nie gra.
+- Fix 640: warunki stanowisk jak w `PS_Interact`: kowadło wymaga przepisu kowalskiego (`HL_Recipes_SMT`, kwestia
+  `CantProduce`) i `It_Hammer_Smith` (`MissingItem`), kocioł – przepisu kucharskiego i `It_Scoop`, stół alchemiczny –
+  przepisu alchemicznego, kamień szlifierski – `Perk_SharpenBlade` (`DoesntWork_00`) i broni siecznej
+  (`HUD_BladeWeapon`). Usunięty dodatek portu: darmowy młot i miecz przy kowadle. „Nie podczas walki” obejmuje też
+  głazy i nowe czynności.
+- Fix 639: wartości ruchu bohatera z jego szablonu (`Humans_Master_PC_Hero.tple`, `gCCharacterMovement_PS`):
+  `SwimDepth`, `StepHeight`, `SlowModifier`, `ForwardSpeedMax`, `SteepGroundAngleMin/Max`, `SlideSpeedMax`,
+  `WalkDownSpeedScale` (dotąd stałe z większości szablonów). Log: `hero movement (gCCharacterMovement_PS of …)`.
+- Fix 638: zsuwanie ze stromych zboczy (tryb 12, `ZS_Slide` 0x100aee00): warunek `CanSlide` (`Game.dll` 0x100ea700)
+  z kątem podłoża, `SteepGroundAngleMin/Max` i skalą `CalcGroundSlopeTransScale` (0x100ebc80); w czasie zsuwania
+  drążek nie steruje, prędkość do `SlideSpeedMax`, efekt `eff_ani_slide_<materiał>`, skok dopiero po 0,6 s
+  (`OnSlide`, `PS_Slide_Jump`). Przyspieszenie na zboczu z grawitacji portu (fizyka gry nieodczytana).
+- Fix 637: pływanie (`PS_Swim` 0x100af700, `ZS_DiveIn` 0x100af3e0): przy wejściu do głębokiej wody broń od razu
+  wraca na miejsce (`HoldStacks(-1,-1)`) i nie da się jej wyciągnąć w wodzie.
+- Fix 636: obrażenia od upadku dokładnie jak `OnMovementModeChanged` (0x100adbf0): z `Perk_Acrobatic` bez
+  „alternatywnego balansu” gra nie sprawdza śmierci; bohater na poziomie łatwym lub średnim poniżej 3. poziomu nie
+  ginie (`CanBeKilled` 0x1002da00), zostaje z 0 HP; z akrobatyką `ZS_Acrobat` zamiast ciężkiego lądowania.
 - Fix 635: powalenie do siadu jak w `ZS_SitKnockDown_Loop` (0x10023950). NPC wstaje zaraz po upadku i jednym siedzeniu, a nie po 5 s. Gracz siedzi, aż wyda polecenie (atak albo parada).
 - Fix 634: odskok (`_AI_JumpBack`, 0x10046560) kosztuje 10 wytrzymałości (wcześniej 0, jak akrobatyczne uniki). Nie ma już czasu, w którym nic nie trafia (5–45% ruchu, zgadywane): chroni tylko droga odskoku.
 - Fix 633: parada jak w `AssessHit` i `OnAI_Parade`:

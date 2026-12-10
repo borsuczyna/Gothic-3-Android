@@ -1862,6 +1862,99 @@ gracza): `OB_Light` (0x100777b0) 111 → 100, 112 → 150; `OB_Medium` (0x100778
 SVM `TooHeavy`. Stany: `PS_Interact_TiltOrcBoulder` 0x100765b0, `HoldOrcBoulder` 0x10076c70, `LiftOrcBoulder`
 0x10077210 (pętle i wywołania zwrotne obok – nieczytane).
 
+## Ruch i czynności – pełny odczyt (Fix 636–642)
+
+**`OnMovementModeChanged` (`Script_Game.dll` 0x100adbf0), wszystkie przejścia:**
+- Na początku: gracz (gatunek ≠ 0x17) → `SetTreatWaterAsSolid(false)`. Flaga „leży” = zadanie `ZS_PiercedKO`,
+  `ZS_LieKnockDown` albo zawierające `ZS_Unconscious`.
+- 13 → 7 (upadek do wody): gracz z czasem stanu > 7,45 s (0x10107658) i bez `Perk_Acrobatic` → `TeachSkill`,
+  `GO_Learned` + `FO_It_Perk_Acrobatic`; potem `ZS_DiveIn`.
+- 13 → 10 (upadek do płytkiej wody): poprzednie zadanie z `ZS_Attack` → `ZS_Attack`; gracz w rozmowie → `ZS_Talk`;
+  inaczej `ContinueRoutine`.
+- 13 → ziemia: tryb boga, efekt stanu 0x80 albo gatunek 0x17 → bez obrażeń. `t` = czas stanu; `t > 0,9 s`
+  (0x101075a0, double) → `dmg = (int)floor((t − 0,9)² · 160)` (0x10107660). Gdy `dmg ≠ 0`: z `Perk_Acrobatic` (i nie
+  leży) `dmg /= 2` i `ZS_Acrobat`; `AddHitPoints(−dmg)` (0x10035b50 = `GetHitPoints` + `SetHitPoints` 0x100358c0,
+  przycięte do 0…max). Z akrobatyką **bez** alternatywnego balansu (bajt 0x1ea ustawień) koniec – śmierci się nie
+  sprawdza. Inaczej `GetHitPoints < 1` i `CanBeKilled` (0x1002da00) → `ZS_RagDollDead` (ostatni napastnik =
+  bieżący). Potem z akrobatyką albo leżący – koniec, inaczej `ZS_HeavyLand` (napis 0x10105d10). Bez obrażeń: leżący –
+  nic; poprzednie `ZS_Attack` → `ZS_Attack`; gracz w rozmowie → `ZS_Talk`; inaczej `ContinueRoutine`. `ZS_Land`
+  (0x100ae740) nie jest stąd wołany.
+- 12 → inny niż 6/7/13: jak wyżej (`ZS_Attack` / `ZS_Talk` / `ContinueRoutine`). 7 → inny niż 12/13: gracz
+  `FullStop` i `ContinueRoutine`, NPC `FullStop`.
+- Wejście w 13 → `ZS_Fall`, w 12 → `ZS_Slide`, w 7 (nie z 10) → gracz `PS_Swim`, **NPC `ZS_RagDollDead`**
+  (`CanSwim` 0x100bd420 zawsze 0 – postacie nie pływają; port nie wprowadza NPC do głębokiej wody).
+- `CanBeKilled` (0x1002da00): fałsz przy `Immortal`; dla gracza i postaci `gENPCType` 3 na Easy/Medium, gdy poziom
+  gracza < 3 i nie jest przemieniony. Przy upadku bohater bez tej możliwości zostaje z 0 HP.
+
+**Stany ruchu.** `ZS_Fall` (0x100ae560): `ForceNextPose`, akcja 0, `AniState` 2, pętla `GetAni(…, 0x3c)`.
+`ZS_HeavyLand` (0x100ae9b0) i `ZS_Land`: ruch `GetAni(…, 0x3c)` raz, potem `ZS_Talk` (gracz w rozmowie) albo
+`ContinueRoutine`. `ZS_Acrobat` (0x100aec20): `sAICombatMoveInstr` z akcją 0x3c, potem `ContinueRoutine` (port nie ma
+tego ruchu – nazwy nieodczytane). `ZS_Slide` (0x100aee00): `ResetAll`, `ResetInteraction`, akcja 0x3b (59), `AniState`
+2 → `ZS_Slide_Loop` (0x100aef10): wywołanie `OnSlide`, pętla `GetAni(…, 0x3b)`. `OnSlide` (0x100af0e0): klawisz 0x39
+(spacja – skok) przy czasie stanu > 0,6 s (0x101074e8) → `PS_Slide_Jump` (0x100af1d0) → `_AI_Jump`. `ZS_DiveIn`
+(0x100af3e0): `StopEffect`, `eff_ani_dropinwater_01`; gracz: `TransformBack` (gatunek ≠ 0), `ResetAll`, akcja 0,
+`AniState` 0x1c, `HoldStacks(-1,-1)`, przedmiot w lewej ręce (`gESlot` 2) o `UseType` 24 (pochodnia) usunięty, ruch
+`GetAni(…, 0x3c)`, potem `PS_Swim`; NPC → `ZS_RagDollDead`. `PS_Swim` (0x100af700): fokus wyczyszczony,
+`EnableStatusEffects(1,false)`, zatrzymany `eff_magic_firespell_target_01` (płonący gaśnie), jak wyżej `TransformBack`,
+`ResetAll`, `HoldStacks(-1,-1)`, pochodnia usunięta → `PS_Swim_Loop` (pusty).
+
+**Zsuwanie – `gCCharacterMovement_PS` (`Game.dll`).** Właściwości (nazwy z setterów `gCCharacterMovement_PS::Set*`):
+`ForwardSpeedMax` +0x20, `TurnSpeedMax` +0x2c, `TurnSpeedModifier` +0x30, `MoveAcceleration` +0x34,
+`MoveDecceleration` +0x38, `TurnAcceleration` +0x3c, `TurnDecceleration` +0x40, `SlowModifier` +0x44,
+`FastModifier` +0x48, `SneakModifier` +0x4c, `SteepGroundAngleMin` +0x50, `SteepGroundAngleMax` +0x54,
+`WalkDownSpeedScale` +0x58, `SensorMinSlideAngle` +0x60, `SensorInertia` +0x68, `SlideInertia` +0x6c,
+`SlideSpeedMax` +0x70, `GroundSlopeTransInertia` +0x74, `AniVelocityInertia` +0x78, `JumpStartUpVelocity` +0x80,
+`JumpSteerScaleFactor` +0x84, `FallSteerScaleFactor` +0x88, `SwimDepth` +0x8c, `LastFallVelocity` +0x94.
+- `CalcGroundSlopeTransScale` (0x100ebc80) → +0x380: kąt normalnej podłoża do pionu `a`, `frac = (a − Min)/(Max −
+  Min)`. W stronę spadku (iloczyn z kierunkiem celu ≥ 0): `a ≤ Min` 1, do Max `frac·WalkDownSpeedScale + 1`
+  (0x10308018 = 1,0), ponad Max `2·WalkDownSpeedScale`. Pod górę: 1, `1 − frac`, 0. Bez zestawu 0x16 najmniej 0,3.
+  (Wygładzanie: `GroundSlopeTransInertia`, 0x103080a8 = 4, 0x103080b0 = 100000 – port bez wygładzania.)
+  `GetGroundSlopeTransScale` w trybach 6, 7, 8, 13 daje 1.
+- `CanSlide` (0x100ea700): tylko z zestawem 0x16, bez flagi zestawu 5 (+0x1d0), +0x3c8 ≤ 0, nie w trybie 7, bez
+  flagi +0xfc&4; podłoże wyżej niż stopy o > 2 (0x102bc524) → nie. `ratio = prędkość / ForwardSpeedMax` (w trybie 13
+  = 1). Gdy nie (`cel zmieniony` i skala ≤ 1) i nie `a ≤ Max` → tak. Inaczej: cel zmieniony, skala < 0,3 (0x103080bc)
+  i prędkość < `ForwardSpeedMax · 0,1` (0x10308130) → tak; skala ≥ 0,05 (0x103082b8): skala ≤ 1 → nie, `frac ≤ 0,7`
+  (0x10308078) → nie, `ratio ≤ 0,3` → nie; reszta → tak.
+- `SetMovementMode(12)` (0x100e7630): `SlideStartedFrontally` = normalna podłoża · kierunek patrzenia < 0,
+  `PutToGround`. `ProcessPhysicsMovements` (0x100e5110): prędkość powyżej `SlideSpeedMax` przycinana. Efekt
+  (`SetEffectsByMode`): `eff_ani_slide_` + `GetMaterialName`, zapasowo `eff_ani_slide_earth_01`.
+- Port (`Viewer::slideUpdate`): kąt z normalnej trójkąta pod stopami, ten sam warunek; „cel zmieniony” = drążek
+  wychylony. Przyspieszenie na zboczu `kGravity·sin(a)` – nasze (fizyka PhysX nieodczytana); ruch poziomo w stronę
+  spadku z prędkością `v·cos(a)`; efekt odnawiany co 0,4 s w miejscu bohatera (gra trzyma go na postaci). Ruch
+  zsuwania: pliki bohatera z `slide` w nazwie (log `hero slide motions`), `front` dla zsuwania przodem.
+
+**`PS_Interact` (0x1006da40) – warunki przed czynnością** (gracz; przy wrogach `HUD_NotDuringBattle` i
+`StartSayDoesntWork`). Komunikaty w linii gry tonem 13: `HUD_MissingItem_Interact` + nazwa, `HUD_MissingSkill` z
+`$(name)`. Kwestie przez 0x1000baf0:
+
+| UseType | Stan | Warunek | Odmowa |
+|---|---|---|---|
+| 57 Anvil | `PS_Interact_Anvil` | przepis `Craft` 3 (`FUN_1006cb20`), `It_Hammer_Smith` | `HL_Recipes_SMT` + `CantProduce`; `FO_It_Hammer_Smith` + `MissingItem` |
+| 59 GrindStone | `…_GrindStone` | `Perk_SharpenBlade`, broń `DamageType` 2 (`FUN_1006cc70`) | `HUD_MissingSkill` + `DoesntWork_00`; `HUD_BladeWeapon` + `MissingItem` |
+| 60 Cauldron | `…_Cauldron` | przepis `Craft` 7, `It_Scoop` | `HL_Recipes_Cooking` + `CantProduce`; `FO_It_Scoop` + `MissingItem` |
+| 62 Alchemy | `…_Alchemy` | przepis `Craft` 5 | `HL_Recipes_ALC` + `CantProduce` |
+| 64 Bookstand, 99 Stoneplate | `…_Bookstand`, `…_Stoneplate` | `UsedByPlayer` → `BS_NothingNew` | – |
+| 67 PickOre | `…_PickOre` | `UsedByPlayer` → `StartSayNothingToGet`; `It_Pickaxe` | `FO_It_Pickaxe` + `MissingItem` |
+| 72 SawLog | `…_SawLog` | `It_Saw` | `FO_It_Saw` + `MissingItem` |
+| 87 PirateTreasure | `…_PirateTreasure` | pusty wygenerowany łup → `NothingToGet`; `It_Shovel` | `FO_It_Shovel` + `MissingItem` |
+| 100 OrcDrum | `…_OrcDrum` | 2× `It_DrumStick` | `FO_It_Drumstick` + `MissingItem` |
+| 101 Door, 106 Chest | `…_Door`, `…_Chest` | `CanOpen` (0x1006cfe0); otwarte drzwi – nic | (Fix 518) |
+| 107 Shrine | `…_Shrine` | wybrany bóg (Fix 518) | `No` |
+| 61, 74, 80, 83–86, 88, 102, 116 | Barbecue, SleepBed, SitThrone, SitStool, SitBench, UseWaterpipe, DrinkWaterBarrel, Campfire, TiltOrcBoulder, Talk | brak | – |
+
+`UseType` 58 (Forge) i 75 (SleepGround) nie mają gałęzi dla gracza (`ContinueRoutine`); ich stany
+(`PS_Interact_Forge`, `_SleepGround`) są tylko zarejestrowane. Stany czynności: narzędzie (`_AI_HoldItems`), akcja
+(`_AI_ChangeAction` / `_AI_Action` / `_AI_AniStateAction`), `UseFunc` niepusty → `SetGameEvent(UseFunc)` gracza, potem
+`PS_Interact_Loop` (Barbecue, SawLog, OrcDrum, Waterpipe, Campfire), `PS_Interact_WaitForExit` (siedziska) albo
+`PS_Interact_End` (PickOre, DrinkWaterBarrel). `PS_Interact_PickOre` (0x10072830) →
+`GeneratePickOreInventory` (0x10072d60) dla `TreasureSet1..5` żyły: zestaw o `gETreasureDistribution` 6 (Mining;
+kolejność: Plunder, Unique, Trophy, Weaponry, Trade_Generate, Trade_Refresh, Mining, Pickpocket, Trade_NotRandom) –
+każdy stos, ilość ×2 z `Perk_Mining`, `GO_Mining` (`$(value)`, `$(name)`, ton 3), `CreateItems`; potem
+`UsedByPlayer = true`. `PS_Interact_Campfire`: `It_Stick` + `It_Meat` w rękach, `GUI2::OpenFry` (ekwipunek w trybie
+0xe – smażenie, port tego nie ma). `PS_Interact_PirateTreasure`: `It_Shovel`, `GeneratePlunderInvFromTreasureSets`
+(port tego nie ma). `PS_Interact_TiltOrcBoulder` (0x100765b0): pusty `UseFunc` → `OB_Light`, dalej
+`PS_Interact_HoldOrcBoulder` → `PS_Interact_LiftOrcBoulder` → `…_Loop`, każdy może skończyć `PS_Interact_End`.
+
 ## Statystyki startowe, broń, wytrzymałość i szybkość ciosu (Fix 527–530)
 
 ### Statystyki startowe (Game.dll)

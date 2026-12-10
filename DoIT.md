@@ -66,15 +66,28 @@ plik lub log od użytkownika.
 - **[brak]** Dźwięki bohatera, których port jeszcze nie ma, bo brakuje systemu (Fix 517–519):
   - dźwięk pływania `eff_ani_swim_sound_01` (kto go uruchamia – nieodczytane, pewnie zdarzenie ruchu);
   - `MissingItem` i `LastOneGone` (łuk bez strzał), `NotEnoughLP` przy zatruwaniu ostrza (`OnPlayerUseStack`).
-- **[zgad]** Upadek (Fix 521): wzór obrażeń z `OnMovementModeChanged`, ale czas spadania wynika z naszej grawitacji
-  `kGravity` = 2200 cm/s² (grawitacja gry jest w `Engine.dll`/PhysX, nieodczytana). Od której wysokości boli –
-  sprawdzić na PC. `ZS_Acrobat` bez ruchu; `IsDeadlyDamage` (0x1002da00), efekt stanu 0x80 i gatunek 0x17 pominięte.
-- **[zgad]** Pływanie (Fix 522): bohater trzyma się tak, że węzeł głowy w pozie pływania jest na powierzchni;
-  wynurzanie/zanurzanie 300 cm/s – nasze. Na co działa `SlowModifier` (0,375) przy brodzeniu – port mnoży prędkość
-  lądową. Kamera nad wodą – nasza. Walka i broń w wodzie nie są blokowane. Zanurzenie mierzone jako głębokość wody
+- **[zgad]** Upadek (Fix 521, 636): wzór i gałęzie z `OnMovementModeChanged`, ale czas spadania wynika z naszej
+  grawitacji `kGravity` = 2200 cm/s² (grawitacja gry jest w `Engine.dll`/PhysX, nieodczytana). Od której wysokości
+  boli – sprawdzić na PC. `ZS_Acrobat` bez ruchu (akcja 0x3c ruchu walki, nazwa nieodczytana); efekt stanu 0x80 i
+  gatunek 0x17 pominięte.
+- **[zgad]** Pływanie (Fix 522, 637): bohater trzyma się tak, że węzeł głowy w pozie pływania jest na powierzchni;
+  wynurzanie/zanurzanie 300 cm/s – nasze. Na co działa `SlowModifier` przy brodzeniu – port mnoży prędkość lądową.
+  Kamera nad wodą – nasza. Broń chowana przy wejściu (`HoldStacks(-1,-1)`); że nie da się jej wyciągnąć w wodzie –
+  nasze (obsługa klawiszy w `PS_Swim_Loop` nieodczytana). Gaszenie płonącego (`eff_magic_firespell_target_01`) i
+  utrata pochodni – port nie ma płonięcia ani pochodni w ręce. Zanurzenie mierzone jako głębokość wody
   nad dnem pod bohaterem (gra pyta encję wody, pole +0x18c – odczyt niepewny).
-- **[zgad]** Głazy orków (Fix 523): kolejność Tilt → Hold → Lift i faz Begin/Loop/End – po nazwach; głaz się nie
-  rusza (ruchy `_I_` głazu nieodtwarzane); `FO_OrcBoulder` jako nazwa – zgadnięty klucz.
+- **[zgad]** Głazy orków (Fix 523, 642): kolejność Tilt → Hold → Lift potwierdzona; kolejność faz Begin/Loop/End – po
+  nazwach; głaz się nie rusza (ruchy `_I_` głazu nieodtwarzane); `FO_OrcBoulder` jako nazwa – zgadnięty klucz.
+- **[zgad]** Zsuwanie (Fix 638): przyspieszenie na zboczu z `kGravity·sin(kąt)` (gra: PhysX), bez wygładzania skali
+  (`GroundSlopeTransInertia`), efekt odnawiany co 0,4 s w miejscu bohatera. Ruch zsuwania wybierany po nazwie pliku
+  (`slide`, `front`) – sprawdzić w logu `hero slide motions`. Gdy szablon bohatera nie ma kątów – brak zsuwania.
+- **[brak]** Ruchy czynności (Fix 641): żyła rudy, kłoda, bęben, ruszt, beczka, tablica – bohater tylko się obraca,
+  efekt (ruda, zdarzenie gry) od razu; nazwy ruchów akcji nieodczytane. Klucze nazw `FO_PickOre`, `FO_SawLog` … –
+  zgadnięte (inaczej polskie). `UsedByPlayer` żyły zapamiętane jako `G3A_Used_<id>` w zapisie.
+- **[brak]** Ognisko (`PS_Interact_Campfire`: `It_Stick` + `It_Meat`, `GUI2::OpenFry` – ekwipunek w trybie smażenia),
+  skarb pirata (`PirateTreasure` 87: `It_Shovel`, `GeneratePlunderInvFromTreasureSets`), siedziska (tron, stołek,
+  ławka), fajka wodna – bohater ich nie używa. Kuźnia (58) i posłanie (75) nie mają gałęzi gracza w `PS_Interact` –
+  port nadal kładzie bohatera na posłaniu (75) – do sprawdzenia na PC.
 - **[zgad]** Wytrych (Fix 520): animacja otwierania zamka (`gEAction_Lockpick` = 100) nieodtwarzana – bohater klęka
   jak przy zwykłej skrzyni; `FUN_10032a90` (czy ktoś widzi włamanie) pominięte.
 - **[brak]** Kto uruchamia `eff_voi_fight_stumble_01..03` (stęknięcia przy zachwianiu) i `eff_ani_eat_*`/`drink_*`:
@@ -82,8 +95,8 @@ plik lub log od użytkownika.
 - **[zgad]** Jedzenie i picie: dźwięk wybierany po nazwie przedmiotu (mięso, owoc, chleb, miska, napój) – nasze.
 - **[brak]** Przerwy między kwestiami SVM według rodzaju (0x1000bc20: kategorie z różnymi czasami) – nieodczytane,
   port mówi każdą.
-- **[zgad]** Głębokość pływania 200 cm, brodzenie od 65 cm (`SwimDepth`, `StepHeight` szablonów); własnych wartości
-  bohatera nie czytamy. Powierzchnia wody = części modeli z materiałem wody (po nazwie materiału: `water`, `ocean`, `river`) – nasze.
+- **[zgad]** Głębokość pływania i brodzenia z szablonu bohatera (Fix 639: `SwimDepth`, `StepHeight`); gdy go brak –
+  200 / 65 cm z większości szablonów. Powierzchnia wody = części modeli z materiałem wody (po nazwie materiału: `water`, `ocean`, `river`) – nasze.
 
 ## Efekty i cząsteczki
 
