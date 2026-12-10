@@ -13,6 +13,20 @@
 
 ## Historia
 
+- Fix 590: strona Dokumenty w ekwipunku (karta 3 paska bocznego). Lista pisanych rzeczy bohatera (`gEItemCategory` 7
+  Written, mapy i przedmioty z tekstami dokumentu), wybrana czytana w dwóch kolumnach jak otwarta księga
+  `gCHUDViewDocument2` (`Header`, `LeftText`, `RightText` z `gCBook_PS` / `gCLetter_PS` / `gCRecipe_PS`, odczytywane
+  teraz z szablonów; bez nich opis przedmiotu). Długi tekst przewijany strzałkami. Obraz mapy nie jest jeszcze
+  rysowany. Ślad w logu: `document <nazwa>: Header '…' LeftText '…' RightText '…' Bitmap '…'`.
+- Fix 589: strona Zaklęcia (księga, karta 2). Grupy jak w księdze gry (0x100872c0): `HL_Innos`, `HL_Beliar`,
+  `HL_Adanos` według `SpellDeity` szablonu (`gESpellDeity` 0 Adanos, 1 Beliar, 2 Innos, 3 brak – przy Adanosie),
+  w grupie zaklęcia (`Spell_*`) według `SortOrder`, nauczone jasne, reszta z kosztem w punktach nauki; opis i
+  wymagania wybranego. Ślad: `spell book: N entries: HL_Innos …`.
+- Fix 588: strona Umiejętności (karta 1) zamiast komunikatu „Ta strona jeszcze nie działa”. Siedem grup okna gry
+  (0x10085da0): `HL_Skills_STR`, `DEX`, `INT`, `SMT`, `THF`, `ALC`, `Misc` według `Category` szablonu umiejętności
+  (`gESkillCategory` 0 Combat … 6 Misc, 7 Cooking przy Misc), perki według `SortOrder`, licznik nauczonych w grupie,
+  opis, wymagania (`ReqAttrib*`, `ReqSkill1`) i koszt wybranego. Szablony umiejętności czytają teraz `Category`,
+  `SpellDeity` i `SortOrder`. Wygląd stron nasz (układ z `g3.gui.res` nie odczytany). Ślad: `skills page: N entries: …`.
 - Fix 587: panel debug w konsoli trybu testowego (jak okno Debug w OpenGothic): zakładki Konsola / Log / Skrypty.
   Log: cały log aplikacji w pamięci (ostatnie 4000 linii), filtr słów (`słowo`, `-słowo` wyklucza), szybkie filtry
   (`not implemented`, `missing`, `scriptdll`, `error`), pola info / debug / błędy, pauza, licznik „N z M linii”, błędy na

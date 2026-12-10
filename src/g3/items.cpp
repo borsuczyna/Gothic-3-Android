@@ -53,6 +53,9 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         out.useType = int(pr.enumValue());
       else if(pr.name=="Category" && pr.size==6)
         out.category = pr.enumValue();
+      else if((pr.name=="Header" || pr.name=="LeftText" || pr.name=="RightText" || pr.name=="Bitmap") && pr.size>=2 &&
+              pr.u16(id) && id<S.size())
+        (pr.name=="Header" ? out.docHeader : pr.name=="LeftText" ? out.docLeft : pr.name=="RightText" ? out.docRight : out.docBitmap) = S[id];
       else if((pr.name=="OffsetLeft" || pr.name=="OffsetRight") && pr.type=="bCVector" && pr.size==12) {
         std::memcpy(pr.name=="OffsetLeft" ? out.bladeFrom : out.bladeTo,pr.data,12);
         if(pr.name=="OffsetLeft") bladeLeft = true; else bladeRight = true;
@@ -464,6 +467,9 @@ bool g3::loadSkillTemplate(const std::vector<uint8_t>& d, const std::string& fil
   scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
     for(auto& pr:props) {
       if(pr.name=="LearnPoints" && pr.size==4) { int32_t v = 0; std::memcpy(&v,pr.data,4); out.learnPoints = v; out.hasLearnPoints = true; }
+      else if(pr.name=="Category" && pr.size==6) out.category = int(pr.enumValue());
+      else if(pr.name=="SpellDeity" && pr.size==6) out.deity = int(pr.enumValue());
+      else if(pr.name=="SortOrder" && pr.size==4) { int32_t v = 0; std::memcpy(&v,pr.data,4); out.sortOrder = v; }
       else if(pr.name=="ReqSkill1" && pr.size==0x17) {
         std::string g;
         for(int k=0; k<16; ++k) { const uint8_t v = pr.data[3+k]; g += hx[v>>4]; g += hx[v&15]; }

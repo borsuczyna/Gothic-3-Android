@@ -417,7 +417,14 @@ Hamlara: `PoliticalAlignment = 8` to niewolnik, `Species = 0` to człowiek).
 ## Atrybuty i umiejętności
 
 - `Workspace/skilladmin.txt` (INI): `Attrib.Count=25` – tagi `Hitpoints, Mana, Stamina, Strength, Dexterity, Intelligence, Endurance, Prot_Blade, Prot_Impact, Reputation_ORC/REB/ASS/NRD/MID/NOM/Gladiator/Thief/Hunter/Smith/Alchemist/Mage, Prot_Missile, Prot_Ice, Prot_Fire, Prot_Lightning` (z `Enum=ATT_*`, `Cap=`); `Trait.Count=6` – `Lockpick1..3`, `Pickpocket1..3`. W szablonach skróty `STR`, `DEX`, `INT`… (`ReqAttrib*Tag`).
-- Przedmiot umiejętności `Items_Skills_<grupa>_It_Perk_<nazwa>.tple` (kategoria 10, obrazek `IT_Perk_*.tga`) wskazuje polem `Skill` (GUID) na szablon umiejętności `Skills/Skills_Passive/Skills_Passive_<grupa>_Perk_<nazwa>.tple` (`gCSkill_PS`): `Tag` (np. `1H_1`, `LightArmor`), `LearnPoints` (5), `ReqAttrib1..4Tag/Value` (np. `STR` 100, `INT` 100), `ReqSkill1` (GUID), `Category` (`gESkillCategory`: 0 siła, 2 inteligencja…), `SortOrder`.
+- Przedmiot umiejętności `Items_Skills_<grupa>_It_Perk_<nazwa>.tple` (kategoria 10, obrazek `IT_Perk_*.tga`) wskazuje polem `Skill` (GUID) na szablon umiejętności `Skills/Skills_Passive/Skills_Passive_<grupa>_Perk_<nazwa>.tple` (`gCSkill_PS`): `Tag` (np. `1H_1`, `LightArmor`), `LearnPoints` (5), `ReqAttrib1..4Tag/Value` (np. `STR` 100, `INT` 100), `ReqSkill1` (GUID), `Category` (`gESkillCategory`: 0 Combat, 1 Hunting, 2 Magic, 3 Smithing, 4 Theft, 5 Alchemy, 6 Misc, 7 Cooking –
+kolejność napisów w kodzie rejestracji `Game.dll`), `SortOrder`; zaklęcia także `SpellDeity` (`gESpellDeity`
+0 Adanos, 1 Beliar, 2 Innos, 3 None, rejestracja 0x102095d0).
+- Okno umiejętności `Game.dll` (0x10085da0) ma 7 nagłówków grup w tej kolejności: `HL_Skills_STR`, `HL_Skills_DEX`,
+  `HL_Skills_INT`, `HL_Skills_SMT`, `HL_Skills_THF`, `HL_Skills_ALC`, `HL_Skills_Misc` (pola okna 0x198..0x1f8);
+  księga zaklęć (0x100872c0): `HL_Adanos`, `HL_Beliar`, `HL_Innos`. Dokument (`gCHUDViewDocument2::SetStack`) czyta
+  z przedmiotu `gCBook_PS`, `gCLetter_PS`, `gCRecipe_PS` lub `gCMap_PS`: `Header`, `LeftText`, `RightText`, `Bitmap`,
+  przy mapie `WorldTopLeft` / `WorldBottomRight`.
 - Zbroje `Items_Story/ArmorItems_Story_It_Armor_*.tple` to tylko zaślepki fabuły (kategoria 0, `GoldValue` 0, wszystko puste). Prawdziwe zbroje to szablony części ciała `NPC/__Master_Humans/HumanBodyParts_Body_Body_<nazwa>.tple` (także `…_Fat_Body_*`, `…_Slave_Body_*`): `gCItem_PS` z kategorią 2, ceną (`Leather` 1000, `RebBandit` 5000, `Paladin` 150000), obrazkiem `IT_Armor_*.tga` (po nim łączą się z przedmiotem `It_Armor_*`), ochroną w `ModAttrib1..3` (`PROT_BLADE`/`PROT_IMPACT`/`PROT_MISSILE`, np. skórzana 10/10/5, lekka rebelianta 20/20/10, paladyn 100/100/100), ciałem `G3_Hero_Body_*.fxa` (napis w szablonie) i `MaterialSwitch` (odmiana tekstury tego samego ciała), `Robe` dla szat.
 
 ## Wzory ze skryptów (`Script_Game.dll`, odczytane narzędziem `tools/dis.py`)

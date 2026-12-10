@@ -2341,10 +2341,16 @@ void Viewer::menuAction(int a) {
         }
       }
     else if(a>=1400 && a<1410) {
-      // the pages of the side bar: only the inventory so far
-      if(a==1400 || a==1404) { invPage = a-1400; questSel = -1; }
-      else { toast = "Ta strona jeszcze nie działa"; toastUntil = Application::tickCount()+1500; }
+      // the pages of the side bar: inventory, skills, spells, documents, quests
+      invPage = a-1400; questSel = -1;
+      if(invPage>4) invPage = 0;
       }
+    else if(a>=1500 && a<1510) { skillGroup = a-1500; skillSel = -1; }
+    else if(a>=1510 && a<1520) { spellGroup = a-1510; spellSel = -1; }
+    else if(a>=1600 && a<1800) { if(invPage==2) spellSel = a-1600; else skillSel = a-1600; }
+    else if(a>=1800 && a<1990) { docSel = a-1800; docScroll = 0; }
+    else if(a==1990) docScroll = std::max(0.f,docScroll-1.f);
+    else if(a==1991) docScroll += 1.f;
     else if(a>=1200 && a<1300)
       invSel = a-1200;
     else if(a==1050) invScroll = std::max(0.f,invScroll-1.f);
@@ -2832,6 +2838,196 @@ void Viewer::paintInventory(Painter& p) {
       row(tops[i],text(keys[i],fall[i]),i<3 ? std::to_string(heroProtection(i)) + "%" : std::string("0%"));
   }
 
+  if(invPage==1 || invPage==2) {
+    // ---- the skills (IDD_VIEW_SKILL) / the spell book: the view of 621 x 638 beside the character (14+312 .. 946;
+    // its place on the page a guess: g3.gui.res not read for it). The groups of the game: HL_Skills_STR, DEX, INT,
+    // SMT, THF, ALC, Misc set by 0x10085da0 (the skills by gESkillCategory of their template, Cooking with Misc), the
+    // spell book HL_Innos, HL_Beliar, HL_Adanos (0x100872c0; by SpellDeity). In a group its entries by SortOrder;
+    // learned bright, the others dim with their learning points (ours: the look of the lists)
+    const bool spells = invPage==2;
+    const float vx = 325, vy = 16, vw = 621, vh = 638;
+    tile(X(vx),Y(vy),0.f,Color(0,0,0,0),0.f);
+    sprite(p,hud::stoneDark,X(vx),Y(vy),vw*S,vh*S,Color(0.16f,0.13f,0.10f,0.96f));
+    sprite(p,hud::frameGold,X(vx),Y(vy),vw*S,vh*S,Color(0.85f,0.72f,0.55f,1.f));
+    struct Group { const char* key; const char* fall; std::vector<int> cats; };
+    static const std::vector<Group> skillGroups = {
+      {"HL_Skills_STR","Walka",{0}},{"HL_Skills_DEX","Łowiectwo",{1}},{"HL_Skills_INT","Magia",{2}},
+      {"HL_Skills_SMT","Kowalstwo",{3}},{"HL_Skills_THF","Złodziejstwo",{4}},{"HL_Skills_ALC","Alchemia",{5}},
+      {"HL_Skills_Misc","Inne",{6,7,-1}}};
+    static const std::vector<Group> spellGroups = {
+      {"HL_Innos","Innos",{2}},{"HL_Beliar","Beliar",{1}},{"HL_Adanos","Adanos",{0,3,-1}}};
+    const auto& groups = spells ? spellGroups : skillGroups;
+    int& grp = spells ? spellGroup : skillGroup;
+    int& sel = spells ? spellSel : skillSel;
+    grp = std::clamp(grp,0,int(groups.size())-1);
+    // the entries: perks (Perk_*) or spells (Spell_*), one of each name
+    std::vector<const g3::SkillTemplate*> all;
+    if(world!=nullptr) {
+      std::set<std::string> seen;
+      for(auto& t:world->skillList()) {
+        const std::string l = g3::lowerName(t.name);
+        if(!(spells ? l.rfind("spell_",0)==0 : l.rfind("perk_",0)==0) || !seen.insert(l).second) continue;
+        all.push_back(&t);
+        }
+      }
+    auto groupOf = [&](const g3::SkillTemplate& t) {
+      const int v = spells ? t.deity : t.category;
+      for(size_t g=0; g<groups.size(); ++g)
+        for(int c:groups[g].cats) if(c==v) return int(g);
+      return int(groups.size())-1;
+      };
+    auto learned = [&](const g3::SkillTemplate& t) { return talkState.known.count("G3A_Skill_"+g3::lowerName(t.name))>0; };
+    // the groups on the left
+    for(size_t g=0; g<groups.size(); ++g) {
+      const float gx = vx+18, gy = vy+28+46.f*float(g), gw = 176, gh = 40;
+      int have = 0, total = 0;
+      for(auto* t:all) if(groupOf(*t)==int(g)) { ++total; if(learned(*t)) ++have; }
+      const bool on = int(g)==grp;
+      sprite(p,hud::stoneDark,X(gx),Y(gy),gw*S,gh*S,on ? Color(0.20f,0.42f,0.42f,1.f) : Color(0.09f,0.22f,0.22f,1.f));
+      sprite(p,hud::frameThin,X(gx),Y(gy),gw*S,gh*S,on ? Color(1.f,0.95f,0.75f,1.f) : Color(0.75f,0.65f,0.48f,1.f));
+      put(fontItem,15,text(groups[g].key,groups[g].fall),X(gx+10),Y(gy+25),on ? head : light);
+      right(fontItem,13,std::to_string(have) + "/" + std::to_string(total),X(gx+gw-8),Y(gy+25),dim);
+      menuItems.push_back({X(gx),Y(gy),gw*S,gh*S,(spells ? 1510 : 1500)+int(g)});
+      }
+    // the entries of the group
+    std::vector<const g3::SkillTemplate*> list;
+    for(auto* t:all) if(groupOf(*t)==grp) list.push_back(t);
+    std::stable_sort(list.begin(),list.end(),[](auto* a, auto* b) { return a->sortOrder<b->sortOrder; });
+    centred(fontTitle,22,text(groups[size_t(grp)].key,groups[size_t(grp)].fall),X(vx+214),X(vx+600),Y(vy+44),head);
+    const float lx = vx+214, ly = vy+58, lw = 386, rh = 23;
+    const int rows = int(420/rh);
+    if(sel>=int(list.size())) sel = -1;
+    for(int k=0; k<int(list.size()) && k<rows; ++k) {
+      const auto& t = *list[size_t(k)];
+      const bool on = k==sel, has = learned(t);
+      const float ry = ly+rh*float(k);
+      if(on) sprite(p,hud::stoneDark,X(lx),Y(ry),lw*S,rh*S,Color(0.20f,0.42f,0.42f,0.9f));
+      put(fontItem,15,text("FO_It_"+t.name,t.name.c_str()),X(lx+8),Y(ry+17),has ? light : dim);
+      right(fontItem,14,has ? std::string("✓") : std::to_string(t.learnPoints) + " " + text("G3A_LP","PN"),X(lx+lw-8),Y(ry+17),has ? green : dim);
+      menuItems.push_back({X(lx),Y(ry),lw*S,rh*S,1600+k});
+      }
+    // the one selected: its description and what it needs (ReqAttrib*, ReqSkill1, LearnPoints)
+    if(sel>=0 && size_t(sel)<list.size() && world!=nullptr) {
+      const auto& t = *list[size_t(sel)];
+      const float dx = vx+214, dy = vy+490;
+      put(fontBig,17,text("FO_It_"+t.name,t.name.c_str()),X(dx),Y(dy),head);
+      std::string desc;
+      if(const auto* it = world->findItemTemplate("It_"+t.name)) desc = world->itemDescription(*it);
+      std::string need;
+      for(auto& [tag,val]:t.reqAttribs) need += (need.empty() ? "" : ", ") + text("ATTRIB_"+upperTag(tag),tag.c_str()) + " " + std::to_string(val);
+      if(!t.reqSkill.empty())
+        if(const auto* rq = world->skillByGuid(t.reqSkill)) need += (need.empty() ? "" : ", ") + text("FO_It_"+rq->name,rq->name.c_str());
+      fontTitle.setPixelSize(14*S);
+      std::vector<std::string> lines;
+      std::string line, word;
+      auto flush = [&]() {
+        if(word.empty()) return;
+        const std::string tt = line.empty() ? word : line + " " + word;
+        if(!line.empty() && textW(fontTitle,tt)>380*S) { lines.push_back(line); line = word; } else line = tt;
+        word.clear();
+        };
+      for(char ch:desc) { if(ch==' ' || ch=='\n') flush(); else word += ch; }
+      flush();
+      if(!line.empty()) lines.push_back(line);
+      for(size_t k=0; k<lines.size() && k<4; ++k) put(fontTitle,14,lines[k],X(dx),Y(dy+20+17.f*float(k)),light);
+      put(fontItem,14,(learned(t) ? std::string("Nauczone") : std::to_string(t.learnPoints) + " " + text("GO_LearningPoints","Punkty nauki")) +
+          (need.empty() ? std::string() : "   " + text("G3A_Needs","Wymaga:") + " " + need),X(dx),Y(dy+96),learned(t) ? green : goldC);
+      }
+    if(world!=nullptr && docLogged.insert(spells ? "page:spells" : "page:skills").second && world->onLog) {
+      std::string c;
+      for(size_t g=0; g<groups.size(); ++g) {
+        int n = 0;
+        for(auto* t:all) if(groupOf(*t)==int(g)) ++n;
+        c += " " + std::string(groups[g].key) + " " + std::to_string(n);
+        }
+      world->onLog(std::string(spells ? "spell book" : "skills page") + ": " + std::to_string(all.size()) + " entries:" + c);
+      }
+    }
+  else if(invPage==3) {
+    // ---- the documents: the written things the hero carries (gEItemCategory 7 Written; maps too) on the left, the
+    // one selected read on the right as gCHUDViewDocument2 shows it (Header, LeftText, RightText of its gCBook_PS /
+    // gCLetter_PS / gCRecipe_PS; a map: its picture is not drawn here)
+    std::vector<int> docs;
+    for(size_t i=0; i<inventory.size(); ++i)
+      if(inventory[i].tmpl.category==7 || inventory[i].tmpl.map || !inventory[i].tmpl.docLeft.empty() || !inventory[i].tmpl.docHeader.empty())
+        docs.push_back(int(i));
+    const float vx = 325, vy = 16, vw = 621, vh = 638;
+    sprite(p,hud::stoneDark,X(vx),Y(vy),vw*S,vh*S,Color(0.30f,0.25f,0.18f,0.97f));
+    sprite(p,hud::frameGold,X(vx),Y(vy),vw*S,vh*S,Color(0.85f,0.72f,0.55f,1.f));
+    // the list over the character view's place
+    {
+      const float lx = 14, ly = 16;
+      sprite(p,hud::stoneDark,X(lx),Y(ly),312*S,638*S,Color(0.16f,0.13f,0.10f,0.96f));
+      sprite(p,hud::frameGold,X(lx),Y(ly),312*S,638*S,Color(0.85f,0.72f,0.55f,1.f));
+      centred(fontTitle,22,text("HL_INV_Documents","Dokumenty"),X(lx+20),X(lx+292),Y(ly+40),head);
+      if(docs.empty()) centred(fontItem,15,"Brak dokumentów",X(lx+20),X(lx+292),Y(ly+90),dim);
+      for(size_t k=0; k<docs.size() && k<24; ++k) {
+        const float ry = ly+58+23.f*float(k);
+        const bool on = int(k)==docSel;
+        if(on) sprite(p,hud::stoneDark,X(lx+16),Y(ry),280*S,23*S,Color(0.20f,0.42f,0.42f,0.9f));
+        put(fontItem,15,inventory[size_t(docs[k])].title,X(lx+24),Y(ry+17),on ? head : light);
+        menuItems.push_back({X(lx+16),Y(ry),280*S,23*S,1800+int(k)});
+        }
+    }
+    if(docSel>=int(docs.size())) docSel = -1;
+    if(docSel>=0 && world!=nullptr) {
+      const auto& e = inventory[size_t(docs[size_t(docSel)])];
+      auto txt = [&](const std::string& v) {
+        if(v.empty()) return std::string();
+        const std::string t = world->gameText(v);
+        return t.empty() ? v : t;
+        };
+      std::string header = txt(e.tmpl.docHeader), left = txt(e.tmpl.docLeft), rightT = txt(e.tmpl.docRight);
+      const bool fromDesc = left.empty() && rightT.empty();
+      if(fromDesc) left = world->itemDescription(e.tmpl);
+      if(header.empty()) header = e.title;
+      if(docLogged.insert(e.tmpl.name).second && world->onLog)
+        world->onLog("document " + e.tmpl.name + ": Header '" + e.tmpl.docHeader + "' LeftText '" + e.tmpl.docLeft + "' RightText '" +
+                     e.tmpl.docRight + "' Bitmap '" + e.tmpl.docBitmap + "'" + (fromDesc ? " (no text of its own: its description shown)" : "") +
+                     (e.tmpl.map ? " (a map)" : ""));
+      centred(fontTitle,22,header,X(vx+20),X(vx+vw-20),Y(vy+44),Color(0.25f,0.16f,0.08f,1.f));
+      // two columns as the open book of the game (LeftText, RightText); a long text goes on in the second column
+      fontTitle.setPixelSize(15*S);
+      auto wrap = [&](const std::string& src, float width) {
+        std::vector<std::string> out;
+        std::string line, word;
+        auto flush = [&]() {
+          if(word.empty()) return;
+          const std::string tt = line.empty() ? word : line + " " + word;
+          if(!line.empty() && textW(fontTitle,tt)>width*S) { out.push_back(line); line = word; } else line = tt;
+          word.clear();
+          };
+        for(size_t i=0; i<src.size(); ++i) {
+          const char ch = src[i];
+          if(ch=='\\' && i+1<src.size() && (src[i+1]=='n' || src[i+1]=='N')) { flush(); out.push_back(line); line.clear(); ++i; continue; }
+          if(ch=='\n') { flush(); out.push_back(line); line.clear(); continue; }
+          if(ch==' ' || ch=='\r' || ch=='\t') flush(); else word += ch;
+          }
+        flush();
+        if(!line.empty()) out.push_back(line);
+        return out;
+        };
+      const float colW = 270, top = vy+74, rowH = 19;
+      const int rows = int((vh-110)/rowH);
+      std::vector<std::string> a = wrap(left,colW), b = wrap(rightT,colW);
+      if(b.empty() && int(a.size())>rows) { b.assign(a.begin()+rows,a.end()); a.resize(size_t(rows)); }
+      const int skip = int(docScroll)*rows;
+      const Color ink(0.22f,0.14f,0.07f,1.f);
+      auto column = [&](const std::vector<std::string>& ls, float cx, int from) {
+        for(int k=0; k<rows && from+k<int(ls.size()); ++k)
+          put(fontTitle,15,ls[size_t(from+k)],X(cx),Y(top+rowH*float(k+1)),ink);
+        };
+      column(a,vx+30,skip);
+      column(b,vx+vw*0.5f+12,skip);
+      if(int(std::max(a.size(),b.size()))>rows) {
+        sprite(p,hud::arrowUp,X(vx+vw-50),Y(vy+20),30*S,30*S);
+        sprite(p,hud::arrowDown,X(vx+vw-50),Y(vy+vh-50),30*S,30*S);
+        menuItems.push_back({X(vx+vw-56),Y(vy+14),42*S,42*S,1990});
+        menuItems.push_back({X(vx+vw-56),Y(vy+vh-56),42*S,42*S,1991});
+        }
+      }
+    }
+  else {
   // ---- the bag (IDD_VIEW_INVENTORY at 634,16): the category, its five tabs, the list, the gold
   // gEItemCategory: 0 armour, 1 weapons, 2 shields and jewellery, 3 magic, 4 alchemy and food, 5..7 other
   static const char* tabKey[5]  = {"HL_INV_Weapons","HL_INV_Armor","HL_INV_Artefacts","HL_INV_Alchemy","HL_INV_Misc"};
@@ -3006,6 +3202,7 @@ void Viewer::paintInventory(Painter& p) {
       button(vx+147,vy+358,140,std::find(jewels.begin(),jewels.end(),e.tmpl.name)!=jewels.end() ? "Zdejmij" : "Załóż",1314);
     }
 
+  }   // page 0
   }   // the inventory page
 
   // ---- the side bar (IDD_VIEW_BAR_PAGES at 946,76): leave, then the pages

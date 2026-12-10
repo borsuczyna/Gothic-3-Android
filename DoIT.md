@@ -226,7 +226,15 @@ plik lub log od użytkownika.
   stosów) jak przy innych zestawach.
 - **[zgad]** Poziom walki bohatera (Fix 586) dla topora / 2H / halabardy (`Perk_Axe_*`) i kija (`Perk_Staff_*`) –
   grupy z `GetPlayerSkillDamageBonus`; w 0x1002afc0 nie sprawdzone. Dwie bronie 1H (`Perk_1H1H_*`) – brak.
-- **[brak]** Okno umiejętności (`PlayerOpenSkills`, 0x1006c2c0): nauczone perki nie są nigdzie pokazane w porcie.
+- **[nasze]** Strony Umiejętności, Zaklęcia i Dokumenty (Fix 588–590): grupy, kolejność i teksty z plików gry, ale
+  układ, tło (kamień + złota ramka), miejsce widoku umiejętności na arkuszu `g3_hud_backgrounds_10.dds` i wygląd
+  list są nasze – `g3.gui.res` (okna `IDD_VIEW_SKILL…`, księga, dokument) nie odczytany. Potrzebne: wynik
+  `tools/guires.py` dla tych okien i zrzuty z PC.
+- **[brak]** Dokumenty: obraz mapy (`gCMap_PS`, `WorldTopLeft`/`WorldBottomRight`) i `Bitmap` dokumentu nie są
+  rysowane; `Header`/`LeftText`/`RightText` czytane jako indeks napisu (u16) – jeśli w logu puste, inny zapis
+  `eCLocString` w szablonach.
+- **[brak]** Strony umiejętności/zaklęć tylko pokazują – nauka nadal u nauczyciela; zaklęć nie da się stąd rzucić
+  ani położyć na pasek.
 - **[brak]** Limity atrybutów (`Cap=` w `skilladmin.txt`) przy nauce nie sprawdzane.
 
 ## Wydajność i grzanie (Fix 524–526, nasze)
@@ -251,6 +259,10 @@ plik lub log od użytkownika.
   formaty) i sprawdzamy je w DLL i `.pak`.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
+
+- Fix 588–590: karta 1 → `skills page: N entries: HL_Skills_STR n …` (czy grupy nie są puste, czy wszystko nie
+  trafia do Misc); karta 2 → `spell book: …`; karta 3, wybór dokumentu → `document It_…: Header '…' LeftText '…'`.
+  Jeśli `LeftText ''` przy listach i księgach – teksty dokumentów zapisane inaczej niż u16.
 
 - Fix 571: klik na skrzynię → `chest: to its gCNavOffset_PS pose X,Z (N cm away), yaw … deg: pose rotation …`, potem
   `chest: at its place (N cm off), turning … deg` i otwarcie. Jeśli zamiast tego `chest: opened where he stands (no

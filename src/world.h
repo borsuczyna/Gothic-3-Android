@@ -188,6 +188,7 @@ class World {
     bool           shrineTeacher(const std::string& owner, std::vector<std::string>& attribs, std::vector<std::string>& skills) const;
     const g3::SkillTemplate* skillByGuid(const std::string& guid) const;
     const g3::SkillTemplate* skillByName(const std::string& name) const;
+    const std::vector<g3::SkillTemplate>& skillList() const { loadSkills(false); return skillTemplates; }
     // where an entity of that name stands (FP_Reddock: the destination of a guide), looked for in the files of a town
     bool           entityPos(const std::string& name, const std::string& town, Float3& out) const;
     // the name of a template (its .tple file without the folder part) by its GUID: first among the files whose name

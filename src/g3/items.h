@@ -51,6 +51,9 @@ struct ItemTemplate {
   // gCItem_PS RequiredSkill1..2 (eCTemplateEntityProxy: GUIDs of skill templates): the perks the hero must have
   // learned for it - on the trophies of beasts (furs, teeth...) the skills of hunting
   std::vector<std::string> requiredSkills;
+  // a written thing (gCBook_PS / gCLetter_PS / gCRecipe_PS, shown by gCHUDViewDocument2): Header, LeftText,
+  // RightText (keys of the string table or the text itself), Bitmap
+  std::string docHeader, docLeft, docRight, docBitmap;
   };
 // false when the template is not an item
 bool loadItemTemplate(const std::vector<uint8_t>& data, const std::string& fileName, ItemTemplate& out);
@@ -102,6 +105,10 @@ struct SkillTemplate {
   std::string reqSkill;
   std::vector<std::pair<std::string,int>> reqAttribs;
   std::vector<std::string> guids;
+  // gCSkill_PS Category (gESkillCategory: 0 Combat, 1 Hunting, 2 Magic, 3 Smithing, 4 Theft, 5 Alchemy, 6 Misc,
+  // 7 Cooking - the order of the registration in Game.dll), SortOrder; gCMagic_PS SpellDeity (gESpellDeity: 0 Adanos,
+  // 1 Beliar, 2 Innos, 3 None; the values pushed by its registration 0x102095d0); -1 not given
+  int         category = -1, sortOrder = 0, deity = -1;
   };
 bool loadSkillTemplate(const std::vector<uint8_t>& data, const std::string& fileName, SkillTemplate& out);
 // a teacher in its template: TeachAttribs and TeachSkills (GUIDs), TeachEnabled
