@@ -98,6 +98,11 @@ class Dialogs {
     // reached from the start of the game and what blocks the most of them
     std::vector<std::string>     census(const std::function<bool(const std::string&)>& commandDone) const;
     std::string                  closedReport(const std::string& owner, const State& st, const ItemCount& items, size_t max = 40) const;
+    // Teach (16): why the lesson is closed (no teacher, not taught, not in its lists, learned), empty when open;
+    // for the log the hero's lessons with the teacher of this talk; the menus of lessons closed (a new talk)
+    std::string                  teachWhy(const g3::Info& in, const State& st) const;
+    std::string                  teachReport(const State& st, size_t max = 30) const;
+    void                         resetTeachMenu(State& st) const;
     // after the info was told: known; its quest begins (cond 6) or succeeds (cond 8, 9): the new state of it, else -1
     static int                   told(const g3::Info& in, State& st);
     // the talk with the person is over: from now on it has talked to the player (no more Hello infos)

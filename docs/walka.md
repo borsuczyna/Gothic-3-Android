@@ -982,6 +982,9 @@ niż 60 m).
   - atrybut: wartość + `TeachAttribValue` × (4 dla HP/MP/SP, inaczej 1), punkty nauki −= `TeachAttribValue`, przy
     fladze silnika +0x1ea (balans alternatywny) STR/DEX/INT ≥ 250 drugi raz.
 - U nas: wymagania szablonu (`ReqSkill1`, `ReqAttrib*`), brak punktów i złota sprawdzane przy wyborze (zgadywane).
+- Lekcje (Fix 591): kwestie z warunkiem 16 to kwestie posągów (ich właściciel) i wspólne kwestie `PC_Hero`; te
+  drugie warunek sprawdza względem nauczyciela rozmowy. Menu lekcji (kwestia nadrzędna) i `Back` (52) – nasze
+  odczytanie; lekcja atrybutu powtarzalna.
 - Skutki nauki w porcie: siła – połowa do ciosu (`AssessHit`) i wymagania broni (`ReqAttrib`), zręczność – wymagania
   przedmiotów (łuków port w walce jeszcze nie ma); perki broni – poziom walki (0x1002afc0) i premia
   `GetPlayerSkillDamageBonus` (0x1002e410, skrypt gry). Poziom walki bohatera (Fix 586) z perków broni w prawej ręce:

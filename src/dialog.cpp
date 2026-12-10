@@ -76,6 +76,73 @@ bool Dialogs::has(const std::string& owner) const {
   return byOwner.find(lower(owner))!=byOwner.end();
   }
 
+// The teacher an info of teaching is about: its owner, or - for an info of the hero himself (PC_Hero: the lessons
+// every teacher shares) - the one he talks to (the condition asks the other side of the talk, gCDialog_PS of the
+// speaker; that the lessons are the hero's infos is what the data shows: 146 infos of Teach, two thirds of them the
+// statues', far too few for one set per teacher)
+static std::string teacherOf(const g3::Info& in, const Dialogs::State& st) {
+  return lower(in.owner)=="pc_hero" ? lower(st.teachOwner) : lower(in.owner);
+  }
+
+std::string Dialogs::teachWhy(const g3::Info& in, const State& st) const {
+  // 16 Teach (AreConditionsFulfilled 0x101c47cf): the teacher teaches (TeachEnabled of its gCDialog_PS: from the
+  // start or SetTeachEnabled - G3A_Teach_<teacher>), the attribute is in its TeachAttribs or the perk / spell in its
+  // TeachSkills, and the perk is not learned yet (HasLearnedSkill / HasLearnedSpell). The price is not part of it:
+  // it is asked when chosen (Viewer::teach)
+  const std::string who = teacherOf(in,st);
+  if(who.empty() || who=="pc_hero" || who!=lower(st.teachOwner)) return "no teacher in this talk";
+  if(!st.known.count("G3A_Teach_"+who)) return "teacher " + who + " does not teach (TeachEnabled)";
+  if(!in.teachAttrib.empty()) {
+    for(auto& a:st.teachAttribs) if(lower(a)==lower(in.teachAttrib)) return {};
+    return "attribute " + in.teachAttrib + " not in TeachAttribs";
+    }
+  if(!in.teachSkill.empty()) {
+    if(!st.teachSkills.count(in.teachSkill)) return "skill not in TeachSkills";
+    if(st.known.count("G3A_Learned_"+in.teachSkill)) return "learned already";
+    return {};
+    }
+  // no lesson of its own: the menu of lessons (its children); open while one of them is (our reading)
+  auto it = byOwner.find(lower(in.owner));
+  if(it!=byOwner.end())
+    for(size_t k:it->second) {
+      const auto& c = infos[k];
+      if(&c!=&in && c.cond==16 && lower(c.parent)==lower(in.name) && (!c.teachAttrib.empty() || !c.teachSkill.empty()) &&
+         teachWhy(c,st).empty())
+        return {};
+      }
+  return "nothing to teach under it";
+  }
+
+std::string Dialogs::teachReport(const State& st, size_t max) const {
+  // the lessons of the hero's infos for the teacher of this talk: which are open, and why the others are not
+  auto it = byOwner.find("pc_hero");
+  if(it==byOwner.end()) return {};
+  std::string open, closed;
+  size_t nOpen = 0, nClosed = 0;
+  for(size_t k:it->second) {
+    const auto& in = infos[k];
+    if(in.cond!=16) continue;
+    const std::string what = in.name + (in.teachAttrib.empty() ? "" : " " + in.teachAttrib + "+" + std::to_string(in.teachAttribValue)) +
+                             (in.parent.empty() ? "" : " under " + in.parent);
+    const std::string w = teachWhy(in,st);
+    if(w.empty()) { if(nOpen++<max) open += " " + what; }
+    else if(w!="skill not in TeachSkills" && w.rfind("attribute ",0)!=0) { if(nClosed++<max) closed += " " + what + " (" + w + ")"; }
+    }
+  return std::to_string(nOpen) + " open:" + (open.empty() ? std::string(" none") : open) +
+         (closed.empty() ? std::string() : "; closed:" + closed);
+  }
+
+void Dialogs::resetTeachMenu(State& st) const {
+  // a new talk begins at the top of the choices: the menus of lessons the hero opened before are closed again
+  auto it = byOwner.find("pc_hero");
+  if(it==byOwner.end()) return;
+  for(size_t k:it->second) {
+    const auto& in = infos[k];
+    if((in.cond==16 || in.cond==52) && !in.parent.empty())
+      if(const auto* p = byName(in.parent); p!=nullptr && lower(p->owner)=="pc_hero") st.known.erase(p->name);
+    }
+  }
+
 bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) const {
   // the place of the info (Folder: Myrtana/Ardea_City/, Varant/Braga/), when it must be said near something there:
   // only in that city. The same person talks of other
@@ -238,19 +305,8 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
     case 17:                    // Trade (AreConditionsFulfilled 0x101c4936): TradeEnabled of the owner's gCDialog_PS
                                 // (from the start or SetTradeEnabled - G3A_Trade_<owner>)
       return itemsOk && st.known.count("G3A_Trade_"+lower(in.owner))>0;
-    case 16: {                  // Teach (AreConditionsFulfilled 0x101c47cf): the owner teaches (TeachEnabled of its
-                                // gCDialog_PS: from the start or SetTeachEnabled - G3A_Teach_<owner>), the attribute
-                                // is in its TeachAttribs or the perk / spell in its TeachSkills, and the perk is not
-                                // learned yet (HasLearnedSkill / HasLearnedSpell). The price is not part of it: it is
-                                // asked when chosen (Viewer::teach)
-      if(!itemsOk || lower(in.owner)!=lower(st.teachOwner) || !st.known.count("G3A_Teach_"+lower(in.owner))) return false;
-      if(!in.teachAttrib.empty()) {
-        for(auto& a:st.teachAttribs) if(lower(a)==lower(in.teachAttrib)) return true;
-        return false;
-        }
-      if(in.teachSkill.empty() || !st.teachSkills.count(in.teachSkill)) return false;
-      return st.known.count("G3A_Learned_"+in.teachSkill)==0;
-      }
+    case 16:                    // Teach (AreConditionsFulfilled 0x101c47cf)
+      return itemsOk && teachWhy(in,st).empty();
     default:
       return false;             // conditions not known yet (teaching, arena, trading, ...)
     }
@@ -280,6 +336,29 @@ std::vector<const g3::Info*> Dialogs::choices(const std::string& owner, const St
       }
     }
   const std::string key = lower(owner);
+  // (a teacher with lessons of its own - the statues of the gods - teaches with those)
+  const bool ownLessons = it!=byOwner.end() && std::any_of(it->second.begin(),it->second.end(),[&](size_t i){ return infos[i].cond==16; });
+  if(!key.empty() && key!="pc_hero" && key==lower(st.teachOwner) && !ownLessons) {
+    // the lessons every teacher shares are infos of the hero (PC_Hero): gCInfoManager_PS::GetInfoList takes the
+    // player's infos with the person's (see the sort below). Teach (16) and Back (52) of them; a lesson whose menu
+    // was not chosen yet shows its menu (the parent info) instead
+    auto add = [&](const g3::Info* in) { if(std::find(out.begin(),out.end(),in)==out.end()) out.push_back(in); };
+    auto h = byOwner.find("pc_hero");
+    if(h!=byOwner.end())
+      for(auto i:h->second) {
+        const auto& in = infos[i];
+        if(in.type!=3 && in.type!=4) continue;
+        if(in.cond==16) {
+          if(open(in,st,items)) { if(!label(in).empty()) add(&in); }
+          else if(!in.parent.empty() && !st.known.count(in.parent) && teachWhy(in,st).empty()) {
+            const g3::Info* p = byName(in.parent);
+            if(p!=nullptr && lower(p->owner)=="pc_hero" && !label(*p).empty()) add(p);
+            }
+          }
+        else if(in.cond==52 && open(in,st,items) && !label(in).empty())
+          add(&in);
+        }
+    }
   if(!key.empty() && (st.known.count("G3A_Trade_"+key) || testTrade) &&
      !std::any_of(out.begin(),out.end(),[](const g3::Info* in) { return in->cond==17; }))
     out.push_back(tradeChoice());
@@ -309,6 +388,14 @@ std::vector<const g3::Info*> Dialogs::choices(const std::string& owner, const St
   }
 
 int Dialogs::told(const g3::Info& in, State& st) {
+  // Back (52) of the hero: up to the choices before its menu; a lesson of an attribute (16) can be taken again and again - the
+  // Teach condition alone closes them (our reading: the flags of told infos are not read for these)
+  if(in.cond==52 && lower(in.owner)=="pc_hero") {
+    if(!in.parent.empty()) st.known.erase(in.parent);
+    return -1;
+    }
+  if(in.cond==16 && !in.teachAttrib.empty())
+    return -1;
   st.known.insert(in.name);
   if(in.quest.empty())
     return -1;
@@ -334,6 +421,7 @@ std::string Dialogs::whyClosed(const g3::Info& in, const State& st, const ItemCo
   if(!in.parent.empty() && !st.known.count(in.parent)) return "after " + in.parent;
   for(auto& k:in.knows)    if(!st.known.count(k)) return "needs " + k;
   for(auto& k:in.knowsNot) if(st.known.count(k))  return "not with " + k;
+  if(in.cond==16) return "teach: " + teachWhy(in,st);
   static const char* names[] = {"not started","running","success","closed"};
   if(!in.quest.empty()) {
     const int q = st.quest(in.quest);

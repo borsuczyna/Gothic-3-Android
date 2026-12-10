@@ -226,6 +226,8 @@ plik lub log od użytkownika.
   stosów) jak przy innych zestawach.
 - **[zgad]** Poziom walki bohatera (Fix 586) dla topora / 2H / halabardy (`Perk_Axe_*`) i kija (`Perk_Staff_*`) –
   grupy z `GetPlayerSkillDamageBonus`; w 0x1002afc0 nie sprawdzone. Dwie bronie 1H (`Perk_1H1H_*`) – brak.
+- **[zgad]** Lekcje nauki jako kwestie `PC_Hero` (Fix 591): menu, `Powrót`, powtarzalność lekcji atrybutów i powrót
+  do góry w nowej rozmowie – nasze; sprawdzić w logu (`lessons …`) i na PC, jak wygląda lista nauki.
 - **[nasze]** Strony Umiejętności, Zaklęcia i Dokumenty (Fix 588–590): grupy, kolejność i teksty z plików gry, ale
   układ, tło (kamień + złota ramka), miejsce widoku umiejętności na arkuszu `g3_hud_backgrounds_10.dds` i wygląd
   list są nasze – `g3.gui.res` (okna `IDD_VIEW_SKILL…`, księga, dokument) nie odczytany. Potrzebne: wynik

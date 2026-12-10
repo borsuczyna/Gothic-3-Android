@@ -13,6 +13,16 @@
 
 ## Historia
 
+- Fix 591: kwestie nauki u nauczycieli się pokazują. Ze 146 kwestii z warunkiem `Teach` dwie trzecie należą do
+  posągów bogów, reszta to wspólne lekcje bohatera (`PC_Hero`) – za mało na osobny zestaw dla każdego nauczyciela.
+  Port brał do wyboru tylko kwestie samej postaci, więc żaden nauczyciel nie miał opcji nauki (np. otwierania
+  zamków). Teraz: lekcje bohatera z warunkiem 16 są do wyboru u postaci, która uczy (warunek sprawdza nauczyciela
+  rozmowy: `TeachEnabled`, jego `TeachAttribs` / `TeachSkills`, umiejętność jeszcze nieznana); lekcja pod menu
+  pokazuje najpierw menu (kwestię nadrzędną), `Powrót` (52) wraca do wyborów sprzed menu, a każda nowa rozmowa
+  zaczyna od góry. Lekcja atrybutu (siła, zręczność…) może być brana wiele razy. Kwestia menu nie pobiera opłaty.
+  Posągi uczą dalej swoimi kwestiami. Że lekcje są kwestiami bohatera i że menu z `Powrót` działa tak – nasze
+  odczytanie danych (kod `GetInfoList` dla menu nieczytany). Log: `teacher X: teaches, … skills: Perk_LockPick_2 …`
+  i `lessons (PC_Hero infos of Teach): N open: … ; closed: … (learned already / does not teach …)`.
 - Fix 590: strona Dokumenty w ekwipunku (karta 3 paska bocznego). Lista pisanych rzeczy bohatera (`gEItemCategory` 7
   Written, mapy i przedmioty z tekstami dokumentu), wybrana czytana w dwóch kolumnach jak otwarta księga
   `gCHUDViewDocument2` (`Header`, `LeftText`, `RightText` z `gCBook_PS` / `gCLetter_PS` / `gCRecipe_PS`, odczytywane

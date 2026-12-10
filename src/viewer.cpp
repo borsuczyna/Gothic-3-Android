@@ -5861,10 +5861,17 @@ void Viewer::talkBegin(size_t npc, const std::string& title, const std::string& 
       talkState.teachSkills.insert(tsk.begin(),tsk.end());
       const std::string lo = g3::lowerName(talk.owner);
       if(enabled && !talkState.known.count("G3A_TeachOff_"+lo)) talkState.known.insert("G3A_Teach_"+lo);
+      std::string what;
+      for(auto& a:ta) what += " " + a;
+      for(auto& g:tsk) { const auto* sk = world->skillByGuid(g); what += " " + (sk ? sk->name : g); }
       if(world->onLog) world->onLog("teacher " + talk.owner + ": " + (talkState.known.count("G3A_Teach_"+lo) ? "teaches" : "not yet") +
-                                    ", " + std::to_string(ta.size()) + " attributes, " + std::to_string(tsk.size()) + " skills");
+                                    ", " + std::to_string(ta.size()) + " attributes, " + std::to_string(tsk.size()) + " skills:" + what);
       }
     }
+  // a new talk starts at the top: the menus of lessons opened before are closed; the hero's lessons in the log
+  D.resetTeachMenu(talkState);
+  if(npc!=SIZE_MAX && world->onLog && (!talkState.teachAttribs.empty() || !talkState.teachSkills.empty()))
+    world->onLog("  lessons (PC_Hero infos of Teach): " + D.teachReport(talkState));
   // with the hero or not (the conditions Join and Dismiss)
   if(npc!=SIZE_MAX) {
     if(world->npcPartyMember(npc)) talkState.known.insert("G3A_Party_" + g3::lowerName(talk.owner));
@@ -5920,7 +5927,7 @@ void Viewer::talkBegin(size_t npc, const std::string& title, const std::string& 
 
 void Viewer::talkStart(const g3::Info* in) {
   // learning: paid for here; when the hero cannot, the choices stay
-  if(in!=nullptr && in->cond==16 && !teach(*in))
+  if(in!=nullptr && in->cond==16 && (!in->teachAttrib.empty() || !in->teachSkill.empty()) && !teach(*in))
     return;
   // trading: the choice of the hero ("Pokaż mi swoje towary") or the owner's own Trade info (condition 17)
   tradeAfter    = world!=nullptr && in!=nullptr && (in==world->dialogs().tradeChoice() || in->cond==17);

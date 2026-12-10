@@ -108,6 +108,44 @@ int main() {
           "merchant's own trade choice was duplicated or replaced");
     state.known.erase("G3A_Trade_trader");
   }
+  {
+    // the lessons every teacher shares: infos of the hero (PC_Hero), under a menu, with Back
+    Dialogs teach;
+    g3::Info menu, pick, str, back;
+    menu.owner = "PC_Hero"; menu.name = "teach_menu"; menu.cond = 3; menu.type = 3;
+    menu.lines.push_back({"Description","player","","","","teach_menu"});
+    pick.owner = "PC_Hero"; pick.name = "teach_lockpick"; pick.cond = 16; pick.type = 3; pick.parent = "teach_menu";
+    pick.teachSkill = "lockpick-guid"; pick.lines.push_back({"Description","player","","","","lockpick"});
+    str.owner = "PC_Hero"; str.name = "teach_str"; str.cond = 16; str.type = 3; str.parent = "teach_menu";
+    str.teachAttrib = "STR"; str.teachAttribValue = 1; str.lines.push_back({"Description","player","","","","str"});
+    back.owner = "PC_Hero"; back.name = "teach_back"; back.cond = 52; back.type = 3; back.parent = "teach_menu";
+    back.lines.push_back({"Description","player","","","","back"});
+    teach.load({menu,pick,str,back});
+    Dialogs::State st;
+    st.teachOwner = "Thief";
+    auto c = teach.choices("Thief",st,{});
+    check(c.empty(),"a person who does not teach offered lessons");
+    st.known.insert("G3A_Teach_thief");
+    st.teachSkills.insert("lockpick-guid");
+    c = teach.choices("Thief",st,{});
+    check(c.size()==1 && c[0]->name=="teach_menu","the teacher did not offer the menu of lessons");
+    Dialogs::told(*c[0],st);
+    c = teach.choices("Thief",st,{});
+    check(c.size()==2 && c[0]->name=="teach_lockpick" && c[1]->name=="teach_back","the menu did not open its lessons");
+    Dialogs::told(*c[1],st);
+    c = teach.choices("Thief",st,{});
+    check(c.size()==1 && c[0]->name=="teach_menu","Back did not return to the menu");
+    st.teachAttribs.insert("str");
+    Dialogs::told(*c[0],st);
+    Dialogs::told(*teach.byName("teach_str"),st);
+    c = teach.choices("Thief",st,{});
+    check(c.size()==3,"an attribute lesson could not be taken again");
+    teach.resetTeachMenu(st);
+    c = teach.choices("Thief",st,{});
+    check(c.size()==1 && c[0]->name=="teach_menu","a new talk did not start at the top");
+    st.teachOwner = "Other";
+    check(teach.choices("Thief",st,{}).empty(),"lessons offered for another teacher");
+  }
   g3::Info info;
   info.name = "start";
   info.quest = "TestQuest";
