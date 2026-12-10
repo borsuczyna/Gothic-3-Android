@@ -42,6 +42,13 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         static const char* hx = "0123456789abcdef";
         for(int k=0; k<16; ++k) { const uint8_t v = pr.data[3+k]; out.spell += hx[v>>4]; out.spell += hx[v&15]; }
         }
+      else if((pr.name=="RequiredSkill1" || pr.name=="RequiredSkill2") && pr.size==0x17) {
+        // eCTemplateEntityProxy: u16, u8, the GUID of the skill template (an empty proxy is all zeros)
+        static const char* hx = "0123456789abcdef";
+        std::string g; bool any = false;
+        for(int k=0; k<16; ++k) { const uint8_t v = pr.data[3+k]; any |= v!=0; g += hx[v>>4]; g += hx[v&15]; }
+        if(any) out.requiredSkills.push_back(g);
+        }
       else if(pr.name=="UseType" && pr.size==6 && out.useType<0)
         out.useType = int(pr.enumValue());
       else if(pr.name=="Category" && pr.size==6)

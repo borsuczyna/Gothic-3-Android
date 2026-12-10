@@ -13,6 +13,21 @@
 
 ## Historia
 
+- Fix 586: talent broni bohatera według broni w ręku. Poziom walki (`OnHit`, 0x1002afc0: perk `_3` → 2, `_2` → 1,
+  inaczej 0) port brał zawsze z perków broni jednoręcznej. Teraz według `gEUseType` broni w prawej ręce, w tych
+  samych grupach co `GetPlayerSkillDamageBonus` (0x1002e410): 2 (1H) → `Perk_1H_*`, 3 (2H), 51 (halabarda),
+  52 (topór) → `Perk_Axe_*`, 12 (kij) → `Perk_Staff_*`; pięści – perki 1H. To, że 0x1002afc0 grupuje bronie tak
+  samo, jest naszym odczytaniem (DLL nie było pod ręką). Nauka miecza u nauczyciela podnosi więc poziom walki tylko
+  z mieczem w ręku. Log: `hero fighting level N (Perk_1H_2/3, weapon …, useType U)` przy każdej zmianie.
+- Fix 585: trofea polowania. Przedmioty mają w szablonie `RequiredSkill1..2` (`gCItem_PS`, GUID szablonu
+  umiejętności) – port je czyta. Przy przeszukiwaniu zwierzęcia (zestawy `TS_Trophy_*`) bohater dostaje trofeum
+  (skórę, kły, pazury…), gdy zna wszystkie umiejętności, których ono wymaga (nauczone u nauczyciela:
+  `G3A_Learned_<GUID>`, albo perk liczony jak przedmiot); trofeum bez wymagań – zawsze. Wcześniej port dawał tylko
+  mięso. Że łupienie gry sprawdza to w ten sposób – nasze odczytanie (kod silnika dla rozkładu `Trophy` nieczytany).
+  Gdy żaden szablon nie ma `RequiredSkill`, zostaje stare zachowanie (samo mięso). Log: `items: N templates with
+  RequiredSkill1..2` przy wczytaniu, `trophy It_… of …: taken / not taken (needs Perk_… (learned/missing))` przy
+  przeszukaniu.
+
 - Fix 584: pusta, już ograbiona skrzynia otwiera się bez pytania świadków (`PS_Normal_Loop` 0x100815f0 pomija
   `SendPerceptionUseInteractObject`, gdy łup skrzyni jest wygenerowany i pusty).
 - Fix 583: kradzież kieszonkowa: warunek rozmowy 18 `PickPocket` (`gCInfo_PS::AreConditionsFulfilled` 0x101c3370:

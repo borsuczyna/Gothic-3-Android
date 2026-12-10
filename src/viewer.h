@@ -311,6 +311,7 @@ class Viewer final : public Tempest::Window {
     std::string              questTitle(const std::string& quest) const;
     // the pages of the side bar: 0 inventory, 4 quests (the others later)
     int                      invPage = 0;
+    int                      lastFightLevelKey = -1;   // fighting level and weapon use type last written to the log
     int                      questTab = 0;           // 0 running, 1 succeeded, 2 failed
     int                      questSel = -1;
     float                    questScroll = 0, questLogScroll = 0;

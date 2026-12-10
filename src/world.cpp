@@ -1750,6 +1750,7 @@ void World::loadItems() {
       }
     for(auto& g:t.guids)
       itemsByGuid.emplace(g,t);
+    if(!t.requiredSkills.empty()) ++itemsWithRequiredSkill;
     // the weapons and their blows as the templates give them (all of them in the log, once)
     if(t.damage>0 && weaponNames.insert(g3::lowerName(t.name)).second) {
       std::string w = t.name + " " + std::to_string(t.damage) + " " +
@@ -1772,6 +1773,7 @@ void World::loadItems() {
     ++n;
     }
   if(onLog) {
+    onLog("items: " + std::to_string(itemsWithRequiredSkill) + " templates with RequiredSkill1..2 (trophies of hunting)");
     std::sort(weaponLines.begin(),weaponLines.end());
     onLog("weapons (gCDamage_PS DamageAmount, DamageType, DamageHitMultiplier; gCItem_PS ReqAttrib): " +
           std::to_string(weaponLines.size()));
@@ -2873,7 +2875,30 @@ std::vector<std::pair<std::string,int>> World::lootNpc(size_t i) {
       for(size_t k=0; k<take; ++k) {
         auto it = itemsByGuid.find(st[k].first);
         if(it==itemsByGuid.end()) continue;
-        if(trophy && g3::lowerName(it->second.name).find("meat")==std::string::npos) continue;
+        if(trophy) {
+          // a trophy of a beast (TS_Trophy_*, gETreasureDistribution Trophy): the item's RequiredSkill1..2 are the
+          // perks of hunting it asks for; the hero takes it only when he has learned them all. The fields are the
+          // template's; that the plunder of the game checks them this way is our reading (the engine's code of the
+          // Trophy distribution not read). With no RequiredSkill in any template (not read): the meat only, as before
+          const auto& tp = it->second;
+          bool ok = true;
+          std::string need;
+          if(itemsWithRequiredSkill==0)
+            ok = g3::lowerName(tp.name).find("meat")!=std::string::npos;
+          else
+            for(auto& rq:tp.requiredSkills) {
+              const bool has = heroKnowsSkill && heroKnowsSkill(rq);
+              std::string nm = rq;
+              if(auto pi = itemsByGuid.find(rq); pi!=itemsByGuid.end()) nm = pi->second.name;
+              else if(const auto* sk = skillByGuid(rq)) nm = sk->name;
+              need += std::string(need.empty() ? "" : ", ") + nm + (has ? " (learned)" : " (missing)");
+              ok = ok && has;
+              }
+          if(onLog) onLog("trophy " + tp.name + " of " + n.e.name + ": " + (ok ? "taken" : "not taken") +
+                          (itemsWithRequiredSkill==0 ? std::string(" (no RequiredSkill read: meat only)")
+                                                     : need.empty() ? std::string(" (needs no skill)") : " (needs " + need + ")"));
+          if(!ok) continue;
+          }
         out.emplace_back(it->second.name,st[k].second);
         }
       break;

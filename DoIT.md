@@ -221,6 +221,13 @@ plik lub log od użytkownika.
   `HUD_Difficulty_*`, Fix 541).
 - **[zgad]** Wymagania nauki u nauczyciela (`ReqSkill1`, `ReqAttrib*`, punkty, złoto) sprawdzane przy wyborze –
   zgadywane (atrybuty czytane dopiero od Fix 538).
+- **[zgad]** Trofea zwierząt (Fix 585): przedmiot z `TS_Trophy_*` tylko przy nauczonych `RequiredSkill1..2` – nasze
+  odczytanie pól szablonu; kod silnika (rozkład `Trophy`) do sprawdzenia w `Game.dll`. Liczba trofeów (Min/Max
+  stosów) jak przy innych zestawach.
+- **[zgad]** Poziom walki bohatera (Fix 586) dla topora / 2H / halabardy (`Perk_Axe_*`) i kija (`Perk_Staff_*`) –
+  grupy z `GetPlayerSkillDamageBonus`; w 0x1002afc0 nie sprawdzone. Dwie bronie 1H (`Perk_1H1H_*`) – brak.
+- **[brak]** Okno umiejętności (`PlayerOpenSkills`, 0x1006c2c0): nauczone perki nie są nigdzie pokazane w porcie.
+- **[brak]** Limity atrybutów (`Cap=` w `skilladmin.txt`) przy nauce nie sprawdzane.
 
 ## Wydajność i grzanie (Fix 524–526, nasze)
 

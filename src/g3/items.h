@@ -48,6 +48,9 @@ struct ItemTemplate {
   std::string animMesh;   // the actor of an animated item (bows: .xact named after its .fxa)
   // gCItem_PS ReqAttrib1..4Tag / Value: what the hero needs to use it (STR 30, DEX 50 ...)
   std::vector<std::pair<std::string,int>> reqAttribs;
+  // gCItem_PS RequiredSkill1..2 (eCTemplateEntityProxy: GUIDs of skill templates): the perks the hero must have
+  // learned for it - on the trophies of beasts (furs, teeth...) the skills of hunting
+  std::vector<std::string> requiredSkills;
   };
 // false when the template is not an item
 bool loadItemTemplate(const std::vector<uint8_t>& data, const std::string& fileName, ItemTemplate& out);

@@ -982,6 +982,14 @@ niż 60 m).
   - atrybut: wartość + `TeachAttribValue` × (4 dla HP/MP/SP, inaczej 1), punkty nauki −= `TeachAttribValue`, przy
     fladze silnika +0x1ea (balans alternatywny) STR/DEX/INT ≥ 250 drugi raz.
 - U nas: wymagania szablonu (`ReqSkill1`, `ReqAttrib*`), brak punktów i złota sprawdzane przy wyborze (zgadywane).
+- Skutki nauki w porcie: siła – połowa do ciosu (`AssessHit`) i wymagania broni (`ReqAttrib`), zręczność – wymagania
+  przedmiotów (łuków port w walce jeszcze nie ma); perki broni – poziom walki (0x1002afc0) i premia
+  `GetPlayerSkillDamageBonus` (0x1002e410, skrypt gry). Poziom walki bohatera (Fix 586) z perków broni w prawej ręce:
+  `gEUseType` 2 → `Perk_1H_*`, 3 / 51 / 52 → `Perk_Axe_*`, 12 → `Perk_Staff_*` (grupy jak w 0x1002e410; dla
+  0x1002afc0 to nasze odczytanie).
+- Trofea (Fix 585): przedmiot `gCItem_PS` ma `RequiredSkill1..2` (proxy szablonu umiejętności). Z zestawu
+  `TS_Trophy_*` bohater dostaje przedmiot, gdy zna wszystkie jego wymagane umiejętności (perki polowania);
+  sprawdzenie w kodzie silnika (rozkład `Trophy`) nieodczytane.
 
 ## Strażnicy i przestępstwa (Fix 343–345)
 

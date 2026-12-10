@@ -418,9 +418,12 @@ class World {
     const g3::ItemTemplate* findItemTemplate(const std::string& name);
     const g3::ItemTemplate* itemByGuid(const std::string& guid) const;
     const std::vector<g3::RecipeTemplate>& recipeTemplates() const { return recipes; }
-    // the things on a fallen enemy (its treasure sets: plunder, weapon; of the trophies of beasts only the meat
-    // until the skills of hunting are there); once
+    // the things on a fallen enemy (its treasure sets: plunder, weapon; of the trophies of beasts those whose
+    // RequiredSkill1..2 the hero has learned - heroKnowsSkill); once
     std::vector<std::pair<std::string,int>> lootNpc(size_t i);
+    // whether the hero has learned the skill of a GUID (a gCSkill_PS template, or the It_Perk_ item of one): asked
+    // for the trophies of a beast
+    std::function<bool(const std::string&)> heroKnowsSkill;
     // its treasure sets of TreasureDistribution 7 (Pickpocket; gCInfo_PS::AreConditionsFulfilled 0x101c3370 case 18
     // looks for one among TreasureSet1..5): the stacks of each (item name, amount)
     std::vector<std::vector<std::pair<std::string,int>>> pickpocketSets(size_t i);
@@ -1173,6 +1176,7 @@ class World {
     friend struct FightImpl;
     std::vector<Shout>                shouts;
     std::unordered_map<std::string,g3::ItemTemplate> itemsByGuid;
+    size_t itemsWithRequiredSkill = 0;   // item templates with a RequiredSkill1..2 (none read: trophies meat only)
     // a template of the hero's start (inventory, slots) by its GUID: an item (also an armour by its body part
     // template), a skill, or the file of another template (logged); kind "item", "skill", "other", "unknown"
     std::string resolveHeroTemplate(const std::string& guid, std::string& kind, std::string& file);

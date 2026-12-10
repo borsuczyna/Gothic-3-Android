@@ -5062,6 +5062,13 @@ void Viewer::scriptSelfTest() {
   // (_AI_FinishingAttack, not in the port); HasAttackReasonToWatch (0x10010550: Duel, Arena, Kill) - it would stand
   // by. Only the log for now
   world->lockpickWatched = [this](const std::string& chest, const Float3& at) { return lockpickPerception(chest,at); };
+  // the trophies of a beast (RequiredSkill1..2 of their items): the skill template learned (G3A_Learned_<GUID>, as
+  // the teaching keeps it), or the It_Perk_ item a GUID names counted like the learned perks (itemCount)
+  world->heroKnowsSkill = [this](const std::string& guid) {
+    if(talkState.known.count("G3A_Learned_"+guid)) return true;
+    if(const auto* t = world->itemByGuid(guid)) return itemCount(t->name)>0;
+    return false;
+    };
   world->knockedOutScript = [this](int a, int v) {
     if(!scriptDll || a<0) return;
     const uint32_t ha = ScriptDll::npcHandle(size_t(a)), hv = v<0 ? ScriptDll::kHero : ScriptDll::npcHandle(size_t(v));
@@ -5203,8 +5210,19 @@ void Viewer::fightTick(float dt) {
   World::HeroFight hf;
   hf.level    = attr.level;
   hf.strength = attr.str;
-  // his talent with the one-handed weapon (Perk_1H_2, _3): the fighting level of OnHit
-  hf.fightLevel = itemCount("Perk_1H_3")>0 ? 2 : itemCount("Perk_1H_2")>0 ? 1 : 0;
+  // his talent with the weapon in his hand: the fighting level of OnHit (0x1002afc0: _3 -> 2, _2 -> 1, else 0).
+  // Which perks go with which weapon (gEUseType of the right hand: 2 1H -> Perk_1H_*, 3 2H, 51 Halberd, 52 Axe ->
+  // Perk_Axe_*, 12 Staff -> Perk_Staff_*) as GetPlayerSkillDamageBonus (0x1002e410) groups them; that 0x1002afc0
+  // groups them the same is our reading (docs/walka.md: "similarly axe, staff"). Fists and the rest: the 1H perks
+  int ut = -1;
+  for(auto& e:inventory) if(!weapon.empty() && e.tmpl.name==weapon) ut = e.tmpl.useType;
+  const char* perk = (ut==3 || ut==51 || ut==52) ? "Perk_Axe_" : ut==12 ? "Perk_Staff_" : "Perk_1H_";
+  hf.fightLevel = itemCount(std::string(perk)+"3")>0 ? 2 : itemCount(std::string(perk)+"2")>0 ? 1 : 0;
+  if(const int key = hf.fightLevel*1000+ut; key!=lastFightLevelKey) {
+    lastFightLevelKey = key;
+    if(world->onLog) world->onLog("hero fighting level " + std::to_string(hf.fightLevel) + " (" + perk + "2/3, weapon " +
+                                  (weapon.empty() ? std::string("none") : weapon) + " useType " + std::to_string(ut) + ")");
+    }
   for(int k=0; k<3; ++k) hf.protection[k] = heroProtection(k);
   hf.hp = stats.hp; hf.hpMax = stats.hpMax; hf.sp = stats.sta; hf.spMax = stats.staMax;
   hf.invulnerable = conGod;
