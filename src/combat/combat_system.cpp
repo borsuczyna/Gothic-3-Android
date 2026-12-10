@@ -796,10 +796,38 @@ bool CombatSystem::paradeMoveOk(const Fighter& att, const Fighter& vic) const {
   return true;
   }
 
+Outcome CombatSystem::missileHit(FighterId shooter, FighterId victim, const WeaponData& missile, float hitMultiplier, bool head,
+                                 const Vec3& point, const Vec3& dir) {
+  Fighter* a = find(shooter);
+  Fighter* v = find(victim);
+  if(a==nullptr || v==nullptr || a==v || v->state==State::Dead)
+    return Outcome::Dodged;
+  // the projectile is the damager: its values in place of the weapon in the hand for this one hit (the reaction of
+  // the one struck as to a normal blow - Action::Attack - GUESSED: OnHit is given the shooter's action, not read for
+  // a projectile)
+  const WeaponData keepW = a->weapon;
+  const Action keepA = a->action;
+  const MoveData* keepM = a->move;
+  const float keepT = a->t, keepD = a->dur;
+  Missile m;
+  m.hitMultiplier = hitMultiplier; m.head = head; m.dir = dir;
+  a->weapon = missile; a->weapon.fist = false;
+  a->action = Action::Attack;
+  a->move = nullptr; a->t = 0; a->dur = 0;
+  missile_ = &m;
+  const Outcome o = resolve(*a,*v,point,true,nullptr);
+  missile_ = nullptr;
+  if(Fighter* back = find(shooter)) {
+    back->weapon = keepW; back->action = keepA; back->move = keepM; back->t = keepT; back->dur = keepD;
+    }
+  return o;
+  }
+
 Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, bool bladeContact, const HitContactResult* contact) {
   HitEvent e;
   e.attacker = att.id; e.victim = vic.id; e.action = att.action; e.point = point;
   e.bladeContact = bladeContact;
+  e.missile = missile_!=nullptr;
   if(contact) {
     e.bone = contact->hitBoneId; e.part = contact->part; e.swing = contact->swingDirection;
     e.guardContact = contact->guard; e.shield = contact->shield;
@@ -807,6 +835,8 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   const Vec3 pa = att.body->position(), pv = vic.body->position();
   e.dir = normalize(flat(pv-pa));
   if(length(e.dir)<0.5f) e.dir = forwardOf(att.body->yaw());
+  // a projectile carries the body the way it flew
+  if(missile_ && length(flat(missile_->dir))>0.1f) e.dir = normalize(flat(missile_->dir));
   // the contact: the blade's point when it was traced, else the surface of the capsule facing the attacker at the
   // height of the chest; the normal out of the body there
   e.normal = e.dir*-1.f;
@@ -853,6 +883,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   DamageInput di;
   di.attacker = &att.data; di.weapon = &att.weapon; di.victim = &vic.data; di.action = att.action;
   di.phase = att.dur>0 && att.t/att.dur>0.5f ? 2 : 1;
+  if(missile_) { di.missile = true; di.hitMultiplier = missile_->hitMultiplier; di.head = missile_->head; di.phase = 1; }
   // AssessHit: the blow of the hero gets the bonus of his skills (0x1002e410, given the weapon's damage x its
   // multiplier and the quality bonus - the port keeps no quality: 0); without the script none (as before)
   if(att.data.hero && skillBonusScript) {
@@ -867,9 +898,15 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   // CanBeKilled false (0x1002cb89): at most 30 a blow, and a blow greater than the life left does nothing.
   std::string deadlyWhy;
   bool deadly = deadlyDamage(att,vic,deadlyWhy);
+  // IsDeadlyDamage (0x1002db80) with a projectile as the damager (an item, not a spell: 0x1002af70): deadly, except
+  // a projectile of Impact (a blunt arrow) on a humanoid; CanBeKilled false never
+  if(missile_) {
+    deadly = vic.data.canBeKilled && !(att.weapon.damageType==1 && vic.data.humanoid);
+    deadlyWhy = !vic.data.canBeKilled ? "CanBeKilled false" : deadly ? "a projectile (0x1002af70)" : "a projectile of Impact on a humanoid";
+    }
   // the answer of the game's script (Script_Game.dll in the interpreter) when it gives one: used, ours kept in the
-  // log next to it
-  if(deadlyScript) {
+  // log next to it (not for projectiles: the interpreter is asked with the weapon in the hand)
+  if(deadlyScript && !missile_) {
     const int r = deadlyScript(att.data,att.weapon,vic.data,vic.res.hp()<=float(dmg),deadly,deadlyWhy);
     if(r>=0) {
       deadlyWhy = std::string("Script_Game.dll IsDeadlyDamage ") + (r ? "true" : "false") + (((r==1)!=deadly) ? ", ours " : ", ours the same ") +
@@ -903,9 +940,18 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   if(vic.state==State::Block && !paradeHeld)
     log("fight: the parade of " + vic.data.name + " not held yet (" + std::to_string(int(vic.paradeT*1000.f)) + " of " +
         std::to_string(int(readyAfter*1000.f)) + " ms, OnAI_Parade): the blow goes in");
-  if(paradeHeld && paradeMoveOk(att,vic) && canParade(vic.data,vic.body->yaw(),pv,pa,tuning_.paradeArc)) {
+  // A projectile (AssessHit 0x1002c656 with a missile): parried only with a shield (FUN_100040f0(9,2)), the parade
+  // held (FUN_1000d870), the shooter in the field of view (FUN_1000de80); it costs the whole blow in stamina, half of
+  // it with Perk_Shield_2, then ZS_ParadeStumble as a blow
+  const bool paradeOk = missile_ ? vic.data.shield && paradeHeld && canParade(vic.data,vic.body->yaw(),pv,pa,tuning_.paradeArc) :
+                                   paradeHeld && paradeMoveOk(att,vic) && canParade(vic.data,vic.body->yaw(),pv,pa,tuning_.paradeArc);
+  if(paradeOk) {
     int cost = blowBeforeProtection(di)/2;
     if(vic.data.shield) cost = vic.data.hero && vic.data.shieldPerk2 ? cost/2 : cost-cost/4;
+    if(missile_) {
+      cost = blowBeforeProtection(di);
+      if(vic.data.hero && vic.data.shieldPerk2) cost /= 2;
+      }
     const float sp = vic.res.sp();
     const float lack = std::max(0.f,float(cost)-sp);
     vic.res.spendUpTo(float(cost));
@@ -915,7 +961,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
       e.damage  = int(lack+0.5f);
       pushVictim(Outcome::Blocked);
       events_.onBlocked(e);
-      hitstop(att,vic,tuning_.hitstopBlock);
+      if(!missile_) hitstop(att,vic,tuning_.hitstopBlock);
       const bool heavy = e.strength>=3;
       log("fight: " + vic.data.name + " holds the blow of " + att.data.name + " on its parade: stamina -" + std::to_string(cost) +
           (vic.data.shield ? (vic.data.hero && vic.data.shieldPerk2 ? " (shield, Perk_Shield_2)" : " (shield)") : "") +
@@ -951,7 +997,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
     bend();
     events_.onHit(e);
     events_.onKill(e);
-    hitstop(att,vic,tuning_.hitstopKill);
+    if(!missile_) hitstop(att,vic,tuning_.hitstopKill);
     log("fight: " + att.data.name + " kills " + vic.data.name + " (" + std::to_string(e.damage) + "): IsDeadlyDamage true (" +
         deadlyWhy + ") -> ZS_RagDollDead");
     die(vic,att.id);
@@ -972,7 +1018,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   if(tuning_.poiseInStrike && vic.state==State::Strike && r==Reel::Quick && att.action!=Action::PowerAttack) {
     r = Reel::None; kept = true;
     }
-  hitstop(att,vic,tuning_.hitstopHit);
+  if(!missile_) hitstop(att,vic,tuning_.hitstopHit);
   e.reel    = r;
   e.outcome = Outcome::Hit;
   e.knockedOut = unconsciousHit;
@@ -985,7 +1031,9 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   log("fight: " + att.data.name + " hits " + vic.data.name + " for " + std::to_string(e.damage) + " (hp " +
       std::to_string(int(vic.res.hp())) + "/" + std::to_string(int(vic.res.hpMax())) + ", " +
       (unconsciousHit ? "last life, knocked out" : r==Reel::Quick ? "quick stumble" : r==Reel::SitDown ? "knocked to sitting" : kept ? "keeps its blow" :
-       r==Reel::None ? "no reel" : "stumble") + ")" + protectionNote(di,tuning_.altBalance));
+       r==Reel::None ? "no reel" : "stumble") + ")" + protectionNote(di,tuning_.altBalance) +
+      (missile_ ? ", projectile damage " + std::to_string(att.weapon.damage) + " x HitMultiplier " + std::to_string(missile_->hitMultiplier).substr(0,4) +
+                  (missile_->head ? ", head x2" : "") + (att.data.hero ? ", + DEX/2 " + std::to_string(att.data.dexterity/2) : std::string()) : std::string()));
   if(unconsciousHit) { knockOut(vic,att,e.dir,deadlyWhy); events_.onKnockedOut(e); }
   else {
     vic.sitByBlow = r==Reel::SitDown;

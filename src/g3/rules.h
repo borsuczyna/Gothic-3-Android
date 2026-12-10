@@ -98,10 +98,12 @@ inline bool meleeFreezes(uint32_t quality, int species, int lifeLeft) {
   }
 // How long: the scripts count the game clock (GetTimeStampInSeconds: game seconds). Burning ends at 121 of them
 // (0x100b0890); ZS_Freeze lasts max(5, blow/20) x 12 (AssessHit -> TaskPosition, ZS_Freeze_Loop 0x10059160); the poison
-// max(10, 60 - (LevelMax+Level)/2) x 12 (0x100b0930). The factor of the clock (gCClock_PS::SetFactor(DAT_102baea4),
-// Game.dll) is not read: GUESSED 12 game seconds to a real one - the x 12 the scripts put on the seconds they mean
-inline constexpr float kClockFactorGuess = 12.f;
-inline float gameSecondsToReal(float gameSeconds) { return gameSeconds/kClockFactorGuess; }
+// max(10, 60 - (LevelMax+Level)/2) x 12 (0x100b0930). The factor of the clock: Game.dll calls gCClock_PS::SetFactor
+// once, with 12.0 (read from the Game.dll of the game: 12 game seconds to a real one - the x 12 the scripts put on the
+// seconds they mean)
+inline constexpr float kClockFactor = 12.f;
+inline constexpr float kClockFactorGuess = kClockFactor;   // (the name of Fix 657)
+inline float gameSecondsToReal(float gameSeconds) { return gameSeconds/kClockFactor; }
 inline int   freezeGameSeconds(int blow) { return std::max(5,blow/20)*12; }
 inline constexpr int kBurnGameSeconds = 0x79;
 
@@ -396,5 +398,61 @@ inline int blowByMove(int damage, int action, bool lastPhase = true, bool twoWea
     default:                break;
     }
   return std::max(0,damage);
+  }
+
+// ---- Ranged fight (PS_Ranged.cpp of Script_Game.dll) ----
+// The constants of the player's states PS_Ranged_* and of Shoot / OnGetAimAngle. The viewer reads them from the
+// Script_Game.dll of the player at runtime (the addresses of the version decompiled); the values here are those of
+// the Community Patch build (the CP decompile), used when the DLL gives nothing sensible.
+struct RangedConst {
+  float powerTime    = 1.95f;  // 0x101076d0 OnPowerAim_Loop: the draw is full after this long in PS_Ranged_PowerAim (s)
+  float powerScale   = 0.8f;   // 0x10107508 OnPowerAim_Loop: HitMultiplier = min(1, t/powerTime) x powerScale + powerBase
+  float powerBase    = 0.2f;   // 0x101076c8
+  float crossbowMult = 1.f;    // 0x101073e8 PS_Ranged / PS_Ranged_Reload: the HitMultiplier of a cocked crossbow
+  float bowStart     = 0.2f;   // 0x100fcee8 PS_Ranged / PS_Ranged_Aim_Reload: the HitMultiplier of an arrow just nocked
+  float shootVelocity = 200.f; // 0x10107418 Shoot: gCProjectile_PS ShootVelocity = HitMultiplier x this
+  float damping      = 0.01f;  // 0x101074f8 Shoot: LinearDamping and AngularDamping of the projectile's body
+  float muzzle       = 100.f;  // 0x100fcf04 Shoot / OnGetAimAngle: the start, the item's pose less its Z axis x this (cm)
+  float aimNear      = 100.f;  // 0x10107440 OnGetAimAngle: the distance of the pick point clamped to [aimNear, aimFar]
+  float aimFar       = 4000.f; // 0x10107510 (and 0x101074c8)
+  float xbowPerk3    = 2.f;    // 0x10107518 FUN_100042a0: the speed of cocking a crossbow with Perk_Crossbow_3
+  float xbowPerk2    = 1.5f;   // 0x10107638 FUN_100042a0: with Perk_Crossbow_2 (an NPC always this)
+  float fireMin      = 0.5f;   // 0x10107468 CanBurn (0x1002d530): a fire arrow sets on fire from this HitMultiplier on
+  };
+// OnPowerAim_Loop (0x10084b90): the HitMultiplier of the bow by the time drawn
+inline float powerAimMultiplier(float t, const RangedConst& c) {
+  return std::min(1.f,std::max(0.f,t)/std::max(0.01f,c.powerTime))*c.powerScale + c.powerBase;
+  }
+// OnGetAimAngle (0x10083300) for the player: GUI2::SetCrossHairSize(1 - clamp(distance, near, far) / far) - near 1,
+// far 0. (gCGUIManager::SetCrossHairSize, Game.dll 0x1007d9b0, sizes the window of the cross-hair by it between two
+// sizes of its GUI resource, which are not read.)
+inline float crosshairSize(float dist, const RangedConst& c) {
+  return 1.f - std::clamp(dist,c.aimNear,c.aimFar)/std::max(1.f,c.aimFar);
+  }
+// FUN_100042a0: the speed of the motion of an action. Cocking a crossbow (gEAction 0x2b) of the player: Perk_Crossbow_3
+// 2.0, Perk_Crossbow_2 1.5, else 1.0; of an NPC 1.5. Other actions 1.0 (the normal balance).
+inline float crossbowCockSpeed(bool hero, bool perk2, bool perk3, const RangedConst& c) {
+  if(!hero) return c.xbowPerk2;
+  return perk3 ? c.xbowPerk3 : perk2 ? c.xbowPerk2 : 1.f;
+  }
+// FUN_10002af0: the ammunition taken, when the stack in the slot of the right hand does not fit the weapon: the first
+// the bag has of these, in this order (bow: gEUseType 5, crossbow 6)
+inline const std::vector<std::string>& ammoOrder(bool crossbow) {
+  static const std::vector<std::string> bow  = {"Arrow","PoisonArrow","FireArrow","ExplosiveArrow","BluntArrow","SharpArrow"};
+  static const std::vector<std::string> xbow = {"Bolt","Bolt_Sharp"};
+  return crossbow ? xbow : bow;
+  }
+// AssessHit (0x1002b580) with a projectile as the damager: its DamageAmount (Shoot: the projectile's own plus the
+// DamageAmount of the bow) x its HitMultiplier (ftol), x2 when the bone touched has "_Head" in its name; the hero adds
+// the bonus of his skills and half his dexterity (the damager an item: FUN_1002af70)
+inline int missileBlow(int damageAmount, float hitMultiplier, bool head, bool hero, int skillBonus, int dexterity) {
+  int d = int(float(damageAmount)*hitMultiplier);
+  if(head) d *= 2;
+  if(hero) d += skillBonus + std::max(0,dexterity/2);
+  return std::max(0,d);
+  }
+// CanBurn (0x1002d530) for a projectile: an item of quality 0x8 (FireArrow, ExplosiveArrow) shot with at least fireMin
+inline bool missileBurns(uint32_t quality, float hitMultiplier, int species, const RangedConst& c) {
+  return (quality&0x8)!=0 && hitMultiplier>=c.fireMin && !burnFreezeImmune(species);
   }
 }

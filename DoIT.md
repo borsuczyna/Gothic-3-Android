@@ -87,7 +87,7 @@ plik lub log od użytkownika.
   `g3.ams` zawsze działa.
 - **[brak]** Dźwięki bohatera, których port jeszcze nie ma, bo brakuje systemu (Fix 517–519):
   - dźwięk pływania `eff_ani_swim_sound_01` (kto go uruchamia – nieodczytane, pewnie zdarzenie ruchu);
-  - `MissingItem` i `LastOneGone` (łuk bez strzał), `NotEnoughLP` przy zatruwaniu ostrza (`OnPlayerUseStack`).
+  - `NotEnoughLP` przy zatruwaniu ostrza (`OnPlayerUseStack`).
 - **[zgad]** Upadek (Fix 521, 636): wzór i gałęzie z `OnMovementModeChanged`, ale czas spadania wynika z naszej
   grawitacji `kGravity` = 2200 cm/s² (grawitacja gry jest w `Engine.dll`/PhysX, nieodczytana). Od której wysokości
   boli – sprawdzić na PC. `ZS_Acrobat` bez ruchu (akcja 0x3c ruchu walki, nazwa nieodczytana); efekt stanu 0x80 i
@@ -133,8 +133,8 @@ plik lub log od użytkownika.
 - **[brak]** Czas leżenia na Arenie (`LastPlayerAR` 0x12: 20 s, +15 życia na sekundę).
 - **[brak]** Osobne animacje `ZS_Unconscious` (LieKnockOut), `ZS_LieKnockDown`, `ZS_PiercedKO` – port używa jednego
   powalenia (siadanie i wstawanie).
-- **[brak]** Czary i pociski w walce (łuk, kusza, magia), a z nimi gałęzie `IsDeadlyDamage` dla czaru (zawsze zabija)
-  i pocisku (Impact na człekokształtnym tylko ogłusza); mnożniki trudności Hard dla pocisków w `AssessHit`.
+- **[brak]** Czary w walce i gałąź `IsDeadlyDamage` dla czaru (zawsze zabija); mnożniki trudności Hard dla pocisków
+  w `AssessHit`. Łuk i kusza bohatera są od Fix 658–661 (sekcja niżej).
 - **[zgad]** Nastawienie (`GetAttitude` 0x1000e3b0): port nie ma systemu nastawień. Przybliżenie: wróg portu = 4
   Hostile, reszta 2 Neutral; członek drużyny 0. Brak `GetAttitudeToPlayer`, `GetPoliticalAttitude`,
   `GetSpeciesAttitude`, `GetOutlawAttitude`, Panic (6).
@@ -312,10 +312,8 @@ plik lub log od użytkownika.
 
 ## Ochrona i statusy (Fix 652–657)
 
-- **[zgad]** Tempo zegara gry (`gCClock_PS::SetFactor(&DAT_102baea4)`, Game.dll – stała nieodczytana): port przyjmuje
-  12 s zegara gry na sekundę (Fix 657) dla ognia, zamrożenia i trucizny. Do odczytu z Game.dll albo pomiaru na PC.
-- **[brak]** Ogień i lód z pocisków (strzały z jakością 0x8 i mnożnikiem ≥ `DAT_10107468`, czary Fire/Ice ze ścieżką 3)
-  oraz od broni NPC na bohatera (`Perk_ResistHeat`/`ResistCold`) – tylko broń wręcz bohatera na NPC (Fix 656).
+- **[brak]** Lód z pocisków (czary Ice ze ścieżką 3) i ogień z czarów oraz od broni NPC na bohatera
+  (`Perk_ResistHeat`/`ResistCold`). Ogień ze strzał bohatera jest od Fix 660, z broni wręcz od Fix 656.
 - **[brak]** Choroba (status 8): żadna broń nie ma jakości 0x2; drugi warunek `CanBeDiseased` (pole Entity +0x94
   zadającego) nieodczytany; skutki (regeneracja 1 zamiast 10, prędkość × `DAT_101075e0`) nie zrobione.
 - **[zgad]** Płonięcie: −5 życia co sekundę jak trucizna (tempo procesu 0x100b0360 nieodczytane), nigdy poniżej 1;
@@ -386,7 +384,61 @@ plik lub log od użytkownika.
 - Licencja GPL-3.0: kodu nie kopiujemy (port musiałby przejść na GPL), bierzemy tylko fakty (nazwy, układy pól,
   formaty) i sprawdzamy je w DLL i `.pak`.
 
+## Łuk i kusza (Fix 658–661)
+
+- **[zgad]** Jednostka `ShootVelocity` (mnożnik × 200, 0x10107418): port przyjmuje m/s (× 100 cm/s), więc pełny naciąg
+  to 200 m/s. Gdzie Game.dll zamienia ją na prędkość ciała PhysX – nieodczytane.
+- **[zgad]** Grawitacja lotu 981 cm/s² (scena PhysX gry nieodczytana); tłumienie 0,01 z gry. Lot najwyżej 10 s (nasze).
+- **[zgad]** Strzała wbita w świat zostaje 60 s (gra: 60000 ms dla przyczepienia do ciała; dla świata nieodczytane).
+  W ciele postaci trzyma się w układzie jej korzenia (gra: na kości), najwyżej 8, nie w głowie.
+- **[zgad]** Głowa (×2) = górne 15 % wysokości człekokształtnego; gra pyta, czy trafiona kość ma w nazwie `_Head`.
+- **[zgad]** Ciało postaci przy trafieniu = pionowy walec (promień `personRadius`, 180 cm osoba, 160 × skala stwór).
+- **[zgad]** Reakcja trafionego jak na zwykły cios (`Action::Attack`); `OnHit` dostaje akcję strzelającego – dla pocisku
+  nieodczytane. Mnożnik ×2 przy `FUN_10007250 == 2` w `AssessHit` – nieodczytane, czego dotyczy; nie zrobione.
+- **[zgad]** Start pocisku: ręka z amunicją + kierunek celowania × 100 cm (gra: poza przedmiotu − jego oś Z × 100;
+  osie przedmiotu w szkielecie portu nieznane). Model strzały obrócony osią Z wzdłuż lotu (oś modelu nieodczytana).
+- **[zgad]** Rozmiar celownika: `SetCrossHairSize` (1 blisko, 0 daleko) skaluje okno między dwoma rozmiarami zasobu GUI,
+  nieodczytanymi – port: od połowy do całego rozmiaru obrazka `g3_hud_crossshair` (przy 768 liniach).
+- **[zgad]** Mieszanie póz celowania Fwd/Up/Down liniowo wg kąta `dot(góra, kierunek)`; przenikanie nakładek 0,1 s.
+- **[zgad]** Kusza po strzale przeładowuje się sama (gra: `PS_Ranged_Walk` czeka na akcję 0x27/0x2a – kto ją wysyła po
+  strzale, nieodczytane). Po napięciu kusza od razu wraca do celowania (`PS_Ranged_Reload` → `PS_Ranged_Aim`, z gry).
+- **[zgad]** Puszczenie przycisku w trakcie `Raise` (łuk jeszcze podnoszony) strzela zaraz po wejściu w naciąg – gra w
+  `PS_Ranged_Aim` akcji nie sprawdza. Naciąg liczony od początku `PS_Ranged_PowerAim` także w `Aim_Loop` (lokalny
+  callback `OnPowerAim_Loop`; czy `GetStateTime` zeruje się przy zmianie stanu – nieodczytane).
+- **[zgad]** Przeładowanie kuszy: po `Cock_Begin` (z szybkością perków) port gra jeszcze `Reload_Begin/_End` – które
+  ruchy gra `_AI_HoldInventoryItems`, nieodczytane. Łuk: `Reload_Begin` (bez strzały) + `Reload_End` (ze strzałą).
+- **[nasze]** Punkt celowania szukany od miejsca promienia kamery obok bohatera, najdalej 200 m; trafiony daleko NPC
+  zostaje w walce 30 s do 95 m (walka portu bierze tylko bliskich).
+- **[brak]** Kamera celowania (tryb 2 w `PS_Ranged`), animacja cięciwy (`StartPlayAni` na przedmiocie łuku), dźwięki
+  strzału poza efektem `eff_ani_fight_bow_shoot_01`, skradanie z łukiem/kuszą (`PS_Ranged_Sneak`,
+  `PS_Ranged_CrossBowSneak_Loop`), skok z łukiem (`PS_Ranged_Jump`), klawisz przeładowania (0x27) na ekranie.
+- **[brak]** Łucznicy NPC: `ZS_Attack_Shoot`, `_AI_Shoot`, `_AI_Reload`, `FAI_Ranged` (wybór walki dystansowej),
+  naprowadzanie pocisku NPC na kręgosłup celu (ścieżka 0), nieskończona amunicja NPC. Port: NPC walczą tylko wręcz.
+- **[brak]** Ruchy z amunicją po strzale: port chodzi zestawem `_Arrow_`/`_Bolt_` także z pustą ręką (gra: `_None_`).
+- **[brak]** Strzała wybuchowa (jakość 0x8 jak ognista – wybuch i obszar nieodczytane), strzała tępa i ostra: tylko
+  obrażenia i typ z szablonu.
+
 ## Do sprawdzenia w następnym teście (log z telefonu)
+
+- Fix 658: przy starcie `hero bow motions: stand 1, walk 1, draw 11, raise 111, powerraise 111, aim 111, recover 111,
+  reload 111/111, cock 0; back slot Slot_Bow, left hand Slot_LeftHand_Weapon, hand at the slot N cm at T s` i to samo dla
+  `crossbow` (cock 1, reload 1../1..). Po wybraniu łuku `ranged: <łuk> in the hand: bow (gEUseType 5), DamageAmount N`.
+  Łuk na plecach, dobywany lewą ręką, bez tarczy w ręce.
+- Fix 659: dobycie: `ranged: PS_Ranged 0x100837e0: bow drawn …`, `ranged: Off -> PS_Ranged_Reload`, `… -> PS_Ranged_Walk
+  (reloaded)`; przytrzymanie ataku: `-> PS_Ranged_Aim (gEAction 0x28)`, `-> PS_Ranged_PowerAim`, po ~2 s `OnPowerAim_Loop
+  0x10084b90: the bow fully drawn after 1.95 s, HitMultiplier 1.00`; celownik na środku (`ranged: cross-hair
+  g3_hud_crossshair WxH`), bohater obraca się z kamerą. Puszczenie: `-> PS_Ranged_Shoot (gEAction 0x29)`, potem
+  `-> PS_Ranged_Aim_Reload`. Bez strzał: `StartSay MissingItem`; po ostatniej `LastOneGone` i schowanie łuku. Kusza:
+  `cocking the crossbow at x1.00 (FUN_100042a0: no perk)` (z perkiem ×1,5 / ×2).
+- Fix 660: `ranged: Shoot 0x10086450 #N: Arrow from …, HitMultiplier M, ShootVelocity V …, DamageAmount A + B = C`;
+  trafienie `ranged: Arrow struck X [in the head] at H cm high: Hit, life L -> L2 (AssessHit …)` i `fight: hero hits X for
+  N (…), projectile damage C x HitMultiplier M[, head x2], + DEX/2 D`; chybienie `ranged: Arrow stuck in the world after
+  T s of flight at …`. Strzała ognista przy naciągu ≥ 0,5: `set burning by FireArrow …`, zatruta: `poisoned … (CanBePoisoned:
+  ranged)`. Trafiony neutralny NPC atakuje bohatera. Strzały widać w locie i wbite (60 s).
+- Fix 661: przy starcie `scriptdll: PS_Ranged constants: powerTime 1.95 (… double|float|not sensible: CP value) …`;
+  po strzale `ranged: Arrow taken off the bag, N left`; wybór strzał w ekwipunku: `ranged: PoisonArrow into the slot of
+  the right hand (gEUseType 4)`.
+- Fix 662: w logu ognia i zamrożenia `clock x12, Game.dll` zamiast `guessed`.
 
 - Fix 652: przy wejściu do walki i zmianie pancerza `hero protection (PROT total -> GetProtection 0x1002de50, armour …):
   blade N -> M% (HUD K), …` – M ≈ 0,4 × N (najwyżej 80, z perkiem ×2 / +¼, najwyżej 90); karta postaci pokazuje K.

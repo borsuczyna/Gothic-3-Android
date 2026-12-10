@@ -32,6 +32,7 @@
 #include "particles.h"
 #include "precipitation.h"
 #include "g3/navmap.h"
+#include "g3/rules.h"
 
 // Per frame data of shader/mesh.frag (binding 2)
 // the nearest lights given to the shaders (16: a street of Reddock has more torches than the 8 of before)
@@ -300,8 +301,31 @@ class World {
     // the burning ends in water deeper than this (0x100b0890: WaterY - FloorY > DAT_101073e0, read from the DLL by the
     // viewer); <= 0: not read, no water check
     float burnWaterDepth = 0;
+
+    // ---- the bow and the crossbow of the hero (src/ranged.cpp: the player states PS_Ranged_* of Script_Game.dll) ----
+    g3::rules::RangedConst rangedConst;    // PS_Ranged's constants (the viewer reads them from Script_Game.dll)
+    // an arrow or a bolt of the bag (its template: the model of the projectile, DamageAmount, damage type, quality)
+    struct Ammo { std::string name, mesh; int damage = 0, damageType = 3, useType = 4, count = 0; uint32_t quality = 0; };
+    // FUN_10002af0: the ammunition of the bag that fits the weapon, in the game's order (the viewer); false: none
+    std::function<bool(bool crossbow, Ammo& out)> pickAmmo;
+    // Shoot (0x10086450): one of the stack taken off the bag
+    std::function<void(const std::string& name)>  spendAmmo;
+    // the weapon in the hand: kind 0 none or a melee weapon, 1 a bow (gEUseType 5), 2 a crossbow (6)
+    struct RangedWeapon { int kind = 0; int damage = 0; std::string name; };
+    void setHeroRanged(const RangedWeapon& w);
+    int  heroRangedKind() const { return rangedWeapon.kind; }
+    bool heroRangedDrawn() const;             // a bow or a crossbow in his hands: the attack button aims and shoots
+    void heroRangedAttack(bool held);         // pressed: gEAction 0x28 (Aim), let go: 0x29 (Shoot)
+    void heroRangedReload();                  // gEAction 0x27 (Reload)
+    struct RangedTick { Float3 camPos, camDir; float camYaw = 0; bool perk2 = false, perk3 = false; };
+    // a frame of PS_Ranged: the states, the pick point of the cross-hair, the projectiles in flight; the hero turns
+    // with the camera while he aims
+    void rangedUpdate(float dt, const RangedTick& in, float& heroYaw);
+    bool rangedCrosshair(float& size) const;  // the cross-hair is shown (GUI2::ShowCrossHair) and its size (OnGetAimAngle)
+    bool heroRangedBusy() const;              // aiming, shooting, reloading: no blow, no parade
+    void rangedReset();                       // a game loaded: no projectile, nothing aimed
     struct HeroFight {
-      int   level = 1, strength = 10, fightLevel = 0;
+      int   level = 1, strength = 10, dexterity = 10, fightLevel = 0;
       int   protection[3] = {0,0,0};     // blade, impact, missile (percent)
       float hp = 100, hpMax = 100, sp = 100, spMax = 100;
       int   weaponDamage = 0, damageType = 2, useType = 0;   // useType: gEUseType of the weapon (2 1H, 3 2H ...)
@@ -725,6 +749,26 @@ class World {
         std::vector<int> idles;
         };
       Set                                   sets[2];
+      // the bow and the crossbow (Hero_Stand_Bow_* / Hero_Stand_CrossBow_*): moving with the ammunition in the hand
+      // (_Arrow_ / _Bolt_), drawn by the left hand (HoldLeft of _None_), and the overlays (_O_) of the upper body
+      // by the phase of PS_Ranged (Raise, PowerRaise, Aim, Recover, Reload Begin/End, Cock), each Fwd/Up/Down
+      struct RangedSet {
+        Set   move;
+        int   drawBegin = -1, drawEnd = -1;
+        int   backSlot = -1;
+        float swapDraw = 0;
+        int   raise[3] = {-1,-1,-1}, power[3] = {-1,-1,-1}, aim[3] = {-1,-1,-1}, recover[3] = {-1,-1,-1};
+        int   reloadBegin[3] = {-1,-1,-1}, reloadEnd[3] = {-1,-1,-1};
+        int   cock = -1;
+        };
+      RangedSet                             rangedSets[2];    // bow, crossbow
+      int                                   rangedKind = 0;   // the set in use: 0 the one-handed weapon, 1 bow, 2 crossbow
+      Set                                   meleeSet;         // sets[1] of the one-handed weapon, kept while a bow is in use
+      int                                   meleeDrawBegin = -1, meleeDrawEnd = -1, meleeBackSlot = -1, meleeHandSlot = -1;
+      float                                 meleeSwapDraw = 0;
+      int                                   leftHandSlot = -1;   // Slot_LeftHand_Weapon: the bow and the crossbow
+      float                                 rClipW = 0;       // the overlay of PS_Ranged (World::ranged) faded in
+      int                                   rClipLast = -1;
       int                                   stance = 0;       // 0 unarmed, 1 one-handed weapon in the hand
       int                                   drawBegin = -1, drawEnd = -1;   // HoldRight_Begin / _End
       int                                   drawing = 0;      // 1 drawing the weapon, 2 putting it away
@@ -732,6 +776,7 @@ class World {
       bool                                  inHand = false;   // the weapon in the right hand (else on the back)
       int                                   handSlot = -1, backSlot = -1;   // skeleton nodes of the slots
       Mat4                                  weaponLocal;      // the weapon in the model space of the hero
+      Mat4                                  ammoLocal;        // the slot of the right hand (the arrow, the bolt)
       // the shield: on the back, on the left forearm while the weapon is drawn (it changes over with the sword)
       int                                   shieldHand = -1, shieldBack = -1;
       Mat4                                  shieldLocal;
@@ -891,6 +936,7 @@ class World {
       float                                 hp = 0, hpMax = 0;
       float                                 poisonLeft = 0, poisonTick = 0;   // PSNpc status effect 4: seconds left, to the next -5 life
       float                                 burnLeft = 0, burnTick = 0;       // status effect 1 (CanBurn): seconds left, to the next -5 life
+      float                                 shotKeep = 0;     // struck by the hero's arrow: kept in the fight this long though far (ours)
       float                                 freezeLeft = 0;                   // ZS_Freeze: seconds it stands frozen
       int                                   freezeKind = 1;                   // eff_magic_icespell_*_0N of its size (ZS_Freeze)
       std::vector<uint32_t>                 burnFx, freezeFx;                 // emitters of its runtime effects (stopped at the end)
@@ -1056,6 +1102,59 @@ class World {
     bool                      heroWeaponInstance(Instance& out) const;
     bool                      heroShieldInstance(Instance& out) const;
     const GpuMesh*            heroShield = nullptr;
+    // the bow and the crossbow (src/ranged.cpp)
+    RangedWeapon              rangedWeapon;
+    enum class RPhase { Off, Walk, Raise, PowerAim, AimLoop, Shoot, AimReload, Reload };
+    struct RangedState {
+      RPhase   phase = RPhase::Off;
+      float    t = 0;               // in the phase (s)
+      float    powerT = 0;          // since PS_Ranged_PowerAim began (OnPowerAim_Loop: PSRoutine::GetStateTime)
+      float    mult = 0.2f;         // PSDamage HitMultiplier of the weapon (the draw)
+      bool     held = false;        // the attack button held (gEAction 0x28 given)
+      bool     shootQueued = false; // let go while the bow was still raised: shot as soon as it is drawn
+      bool     reloadQueued = false;
+      bool     nocked = false;      // an arrow on the string / a bolt in the crossbow (the stack in the slot 0xe)
+      Ammo     ammo;
+      int      step = 0;            // the motion of the phase (Aim_Reload: Begin, End; Reload: Cock, Begin, End)
+      int      clip = -1;           // the overlay of the upper body playing (fwd; up/down by the aim)
+      int      clipUp = -1, clipDown = -1;
+      float    clipT = 0, clipRate = 1;
+      bool     clipLoop = false;
+      float    pitch = 0;           // the aim angle: dot(up, direction) (OnGetAimAngle)
+      float    crossSize = 0;
+      bool     cross = false;
+      Float3   pick;                // ScreenCenterPickPoint
+      float    pickDist = 0;
+      std::vector<uint32_t> raiseFx;   // eff_ani_fight_bow_raise_01, stopped by Shoot
+      uint32_t shots = 0;
+      };
+    RangedState               ranged;
+    struct Projectile {
+      const GpuMesh* mesh = nullptr;
+      std::string    name;
+      Float3         pos, vel, dir;
+      float          life = 0;      // flying: its time in the air; stuck: the time left
+      bool           stuck = false;
+      int            npc = -1;      // stuck in a person: its index, the place in its space
+      Float3         local;
+      float          localYaw = 0;
+      Float3         localDir;
+      float          mult = 1;
+      int            damage = 0, damageType = 3, useType = 4;
+      uint32_t       quality = 0;
+      };
+    std::vector<Projectile>   projectiles;
+    const GpuMesh*            heroAmmoMesh = nullptr;   // the arrow or the bolt in his right hand
+    bool                      heroAmmoInstance(Instance& out) const;
+    bool                      projectileInstance(const Projectile& p, Instance& out) const;
+    void                      rangedEnter(RPhase ph, const char* why);
+    void                      rangedClip(int fwd, int up, int down, float rate, bool loop);
+    bool                      rangedClipDone() const;
+    void                      rangedShoot(const RangedTick& in);
+    void                      rangedProjectiles(float dt);
+    bool                      rayPerson(const Float3& o, const Float3& d, float maxT, float& t, int& who, bool& head) const;
+    bool                      missileStrike(size_t npc, const Projectile& p, const Float3& at, bool head);   // fight.cpp
+    static void               useRangedSet(HeroAnim& a, int kind);
     void                      loadHeroMotions();
     static void               useSet(HeroAnim& a, int k);
     const GpuMesh*            heroDraw() const;

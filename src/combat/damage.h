@@ -19,6 +19,11 @@ struct DamageInput {
   int    phase       = 0;          // the phase of a power attack (rules::hitForce)
   bool   victimArmed = true;       // the weapon of the one struck drawn (combat mode: reelOf)
   int    skillBonus  = 0;          // the hero: GetPlayerSkillDamageBonus (Script_Game.dll 0x1002e410) of his perks
+  // a projectile (Shoot 0x10086450): weapon->damage is its DamageAmount (arrow + bow), its HitMultiplier the draw;
+  // head: the bone touched has _Head in its name (AssessHit: x2)
+  bool   missile     = false;
+  float  hitMultiplier = 1.f;
+  bool   head        = false;
   };
 
 // the life a blow takes before the parade: AssessHit (hero: weapon + half the strength; NPC: its strength, the

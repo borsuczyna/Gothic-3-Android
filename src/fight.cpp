@@ -464,6 +464,8 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
   HeroDrv                   heroDrv;
   combat::FighterId         hero = combat::kNone;
   bool                      heroDead = false;
+  // the projectile of the hero striking now (World::missileStrike): its quality and the draw (CanBePoisoned, CanBurn)
+  struct MissileNow { bool on = false; uint32_t quality = 0; float mult = 1.f; std::string name; } missile;
   bool                      heroKilledByScript = false;
   bool                      raidActive = false;
   bool                      ardeaBattleAtHero = false;
@@ -629,11 +631,13 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     // NPC by a weapon not the hero's; a weapon of quality 0x4 poisons when it is a bow or a crossbow (gEUseType 5, 6), its damage not
     // Blade (gEDamageType 2), or the blow a PierceAttack (11) or HackAttack (14). It lasts max(10, 60 -
     // (LevelMax+Level)/2) x 12 game seconds (0x100b0520; real ones by the guessed clock factor, rules::gameSecondsToReal).
-    if(e.attacker==hero && w.heroWeaponPoisoned && !e.fist && e.damage>0 && e.outcome!=combat::Outcome::Killed && !e.knockedOut)
+    // (a projectile: the quality of the arrow - PoisonArrow 0x4 - and always "ranged")
+    const bool poisons = missile.on ? (missile.quality&0x4)!=0 : w.heroWeaponPoisoned;
+    if(e.attacker==hero && poisons && !e.fist && e.damage>0 && e.outcome!=combat::Outcome::Killed && !e.knockedOut)
       if(auto* s = slotOf(e.victim)) {
         auto& n = w.npcs[s->npc];
         const int act = combat::gameAction(e.action);
-        const bool ranged = w.heroHandUseType==5 || w.heroHandUseType==6;
+        const bool ranged = missile.on || w.heroHandUseType==5 || w.heroHandUseType==6;
         const bool notBlade = w.heroHandDamageType!=2;
         const bool pierceHack = act==11 || act==14;
         if(n.undead) {
@@ -656,7 +660,29 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     // runtime effect eff_magic_firespell_target_01; then, when the victim lives on and reels (strength >= 1), not a
     // PierceAttack on a humanoid (ZS_PierceStumble first), CanFreeze (0x1002d7b0) - ZS_Freeze for max(5, blow/20) x 12
     // game seconds in place of the stumble. Only the hero's melee weapons here (the projectiles' fire and ice: not done)
-    if(e.attacker==hero && !e.fist && e.damage>0 && (w.heroHandQuality&0x18) && w.heroHandUseType!=5 && w.heroHandUseType!=6)
+    // CanBurn (0x1002d530) for a projectile of the hero: an arrow of quality 0x8 (FireArrow, ExplosiveArrow) shot with a
+    // HitMultiplier of at least 0x10107468 (0.5) - the life left does not count for it
+    if(e.attacker==hero && missile.on && (missile.quality&0x8) && e.damage>0)
+      if(auto* s = slotOf(e.victim)) {
+        auto& n = w.npcs[s->npc];
+        const auto v = cs->view(e.victim);
+        if(g3::rules::missileBurns(missile.quality,missile.mult,n.species,w.rangedConst)) {
+          const bool fresh = n.burnLeft<=0.f;
+          n.burnLeft = g3::rules::gameSecondsToReal(float(g3::rules::kBurnGameSeconds));
+          if(fresh) {
+            n.burnTick = 0;
+            w.startEffect("eff_magic_firespell_target_01",fv(v.pos),"burning " + n.e.name,true,&n.burnFx);
+            }
+          if(w.onLog) w.onLog("fight: " + n.e.name + (fresh ? " set burning" : " burning again") + " by " + missile.name + " for " +
+                              std::to_string(int(n.burnLeft)) + " s (CanBurn 0x1002d530: projectile of quality 0x8, HitMultiplier " +
+                              std::to_string(missile.mult).substr(0,4) + " >= " + std::to_string(w.rangedConst.fireMin).substr(0,4) + ")");
+          }
+        else if(w.onLog)
+          w.onLog("fight: " + n.e.name + " not set burning by " + missile.name + " (CanBurn 0x1002d530: " +
+                  (g3::rules::burnFreezeImmune(n.species) ? std::string("its species never burns)") :
+                   "HitMultiplier " + std::to_string(missile.mult).substr(0,4) + " under " + std::to_string(w.rangedConst.fireMin).substr(0,4) + ")"));
+        }
+    if(e.attacker==hero && !missile.on && !e.fist && e.damage>0 && (w.heroHandQuality&0x18) && w.heroHandUseType!=5 && w.heroHandUseType!=6)
       if(auto* s = slotOf(e.victim)) {
         auto& n = w.npcs[s->npc];
         const auto v = cs->view(e.victim);
@@ -672,7 +698,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
               }
             if(w.onLog) w.onLog("fight: " + who + (fresh ? " set burning" : " burning again") + " by the hero's weapon for " +
                                 std::to_string(int(n.burnLeft)) + " s (CanBurn 0x1002d530: quality 0x8, life left < 100; 121 game s, clock x" +
-                                std::to_string(int(g3::rules::kClockFactorGuess)) + " guessed)");
+                                std::to_string(int(g3::rules::kClockFactor)) + ", Game.dll)");
             }
           else if(w.onLog)
             w.onLog("fight: " + who + " not set burning (CanBurn 0x1002d530: " +
@@ -695,7 +721,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
             w.startEffect("eff_magic_icespell_target_0" + std::to_string(n.freezeKind),fv(v.pos),"frozen " + n.e.name,true,&n.freezeFx);
             if(w.onLog) w.onLog("fight: " + who + " frozen (CanFreeze 0x1002d7b0: quality 0x10, life left < 50) - ZS_Freeze 0x10058fd0 for " +
                                 std::to_string(game) + " game s = max(5, blow " + std::to_string(int(e.damage)) + "/20) x 12 -> " +
-                                std::to_string(n.freezeLeft) + " s (clock x" + std::to_string(int(g3::rules::kClockFactorGuess)) + " guessed)");
+                                std::to_string(n.freezeLeft) + " s (clock x" + std::to_string(int(g3::rules::kClockFactor)) + ", Game.dll)");
             }
           else if(w.onLog)
             w.onLog("fight: " + who + " not frozen (CanFreeze 0x1002d7b0: " +
@@ -958,6 +984,7 @@ void World::FightDel::operator()(FightImpl* p) const { delete p; }
 
 void World::fightReset() {
   heroKillPending = heroKnockPending = false;
+  rangedReset();
   for(auto& n:npcs) {
     n.knocked = n.knockedInCombat = false;
     n.knockPhase = 0;
@@ -974,11 +1001,45 @@ void World::fightReset() {
   }
 
 void World::heroFightInput(combat::Action a) {
+  // a bow or a crossbow drawn: PS_Ranged takes the attack button (heroFightAttackHeld), no blow, no parade
+  if(heroRangedDrawn()) return;
   if(fightImpl && fightImpl->hero!=combat::kNone) fightImpl->cs->input(fightImpl->hero,a);
   }
 
 void World::heroFightAttackHeld(bool held) {
+  // PS_Ranged: pressed gEAction 0x28 (Aim), let go 0x29 (Shoot) - src/ranged.cpp
+  heroRangedAttack(held);
+  if(heroRangedDrawn()) return;
   if(fightImpl && fightImpl->hero!=combat::kNone) fightImpl->cs->setAttackHeld(fightImpl->hero,held);
+  }
+
+// gCProjectile_PS OnTouch -> AssessHit (Script_Game.dll 0x1002b580) of an arrow or a bolt of the hero in a person:
+// the person joins the fight (when it was not in it), CombatSystem::missileHit gives the blow; kept in the fight a
+// while though far (ours). true: struck (the projectile sticks)
+bool World::missileStrike(size_t i, const Projectile& p, const Float3& at, bool head) {
+  if(i>=npcs.size()) return false;
+  if(!fightImpl) fightImpl.reset(new FightImpl(*this));
+  auto& F = *fightImpl;
+  auto& n = npcs[i];
+  if(F.hero==combat::kNone || !n.ch || n.off || n.down()) return false;
+  if(n.fid==combat::kNone) F.enlist(i);
+  if(n.fid==combat::kNone) return false;
+  n.shotKeep = 30.f;
+  combat::WeaponData wd;
+  wd.fist = false;
+  wd.damage = p.damage;
+  wd.damageType = p.damageType;
+  wd.useType = rangedWeapon.kind==2 ? 6 : 5;
+  F.missile.on = true; F.missile.quality = p.quality; F.missile.mult = p.mult; F.missile.name = p.name;
+  const float hpBefore = F.cs->view(n.fid).hp;
+  const auto o = F.cs->missileHit(F.hero,n.fid,wd,p.mult,head,cv(at),cv(p.dir));
+  F.missile.on = false;
+  if(onLog)
+    onLog("ranged: " + p.name + " struck " + n.e.name + (head ? " in the head" : "") + " at " + std::to_string(int(at.y-n.pos.y)) +
+          " cm high: " + combat::outcomeName(o) + ", life " + std::to_string(int(hpBefore)) + " -> " +
+          std::to_string(int(F.cs->has(n.fid) ? F.cs->view(n.fid).hp : 0.f)) + " (AssessHit 0x1002b580, DamageAmount " +
+          std::to_string(p.damage) + " x " + std::to_string(p.mult).substr(0,4) + ")");
+  return o==combat::Outcome::Hit || o==combat::Outcome::Killed;
   }
 
 bool World::heroFightBusy() const {
@@ -1109,13 +1170,14 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   hd.name = "PC_Hero"; hd.hero = true; hd.level = hf.level; hd.levelMax = hf.level; hd.fightLevel = hf.fightLevel;
   hd.invulnerable = hf.invulnerable;
   hd.strength = hf.strength;
+  hd.dexterity = hf.dexterity;
   for(int k=0; k<3; ++k) hd.protection[k] = hf.protection[k];
   hd.hpMax = int(hf.hpMax); hd.spMax = int(hf.spMax);
   // CanBeKilled (Script_Game.dll 0x1002da00): the player cannot be killed on Easy or Medium below level 3
   hd.humanoid = true;
   hd.canBeKilled = !(difficulty<=1 && hf.level<3);
   hd.unconsciousTime = 5.f;                                   // FUN_10007790: the player 5 s
-  hd.canParade = hf.armed; hd.shield = hf.shield; hd.shieldPerk2 = hf.shieldPerk2; hd.radius = 40.f; hd.height = 180.f; hd.team = 0;
+  hd.canParade = hf.armed && !heroRangedDrawn(); hd.shield = hf.shield; hd.shieldPerk2 = hf.shieldPerk2; hd.radius = 40.f; hd.height = 180.f; hd.team = 0;
   if(F.heroMass<0.f) {
     std::string why;
     combat::FighterData t = hd;
@@ -1232,9 +1294,10 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     auto& n = npcs[F.slots[k].npc];
     const float dx = n.pos.x-heroPos.x, dz = n.pos.z-heroPos.z;
     const float range = inRaid(n) ? 9500.f : 3000.f;
+    n.shotKeep = std::max(0.f,n.shotKeep-dt);
     const bool keep = !n.off && n.ch && !n.down() && (!n.knocked || n.knockedInCombat) &&
-                      (dx*dx+dz*dz<range*range || n.knockedInCombat) &&
-                      (n.hostile || n.ally || n.militia || F.companion(n) || hf.armed || n.fight==1 ||
+                      (dx*dx+dz*dz<range*range || n.knockedInCombat || (n.shotKeep>0.f && dx*dx+dz*dz<9500.f*9500.f)) &&
+                      (n.hostile || n.ally || n.militia || F.companion(n) || hf.armed || n.fight==1 || n.shotKeep>0.f ||
                        (companionNear && F.isOrc(n)));
     if(!keep) F.dismiss(k);
     }

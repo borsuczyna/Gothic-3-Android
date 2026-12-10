@@ -69,6 +69,7 @@ struct FighterData {
   float unconsciousTime = 30.f;// FUN_10007790: the player and his party 5 s, everyone else 30 s
   int   level      = 1, levelMax = 1;   // the template (NPC); the hero: his level
   int   fightLevel = 0;          // rules::fightLevelOfNpc(level) for NPCs; the hero: his talent (Perk_1H_2 1, _3 2)
+  int   dexterity  = 10;         // the hero: DEX (AssessHit: half of it on the blow of a projectile)
   int   strength   = 10;         // the hero: STR; NPC: rules::npcStrength(current level) - also its blow
   int   protection[3] = {0,0,0}; // percent against Blade, Impact, Missile (hero: rules::heroProtection; NPC:
                                  // rules::npcProtection(levelMax))

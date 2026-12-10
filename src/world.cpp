@@ -842,6 +842,64 @@ void World::loadHeroMotions() {
     }
     heroLog += "hero use motions (bookstand, praying):" + (names.empty() ? std::string(" none") : names) + "\n";
   }
+  // the bow and the crossbow (PS_Ranged, src/ranged.cpp): moving with the arrow / the bolt in the hand
+  // (Hero_Stand_Bow_Arrow_ / Hero_Stand_CrossBow_Bolt_), drawing with the left hand (HoldLeft_Begin/_End of _None_), the
+  // overlays of the upper body (_O_) by the phase played by sAIPlayAimInstr: Raise, PowerRaise, Aim (with the
+  // ammunition), Recover and Reload_Begin (the hand empty), Reload_End (it takes the next), Cock_Begin (the
+  // crossbow); each to the front, up and down. What a set lacks: the unarmed motion.
+  {
+    static const char* kinds[2][3] = {{"hero_stand_bow_arrow_p0_","hero_stand_bow_none_p0_","Slot_Bow"},
+                                      {"hero_stand_crossbow_bolt_p0_","hero_stand_crossbow_none_p0_","Slot_CrossBow"}};
+    static const char* ways[3] = {"fwd","up","down"};
+    a.leftHandSlot = a.skeleton.find("Slot_LeftHand_Weapon");
+    const int lhand = a.skeleton.find("Hero_Left_Hand_Hand_1");
+    for(int k=0; k<2; ++k) {
+      auto& r = a.rangedSets[k];
+      const std::string ammo = kinds[k][0], none = kinds[k][1];
+      loadSet(ammo,r.move);
+      {
+        auto& s0 = a.sets[0];
+        auto fill = [](int& x, int y) { if(x<0) x = y; };
+        fill(r.move.stand,s0.stand); fill(r.move.sprint,s0.sprint); fill(r.move.jump,s0.jump); fill(r.move.fall,s0.fall);
+        fill(r.move.land,s0.land);
+        for(int d=0; d<4; ++d) { fill(r.move.walk[d],s0.walk[d]); fill(r.move.run[d],s0.run[d]); }
+        for(int d=0; d<2; ++d) fill(r.move.turn[d],s0.turn[d]);
+      }
+      r.drawBegin = motion(none+"holdleft_begin_n_fwd_",true);
+      r.drawEnd   = motion(none+"holdleft_end_n_fwd_",true);
+      auto three = [&](const std::string& b, const char* act, int (&out)[3]) {
+        for(int w=0; w<3; ++w) out[w] = motion(b+act+"_o_"+ways[w]+"_",true);
+        };
+      three(ammo,"aim_raise",r.raise);
+      three(ammo,"aim_powerraise",r.power);
+      three(ammo,"aim_aim",r.aim);
+      three(none,"aim_recover",r.recover);
+      three(none,"reload_begin",r.reloadBegin);
+      three(ammo,"reload_end",r.reloadEnd);
+      r.cock     = motion(none+"cock_begin_o_fwd_",true);
+      r.backSlot = a.skeleton.find(kinds[k][2]);
+      // where the left hand comes nearest to the slot on the back while it reaches (HoldLeft_Begin): there the
+      // weapon changes over, as the sword's
+      float best = 1e9f;
+      if(r.drawBegin>=0 && lhand>=0 && r.backSlot>=0) {
+        const float d = a.motions[size_t(r.drawBegin)]->duration;
+        for(int i=0; i<=48; ++i) {
+          const float t = d*float(i)/48.f;
+          a.skeleton.pose(a.bound[size_t(r.drawBegin)],t,nullptr,0,0,a.mats);
+          const auto h = a.skeleton.position(a.mats,lhand), sl = a.skeleton.position(a.mats,r.backSlot);
+          const float dist = std::sqrt((h.x-sl.x)*(h.x-sl.x)+(h.y-sl.y)*(h.y-sl.y)+(h.z-sl.z)*(h.z-sl.z));
+          if(dist<best) { best = dist; r.swapDraw = t; }
+          }
+        }
+      auto n3 = [&](const int (&m)[3]) { return std::to_string(m[0]>=0)+std::to_string(m[1]>=0)+std::to_string(m[2]>=0); };
+      heroLog += std::string("hero ") + (k==0 ? "bow" : "crossbow") + " motions: stand " + std::to_string(r.move.stand>=0) +
+                 ", walk " + std::to_string(r.move.walk[0]>=0) + ", draw " + std::to_string(r.drawBegin>=0) + std::to_string(r.drawEnd>=0) +
+                 ", raise " + n3(r.raise) + ", powerraise " + n3(r.power) + ", aim " + n3(r.aim) + ", recover " + n3(r.recover) +
+                 ", reload " + n3(r.reloadBegin) + "/" + n3(r.reloadEnd) + ", cock " + std::to_string(r.cock>=0) + "; back slot " +
+                 kinds[k][2] + (r.backSlot>=0 ? "" : " missing") + ", left hand " + (a.leftHandSlot>=0 ? "Slot_LeftHand_Weapon" : "missing") +
+                 (best<1e8f ? ", hand at the slot " + std::to_string(int(best)) + " cm at " + std::to_string(r.swapDraw).substr(0,4) + " s" : std::string()) + "\n";
+      }
+  }
   // the moments of the steps in the gaits (Game.dll 0x100dc5d0, on the motions whose file has _Walk_, _Run_ or
   // _Sprint_ in its name): the share of the cycle played - past 0.1 the left foot (EFF_Step_..._Left_), past 0.6
   // the right one (constants 0x10308130 = 0.1, 0x10308308 = 0.6)
@@ -853,13 +911,15 @@ void World::loadHeroMotions() {
       const float d = a.motions[size_t(m)]->duration;
       a.contacts[size_t(m)] = {d*0.1f,d*0.6f};
       };
-    for(auto& set:a.sets) {
+    auto gaits = [&](const World::HeroAnim::Set& set) {
       for(int d=0; d<4; ++d) {
         gaitOf(set.walk[d],0);
         gaitOf(set.run[d],1);
         }
       gaitOf(set.sprint,2);
-      }
+      };
+    for(auto& set:a.sets) gaits(set);
+    for(auto& r:a.rangedSets) gaits(r.move);
   }
   // the slots of the weapon; the moment the hand holds the hilt when drawing and putting away: where the right
   // hand comes nearest to the slot on the back (that slot of the two is the one used)
@@ -1242,7 +1302,7 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     // drawing: reach for the hilt (Begin), pull the weapon out (End); putting away: End backwards (the weapon
     // round into its sheath), then Begin backwards (the hand down). The weapon (and the shield) change over
     // between the two, where the hand is at the hilt.
-    const bool sh = a.shieldWorn && a.drawBeginS>=0 && a.drawEndS>=0;
+    const bool sh = a.shieldWorn && a.drawBeginS>=0 && a.drawEndS>=0 && a.rangedKind==0;   // (a bow: the shield stays on the back)
     const int  mb = sh ? a.drawBeginS : a.drawBegin, me = sh ? a.drawEndS : a.drawEnd;
     const int  m  = a.drawing==1 ? (a.drawPhase==0 ? mb : me) : (a.drawPhase==0 ? me : mb);
     const bool rev = a.drawing==2;
@@ -1388,7 +1448,8 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
   float rate = ms>0 ? std::clamp(st.speed/ms,0.5f,1.6f) : 1.f;
   if(a.cur==a.jump)
     rate = 0.65f;     // the flight of a jump lasts ~0.55 s: the motion past its crouch fills it
-  if(a.drawing!=0 && a.cur>=0) {
+  // (the bow and the crossbow: HoldLeft as it is made - the speeds above are fitted to the sword)
+  if(a.drawing!=0 && a.cur>=0 && a.rangedKind==0) {
     const bool begin = a.cur==a.drawBegin || a.cur==a.drawBeginS;
     const bool end   = a.cur==a.drawEnd || a.cur==a.drawEndS;
     if(begin) rate = a.drawing==1 ? a.rateReach : a.rateDown;
@@ -1486,6 +1547,23 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     if(a.upperMask.size()!=a.skeleton.size()) a.upperMask = a.skeleton.upperBody();
     a.skeleton.overlayMasked(a.bound[size_t(heroMoves.paradeHold.clip)],0.f,a.upperMask,a.paradeUpperW,a.mats);
     }
+  // PS_Ranged (src/ranged.cpp): the overlay (_O_) of its phase on the upper body over the legs of moving - the motion
+  // to the front, then blended towards the one up or down by the aim angle (OnGetAimAngle: dot(up, direction); the
+  // blend linear in it - GUESSED, the engine's blending of the three is not read). Faded in and out in 0.1 s (ours)
+  {
+    const bool on = ranged.clip>=0 && size_t(ranged.clip)<a.bound.size() && a.rangedKind!=0 && a.inHand && a.drawing==0 && !fightMotion;
+    a.rClipW = std::clamp(a.rClipW+(on ? dt : -dt)/0.1f,0.f,1.f);
+    if(on) a.rClipLast = ranged.clip;
+    if(a.rClipW>0.f && a.rClipLast>=0 && size_t(a.rClipLast)<a.bound.size()) {
+      if(a.upperMask.size()!=a.skeleton.size()) a.upperMask = a.skeleton.upperBody();
+      const int c = a.rClipLast;
+      a.skeleton.overlayMasked(a.bound[size_t(c)],std::min(ranged.clipT,dur(c)),a.upperMask,a.rClipW,a.mats);
+      const float pt = std::clamp(ranged.pitch,-1.f,1.f);
+      const int o = pt>0.f ? ranged.clipUp : ranged.clipDown;
+      if(on && o>=0 && size_t(o)<a.bound.size() && std::fabs(pt)>0.01f)
+        a.skeleton.overlayMasked(a.bound[size_t(o)],std::min(ranged.clipT,dur(o)),a.upperMask,std::fabs(pt)*a.rClipW,a.mats);
+      }
+  }
   if(a.speaking && a.lip) {
     a.lipT = float(speechClock()-a.lipStart);
     const auto& k = a.lipKeys;
@@ -1511,12 +1589,22 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
         for(int c=0; c<3; ++c)
           m.m[r*4+c] = g.r[c][r];
       m.m[12] = g.t[0]; m.m[13] = g.t[1]; m.m[14] = g.t[2];
-      if(a.inHand)
+      if(a.inHand && a.rangedKind==0)
         m = diagonalSlashPose(m,&heroMoves,a.cur,tc/std::max(dur(a.cur),0.05f));
       a.weaponLocal = m;
       }
+    // the arrow or the bolt in the right hand (PS_Ranged: the stack in the slot of the right hand)
+    if(const int rh = a.rangedKind!=0 ? a.meleeHandSlot : a.handSlot; rh>=0) {
+      const g3::Affine g = a.skeleton.global(a.mats,rh);
+      Mat4 m;
+      for(int r=0; r<3; ++r)
+        for(int c=0; c<3; ++c)
+          m.m[r*4+c] = g.r[c][r];
+      m.m[12] = g.t[0]; m.m[13] = g.t[1]; m.m[14] = g.t[2];
+      a.ammoLocal = m;
+      }
     // the shield changes over with the sword: on the forearm while the weapon is in the hand
-    const int ss = a.inHand ? a.shieldHand : a.shieldBack;
+    const int ss = a.inHand && a.rangedKind==0 ? a.shieldHand : a.shieldBack;
     a.shieldBackOk = ss>=0;
     if(ss>=0) {
       const g3::Affine g = a.skeleton.global(a.mats,ss);
@@ -9466,6 +9554,11 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
     one(wpn);
   if(Instance sh; heroShieldInstance(sh))
     one(sh);
+  if(Instance am; heroAmmoInstance(am))
+    one(am);
+  for(auto& pr:projectiles)
+    if(Instance in; projectileInstance(pr,in))
+      one(in);
   for(auto& n:npcs)
     if(n.ch && n.ch->drawFrame>=0) {
       Instance in;
@@ -9620,6 +9713,16 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
         drawList({wpn},false);
       if(Instance sh; heroShieldInstance(sh))
         drawList({sh},false);
+      if(Instance am; heroAmmoInstance(am))
+        drawList({am},false);
+      }
+    // the arrows and bolts in flight and stuck (src/ranged.cpp)
+    if(!waterPass && !projectiles.empty()) {
+      std::vector<Instance> shots;
+      for(auto& pr:projectiles)
+        if(Instance in; projectileInstance(pr,in))
+          shots.push_back(in);
+      if(!shots.empty()) drawList(shots,false);
       }
     if(!waterPass) {
       std::vector<Instance> people;

@@ -162,6 +162,9 @@ class Viewer final : public Tempest::Window {
     // the quick bar: 10 slots with items of the inventory (by template name)
     std::array<std::string,10> quick;
     std::string              weapon;               // template of the weapon he wears (empty: none)
+    // the stack of arrows or bolts in the slot of his right hand (gESlot 0xe; FUN_10002af0 takes it first when it
+    // fits the weapon): chosen in the inventory, else the first of the game's order the bag has
+    std::string              ammoSlot;
     std::string              armour;               // template of the armour he wears (empty: none)
     std::string              shield;               // template of the shield he carries (empty: none)
     static bool              isShield(const g3::ItemTemplate& t);

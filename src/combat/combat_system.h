@@ -71,7 +71,12 @@ class CombatSystem {
     // ZS_Freeze (Script_Game.dll 0x10058fd0): SetTimeScale(0) - the fighter and its animation stand still this long
     // (0: let go now, as ZS_Freeze_Loop's SetTimeScale(1.0))
     void      freezeFor(FighterId id, float seconds);
-    bool      knockDown(FighterId id);                         // play down/hold/get-up when the fighter has the paired motions
+    bool      knockDown(FighterId id);
+    // A projectile of the shooter strikes the victim (Shoot 0x10086450 -> gCProjectile_PS OnTouch -> AssessHit): its
+    // DamageAmount (the arrow's plus the bow's) x the HitMultiplier of the draw, x2 at the head; the hero's dexterity
+    // and skills on it. A parade stops it only with a shield. point: where it struck (world), dir: its flight
+    Outcome   missileHit(FighterId shooter, FighterId victim, const WeaponData& missile, float hitMultiplier, bool head,
+                         const Vec3& point, const Vec3& dir);                         // play down/hold/get-up when the fighter has the paired motions
     FighterId target(FighterId id) const;   // the one it fights (the HUD bar of the hero, a lunge)
     void      setTuning(const Tuning& t) { tuning_ = t; }
     const Tuning& tuning() const { return tuning_; }
@@ -182,6 +187,8 @@ class CombatSystem {
     float costOf(Action a) const;
     void  log(const std::string& s) { events_.onLog(s); }
 
+    struct Missile { float hitMultiplier = 1.f; bool head = false; Vec3 dir; };
+    const Missile*     missile_ = nullptr;   // resolve() of a projectile (missileHit)
     ICombatWorldQuery& world_;
     ICombatEvents&     events_;
     Tuning             tuning_;

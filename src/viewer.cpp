@@ -4322,6 +4322,18 @@ bool Viewer::canEquip(const g3::ItemTemplate& t) {
   }
 
 void Viewer::equipWeapon(const std::string& name) {
+  // arrows and bolts (gEUseType 4, 7) are no weapon: taken into the slot of the right hand (the stack FUN_10002af0
+  // uses first), the bow or crossbow stays
+  for(auto& e:inventory)
+    if(!name.empty() && e.tmpl.name==name && (e.tmpl.useType==4 || e.tmpl.useType==7)) {
+      ammoSlot = ammoSlot==name ? std::string() : name;
+      toast = e.title + (ammoSlot.empty() ? " -" : " +");
+      toastUntil = Application::tickCount()+2000;
+      if(world!=nullptr && world->onLog)
+        world->onLog("ranged: " + name + (ammoSlot.empty() ? " out of" : " into") + " the slot of the right hand (gEUseType " +
+                     std::to_string(e.tmpl.useType) + ")");
+      return;
+      }
   weapon.clear();
   std::string mesh;
   const g3::ItemTemplate* t = nullptr;
@@ -4329,6 +4341,35 @@ void Viewer::equipWeapon(const std::string& name) {
     if(!name.empty() && e.tmpl.name==name) { weapon = name; mesh = e.tmpl.mesh; t = &e.tmpl; }
   if(world!=nullptr)
     world->setHeroWeapon(mesh);
+  // a bow (gEUseType 5) or a crossbow (6): PS_Ranged (src/ranged.cpp) with the ammunition of the bag
+  if(world!=nullptr) {
+    World::RangedWeapon rw;
+    if(t!=nullptr && (t->useType==5 || t->useType==6)) { rw.kind = t->useType==6 ? 2 : 1; rw.damage = t->damage; rw.name = t->name; }
+    world->pickAmmo = [this](bool crossbow, World::Ammo& out) {
+      // FUN_10002af0: the stack in the slot when it fits (FUN_10002d80: an arrow - 4 - for a bow, a bolt - 7 - for a
+      // crossbow), else the first of the game's names the bag has
+      auto take = [&](const InvItem& e) {
+        out.name = e.tmpl.name; out.mesh = e.tmpl.mesh; out.damage = e.tmpl.damage;
+        out.damageType = e.tmpl.damageType>0 ? e.tmpl.damageType : 3; out.useType = e.tmpl.useType; out.count = e.count;
+        out.quality = e.quality | uint32_t(e.tmpl.quality);
+        return true;
+        };
+      const int fits = crossbow ? 7 : 4;
+      if(!ammoSlot.empty())
+        for(auto& e:inventory)
+          if(e.tmpl.name==ammoSlot && e.count>0 && e.tmpl.useType==fits) return take(e);
+      for(auto& want:g3::rules::ammoOrder(crossbow))
+        for(auto& e:inventory)
+          if(e.count>0 && g3::lowerName(e.tmpl.name)==g3::lowerName(want)) return take(e);
+      return false;
+      };
+    world->spendAmmo = [this](const std::string& n) {
+      giveItem(n,-1);
+      if(itemCount(n)<=0 && ammoSlot==n) ammoSlot.clear();
+      if(world->onLog) world->onLog("ranged: " + n + " taken off the bag, " + std::to_string(itemCount(n)) + " left");
+      };
+    world->setHeroRanged(rw);
+    }
   if(world!=nullptr) {
     world->setHeroWeaponDamageType(t!=nullptr ? t->damageType : -1);
     if(world->onLog && t!=nullptr) world->onLog("weapon of the hero: " + t->name + ", damage type " + std::to_string(t->damageType) +
@@ -4807,6 +4848,32 @@ void Viewer::paintHud(Painter& p) {
   const Color goldC(0.92f,0.80f,0.52f,1.f), light(0.95f,0.92f,0.85f,1.f);
   fontItem.setPixelSize(H*0.042f*uiScale());
   fontSmall.setPixelSize(H*0.030f*uiScale());
+  // PS_Ranged: the cross-hair of the game (g3_hud_crossshair.ximg) in the middle of the screen while he aims
+  // (GUI2::ShowCrossHair), its size by OnGetAimAngle (SetCrossHairSize: 1 near .. 0 far). The two sizes the GUI
+  // resource sizes it between are not read: half to the whole size of the picture (at 768 lines) - GUESSED
+  if(walk && world!=nullptr) {
+    float chs = 0;
+    if(world->rangedCrosshair(chs)) {
+      const Texture2d* t = world->uiTexture("g3_hud_crossshair");
+      static bool logged = false;
+      if(!logged && world->onLog) {
+        logged = true;
+        world->onLog(std::string("ranged: cross-hair g3_hud_crossshair ") + (t ? std::to_string(t->w()) + "x" + std::to_string(t->h()) : std::string("missing: a drawn cross")));
+        }
+      const float k = (0.5f+0.5f*std::clamp(chs,0.f,1.f))*H/768.f;
+      if(t!=nullptr) {
+        const float cw = float(t->w())*k, ch = float(t->h())*k;
+        p.setBrush(Brush(*t,Color(1.f,1.f,1.f,1.f),PaintDevice::Alpha,ClampMode::ClampToEdge));
+        p.drawRect((W-cw)*0.5f,(H-ch)*0.5f,cw,ch, 0.f,0.f,float(t->w()),float(t->h()));
+        }
+      else {
+        const float a = 24.f*k*2.f, b = std::max(1.f,2.f*H/768.f);
+        p.setBrush(Brush(Color(0.95f,0.92f,0.85f,0.9f)));
+        p.drawRect(int(W*0.5f-a*0.5f),int(H*0.5f-b*0.5f),int(a),int(b));
+        p.drawRect(int(W*0.5f-b*0.5f),int(H*0.5f-a*0.5f),int(b),int(a));
+        }
+      }
+    }
   // the life of the enemy fighting him: a red bar at the top of the screen, its name red over its head (as before
   // Fix 400, now from the HUD state of src/combat: CombatSystem::hud)
   bool enemyShown = false;
@@ -6534,6 +6601,36 @@ void Viewer::scriptSelfTest() {
     world->burnWaterDepth = wd>1.0 && wd<1000.0 ? float(wd) : wf>1.f && wf<1000.f ? wf : 0.f;
     log("scriptdll: burning ends in water deeper than " + std::to_string(int(world->burnWaterDepth)) +
         " cm (0x101073e0: double " + std::to_string(wd) + ", float " + std::to_string(wf) + (world->burnWaterDepth>0.f ? ")" : "; not sensible - no water check)"));
+    // PS_Ranged (src/ranged.cpp): the constants of OnPowerAim_Loop, Shoot, OnGetAimAngle, FUN_100042a0 and CanBurn; each
+    // read as a double, else as a float, else - nothing sensible at the address (another build of the DLL) - the value
+    // of the Community Patch build
+    {
+      auto& rcst = world->rangedConst;
+      std::string rl;
+      auto rc = [&](uint32_t addr, float& v, float lo, float hi, const char* what) {
+        const double d = scriptDll->constant(addr,true,0);
+        const double f = scriptDll->constant(addr,false,0);
+        char nb[24];
+        std::snprintf(nb,sizeof(nb),"0x%08x",unsigned(addr));
+        if(d>=lo && d<=hi)      { v = float(d); rl += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " double)"; }
+        else if(f>=lo && f<=hi) { v = float(f); rl += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " float)"; }
+        else                    { rl += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " not sensible: CP value)"; }
+        };
+      rc(0x101076d0,rcst.powerTime,0.2f,10.f,"powerTime");
+      rc(0x10107508,rcst.powerScale,0.05f,2.f,"powerScale");
+      rc(0x101076c8,rcst.powerBase,0.01f,1.f,"powerBase");
+      rc(0x101073e8,rcst.crossbowMult,0.1f,5.f,"crossbow");
+      rc(0x100fcee8,rcst.bowStart,0.01f,1.f,"bowStart");
+      rc(0x10107418,rcst.shootVelocity,10.f,2000.f,"ShootVelocity");
+      rc(0x101074f8,rcst.damping,0.0001f,1.f,"damping");
+      rc(0x100fcf04,rcst.muzzle,1.f,500.f,"muzzle");
+      rc(0x10107440,rcst.aimNear,1.f,1000.f,"aimNear");
+      rc(0x10107510,rcst.aimFar,100.f,100000.f,"aimFar");
+      rc(0x10107518,rcst.xbowPerk3,0.5f,5.f,"Perk_Crossbow_3");
+      rc(0x10107638,rcst.xbowPerk2,0.5f,5.f,"Perk_Crossbow_2");
+      rc(0x10107468,rcst.fireMin,0.01f,1.5f,"fireMin");
+      log("scriptdll: PS_Ranged constants:" + rl);
+    }
     char b[200];
     std::snprintf(b,sizeof(b),"scriptdll: zone reaction times: TaskTime %.2f s (0x101073ec), second warning %.2f s (0x10107534, as double %.2f), far %.0f cm (0x101074c4), near %.0f cm (0x10107420)",
                   double(z.task),double(z.second),d2,double(z.far),double(z.near));
@@ -6878,6 +6975,7 @@ void Viewer::fightTick(float dt) {
   World::HeroFight hf;
   hf.level    = attr.level;
   hf.strength = attr.str;
+  hf.dexterity = attr.dex;
   // his talent with the weapon in his hand: the fighting level of OnHit (0x1002afc0: _3 -> 2, _2 -> 1, else 0).
   // Which perks go with which weapon (gEUseType of the right hand: 2 1H -> Perk_1H_*, 3 2H, 51 Halberd, 52 Axe ->
   // Perk_Axe_*, 12 Staff -> Perk_Staff_*) as GetPlayerSkillDamageBonus (0x1002e410) groups them; that 0x1002afc0
@@ -6928,6 +7026,13 @@ void Viewer::fightTick(float dt) {
       hf.bladeTo = {e.tmpl.bladeTo[0],e.tmpl.bladeTo[1],e.tmpl.bladeTo[2]};
       }
   world->fightUpdate(dt,heroPos,heroYaw,hf);
+  // PS_Ranged (src/ranged.cpp): aiming at the middle of the screen, the draw, the shot, the projectiles in flight
+  {
+    World::RangedTick rt;
+    rt.camPos = camPos; rt.camDir = forward(); rt.camYaw = yaw;
+    rt.perk2 = itemCount("Perk_Crossbow_2")>0; rt.perk3 = itemCount("Perk_Crossbow_3")>0;
+    world->rangedUpdate(dt,rt,heroYaw);
+  }
   world->setHero(true,heroPos,heroYaw);
   stats.hp  = hf.hp;
   stats.sta = hf.sp;
