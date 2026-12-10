@@ -19,6 +19,24 @@ std::string Stream::str() {
 
 bool g3::readStringTable(const std::vector<uint8_t>& d, std::vector<std::string>& out, size_t& tableOffset) {
   out.clear();
+  if(d.size()>=17 && std::memcmp(d.data(),"GENOMETP",8)==0) {
+    // a template written without the GENOMFLE wrapper (It_Perk_*, some effects): "GENOMETP", u16 0x3E, u16 1, u8 1,
+    // u32 count, count x (u16 length, chars) - its own table, which the property blocks after it index like the
+    // GENOMFLE one (inside a GENOMFLE template the same header holds 0, 1, 2 ... into the table of the file)
+    Stream s(d,13);
+    const uint32_t cnt = s.get<uint32_t>();
+    if(cnt>100000)
+      return false;
+    out.reserve(cnt);
+    for(uint32_t i=0; i<cnt && s.ok(); ++i) {
+      const uint16_t n = s.get<uint16_t>();
+      if(s.pos()+n>d.size()) return false;
+      out.emplace_back(reinterpret_cast<const char*>(d.data()+s.pos()),n);
+      s.skip(n);
+      }
+    tableOffset = d.size();
+    return s.ok();
+    }
   if(d.size()<14 || std::memcmp(d.data(),"GENOMFLE",8)!=0)
     return false;
   Stream s(d,10);

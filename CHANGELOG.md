@@ -13,6 +13,13 @@
 
 ## Historia
 
+- Fix 606: szablony `GENOMETP` (bez opakowania GENOMFLE, np. wszystkie `Items_Skills_*_It_Perk_*.tple`) są czytane:
+  za nagłówkiem `GENOMETP`, u16 0x3E, u16 1, u8 1 jest u32 liczba i własna tablica napisów (u16 długość + znaki),
+  do której odwołują się bloki właściwości jak w GENOMFLE (w szablonach GENOMFLE ten sam nagłówek ma kolejne indeksy
+  0, 1, 2… do tablicy pliku). Dzięki temu okno umiejętności ma przedmioty perków: kolejność `SortOrder`, ikony z ich
+  `Texture` (także `Perk_OrcHunter`), opisy, bez ukrytego `Perk_1H1H_SecretBonus`; mogą się też znaleźć przedmioty
+  startowe bohatera opisane dotąd jako `GUID … no template found`. Log pokazywał `item template It_perk_…: … is not
+  read as an item`.
 - Fix 605: nauczyciel komentuje lekcję atrybutu. 18 kwestii nauki atrybutów (dziewięć atrybutów, lekcje +1 i +5) ma w
   skrypcie polecenie `SayKeepItUp`. Port grał je jak zwykłą kwestię z tekstem `INFO_…`; ta linia go nie ma, więc była
   pomijana bez dźwięku. Teraz nauczyciel mówi swoim głosem losowy okrzyk SVM `KeepItUp` (`svm_<głos>_KeepItUp_NN`,

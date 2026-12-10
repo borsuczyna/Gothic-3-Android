@@ -49,8 +49,16 @@ Typy proste: `float`, `int`/`long` (4 B), `bool`/`char` (1 B), `short` (2 B),
 `bCString` i `b*ResourceString` (u16 indeks napisu), `bCVector` (3 × float),
 `bTPropertyContainer<enum …>` (u16 version + u32 wartość).
 
-Część plików `.tple` nie ma opakowania GENOMFLE i zaczyna się od `GENOMETP`
-(napisy zapisane bezpośrednio) – do opracowania.
+Część plików `.tple` nie ma opakowania GENOMFLE i zaczyna się od `GENOMETP` (np. przedmioty umiejętności
+`Items_Skills_*_It_Perk_*`, część efektów):
+
+```
+char[8] "GENOMETP", u16 0x3E, u16 1, u8 1, u32 count, count × (u16 len, znaki) – własna tablica napisów,
+dalej dane z blokami właściwości jak w GENOMFLE (indeksy u16 do tej tablicy)
+```
+
+Szablony GENOMFLE zawierają ten sam nagłówek `GENOMETP` zaraz za nagłówkiem pliku, ale ich „tablica” to kolejne
+indeksy u16 (0, 1, 2…) do tablicy napisów GENOMFLE.
 
 ### Pulpity i kowadła
 
