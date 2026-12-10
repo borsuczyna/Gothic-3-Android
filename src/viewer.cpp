@@ -3030,8 +3030,9 @@ void Viewer::paintInventory(Painter& p) {
         for(int c:groups[g].cats) if(c==v) return int(g);
       return int(groups.size())-1;
       };
-    // the icon of an entry: the Texture of its item; learned perks: the variant of the icon when g3.igl has one, else
-    // the icon tinted red as on the PC [zgad: the red of a learned perk]
+    // the icon of an entry: the Texture of its item. Its picture has the red ground of a learned perk (seen in the
+    // port: every perk came out red); a perk not learned: the other picture of that icon in g3.igl (its sheet holds
+    // about two a name), else the icon darkened [zgad: which variant is the grey one]
     auto iconOf = [&](const g3::SkillTemplate& t, bool on, HudSprite& out, bool& tint) {
       tint = false;
       if(world==nullptr) return false;
@@ -3066,8 +3067,12 @@ void Viewer::paintInventory(Painter& p) {
         if(k==0) skillIconKey(t.name);
         HudSprite ic;
         bool tint = false;
-        if(iconOf(t,!spells && has,ic,tint))
-          sprite(p,ic,X(x),Y(y),slot*S,slotH*S,tint ? Color(1.f,0.38f,0.32f,1.f) : Color(1,1,1,1));
+        if(iconOf(t,!spells && !has,ic,tint))
+          {
+          sprite(p,ic,X(x),Y(y),slot*S,slotH*S);
+          // no grey picture found: the red one under a grey veil
+          if(tint) sprite(p,hud::stoneDark,X(x),Y(y),slot*S,slotH*S,Color(0.36f,0.36f,0.36f,0.62f));
+          }
         else {
           sprite(p,hud::stoneDark,X(x),Y(y),slot*S,slotH*S,has && !spells ? Color(0.55f,0.12f,0.10f,1.f) : Color(0.35f,0.35f,0.35f,1.f));
           put(fontSmall,10,t.name.substr(t.name.find('_')+1,7),X(x+2),Y(y+slotH*0.6f),light);

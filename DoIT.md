@@ -230,8 +230,8 @@ plik lub log od użytkownika.
 - **[zgad]** Lekcje nauki jako kwestie `PC_Hero` (Fix 591): menu, `Powrót`, powtarzalność lekcji atrybutów i powrót
   do góry w nowej rozmowie – nasze; sprawdzić w logu (`lessons …`) i na PC, jak wygląda lista nauki.
 - **[zgad]** Okno umiejętności i księga (Fix 592–593): położenia siatek, nagłówków i opisu zmierzone na zrzutach z
-  PC (`g3.gui.res` nie odczytany). Nauczony perk: wariant ikony z `g3.igl` (`icon …: variants …` w logu), a bez niego
-  ikona barwiona na czerwono. Księga pokazuje tylko nauczone zaklęcia; miejsce księgi na stronie (środek) zgadywane.
+  PC (`g3.gui.res` nie odczytany). Nienauczony perk: drugi obrazek ikony z `g3.igl` (`icon …: variants …` w logu), a bez niego
+  ikona pod szarą zasłoną; brak ikon `Perk_1H1H_Se…` i `Perk_OrcHunter…` (przyczyna w `skill icon …`). Księga pokazuje tylko nauczone zaklęcia; miejsce księgi na stronie (środek) zgadywane.
   Puste pola siatek rysowane przez port – jeśli tło już je ma, będą ciemniejsze.
 - **[zgad]** Strona Dokumenty (Fix 595): położenia zmierzone na zrzucie z PC; tło lewego widoku (ciemna szyba z ramką)
   i tło listy (tło ekwipunku) nasze, obraz księgi szukany w `g3.igl` po nazwie lub rozmiarze (ok. 594 × 501 na

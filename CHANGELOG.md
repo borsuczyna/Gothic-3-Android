@@ -13,6 +13,9 @@
 
 ## Historia
 
+- Fix 601: ikony perków: obrazek z `Texture` przedmiotu ma czerwone tło nauczonego perka (w porcie wszystkie wyszły
+  czerwone), więc nienauczony bierze drugi obrazek tej ikony z `g3.igl` (`icon …: variants …` w logu), a bez niego
+  czerwony pod szarą zasłoną. Wcześniej odwrotnie.
 - Fix 600: księga zaklęć – siatki, nagłówki i opis na swoich miejscach. Położenia zmierzone na zrzucie z PC dotyczą
   samej księgi, a obrazek tła ma wokół niej czerwone sukno: przeliczone na księgę w obrazku (0,0924; 0,0944;
   0,8295 × 0,822). Puste pola brązowe ze złotą ramką jak na PC.
