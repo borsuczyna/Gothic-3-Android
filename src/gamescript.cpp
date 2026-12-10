@@ -437,6 +437,14 @@ void Viewer::bindScript() {
     world->setFollow(size_t(i),1);
     return ok(world->npcEntity(size_t(i)) + " idzie z bohaterem");
     },"[postać]");
+  // Fix 618: JoinPlayerMob (0x100a8900), JoinPlayerSlavery (0x100a8d30), DismissPlayerMob (0x100a8b10) of
+  // Script_Game.dll: Viewer::partyScript
+  for(const char* n : {"JoinPlayerMob","JoinPlayerSlavery","DismissPlayerMob"})
+    script.bind(n,[this,person,ok,fail,n](const C& c) {
+      const int i = person(c,0);
+      if(i<0) return fail(std::string(n) + ": nie ma takiej postaci");
+      return ok(partyScript(size_t(i),n));
+      },"[postać]");
   script.bind("DismissPlayerParty",[this,person,ok,fail](const C& c) {
     const int i = person(c,0);
     if(i<0) return fail("DismissPlayerParty: nie ma takiej postaci");

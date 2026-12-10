@@ -3871,6 +3871,51 @@ void Viewer::applyWorldAttributes() {
 // the skills InventoryAssureStartupItems gives learned (SetLearned) at the start of the game; they cannot be lost,
 // so a saved game without them (made before Fix 537) gets them when it is loaded (Fix 616). The names learned now:
 // the log
+// JoinPlayerMob (0x100a8900), JoinPlayerSlavery (0x100a8d30), DismissPlayerMob (0x100a8b10) of Script_Game.dll,
+// called by gCInfo_PS::OnEndInfo after the infos MobJoin (28), SlaveJoin (29), MobDismiss (33). All three:
+//  - PSParty PartyMemberType of the person 5 (a companion of the story): the joins go to 0x100a82a0 (leader the
+//    player, Waiting false, FullStop, ZS_FollowPlayer: it follows again, no message); the dismiss to 0x100a83e0
+//    (not read: the port lets it stay as before)
+//  - else the joins: PrintGameMessage(GO_MobJoin / GO_SlaveJoin with $(name) = its focus name, type 8), 0x100a7ca0
+//    (it leaves the point it uses: SetUser None, UserCount - 1, destination None), leader the player, Waiting false,
+//    PartyMemberType 2 (mob) / 3 (slave)
+//  - the dismiss: PrintGameMessage(GO_MobDismiss, type 7), leader None, TimeStampTransformed = the playing time,
+//    Waiting false, PartyMemberType 0 (no ContinueRoutine: the routine takes it again by itself)
+// In the port: the party is World::setFollow (1 with the hero, it leaves its seat; 0 its day again); the member type
+// is kept in the story (partytype.<entity>) and in the known events (G3A_Party_) the conditions of the infos ask
+std::string Viewer::partyScript(size_t npc, const std::string& name) {
+  if(world==nullptr || npc>=world->npcCount()) return {};
+  const std::string who = world->npcEntity(npc), lo = g3::lowerName(who);
+  const bool join = name!="DismissPlayerMob";
+  const int type = talkState.nums.count("partytype."+lo) ? talkState.nums["partytype."+lo] : 0;
+  std::string r;
+  if(type==5) {
+    if(join) { world->setFollow(npc,1); talkState.known.insert("G3A_Party_"+lo); r = name + " " + who + ": a companion (type 5), follows again (0x100a82a0)"; }
+    else     r = name + " " + who + ": a companion (type 5): 0x100a83e0 not read, stays as it is";
+    }
+  else {
+    const std::string key = name=="JoinPlayerMob" ? "GO_MobJoin" : name=="JoinPlayerSlavery" ? "GO_SlaveJoin" : "GO_MobDismiss";
+    std::string msg = world->gameText(key);
+    if(const auto at = msg.find("$(name)"); at!=std::string::npos) msg.replace(at,7,world->npcTitle(npc));
+    if(!msg.empty()) { toast = msg; toastUntil = Application::tickCount()+3000; }
+    if(join) {
+      world->setFollow(npc,1);
+      talkState.known.insert("G3A_Party_"+lo);
+      talkState.nums["partytype."+lo] = name=="JoinPlayerMob" ? 2 : 3;
+      }
+    else {
+      world->setFollow(npc,0);
+      talkState.known.erase("G3A_Party_"+lo);
+      talkState.nums["partytype."+lo] = 0;
+      }
+    r = name + " " + who + ": " + (join ? "follows the hero, PartyMemberType " + std::to_string(talkState.nums["partytype."+lo]) : std::string("leader None, PartyMemberType 0")) +
+        ", " + key + " '" + msg + "'";
+    }
+  if(world->onLog) world->onLog("party: " + r);
+  dbg::scriptCall(name,dbg::Via::Port,who,join ? "join" : "dismiss");
+  return r;
+  }
+
 std::string Viewer::startupSkills() {
   static const char* learned[] = {"Perk_PotionHP","Perk_Bow_1","Perk_Smith_1","Perk_1H_1","Perk_LockPick_1","Perk_Sneak_1"};
   std::string added;
@@ -7057,14 +7102,11 @@ void Viewer::talkNext() {
     }
   // gCInfo_PS::OnEndInfo (Game.dll 0x101c1270) by the condition of the info: MobJoin (28) -> the script
   // JoinPlayerMob, SlaveJoin (29) -> JoinPlayerSlavery, MobDismiss (33) -> DismissPlayerMob, with the one talked to
-  // (Fix 617; the port carries them out as JoinPlayerParty / DismissPlayerParty: their own code not read yet)
+  // (Fix 617; their code: Fix 618, Viewer::partyScript)
   if((in.cond==28 || in.cond==29 || in.cond==33) && talk.npc!=SIZE_MAX) {
-    const bool join = in.cond!=33;
-    const auto r = script.call(join ? "JoinPlayerParty" : "DismissPlayerParty",{world->npcEntity(talk.npc)});
-    const std::string k = "G3A_Party_" + g3::lowerName(talk.owner);
-    if(join) talkState.known.insert(k); else talkState.known.erase(k);
-    if(world->onLog) world->onLog("info " + in.name + " c" + std::to_string(in.cond) + ": " +
-                                  (in.cond==28 ? "JoinPlayerMob" : in.cond==29 ? "JoinPlayerSlavery" : "DismissPlayerMob") + " " + talk.owner + ": " + r.text);
+    const char* fn = in.cond==28 ? "JoinPlayerMob" : in.cond==29 ? "JoinPlayerSlavery" : "DismissPlayerMob";
+    const auto r = script.call(fn,{world->npcEntity(talk.npc)});
+    if(world->onLog) world->onLog("info " + in.name + " c" + std::to_string(in.cond) + ": " + fn + " " + talk.owner + ": " + r.text);
     }
   {
     const int qs = Dialogs::told(in,talkState);

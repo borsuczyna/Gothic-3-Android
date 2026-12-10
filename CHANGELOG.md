@@ -13,6 +13,12 @@
 
 ## Historia
 
+- Fix 618: `JoinPlayerMob` (0x100a8900), `JoinPlayerSlavery` (0x100a8d30) i `DismissPlayerMob` (0x100a8b10) z
+  `Script_Game.dll` zamiast przybliżenia z Fix 617: komunikat gry `GO_MobJoin` / `GO_SlaveJoin` / `GO_MobDismiss` z
+  imieniem postaci, postać zwalnia zajmowane miejsce i idzie z bohaterem (typ członka drużyny 2 tłum, 3 niewolnik)
+  albo przestaje (typ 0); towarzysze fabuły (typ 5) tylko znów idą za bohaterem. Skrypty dostępne też w konsoli
+  (`script JoinPlayerSlavery Kliff`). Log: `party: …`.
+
 - Fix 618: dołączanie towarzyszy przez `PartyEnabled`. Od Fix 614 `SetPartyEnabled` (`IS_Running_ProcessInfo` nr 24)
   tylko ustawia flagę `PartyEnabled` rozmówcy (`G3A_PartyOn_<postać>`), jak w DLL – ale flagi nic nie czytało, a
   wspólne kwestie bohatera „Chodź ze mną” (`Join`, 14) i „Zaczekaj tu” (`Dismiss`, 15) nie trafiały do wyborów i po

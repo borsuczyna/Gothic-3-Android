@@ -1976,3 +1976,22 @@ i many. `CanSleep` (0x1000e060): gatunki 0, 5, 6, 9–20, 22, 33, 34, 39, 41, 51
 **Funkcje silnika** (port, `src/gamedll.cpp`): `PSEnclave::PropertyRaid` / `PropertyRevolution` (bool, zapisywane
 w grze), `PropertyPlayerFame`, `PSPlayerMemory::PropertyChapter`, `PSNpc::PropertyLastFightTimestamp` (float),
 `Entity::GetDirectionTo` (wektor jednostkowy).
+
+## Drużyna: tłum, niewolnicy (Fix 617–618)
+
+`gCInfo_PS::OnEndInfo` (Game 0x101c1270) po rozmowie z warunkiem: 14 → `JoinPlayerParty`, 15 → `DismissPlayerParty`,
+28 → `JoinPlayerMob`, 29 → `JoinPlayerSlavery`, 33 → `DismissPlayerMob`, (34) → `WaitPlayerParty`. Warunki
+(`AreConditionsFulfilled` 0x101c3370; `gCDialog_PS` +0x28 Teach, +0x29 Party, +0x2a Mob, +0x2b Slavery; `gCParty_PS`
+rozmówcy +0x14 przywódca, +0x34 typ członka, +0x38 `Waiting`): 14 – `PartyEnabled`; 28 – `MobEnabled`, nie idzie z graczem
+(przywódca ≠ gracz albo czeka), zadanie `Reto_FreeMine` w stanie 1; 29 – `SlaveryEnabled`, nie idzie z graczem; 33 –
+`MobEnabled` i drużyna.
+
+Skrypty dołączenia (`JoinPlayerParty` 0x100a8480, `JoinPlayerMob` 0x100a8900, `JoinPlayerSlavery` 0x100a8d30):
+`PartyMemberType` = 5 → 0x100a82a0 (przywódca gracz, `Waiting` false, `FullStop`, `ZS_FollowPlayer`); inaczej
+`PrintGameMessage(GO_PartyJoin / GO_MobJoin / GO_SlaveJoin, $(name) = GetFocusName, typ 8)`, 0x100a7ca0 (zwolnienie
+punktu: `SetUser(None)`, `UserCount` − 1, cel None), `SetPartyLeader(gracz)`, `Waiting` false, `PartyMemberType` 1 / 2 / 3.
+Odprawienie (`DismissPlayerParty` 0x100a8690, `DismissPlayerMob` 0x100a8b10): typ 5 → 0x100a83e0 (nieodczytane);
+inaczej `PrintGameMessage(GO_PartyDismiss / GO_MobDismiss, typ 7)`, przywódca None, `TimeStampTransformed` = czas gry,
+`Waiting` false; `DismissPlayerParty` dla typu 4 `FullStop` + `ContinueRoutine`, inaczej 0x100a7ca0 i typ 0;
+`DismissPlayerMob` od razu typ 0.
+
