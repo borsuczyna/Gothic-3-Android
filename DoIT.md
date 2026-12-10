@@ -210,10 +210,13 @@ plik lub log od użytkownika.
 
 ## Pokoje z właścicielem, spanie, polecenia rozmów (Fix 610–613)
 
-- **[brak]** Polecenia rozmów wykonuje `IS_Running_ProcessInfo` (`Script_Game.dll` 0x100b7f10, ok. 20 KB) – Ghidra
-  jej nie zdekompilowała (`(failed)`). Potrzebny sam `Script_Game.dll` (deasemblacja tej funkcji): `InfoWait`,
-  `ShowPicture`, `SetSlaveryEnabled`, `SetPAL`, `Sleep`, `Use`, `StartEffect`, `SetRaidEnabled`,
-  `SetRevolutionEnabled`, `SetClass`, `BoostAttribs`, `SaySound`, `SetMobEnabled`… (lista w raporcie skryptów).
+- **[zgad]** `InfoWait`: `ID1` w milisekundach (licznik jednostki skryptu rośnie o czas klatki × stałą Game.dll
+  0x10308038, nieodczytaną). Log `info …: InfoWait N` – porównać długość pauzy z PC.
+- **[brak]** Polecenia rozmów jeszcze bez wersji portu (odczytane, `docs/walka.md`): `Wear`, `OpenDoor` (`PSDoor::Open`),
+  `FullStop`, `Humanize`, `Excuse` / `Bribe` / `SayGuardNews` / `SayBossNews` (polecenia SI `_AI_*`),
+  `DecreaseRevolCount` (`PoliticalCrimeCount`), `Spawn`, `MoveTo`, `Set*Point`. `ShowPicture` tylko z obrazów `g3.igl`
+  (inne nazwy – log `not in g3.igl`). `Use` postaci i `SaySound` bez ruchu. `SetSlavery/Mob/PartyEnabled` i `SetClass`
+  tylko zapamiętane (warunki rozmów, które je czytają, jeszcze nie).
 - **[zgad]** Kto widzi bohatera w pokoju (`zonesUpdate`): żywe, spokojne postacie do 1500 cm, ±400 cm w pionie, z wolną
   linią – zasięgów percepcji silnika nie odczytano; co 0,5 s.
 - **[zgad]** `GetDirectionTo`: wektor w układzie świata (y w górę); układ gry nieodczytany. `PlayerFame` miasta =

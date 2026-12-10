@@ -303,6 +303,10 @@ class Viewer final : public Tempest::Window {
     std::set<std::string>    zoneLogged;
     // Fix 612: the hero sleeps in a bed (PS_Interact_SleepBed / _SleepGround -> PlayerSleep 0x10076440)
     void                     heroSleep(const World::Focus& f);
+    void                     heroSleepTo(int hourTo, const std::string& why);   // PlayerSleep(hour)
+    // Fix 614: ShowPicture of a talk (GUI2::ShowPicture -> gCGUIManager: the picture view 0x10 over the game, the
+    // talk waits until it is closed)
+    std::string              talkPicture;
     uint64_t                 sleepFadeAt = 0;
     void                     crimesUpdate();
     int                      crimeLevel(const std::string& town, int type) const;

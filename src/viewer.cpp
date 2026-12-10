@@ -2217,6 +2217,7 @@ void Viewer::menuAction(int a) {
     return;
     }
   if(a==6001) { hintNoMore = !hintNoMore; return; }
+  if(a==6100) { talkPicture.clear(); return; }     // ShowPicture closed: the talk goes on
   if(screen==Screen::Smithing) {
     if(a==5601) { screen = Screen::Game; smithSelected.clear(); if(world) world->endHeroKneel(); return; }
     if(a==5602) { smithScroll = std::max(0,smithScroll-1); return; }
@@ -5391,7 +5392,10 @@ void Viewer::scriptSelfTest() {
   host.enclavePos    = [this](const std::string& e, ScriptDll::V3& p) { Float3 f; if(!world->townCentre(e,f)) return false; p = {f.x,f.y,f.z}; return true; };
   host.enclaveStatus = [this](const std::string& e) {
     Float3 f; std::string key;
-    return world->townCentre(e,f,&key) && talkState.known.count("G3A_Freed_"+key) ? 2 : 0;
+    if(world->townCentre(e,f,&key) && talkState.known.count("G3A_Freed_"+key)) return 2;
+    // Status 1 Attack: StartRevolution of a talk (Fix 614); ResetCrime sets it back to 0
+    auto it = talkState.nums.find("enclavestatus." + g3::lowerName(e));
+    return it!=talkState.nums.end() ? it->second : 0;
     };
   host.enclaveAlignment = [this](const std::string& e) { auto it = enclaveAlign.find(e); return it==enclaveAlign.end() ? 1 : it->second; };
   host.enclaveSwitched  = [this](const std::string& e) { return enclaveSwitched.count(e)>0; };
@@ -5766,10 +5770,15 @@ void Viewer::scriptSelfTest() {
 // DAT_10107678), the playing time goes on by as much; hit, stamina and mana points to their maximum. The motion of
 // lying down is not shown (the screen goes black); the info of the bed is not asked
 void Viewer::heroSleep(const World::Focus& f) {
+  heroSleepTo(8,std::string(f.bedUse==74 ? "PS_Interact_SleepBed" : "PS_Interact_SleepGround") + " (" + f.title + ", UseType " +
+                std::to_string(f.bedUse) + ")");
+  }
+
+void Viewer::heroSleepTo(int hourTo, const std::string& why) {
   if(world==nullptr) return;
   double day = scriptDll ? scriptDll->constant(0x10107678,true,24.0) : 24.0;
   if(!(day>1.0 && day<100.0)) day = 24.0;
-  const float target = 8.f;
+  const float target = float(std::clamp(hourTo,0,23));
   const float before = hour;
   const bool  next = target<=hour;
   const float slept = next ? float(day)-hour+target : target-hour;
@@ -5780,11 +5789,11 @@ void Viewer::heroSleep(const World::Focus& f) {
   sleepFadeAt = Application::tickCount();
   if(world->onLog) {
     char b[200];
-    std::snprintf(b,sizeof(b),"sleep: %s (UseType %d) at %.2f h: PlayerSleep(8) %.2f h slept, day %d, HP/SP/MP full (day length %.0f, 0x10107678)",
-                  f.bedUse==74 ? "PS_Interact_SleepBed" : "PS_Interact_SleepGround",f.bedUse,double(before),double(slept),gameDay,day);
-    world->onLog(b);
+    std::snprintf(b,sizeof(b)," at %.2f h: PlayerSleep(%d) %.2f h slept, day %d, HP/SP/MP full (day length %.0f, 0x10107678)",
+                  double(before),hourTo,double(slept),gameDay,day);
+    world->onLog("sleep: " + why + b);
     }
-  dbg::scriptCall("PlayerSleep",dbg::Via::Port,"PC_Hero (" + f.title + ")","8:00");
+  dbg::scriptCall("PlayerSleep",dbg::Via::Port,"PC_Hero: " + why,std::to_string(hourTo) + ":00");
   }
 
 void Viewer::zonesUpdate() {
@@ -6535,6 +6544,8 @@ bool Viewer::teach(const g3::Info& in) {
 // A command of the script of an info (InfoScriptLines) that does not belong to a talk: items, experience, game
 // events, sectors, quests. True when it was one of them (the dialogues and the console run them)
 bool Viewer::scriptCommand(const g3::InfoLine& l) {
+  // the bool of an argument as IS_Running_ProcessInfo reads it: GetInteger != 0, or it contains "rue"
+  auto argBool = [](const std::string& v) { return std::atoi(v.c_str())!=0 || v.find("rue")!=std::string::npos; };
   if(world==nullptr)
     return false;
   auto lowerEq = [](const std::string& a, const char* b) { return g3::lowerName(a)==b; };
@@ -6573,11 +6584,125 @@ bool Viewer::scriptCommand(const g3::InfoLine& l) {
     talkState.known.insert("G3A_Chapter_" + l.id1);
     if(world->onLog) world->onLog("chapter " + l.id1);
     }
-  else if(c=="infowait" || c=="sleep" || c=="use" || c=="wear" || c=="opendoor" || c=="setslaveryenabled" ||
-          c=="setpal" || c=="setrevolutionenabled" || c=="setclass" || c=="boostattribs" ||
-          c=="setraidenabled" || c=="setmobenabled" || c=="playmusic" || c=="saysound" || c=="erase" ||
-          c=="startrevolution" || c=="decreaserevolcount" || c=="sayconfirm" || c=="pickpocket" || c=="humanize" ||
-          c=="fullstop" || c=="excuse" || c=="bribe" || c=="endgame" || c=="sayholdingposition") {
+  // Fix 614: the commands as IS_Running_ProcessInfo (Script_Game.dll 0x100b7f10) carries them out. The flags of its
+  // arguments: bool = GetInteger(ID) != 0 or the ID contains "rue" (True / true); Entity1 / Entity2 the ones named
+  else if(c=="setslaveryenabled" || c=="setmobenabled" || c=="setpartyenabled") {
+    // (26 / 25 / 24) PSDialog SlaveryEnabled / MobEnabled / PartyEnabled of Entity1 = bool of ID1
+    const std::string who = l.entity1.empty() || lowerEq(l.entity1,"npc") ? talk.owner : l.entity1;
+    const std::string k = std::string(c=="setslaveryenabled" ? "G3A_Slavery_" : c=="setmobenabled" ? "G3A_Mob_" : "G3A_PartyOn_") + g3::lowerName(who);
+    const bool on = argBool(l.id1);
+    if(on) talkState.known.insert(k); else talkState.known.erase(k);
+    if(world->onLog) world->onLog("dialog " + l.command + " " + who + ": " + (on ? "true" : "false") + " (PSDialog)");
+    }
+  else if(c=="setrevolutionenabled" || c=="setraidenabled") {
+    // (27 / 28) PSEnclave Revolution / Raid of Entity1 (a town) = bool of ID1, when Entity1 is not None
+    const std::string e = g3::lowerName(l.entity1);
+    if(!e.empty()) {
+      const std::string k = std::string("G3A_Enclave_") + (c=="setraidenabled" ? "raid_" : "revolution_") + e;
+      if(argBool(l.id1)) talkState.known.insert(k); else talkState.known.erase(k);
+      }
+    if(world->onLog) world->onLog("dialog " + l.command + " " + (e.empty() ? std::string("(no town)") : e) + ": " + (argBool(l.id1) ? "true" : "false"));
+    }
+  else if(c=="startrevolution") {
+    // (55) the town of Entity1 (PSNpc::GetEnclave): Raid = true, Status = 1 Attack
+    const std::string who = l.entity1.empty() || lowerEq(l.entity1,"npc") ? talk.owner : l.entity1;
+    const long n = world->npcByEntity(who);
+    const std::string town = n>=0 ? world->npcTown(size_t(n)) : std::string();
+    if(!town.empty()) {
+      talkState.known.insert("G3A_Enclave_raid_" + g3::lowerName(town));
+      talkState.nums["enclavestatus." + g3::lowerName(town)] = 1;
+      }
+    if(world->onLog) world->onLog("dialog StartRevolution " + who + ": town " + (town.empty() ? std::string("none") : town) + " Raid true, Status 1 (Attack)");
+    }
+  else if(c=="setpal") {
+    // (19) PSNpc PoliticalAlignment of Entity1 by ID1: Orc 1, Nrd 2, Reb 3, Mid 4, Ass 5, Nom 6, Out 7, Slave 8, Pir 9,
+    // else 0; Reb for Wenzel also NPC Type 3, no enclave and KapDun Raid; None for Zuben also NPC Type 0
+    static const std::pair<const char*,int> pal[] = {{"Orc",1},{"Nrd",2},{"Pir",9},{"Reb",3},{"Mid",4},{"Ass",5},{"Nom",6},{"Out",7},{"Slave",8}};
+    int v = 0;
+    for(auto& [k,x]:pal) if(l.id1==k) v = x;
+    const std::string who = l.entity1.empty() || lowerEq(l.entity1,"npc") ? talk.owner : l.entity1;
+    const long n = world->npcByEntity(who);
+    if(n>=0) world->setNpcAlignment(size_t(n),v);
+    if(l.id1=="Reb" && lowerEq(who,"wenzel")) talkState.known.insert("G3A_Enclave_raid_kapdun");
+    if(world->onLog) world->onLog("dialog SetPAL " + who + " " + l.id1 + ": PoliticalAlignment " + std::to_string(v) + (n<0 ? " (person not found)" : ""));
+    }
+  else if(c=="setclass") {
+    // (18) PSNpc Class of Entity1: Mage 1, Paladin 2, Warrior 3, Ranger 4, else 0
+    int v = 0;
+    if(l.id1=="Mage") v = 1; else if(l.id1=="Paladin") v = 2; else if(l.id1=="Warrior") v = 3; else if(l.id1=="Ranger") v = 4;
+    const std::string who = l.entity1.empty() || lowerEq(l.entity1,"npc") ? talk.owner : l.entity1;
+    talkState.nums["class." + g3::lowerName(who)] = v;
+    if(world->onLog) world->onLog("dialog SetClass " + who + " " + l.id1 + ": Class " + std::to_string(v));
+    }
+  else if(c=="boostattribs") {
+    // (52) of Entity1 (the hero): STR +25 strength, +25 smithing, +50 hit points max; DEX +25 dexterity, +25 theft,
+    // +50 stamina max; INT +25 intelligence, +25 alchemy, +50 mana max; XAR (only with the alternative balancing,
+    // eSSetupEngine 0x1ea) +5 strength, dexterity, intelligence, +20 each maximum
+    std::vector<std::pair<const char*,int>> add;
+    if(l.id1=="STR")      add = {{"AddStrength",25},{"AddSmithing",25},{"AddHitPointsMax",50}};
+    else if(l.id1=="DEX") add = {{"AddDexterity",25},{"AddTheft",25},{"AddStaminaPointsMax",50}};
+    else if(l.id1=="INT") add = {{"AddIntelligence",25},{"AddAlchemy",25},{"AddManaPointsMax",50}};
+    else if(l.id1=="XAR" && settings.altBalance!=0)
+      add = {{"AddStrength",5},{"AddDexterity",5},{"AddIntelligence",5},{"AddHitPointsMax",20},{"AddStaminaPointsMax",20},{"AddManaPointsMax",20}};
+    std::string done;
+    for(auto& [f,v]:add) done += " " + script.call(f,{std::to_string(v)},"player").text + ";";
+    if(world->onLog) world->onLog("dialog BoostAttribs " + l.id1 + ":" + (done.empty() ? std::string(" nothing") : done));
+    }
+  else if(c=="erase") {
+    // (54) PurgeItems(ID1, GetInteger(ID2)) from Entity1, when ID2 >= 1 (the hero: from his bag)
+    const int n = std::atoi(l.id2.c_str());
+    if(n>=1 && (lowerEq(l.entity1,"player") || l.entity1.empty())) giveItem(l.id1,-n);
+    if(world->onLog) world->onLog("dialog Erase " + l.id1 + " x" + std::to_string(n) + " [" + l.entity1 + "]");
+    }
+  else if(c=="use") {
+    // (15) AssureItems(ID1, 1) for Entity1, then _AI_UseInventoryItem of it: the hero uses it from his bag
+    if(lowerEq(l.entity1,"player")) {
+      if(itemCount(l.id1)<1) giveItem(l.id1,1);
+      bool used = false;
+      for(size_t i=0; i<inventory.size(); ++i)
+        if(g3::lowerName(inventory[i].tmpl.name)==g3::lowerName(l.id1)) { used = useItem(i); break; }
+      if(world->onLog) world->onLog("dialog Use " + l.id1 + " [player]: " + (used ? "used" : "not usable by the port"));
+      }
+    else if(world->onLog) world->onLog("dialog Use " + l.id1 + " [" + l.entity1 + "]: a person uses it (_AI_UseInventoryItem: not shown)");
+    }
+  else if(c=="starteffect" || c=="startefect") {
+    // (42) EffectSystem::StartEffect(ID1, Entity1)
+    const bool hero = lowerEq(l.entity1,"player");
+    const long n = hero ? -1 : world->npcByEntity(l.entity1.empty() || lowerEq(l.entity1,"npc") ? talk.owner : l.entity1);
+    const Float3 at = hero ? heroPos : n>=0 ? world->npcPos(size_t(n)) : talkPos();
+    const bool ok = world->startEffect(l.id1,at,"dialog StartEffect [" + l.entity1 + "]");
+    if(world->onLog) world->onLog("dialog StartEffect " + l.id1 + " [" + l.entity1 + "]: " + (ok ? "started" : "no such effect"));
+    }
+  else if(c=="saysound") {
+    // (2) Entity1 plays a motion and says the sound ID1 (FUN_10049510; the motion not shown)
+    if(!l.id1.empty()) playFrom(g3::lowerName(l.id1),".ogg",talkPos(),1.f,false);
+    if(world->onLog) world->onLog("dialog SaySound " + l.id1 + " [" + l.entity1 + "]");
+    }
+  else if(c=="sayconfirm" || c=="sayholdingposition") {
+    // (6 / 7) StartSayConfirm (0x10051680) / StartSayHoldingPosition (0x100517c0) of Script_Game.dll (Entity1 to Entity2)
+    int r = 0;
+    const std::string who = l.entity1.empty() || lowerEq(l.entity1,"npc") ? talk.owner : l.entity1;
+    const long n = world->npcByEntity(who);
+    const uint32_t self = lowerEq(who,"player") ? ScriptDll::kHero : n>=0 ? ScriptDll::npcHandle(size_t(n)) : 0;
+    const bool ok = scriptDll && self!=0 &&
+                    scriptDll->callFunction(c=="sayconfirm" ? "StartSayConfirm" : "StartSayHoldingPosition",self,ScriptDll::kHero,0,r);
+    if(world->onLog) world->onLog("dialog " + l.command + " " + who + ": " + (ok ? "Script_Game.dll" : "not run"));
+    }
+  else if(c=="endgame") {
+    // (49) G3_Credits2.bik, G3_Credits.bik, then the game ends (here: back to the main menu)
+    if(world->onLog) world->onLog("dialog EndGame: the credits, then the main menu");
+    talk.endAfter = true;
+    playVideos({"G3_Credits2","G3_Credits"},Screen::Main,false);
+    }
+  else if(c=="sleep") {
+    heroSleepTo(std::atoi(l.id1.c_str()),"Sleep " + l.id1);
+    }
+  else if(c=="playmusic" || c=="setenclave" || c=="back") {
+    // PlayMusic, SetEnclave, Back: the default of the switch of IS_Running_ProcessInfo - nothing happens in the game
+    }
+  else if(c=="infowait" || c=="use" || c=="wear" || c=="opendoor" ||
+          c=="decreaserevolcount" || c=="pickpocket" || c=="humanize" ||
+          c=="fullstop" || c=="excuse" || c=="bribe") {
     // not carried out yet: written (with their ids, to port them by what the story uses), the talk goes on; in the
     // debug panel and the script report as missing (IS_Running_ProcessInfo 0x100b7f10 carries them out in the game:
     // its pseudocode could not be made, the DLL itself is needed)
@@ -6594,18 +6719,28 @@ bool Viewer::scriptCommand(const g3::InfoLine& l) {
     if(world->onLog) world->onLog("guard " + who + ": status " + (off ? "Inactive" : on ? "Active" : "? (" + l.id1 + " " + l.id2 + ")"));
     }
   else if(c=="resetcrime" || c=="sayguardnews" || c=="saybossnews") {
-    // the crimes of the town of the person: ResetCrime forgets them (counts, what is known of the player, the
-    // LastPlayerCrime of the person); SayGuardNews / SayBossNews (_AI_SayGuardNews: the guard tells what it heard)
-    // count them as spoken of (SuspectComment = CrimeCount: the news is told once). Both guessed by their names:
-    // their own code not read
+    // ResetCrime (67, Fix 614 as the game): the town ID1 (PSEnclave::GetEnclave): KnownPlayerCrime 0, CrimeCount and
+    // SuspectComment of the crimes 4 and 3 to 0, Status (when not 2) 0, Revolution false; when it was attacking
+    // (Status 1) its people forget the hero (LastPlayerAR, AttackReason, LastPlayerCrime, LastFightAgainstPlayer, the
+    // target, CombatState; AIMode 1 and ContinueRoutine). SayGuardNews / SayBossNews (_AI_SayGuardNews: the guard
+    // tells what it heard) count them as spoken of (SuspectComment = CrimeCount: the news is told once) - guessed
     const std::string who  = l.entity1.empty() || lowerEq(l.entity1,"npc") ? talk.owner : l.entity1;
-    const std::string town = world->cityAt(talkPos());
+    const std::string town = c=="resetcrime" && !l.id1.empty() ? g3::lowerName(l.id1) : world->cityAt(talkPos());
     for(int t=1; t<=4 && !town.empty(); ++t) {
       const std::string k = "." + town + "." + std::to_string(t);
-      if(c=="resetcrime") { talkState.nums.erase("crime"+k); talkState.nums.erase("comment"+k); }
+      if(c=="resetcrime") { if(t>=3) { talkState.nums.erase("crime"+k); talkState.nums.erase("comment"+k); } }
       else                talkState.nums["comment"+k] = talkState.nums["crime"+k];
       }
-    if(c=="resetcrime") { talkState.nums.erase("knowncrime."+town); talkState.nums.erase("lastcrime."+g3::lowerName(who)); }
+    if(c=="resetcrime") {
+      talkState.nums.erase("knowncrime."+town);
+      talkState.known.erase("G3A_Enclave_revolution_"+town);
+      auto st = talkState.nums.find("enclavestatus."+town);
+      const bool attacking = st!=talkState.nums.end() && st->second==1;
+      if(st!=talkState.nums.end() && st->second!=2) talkState.nums.erase(st);
+      if(attacking)
+        for(size_t i=0; i<world->npcCount(); ++i)
+          if(g3::lowerName(world->npcTown(i))==town && world->npcHostile(i)) world->npcCalm(i);
+      }
     if(world->onLog) world->onLog("crime: " + l.command + " by " + who + " in " + (town.empty() ? std::string("no town") : town));
     }
   else if(c=="modreputenc" || c=="modreput" || c=="modreputpol") {
@@ -6622,7 +6757,7 @@ bool Viewer::scriptCommand(const g3::InfoLine& l) {
     // a sound of the game by its name (ID1)
     if(!l.id1.empty()) playFrom(g3::lowerName(l.id1),".ogg",talkPos(),1.f,false);
     }
-  else if(c=="showpicture" || c=="startefect" || c=="starteffect" || c=="assesstarget" ||
+  else if(c=="showpicture" || c=="assesstarget" ||
           c=="setsleepingpoint" || c=="setworkingpoint" || c=="setrelaxingpoint") {
     // carried out as nothing yet (pictures, effects, guards, single points): written, the talk goes on
     if(world->onLog) world->onLog("dialog command " + l.command + " " + l.id1 + " " + l.id2 + ": not done yet (ignored)");
@@ -6739,6 +6874,28 @@ void Viewer::talkNext() {
       talk.t        = 0;
       talk.speaking = true;
       return;
+      }
+    if(c=="infowait" || c=="showpicture") {
+      // IS_Running_ProcessInfo (Script_Game.dll 0x100b7f10). InfoWait (48): sAIWaitInstr for GetInteger(ID1) - the
+      // counter of the processing unit grows by the frame time x a constant of Game.dll (0x10308038, not read here:
+      // [guess] 1000, i.e. milliseconds). ShowPicture (45): GUI2::ShowPicture(ID1), the picture view of the game over
+      // all; the talk goes on when it is closed (tap)
+      const bool wait = c=="infowait";
+      const int  ms = std::atoi(l.id1.c_str());
+      if(world->onLog) world->onLog("info " + in.name + ": " + l.command + " " + l.id1 + (wait ? " (" + std::to_string(ms) + " ms)" :
+                                    std::string(uiImage(l.id1) ? " (in g3.igl)" : " (not in g3.igl: not shown)")));
+      dbg::scriptCall(l.command,dbg::Via::Port,"dialog " + talk.owner,l.id1);
+      if(wait ? ms<=0 : uiImage(l.id1)==nullptr) continue;
+      talk.text.clear(); talk.speaker.clear(); talk.voice = SoundEffect();
+      talk.dur = wait ? float(ms)/1000.f : 0.f; talk.t = 0; talk.speaking = true;
+      if(!wait) talkPicture = l.id1;
+      return;
+      }
+    if(c=="sleep") {
+      // Sleep (21): PlayerSleep(Entity1, None, GetInteger(ID1)) - to that hour - then PSInfoManager::End
+      heroSleepTo(std::atoi(l.id1.c_str()),"dialog " + in.name + " Sleep " + l.id1);
+      talk.endAfter = true;
+      continue;
       }
     if(c=="pickpocket") {
       if(pickPocket(talk.npc)) talk.endAfter = true;   // caught: PSInfoManager::End
@@ -6885,7 +7042,7 @@ void Viewer::talkEnd() {
   }
 
 void Viewer::talkUpdate(float dt) {
-  if(!talk.speaking)
+  if(!talk.speaking || !talkPicture.empty())
     return;
   talk.t += dt;
   const bool voiced = !talk.voice.isEmpty();
@@ -7253,6 +7410,18 @@ void Viewer::paintMenu(Painter& p) {
     }
   if(screen==Screen::Dialog) {
     paintDialog(p);
+    if(!talkPicture.empty()) {
+      // ShowPicture: the picture of g3.igl in the middle of the darkened screen, as large as fits; a tap closes it
+      menuItems.clear();
+      p.setBrush(Brush(Color(0.f,0.f,0.f,0.85f)));
+      p.drawRect(0,0,w(),h());
+      if(const auto* im = uiImage(talkPicture)) {
+        const float k = std::min(float(w())*0.92f/std::max(1.f,im->w),float(h())*0.92f/std::max(1.f,im->h));
+        const float pw = im->w*k, ph = im->h*k;
+        sprite(p,HudSprite{im->tex.c_str(),im->x,im->y,im->w,im->h},(float(w())-pw)*0.5f,(float(h())-ph)*0.5f,pw,ph);
+        }
+      menuItems.push_back({0.f,0.f,float(w()),float(h()),6100});
+      }
     paintScriptTicker(p);
     return;
     }

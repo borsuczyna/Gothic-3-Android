@@ -1915,8 +1915,43 @@ atak (0x10031470) z powodem 0xb `Intruder`, inaczej koniec.
 niej: + 0x10107678, doba), `SetPlayingTime` o tyle dalej, `SetHitPoints(GetHitPointsMax)`, to samo dla wytrzymałości
 i many. `CanSleep` (0x1000e060): gatunki 0, 5, 6, 9–20, 22, 33, 34, 39, 41, 51.
 
-**Polecenia rozmów**: wykonuje je stan `IS_Running_ProcessInfo` (0x100b7f10) – Ghidra go nie zdekompilowała; do
-odczytania z samego DLL.
+**Polecenia rozmów** (Fix 614): wykonuje je stan `IS_Running_ProcessInfo` (0x100b7f10, ok. 20 KB; Ghidra z limitem
+1800 s na funkcję). Nazwy poleceń to tablica `{bCString, numer}` pod 0x10119a20 (wypełniana przy starcie od 0x100e27f5),
+`switch` po numerze (`ja` > 0x44, skoki 0x100bcd90). Wspólne: `bool1` = `GetInteger(ID1)` ≠ 0 albo `ID1` zawiera „rue”,
+`bool2` tak samo z `ID2`; puste polecenie → komunikat „empty command line!”.
+
+| nr | polecenie | co robi gra |
+|---|---|---|
+| 0 | Say | linia rozmowy |
+| 2 | SaySound | ruch `Entity1` i dźwięk `ID1` (0x10049510) |
+| 3 | SayKeepItUp | `KeepItUp_00..04` losowo; `_AI_SaySVM` (`Entity1` → `Entity2`) tylko gdy `Entity1` nie jest bohaterem i ma zestaw nawigacji (+0x30) |
+| 4 / 5 | SayBossNews / SayGuardNews | `_AI_SayBossNews` / `_AI_SayGuardNews` (`Entity1`, `Entity2`) |
+| 6 / 7 | SayConfirm / SayHoldingPosition | `StartSayConfirm` 0x10051680 / `StartSayHoldingPosition` 0x100517c0, czeka |
+| 8 / 9 | Excuse / Bribe | `_AI_Excuse` / `_AI_Bribe` |
+| 13 | Give | `GetLargestStackForTransfer`, brak → `CreateItems`; `PSInfoManager::Give`; od nie-bohatera `PurgeItems` |
+| 15 | Use | `AssureItems(ID1, 1)` dla `Entity1`, `_AI_UseInventoryItem` |
+| 16 | Heal | życie `Entity2` do maksimum, ruch gEAction 0x31 |
+| 17 | OpenDoor | `PSDoor::Open` encji `Entity1` (gdy ma drzwi) |
+| 18 | SetClass | `PSNpc::Class`: Mage 1, Paladin 2, Warrior 3, Ranger 4 |
+| 19 | SetPAL | `PoliticalAlignment`: Orc 1, Nrd 2, Reb 3, Mid 4, Ass 5, Nom 6, Out 7, Slave 8, Pir 9, None 0; Reb dla „Wenzel”: `Type` 3, bez miasta, `KapDun.Raid` = true; None dla „Zuben”: `Type` 0 |
+| 21 | Sleep | `PlayerSleep(Entity1, GetInteger(ID1))`, potem `PSInfoManager::End` |
+| 22–26 | Set{Teach,Trade,Party,Mob,Slavery}Enabled | właściwość `PSDialog` `Entity1` = `bool1` |
+| 27 / 28 | SetRevolutionEnabled / SetRaidEnabled | `PSEnclave` `Entity1` (gdy nie None) = `bool1` |
+| 29–31 | Set{Sleeping,Working,Relaxing}Point | `PSNavigation` `Entity1` ← `Entity2` |
+| 32 | FullStop | `PSRoutine::FullStop` `Entity1` |
+| 42 | StartEffect | `EffectSystem::StartEffect(ID1, Entity1)` |
+| 45 | ShowPicture | `GUI2::ShowPicture(ID1)` → `gCGUIManager`: bitmapa o tej nazwie w widoku 0x10 |
+| 46 | ShowSubtitle | `GUI2::ShowSubtitle(Text)` |
+| 47, 20, 50 | PlayMusic, SetEnclave, Back | domyślna gałąź – nic |
+| 48 | InfoWait | `sAIWaitInstr` na `GetInteger(ID1)` (licznik: czas klatki × stała Game 0x10308038) |
+| 49 | EndGame | `G3_Credits2.bik`, `G3_Credits.bik`, koniec programu |
+| 51 | End | `PSInfoManager::End` |
+| 52 | BoostAttribs | STR: `AddStrength` 25, `AddSmithing` 25, `AddHitPointsMax` 50; DEX: `AddDexterity` 25, `AddTheft` 25, `AddStaminaPointsMax` 50; INT: `AddIntelligence` 25, `AddAlchemy` 25, `AddManaPointsMax` 50; XAR (tylko eSSetupEngine 0x1ea = 1): +5 STR/DEX/INT, +20 trzech maksimów |
+| 53 | SetChapter | `PSPlayerMemory::Chapter` = `GetInteger(ID1)` |
+| 54 | Erase | `GetInteger(ID2)` ≥ 1 → `PurgeItems(ID1, ID2)` z `Entity1` |
+| 55 | StartRevolution | miasto `Entity1` (`GetEnclave`): `Raid` = true, `Status` = 1 |
+| 67 | ResetCrime | miasto `ID1`: `KnownPlayerCrime` 0, `CrimeCount`/`SuspectComment` typów 4 i 3 = 0, `Status` (≠ 2) = 0, `Revolution` false; przy `Status` 1 ludzie miasta (`AIMode` ≠ 9): `LastPlayerAR`, `AttackReason`, `LastPlayerCrime`, `LastFightAgainstPlayer` = 0, cel None, `CombatState` 0, `AIMode` 1 i `ContinueRoutine` (gdy ≠ 8) |
+| 68 | DecreaseRevolCount | stronnictwo `ID1` (Orc, Reb, Ass): `PoliticalCrimeCount` − `ID2` (≥ 0), `SuspectComment` tyle samo, `PoliticalPlayerCrime` false |
 
 **Funkcje silnika** (port, `src/gamedll.cpp`): `PSEnclave::PropertyRaid` / `PropertyRevolution` (bool, zapisywane
 w grze), `PropertyPlayerFame`, `PSPlayerMemory::PropertyChapter`, `PSNpc::PropertyLastFightTimestamp` (float),

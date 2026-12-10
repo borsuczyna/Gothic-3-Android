@@ -319,6 +319,14 @@ class World {
     bool           npcHostile(size_t i) const { return i<npcs.size() && npcs[i].hostile; }
     int            npcType(size_t i) const { return i<npcs.size() ? npcs[i].e.npcType : 0; }
     int            npcAlignment(size_t i) const { return i<npcs.size() ? npcs[i].alignment : -1; }
+    void           setNpcAlignment(size_t i, int a) { if(i<npcs.size()) npcs[i].alignment = a; }   // SetPAL of a talk
+    // ResetCrime of a talk (its town was attacking): the person forgets the hero - no more hostile, out of its fight,
+    // its day again (AIMode 1, ContinueRoutine)
+    void           npcCalm(size_t i) {
+      if(i>=npcs.size() || npcs[i].down()) return;
+      auto& n = npcs[i];
+      n.hostile = false; n.fight = 0; n.zone = 0; n.task = "ZS_HangAround"; n.taskSub = "Stand"; n.phase = -1;
+      }
     int            npcSpecies(size_t i) const { return i<npcs.size() ? npcs[i].species : -1; }
     bool           npcImmortal(size_t i) const { return i<npcs.size() && npcs[i].immortal; }
     // for the scripts of the game (src/gamedll): its town, life, level

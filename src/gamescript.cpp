@@ -517,7 +517,13 @@ void Viewer::bindScript() {
     static const std::set<std::string> ours = {"say","saykeepitup","saysvm","showsubtitle","description","end","give","giveall",
       "givexp","setgameevent","cleargameevent","setsectorstatus","runquest","succeedquest","closequest","failquest",
       "cancelquest","joinplayer","settradeenabled","setroutine","setteachenabled","modreputenc","modreput","addquestlog",
-      "playsound","heal","setchapter","modreputpol"};
+      "playsound","heal","setchapter","modreputpol","setguardstatus","resetcrime","sayguardnews","saybossnews","pickpocket",
+      // Fix 614 (IS_Running_ProcessInfo of Script_Game.dll)
+      "infowait","showpicture","setslaveryenabled","setmobenabled","setpartyenabled","setpal","sleep","use","starteffect",
+      "setrevolutionenabled","setraidenabled","setclass","boostattribs","saysound","erase","startrevolution","sayconfirm",
+      "sayholdingposition","endgame",
+      // nothing in the game either (the default of its switch)
+      "playmusic","setenclave","back"};
     for(auto& l:world->dialogs().census([this](const std::string& c) { return ours.count(c)>0 || script.implemented(c); }))
       world->onLog(l);
     }

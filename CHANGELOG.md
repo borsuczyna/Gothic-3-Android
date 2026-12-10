@@ -13,6 +13,20 @@
 
 ## Historia
 
+- Fix 614: polecenia rozmów jak w grze. Wykonuje je stan `IS_Running_ProcessInfo` (`Script_Game.dll` 0x100b7f10),
+  odczytany z samego DLL (Ghidra z dłuższym limitem czasu i tablica nazw poleceń 0x10119a20). Nowe: `InfoWait` (pauza
+  w rozmowie, `ID1` w ms – jednostka zgadywana), `ShowPicture` (obraz z `g3.igl` na cały ekran, rozmowa czeka do
+  dotknięcia), `Sleep` (sen do godziny `ID1`, potem koniec rozmowy), `SetSlaveryEnabled` / `SetMobEnabled` /
+  `SetPartyEnabled`, `SetRevolutionEnabled` / `SetRaidEnabled` (flagi miasta z `Entity1`), `StartRevolution` (miasto
+  postaci: `Raid`, `Status` 1), `SetPAL` (stronnictwo: Orc 1, Nrd 2, Reb 3, Mid 4, Ass 5, Nom 6, Out 7, Slave 8, Pir 9,
+  wyjątki Wenzel i Zuben), `SetClass` (Mage 1, Paladin 2, Warrior 3, Ranger 4), `BoostAttribs` (STR/DEX/INT: +25 atrybut,
+  +25 umiejętność, +50 maksimum; XAR przy alternatywnym balansie +5/+20), `Erase` (zabiera `ID2` sztuk `ID1`), `Use`
+  (bohater dostaje i używa przedmiotu), `StartEffect` (efekt `ID1` przy `Entity1`), `SaySound`, `SayConfirm` /
+  `SayHoldingPosition` (skrypty DLL), `EndGame` (napisy końcowe, potem menu). `ResetCrime` poprawiony według gry: miasto
+  z `ID1`, zerowane tylko przestępstwa typu 3 i 4, `Revolution` wyłączone, atakujące miasto uspokaja swoich ludzi.
+  `PlayMusic`, `SetEnclave` i `Back` w grze nic nie robią. Log: `info …: InfoWait N (N ms)`, `dialog SetPAL …`,
+  `dialog BoostAttribs …` itd.
+
 - Fix 613: raport skryptów i panel: polecenia rozmów, których port nie wykonuje (`InfoWait`, `ShowPicture`,
   `SetSlaveryEnabled`, `SetPAL`, `Sleep`, `Use`, `StartEffect`…), trafiają do panelu Skrypty i do raportu jako brakujące,
   z rozmową i argumentami. Raport ma nową część z przeglądu przy starcie (funkcje silnika potrzebne wszystkim skryptom
