@@ -550,6 +550,11 @@ class Viewer final : public Tempest::Window {
     std::string              text(const std::string& key, const char* fallback) const;   // stringtable.ini
     bool                     invDrag = false, invTouch = false;   // the grid follows the finger
     float                    invDragY0 = 0, invScroll0 = 0;
+    // the choices of a talk follow the finger too (rows of the list, in pixels; the drag from where it began)
+    std::array<float,4>      talkListRect = {0,0,0,0};
+    float                    talkRowPx = 1, talkDragY0 = 0;
+    size_t                   talkScroll0 = 0, talkMaxScroll = 0;
+    bool                     talkTouch = false, talkDrag = false;
     std::array<float,4>      invListRect = {0,0,0,0};
     float                    invCellPx = 1;
     // saved games: the selected slot, small pictures of the moment saved (slot<N>.png next to the save)

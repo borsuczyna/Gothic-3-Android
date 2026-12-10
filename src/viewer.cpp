@@ -1543,6 +1543,35 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
     if(up)
       invTouch = false;
     }
+  if(screen==Screen::Dialog && !talk.speaking) {
+    // the choices of the talk follow the finger, a row at a time (as the list of the bag); a drag is no choice.
+    // OURS: on the PC the list is scrolled with the wheel and its arrows - a phone has neither wheel nor mouse
+    const auto& r = talkListRect;
+    const bool  inList = float(e.x)>=r[0] && float(e.x)<=r[0]+r[2] && float(e.y)>=r[1] && float(e.y)<=r[1]+r[3];
+    if(down) {
+      talkTouch   = inList && talkMaxScroll>0;
+      talkDrag    = false;
+      talkDragY0  = float(e.y);
+      talkScroll0 = talk.scroll;
+      }
+    else if(talkTouch && !up) {
+      const float dy = float(e.y)-talkDragY0;
+      if(talkDrag || std::fabs(dy)>talkRowPx*0.3f) {
+        talkDrag    = true;
+        menuPressed = -1;
+        const int to = int(talkScroll0)-int(std::lround(dy/std::max(1.f,talkRowPx)));
+        talk.scroll = size_t(std::clamp(to,0,int(talkMaxScroll)));
+        }
+      return;
+      }
+    else if(up && talkDrag) {
+      talkTouch = talkDrag = false;
+      menuPressed = -1;
+      return;
+      }
+    if(up)
+      talkTouch = false;
+    }
   if(screen==Screen::Console && dbgPointer(float(e.x),float(e.y),down,up))
     return;     // a drag of the list of the debug panel
   if(screen!=Screen::Game) {
@@ -6735,6 +6764,9 @@ void Viewer::paintDialog(Painter& p) {
   const float  lx = 22+60, ly = 534+22, lw = wp-60-62-(arrows ? 40.f : 0.f), rowH = 169.f/float(rows);
   const size_t maxScroll = talk.choices.size()>rows ? talk.choices.size()-rows : 0;
   talk.scroll = std::min(talk.scroll,maxScroll);
+  talkListRect  = {X(lx-6),Y(ly),(lw+12)*S,169.f*S};
+  talkRowPx     = rowH*S;
+  talkMaxScroll = maxScroll;
   if(maxScroll>0) {
     const float ax = 22+wp-74;          // (906 of the 980 of the game)
     sprite(p,hud::arrowUp,  X(ax),Y(ly+4),30*S,30*S,talk.scroll>0 ? Color(1,1,1,1) : Color(0.5f,0.5f,0.5f,1));

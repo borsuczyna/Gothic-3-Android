@@ -13,6 +13,10 @@
 
 ## Historia
 
+- Fix 597: lista wyborów w rozmowie przewija się palcem (przesunięcie w górę/dół o wiersz na wysokość wiersza), jak
+  lista ekwipunku; przesunięcie nie wybiera kwestii, strzałki działają dalej. Na PC listę przewija kółko myszy i
+  strzałki – przeciąganie palcem to dodatek portu (ekran dotykowy).
+
 - Fix 596: rodzaj dokumentu z szablonu przedmiotu: klasy `gCBook_PS`, `gCLetter_PS`, `gCRecipe_PS`, `gCMap_PS` w jego
   tablicy napisów, dwie naraz rozstrzygane jak w `gCHUDViewDocument2::SetStack` (księga + przepis → księga, księga +
   mapa → mapa, list + mapa → księga, list + przepis → księga, przepis + mapa → list); przepis: `Craft`.
