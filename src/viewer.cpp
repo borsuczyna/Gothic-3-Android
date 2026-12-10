@@ -1836,70 +1836,115 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
         const bool ok = world->startHeroKneel(2);
         if(ok) {
-          auto nothingNew = [&]() {
-            shoutPick = shoutPick*1664525u+1013904223u;
-            startBookSpeech({"nothingnew_0"+std::to_string((shoutPick>>8)%3)});
+          // the scripts of Script_Game.dll (PS_Interact 0x1006da40 -> PS_Interact_Bookstand 0x10073030 -> the state named
+          // by ScriptUseFunc of its gCInteraction_PS): each waits 500 ms, the hero says his lines (_AI_SaySVM: the
+          // voice svm_player_<key>), gives what it gives, sets UsedByPlayer and goes back to the routine
+          static const std::pair<const char*,const char*> addr[] = {
+            {"bs_nothingnew","0x10064da0"},{"bs_ancientwisdom","0x10065080"},{"bs_bookofflood","0x10065180"},
+            {"bs_bookofrhobar","0x100656f0"},{"bs_bookofzuben","0x10065c40"},{"bs_chronicles","0x10066190"},
+            {"bs_alchemy","0x10066a00"},{"bs_smith","0x10066ce0"}};
+          auto at = [](const std::string& f) {
+            for(auto& [n,x]:addr) if(f==n) return std::string(x);
+            return std::string("?");
             };
-          const std::string use = focus.useFunc ? g3::lowerName(*focus.useFunc) : std::string();
           const std::string used = "G3A_Bookstand_" + focus.useId;
-          if(!focus.useFunc) {
-            toast = "Brak danych działania pulpitu";
+          const std::string func = focus.useFunc ? *focus.useFunc : std::string();
+          const std::string use  = g3::lowerName(func);
+          std::vector<std::string> says;
+          std::string gives, why, script = use;
+          auto nothingNew = [&](const std::string& reason) {
+            // BS_NothingNew 0x10064da0: one of NothingNew_00..02 (at random), nothing given
+            shoutPick = shoutPick*1664525u+1013904223u;
+            says = {"nothingnew_0"+std::to_string((shoutPick>>8)%3)};
+            script = "bs_nothingnew";
+            why = reason;
+            };
+          auto attrib = [&](int& value, const char* tag, const char* name) {
+            // AddIntelligence 0x10034160 / AddAlchemy 0x10034260 / AddSmithing 0x10034360: 3 with the alternative
+            // balance (the flag of the engine setup at 0x1ea), else 5; PSPlayerMemory::PrintAddValue shows it
+            const int bonus = settings.altBalance ? 3 : 5;
+            value += bonus;
+            toast = text(std::string("ATTRIB_")+tag,name) + " +" + std::to_string(bonus);
             toastUntil = Application::tickCount()+3500;
-            }
-          else if(focus.useFunc->find('#')!=std::string::npos) {
-            const auto end = focus.useFunc->find('#');
-            const auto event = focus.useFunc->substr(0,end);
+            gives = std::string(tag) + " +" + std::to_string(bonus);
+            talkState.known.insert(used);        // UsedByPlayer = true (kept in the save)
+            };
+          if(focus.usedByPlayer || talkState.known.count(used))
+            nothingNew("UsedByPlayer (PS_Interact 0x1006da40)");
+          else if(func.empty())
+            nothingNew(focus.useFunc ? "empty ScriptUseFunc (PS_Interact_Bookstand 0x10073030)" :
+                                       "no ScriptUseFunc (PS_Interact_Bookstand 0x10073030)");
+          else if(func.find('#')!=std::string::npos) {
+            // "<event>#": the player sets the game event and has nothing new to read
+            const auto event = func.substr(0,func.find('#'));
             if(!event.empty()) talkState.known.insert(event);
-            if(world->onLog) world->onLog("bookstand event: " + (event.empty() ? std::string("<empty>") : event));
-            toast = "Nic nowego";
-            toastUntil = Application::tickCount()+2500;
-            nothingNew();
-            }
-          else if(focus.usedByPlayer || talkState.known.count(used)) {
-            toast = "Nic nowego";
-            toastUntil = Application::tickCount()+2500;
-            nothingNew();
+            nothingNew("game event " + (event.empty() ? std::string("<empty>") : event) + " set (PS_Interact_Bookstand 0x10073030)");
             }
           else if(use=="bs_smith" || use=="bs_alchemy") {
-            const int bonus = settings.altBalance ? 3 : 5;
-            if(use=="bs_smith") attr.smith += bonus; else attr.alchemy += bonus;
-            talkState.known.insert(used);
-            toast = (use=="bs_smith" ? text("ATTRIB_SMITHING","Kowalstwo") :
-                                       text("ATTRIB_ALCHEMY","Alchemia")) + " +" + std::to_string(bonus);
-            toastUntil = Application::tickCount()+3500;
-            startBookSpeech({use=="bs_smith" ? "smithbook" : "alchemybook"});
+            // BS_Smith 0x10066ce0 / BS_Alchemy 0x10066a00: SmithBook / AlchemyBook, smithing / alchemy
+            says = {use=="bs_smith" ? "smithbook" : "alchemybook"};
+            if(use=="bs_smith") attrib(attr.smith,"SMT","Kowalstwo"); else attrib(attr.alchemy,"ALC","Alchemia");
             }
-          else if(use=="bs_ancientwisdom" || use=="bs_bookofflood" ||
-                  use=="bs_bookofrhobar" || use=="bs_bookofzuben") {
+          else if(use=="bs_ancientwisdom" || use=="bs_bookofflood" || use=="bs_bookofrhobar" || use=="bs_bookofzuben") {
+            // BS_AncientWisdom 0x10065080: the first book not read to its end (BookOfFlood < 18, BookOfRhobar < 8,
+            // BookOfZuben < 8); each reading: two lines (BookOfFlood_NN and the next), the counter +2, intelligence
             static const char* counters[] = {"book.flood","book.rhobar","book.zuben"};
+            static const char* states[]   = {"bs_bookofflood","bs_bookofrhobar","bs_bookofzuben"};
             const std::array<int,3> counts = {talkState.nums[counters[0]],talkState.nums[counters[1]],
                                               talkState.nums[counters[2]]};
             const auto book = g3::bookReading(use,counts);
-            if(book.exhausted) {
-              toast = "Nic nowego";
-              nothingNew();
+            if(book.exhausted)
+              nothingNew("all read (BookOfFlood " + std::to_string(counts[0]) + "/18, BookOfRhobar " +
+                         std::to_string(counts[1]) + "/8, BookOfZuben " + std::to_string(counts[2]) + "/8)");
+            else {
+              if(use=="bs_ancientwisdom") script = std::string("bs_ancientwisdom -> ") + states[book.series];
+              talkState.nums[counters[book.series]] = book.firstLine+2;
+              says = g3::bookLines(book);
+              attrib(attr.intel,"INT","Inteligencja");
+              gives += std::string(", ") + counters[book.series] + " " + std::to_string(book.firstLine+2);
+              }
+            }
+          else if(use=="bs_chronicles") {
+            // BS_Chronicles 0x10066190: without the game event Dargoth_Chronicles only NotReadyYet (the bookstand stays
+            // unused); with it Chronicles_00..03, RunQuest PC_Hero_FindChumanas, SucceedQuest PC_Hero_FifthTemple,
+            // SetSectorStatus G3_Nordmar_01_Monastery_Chronicles_Story_01 true, UsedByPlayer
+            if(!talkState.known.count("Dargoth_Chronicles")) {
+              says = {"notreadyyet"};
+              why  = "game event Dargoth_Chronicles not set";
               }
             else {
-              talkState.nums[counters[book.series]] = book.firstLine+2;
+              says = {"chronicles_00","chronicles_01","chronicles_02","chronicles_03"};
+              if(talkState.quest("PC_Hero_FindChumanas")==Dialogs::NotStarted) {
+                talkState.quests["PC_Hero_FindChumanas"] = Dialogs::Running;
+                questChanged("PC_Hero_FindChumanas",Dialogs::Running);
+                }
+              if(talkState.quest("PC_Hero_FifthTemple")==Dialogs::NotStarted || talkState.quest("PC_Hero_FifthTemple")==Dialogs::Running) {
+                talkState.quests["PC_Hero_FifthTemple"] = Dialogs::Success;
+                questChanged("PC_Hero_FifthTemple",Dialogs::Success);
+                }
+              world->setSector("G3_Nordmar_01_Monastery_Chronicles_Story_01",true);
               talkState.known.insert(used);
-              const int bonus = settings.altBalance ? 3 : 5;
-              attr.intel += bonus;
-              toast = text("ATTRIB_INT","Prastara wiedza") + " +" + std::to_string(bonus);
-              if(world->onLog) world->onLog(std::string("bookstand: ") + counters[book.series] +
-                                            " lines " + std::to_string(book.firstLine) + " and " +
-                                            std::to_string(book.firstLine+1));
-              startBookSpeech(g3::bookLines(book));
+              gives = "RunQuest PC_Hero_FindChumanas, SucceedQuest PC_Hero_FifthTemple, "
+                      "SetSectorStatus G3_Nordmar_01_Monastery_Chronicles_Story_01 true";
               }
-            toastUntil = Application::tickCount()+3500;
             }
-          else if(!use.empty() && use!="bs_nothingnew") {
+          else {
+            // a state this port does not know (none placed in the world but the ones above)
+            why = "state " + func + " not known here";
             toast = "Ten pulpit nie jest jeszcze obsługiwany";
             toastUntil = Application::tickCount()+3500;
             }
-          else {
-            toast = "Nic nowego";
-            toastUntil = Application::tickCount()+2500;
-            nothingNew();
+          if(!says.empty()) startBookSpeech(says);
+          if(world->onLog) {
+            std::string keys;
+            for(auto& k:says) keys += (keys.empty() ? "" : ", ") + std::string("svm_player_") + k;
+            const auto first = script.substr(0,script.find(' '));
+            world->onLog("bookstand: " + (func.empty() ? std::string("<no ScriptUseFunc>") : func) + " -> " + script +
+                         " (Script_Game.dll " + at(script.substr(script.rfind(' ')+1)) +
+                         (first!=script ? ", " + first + " " + at(first) : std::string()) + "): text " +
+                         (says.empty() ? std::string("<none>") : says.front()) + ", gives " +
+                         (gives.empty() ? std::string("nothing") : gives) + ", hero says " +
+                         (keys.empty() ? std::string("<nothing>") : keys) + (why.empty() ? std::string() : ", because " + why));
             }
           }
         else {

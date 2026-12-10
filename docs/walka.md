@@ -583,6 +583,34 @@ Użycie posągu (`gEUseType_Shrine` = 107) odgrywa ruch akcji (`_AI_AniStateActi
 Właścicielem kwestii w infos jest nazwa modelu: `G3_Object_Interact_Innos_Statue_01` (35 kwestii),
 `G3_Object_Interact_Beliar_Statue_01` (32). Pulpit: `PS_Interact_Bookstand` (0x10073030).
 
+## Pulpity i kamienne tablice (Fix 650–651)
+
+Ścieżka gracza przy pulpicie (`gEUseType` 64 Bookstand; 99 Stoneplate tak samo):
+
+1. `PS_Interact` (0x1006da40), gałąź 0x40/99: `UsedByPlayer` → `BS_NothingNew`.
+2. `PS_Interact_Bookstand` (0x10073030): `_AI_ChangeAction`, ruch akcji 0x60 (`Hero_Stand_None_None_P0_BookStand_Begin/Loop`);
+   puste `ScriptUseFunc` → `BS_NothingNew`; gracz i napis z `#` → `SetGameEvent(<część przed #>)` i `BS_NothingNew`;
+   inaczej `SetState(ScriptUseFunc)`. (`PS_Interact_Stoneplate` 0x10073440 to samo z akcją 0x61.)
+3. Stany `BS_*` – każdy czeka 500 ms (`sAIWaitInstr`), mówi `_AI_SaySVM` (głos `svm_player_<klucz>[_NN]_<język>.ogg`
+   z `.xlip`), na końcu `UsedByPlayer` = prawda i `ContinueRoutine`:
+
+| Stan | Adres | Kwestie | Daje |
+|---|---|---|---|
+| `BS_NothingNew` | 0x10064da0 | `NothingNew_00..02` (losowo jedna) | nic |
+| `BS_AncientWisdom` | 0x10065080 | – | pierwsza nieskończona księga: Flood < 18, Rhobar < 8, Zuben < 8; inaczej `BS_NothingNew` |
+| `BS_BookOfFlood` | 0x10065180 | `BookOfFlood_%02d` (licznik), następna; licznik +2 | `AddIntelligence` (0x10034160) |
+| `BS_BookOfRhobar` | 0x100656f0 | `BookOfRhobar_%02d` ×2 (limit 8) | `AddIntelligence` |
+| `BS_BookOfZuben` | 0x10065c40 | `BookOfZuben_%02d` ×2 (limit 8) | `AddIntelligence` |
+| `BS_Alchemy` | 0x10066a00 | `AlchemyBook` | `AddAlchemy` (0x10034260, „ALC”) |
+| `BS_Smith` | 0x10066ce0 | `SmithBook` | `AddSmithing` (0x10034360, „SMT”) |
+| `BS_Chronicles` | 0x10066190 | bez zdarzenia `Dargoth_Chronicles`: `NotReadyYet` i koniec (pulpit nieużyty); z nim `Chronicles_00..03` | `RunQuest PC_Hero_FindChumanas`, `SucceedQuest PC_Hero_FifthTemple`, `SetSectorStatus G3_Nordmar_01_Monastery_Chronicles_Story_01` = prawda |
+
+Przyrost atrybutu: 5, a 3 przy alternatywnym balansie (bajt ustawień silnika 0x1ea == 1);
+`PSPlayerMemory::AddBaseValue` i `PrintAddValue` (napis „<atrybut> +N”).
+
+Log portu: `bookstand: <ScriptUseFunc> -> <stan> (Script_Game.dll 0x…): text <pierwszy klucz>, gives …, hero says
+svm_player_…, because <powód>` oraz `bookstand speech <klucz>: <plik>, subtitle <klucz>`.
+
 ## Indeks funkcji skryptu (`tools/skrypty.py`, `src/gamescript.*`)
 
 `Script_Game.dll` przy starcie rejestruje każdą funkcję skryptu: kod startowy podaje plik źródłowy

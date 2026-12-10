@@ -63,26 +63,23 @@ indeksy u16 (0, 1, 2…) do tablicy napisów GENOMFLE.
 ### Pulpity i kowadła
 
 `gCInteraction_PS` zawiera `UseType` (64 dla pulpitu, 57 dla kowadła),
-`UseFunc` (`bCString`) i `UsedByPlayer` (`bool`). Czytnik zachowuje właściwości
-obecne w instancji; nie pobiera jeszcze brakujących wartości z `.tple`.
-Brak `UseFunc` jest więc odróżniany od jawnie pustego pola.
+`ScriptUseFunc` (`bCString`) i `UsedByPlayer` (`bool`). W szablonach i w instancjach
+(`*_Dynamic_Objects_01_SHyb.node`) właściwość nazywa się `ScriptUseFunc`, nie `UseFunc`
+(do Fix 650 port szukał `UseFunc` i żaden pulpit ani głaz nie miał działania). Czytnik
+zachowuje właściwości obecne w instancji; brak `ScriptUseFunc` jest odróżniany od pustego
+pola (dla gry oba znaczą `BS_NothingNew`).
 
-`PS_Interact_Bookstand` (Script_Game 0x10073030) kieruje do stanu wskazanego
-w `UseFunc` lub ustawia zdarzenie wskazane przez napis zawierający `#`.
-Zaimplementowano `BS_Smith`, `BS_Alchemy` oraz `BS_AncientWisdom` i trzy
-stany ksiąg (`BS_BookOfFlood`, `BS_BookOfRhobar`, `BS_BookOfZuben`):
-raz na pulpit +5 odpowiedniego atrybutu, +3 przy alternatywnym balansie.
-Księgi zwiększają pradawną wiedzę i używają trwałych liczników kwestii
-(limity odpowiednio 18, 8, 8). Kwestie SVM bohatera z plików gry są odtwarzane
-kolejno, a dostępne napisy z tablicy tekstów wyświetlane podczas czytania.
-Numer księgi jest formatowany jako dwie cyfry (`%02d` w DLL); dla alchemii,
-kowalstwa i braku nowych informacji używane są ich klucze SVM. Przy braku dźwięku
-napis pozostaje przez czas zależny od długości tekstu; brak pliku lub tekstu jest
-zgłaszany w logu. Dopasowanie nazw napisów i plików wymaga potwierdzenia na danych gry.
-Napis `UseFunc` zawierający `#` ustawia zdarzenie poprzedzające separator.
-Użycie zapisuje się po identyfikatorze wyliczonym z modelu i pozycji zaokrąglonej
-do centymetra; jest to przybliżenie, a nie GUID encji. Inne stany, w tym
-`BS_Chronicles`, nie są jeszcze realizowane.
+W świecie (wszystkie `.node`/`.lrentdat`) jest 104 obiektów `UseType` 64: 24× `BS_Alchemy`,
+21× `BS_AncientWisdom`, 1× `BS_Chronicles` (klasztor w Nordmarze), 58 z pustym polem.
+Kamienne tablice Varantu (`G3_Object_Interact_Stoneplate_01/02.xcmsh`) też mają `UseType` 64,
+więc idą przez `PS_Interact_Bookstand`; `UseType` 99 (`Stoneplate`) nie występuje w świecie.
+Regały (`UseType` 63, 20 obiektów) bez działania gracza – tylko `ZS_Study` NPC.
+Głazy orków (102): `OB_Heavy` ×6, `OB_Medium` ×2, `OB_Faring_Boulder` ×1.
+
+Kolejność skryptów i ich liczby – `docs/walka.md`, „Pulpity i księgi”. Użycie zapisuje się
+po identyfikatorze wyliczonym z modelu i pozycji zaokrąglonej do centymetra (`G3A_Bookstand_<id>`
+w zdarzeniach zapisu) – przybliżenie, a nie GUID encji; liczniki ksiąg jako `num=… book.flood`,
+`book.rhobar`, `book.zuben`.
 
 Chram włącza nauczanie przy rozpoczęciu rozmowy; listy dozwolonych atrybutów
 i umiejętności są wyszukiwane w szablonie o nazwie modelu chramu. Jeśli szablon
@@ -465,7 +462,7 @@ Silnik czyta przy starcie pliki z folderu `Ini` gry gracza (nic z nich nie trafi
 Skrzynia w plikach lokacji (`.lrentdat`) to encja z trzema zestawami właściwości:
 
 - `gCInteraction_PS`: `UseType` (`gEUseType`; skrzynia = 106 = 0x6a, pulpit `Bookstand` = 64, regał `Bookshelf` = 63, stół alchemiczny 62, zbieranie z ziemi `PickGround` = 68, roślina-przedmiot `Plant` = 17, posąg boga `Shrine` = 107; kolejność nazw `gEUseType_*` w napisach `Game.dll` daje wartości od 0; rejestracja wyliczenia w `Game.dll` 0x1021dfc0),
-  `UseFunc`, `AnchorPoint`, `Owner`;
+  `ScriptUseFunc`, `AnchorPoint`, `Owner`;
 - `gCInventory_PS`: `TreasureSet1`..`TreasureSet5` (`bCString`, nazwy zestawów łupów `TS_...`) oraz własne stosy
   (`eCTemplateEntityProxy` szablonu przedmiotu z `Amount`, w rekordach przy początku układu współrzędnych);
 - `gCLock_PS`: `Status` (`gELockStatus`: 0 `Locked`, 1 `Unlocked`; `Game.dll` 0x100ce160 / 0x100ce100),

@@ -9057,7 +9057,9 @@ void World::addBookstand(Cell& c, const g3::PlacedObject& o) {
   if(onLog && bookstandLogged<20) {
     ++bookstandLogged;
     onLog("bookstand " + o.mesh + " at " + std::to_string(int(o.m[12])) + "," + std::to_string(int(o.m[13])) + "," +
-          std::to_string(int(o.m[14])));
+          std::to_string(int(o.m[14])) + ", UseType " + std::to_string(o.useType) + ", ScriptUseFunc " +
+          (o.useFunc ? (o.useFunc->empty() ? std::string("<empty>") : *o.useFunc) : std::string("<absent>")) +
+          (o.usedByPlayer ? ", UsedByPlayer" : ""));
     }
   }
 
@@ -9137,7 +9139,7 @@ void World::loadCell(int64_t key, Cell& c) {
     for(auto& o:objects) {
       addObject(c,o.mesh,o.m,o.vegetation ? kVegetationRange : 0.f,o.shapeMaterial);
       addEntityExtras(c,o);
-      if(o.useType==64)
+      if(o.useType==64 || o.useType==99)   // Bookstand, Stoneplate (PS_Interact 0x1006da40: the same way)
         addBookstand(c,o);
       if(o.useType==57 || o.useType==59 || o.useType==60 || o.useType==62)
         addAnvil(c,o);
@@ -9185,7 +9187,7 @@ void World::loadCell(int64_t key, Cell& c) {
     }
   size_t chestsNew = 0, chestsLocked = 0;
   for(auto& o:c.locations) {
-    if(o.useType==64)
+    if(o.useType==64 || o.useType==99)   // Bookstand, Stoneplate (PS_Interact 0x1006da40: the same way)
       addBookstand(c,o);
     if(o.useType==57 || o.useType==59 || o.useType==60 || o.useType==62)
       addAnvil(c,o);
