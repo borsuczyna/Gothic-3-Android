@@ -5010,16 +5010,193 @@ std::string Viewer::questTitle(const std::string& quest) const {
   return t.empty() ? quest : t;
   }
 
-void Viewer::questChanged(const std::string& quest, int state) {
-  if(world==nullptr)
-    return;
-  const auto* d = world->dialogs().quest(quest);
-  if(state==Dialogs::Running) {
-    if(!talkState.began.count(quest)) {
-      talkState.began[quest] = {gameDay,hour};
-      talkState.order.push_back(quest);
+// gCInfo_PS::OnEndInfo (Game 0x101c1270) by the ConditionType of the info told, and OnDelivery (0x101c2620) for
+// Delivery / PartDelivery. Dialogs::told did the status (Activator / Reactivator Running, Delivery Success); here
+// the rest of the two functions, logged as "quest-core: info ..."
+void Viewer::questAfterInfo(const g3::Info& in) {
+  if(world==nullptr || in.quest.empty()) return;
+  const auto& D = world->dialogs();
+  const auto* d = D.quest(in.quest);
+  auto log = [this](const std::string& s) { if(world->onLog) world->onLog(s); };
+  const std::string head = "quest-core: info " + in.name + " c" + std::to_string(in.cond) + " quest " + in.quest +
+                           (d ? " type " + std::to_string(d->type) : std::string(" (no quest file)"));
+  if(d==nullptr) return;
+  const int st = talkState.status(in.quest);
+  if((in.cond==6 || in.cond==21) && st==1) {
+    if(d->type==7) {
+      // FollowNpc: another FollowNpc quest running is Lost; StartGuidePlayer of the guide (Viewer::storyUpdate)
+      for(auto& q:D.questNames())
+        if(q!=in.quest && talkState.status(q)==1)
+          if(const auto* o = D.quest(q); o!=nullptr && o->type==7) questStatus(q,6,"another FollowNpc began (OnEndInfo)");
       }
+    else if(d->type==6)
+      // BringNpc: StartBringNPC of Script_Game.dll for each DeliveryEntity is an empty function (0x10056a80, the one
+      // of OnTouchZone): the person comes by its own infos (Join / SlaveJoin)
+      log(head + ": BringNpc running, StartBringNPC is empty in the game (the persons join by their infos)");
+    else if(d->type==5 || d->type==12) {
+      log(head + ": SendToArena (0x100a7f80) for the DeliveryEntities, AIFullStop / AIContinueRoutine - not in the port");
+      dbg::scriptCall("SendToArena",dbg::Via::Missing,in.quest,"arena portu brak");
+      }
+    }
+  else if(in.cond==11) {
+    // DoCancel: gCQuest_PS::SetCancelled (Open -> Obsolete, else Cancelled)
+    questStatus(in.quest,st==0 ? 4 : 5,"DoCancel (OnEndInfo)");
+    }
+  if((in.cond==8 || in.cond==9) && d->type==0) {
+    // HasItems (OnDelivery): each DeliveryEntity given by the hero to the owner of the info, as many as are missing
+    // (DeliveryAmounts - DeliveryCounter); what is still missing after that: HUD_MissingItem with $(name) (the one
+    // it is for), $(value), $(item) - not when it is for the hero himself
+    std::string done;
+    for(size_t i=0; i<d->delivery.size(); ++i) {
+      const std::string& it = d->delivery[i];
+      const int want = i<d->amounts.size() ? std::max(1,d->amounts[i]) : 1;
+      const std::string ck = "qcount." + g3::lowerName(in.quest) + "." + std::to_string(i);
+      int& got = talkState.nums[ck];
+      const int give = std::min(std::max(0,want-got),itemCount(it));
+      if(give>0) { giveItem(it,-give); got += give; }
+      done += " " + it + " " + std::to_string(got) + "/" + std::to_string(want);
+      if(want-got>0 && g3::lowerName(d->destination)!="pc_hero") {
+        std::string m = text("HUD_MissingItem","");
+        auto put = [&](const char* k, const std::string& v) { if(auto a = m.find(k); a!=std::string::npos) m.replace(a,std::strlen(k),v); };
+        put("$(name)",world->gameText("FO_"+d->destination).empty() ? d->destination : world->gameText("FO_"+d->destination));
+        put("$(value)",std::to_string(want-got));
+        const auto* t = world->itemByName(it);
+        put("$(item)",t ? world->itemTitle(*t) : it);
+        if(!m.empty()) printGameMessage(m,2);
+        }
+      }
+    log(head + ": OnDelivery HasItems, handed over:" + done);
+    }
+  else if(in.cond==8 && (d->type==3 || d->type==6 || d->type==13)) {
+    // Defeat, BringNpc, SpellCast (OnDelivery): Success (Dialogs::told) and for each DeliveryEntity StopBringNPC
+    // (0x100a9370: PartyEnabled false, DismissPlayerParty), PartyEnabled, SlaveryEnabled, MobEnabled false
+    std::string done;
+    for(auto& e:d->delivery) {
+      const std::string lo = g3::lowerName(e);
+      talkState.known.erase("G3A_PartyOn_"+lo); talkState.known.erase("G3A_Slavery_"+lo); talkState.known.erase("G3A_Mob_"+lo);
+      if(world->npcByEntity(e)>=0 && talkState.known.count("G3A_Party_"+lo)) {
+        script.call("DismissPlayerParty",{e});
+        talkState.known.erase("G3A_Party_"+lo);
+        done += " " + e + " dismissed";
+        }
+      else done += " " + e;
+      }
+    log(head + ": OnDelivery StopBringNPC:" + done);
+    }
+  else if(in.cond==8 && (d->type==1 || d->type==4)) {
+    // Report, DriveAway (OnDelivery): the DeliveryCounter of the owner of the info + 1, then
+    // CheckDeliveryEntitiesStatus (its branches by type are a jump table not read: the port ends it with Success,
+    // as Dialogs::told did)
+    for(size_t i=0; i<d->delivery.size(); ++i)
+      if(g3::lowerName(d->delivery[i])==g3::lowerName(in.owner)) { ++talkState.nums["qcount."+g3::lowerName(in.quest)+"."+std::to_string(i)]; break; }
+    log(head + ": OnDelivery counter of " + in.owner + " + 1 (CheckDeliveryEntitiesStatus: Success in the port, simplified)");
+    }
+  }
+
+static const char* questStatusName(int s) {
+  static const char* n[] = {"Open","Running","Success","Failed","Obsolete","Cancelled","Lost","Won"};
+  return s>=0 && s<=7 ? n[s] : "?";
+  }
+
+// The state of the port set by its callers (Dialogs::told, the story): to the status of the game. The status before
+// is the kept one; for a quest of an older saved game without it: Open, or Running when it had begun
+void Viewer::questChanged(const std::string& quest, int state) {
+  bool known = false;
+  int from = talkState.status(quest,&known);
+  if(!known) from = talkState.began.count(quest) ? 1 : 0;
+  const int to = state==Dialogs::Running ? 1 : state==Dialogs::Success ? 2 : 3;
+  if(known && from==to) return;
+  questStatus(quest,to,"state of the port " + std::to_string(state),from);
+  }
+
+bool Viewer::questStatus(const std::string& quest, int to, const std::string& why, int from) {
+  if(world==nullptr || quest.empty())
+    return false;
+  const auto& D = world->dialogs();
+  const auto* d = D.quest(quest);
+  if(from<0) from = talkState.status(quest);
+  const std::string lq = g3::lowerName(quest);
+  auto log = [this](const std::string& s) { if(world->onLog) world->onLog(s); };
+  // the transitions gCQuest_PS::SetStatus allows: Running from Open or Lost; Success, Won, Failed from Open or Running;
+  // Obsolete from Open; Cancelled and Lost from Running (Open itself is no target: an error there)
+  bool ok = false;
+  switch(to) {
+    case 1: ok = from==0 || from==6; break;
+    case 2: case 7: case 3: ok = from==0 || from==1; break;
+    case 4: ok = from==0; break;
+    case 5: case 6: ok = from==1; break;
+    default: ok = false;
+    }
+  const std::string head = "quest-core: " + quest + " " + questStatusName(from) + " -> " + questStatusName(to) + " (" + why + ")";
+  if(!ok) {
+    log(head + ": refused (SetStatus 0x10157840)");
+    dbg::scriptCall("SetStatus",dbg::Via::Port,quest + " " + questStatusName(from) + "->" + questStatusName(to),"refused");
+    // the state of the port back to the status kept (its caller changed it already)
+    const int back = from==1 ? Dialogs::Running : (from==2 || from==7) ? Dialogs::Success : from==0 ? Dialogs::NotStarted : Dialogs::Closed;
+    talkState.quests[quest] = back;
+    return false;
+    }
+  talkState.nums["qstatus."+lq] = to;
+  talkState.quests[quest] = to==1 ? Dialogs::Running : (to==2 || to==7) ? Dialogs::Success : Dialogs::Closed;
+  std::string done;
+  if(to==1) {
+    // the activation time (gCClock_PS) and the messages GO_QuestRunning (7), GO_QuestTimeLimit with $(day) (12)
+    talkState.began[quest] = {gameDay,hour};
+    if(std::find(talkState.order.begin(),talkState.order.end(),quest)==talkState.order.end()) talkState.order.push_back(quest);
     printGameMessage(text("GO_QuestRunning","Nowe zadanie") + ": " + questTitle(quest),0);
+    if(d!=nullptr && d->timeDays>0) {
+      std::string t = text("GO_QuestTimeLimit","");
+      if(const auto at = t.find("$(day)"); at!=std::string::npos) t.replace(at,6,std::to_string(d->timeDays));
+      if(!t.empty()) printGameMessage(t,0);
+      done += " time limit " + std::to_string(d->timeDays) + " days";
+      }
+    }
+  else if(to==2 || to==7) {
+    printGameMessage(text("GO_QuestSuccess","Zadanie wypełnione") + ": " + questTitle(quest),1);
+    if(d!=nullptr) {
+      // PoliticalSuccess + Amount (the fame of the side up, to 100 at most; GO_PoliticalFame_<side>, message 11),
+      // PoliticalFailure + Amount (down, not below 0; 13), AttribSuccess + Amount (the base value; 15), EnclaveSuccess /
+      // EnclaveFailure + Amounts (the PlayerFame of the town, the same caps; GO_EnclaveFame, 10 / 13). The names of
+      // the sides and towns as the .quest file has them; the fame is the reputation of the port (ModReputPol/Enc)
+      auto fame = [&](const std::string& who, int amount, bool up, const char* key) {
+        if(who.empty() || amount<=0) return;
+        int& v = talkState.reput[g3::lowerName(who)];
+        const int before = v;
+        v = up ? std::min(100,v+amount) : std::max(0,v-amount);
+        std::string m = text(std::string(key) + who,"");
+        if(m.empty()) m = text(std::string(key) + "PAL_" + who,"");
+        printGameMessage((m.empty() ? who : m) + ": " + std::to_string(v) + (up ? " + " : " - ") + std::to_string(std::abs(v-before)),up ? 1 : 2);
+        done += std::string(" ") + key + who + " " + std::to_string(before) + "->" + std::to_string(v);
+        };
+      fame(d->politicalSuccess,d->politicalSuccessAmount,true,"GO_PoliticalFame_");
+      fame(d->politicalFailure,d->politicalFailureAmount,false,"GO_PoliticalFame_");
+      if(!d->attribSuccess.empty() && d->attribSuccessAmount!=0) {
+        std::string a = d->attribSuccess;
+        a.erase(std::remove(a.begin(),a.end(),' '),a.end());
+        if(int* p = attribByTag(a)) { *p += d->attribSuccessAmount; done += " attrib " + a + " +" + std::to_string(d->attribSuccessAmount); }
+        else {
+          done += " attrib " + a + " +" + std::to_string(d->attribSuccessAmount) + " NOT MAPPED";
+          dbg::scriptCall("AttribSuccess " + a,dbg::Via::Missing,quest,"atrybut nagrody bez odpowiednika w porcie");
+          }
+        }
+      if(!d->enclaveSuccess.empty()) fame(d->enclaveSuccess,d->enclaveSuccessAmount,true,"GO_EnclaveFame_");
+      if(!d->enclaveFailure.empty()) fame(d->enclaveFailure,d->enclaveFailureAmount,false,"GO_EnclaveFame_");
+      // ExperiencePoints: the script GiveXP, then gCInfoManager_PS::StartComment
+      if(d->xp>0) { giveXp(d->xp); done += " XP +" + std::to_string(d->xp); }
+      // the arena quests (types 5 and 12): gCArena_PS::SetStatus of their DestinationEntity - no arena in the port
+      if(d->type==5 || d->type==12) dbg::scriptCall("gCArena_PS::SetStatus",dbg::Via::Missing,quest,"arena portu brak");
+      }
+    }
+  else if(to==3) {
+    if(from==1) printGameMessage(text("GO_QuestFailure","Zadanie nieudane") + ": " + questTitle(quest),2);   // only when it ran
+    }
+  else if(to==5 || to==6)
+    printGameMessage(text("GO_QuestCancel","Zadanie anulowane") + ": " + questTitle(quest),2);
+  log(head + ":" + (done.empty() ? std::string(" -") : done));
+  dbg::scriptCall("SetStatus",dbg::Via::Port,quest + " " + questStatusName(from) + "->" + questStatusName(to),why + done);
+  const int state = to==1 ? Dialogs::Running : (to==2 || to==7) ? Dialogs::Success : Dialogs::Closed;
+  if(d==nullptr && world->onLog) world->onLog("quest-core: " + quest + ": no .quest file read (no rewards, no type)");
+  if(state==Dialogs::Running) {
     if(d!=nullptr && world->onLog) {
       if(d->type==12 || d->type==13)
         world->onLog("quest " + quest + ": automatic objective type " + std::to_string(d->type) + " not implemented");
@@ -5048,21 +5225,14 @@ void Viewer::questChanged(const std::string& quest, int state) {
     if(d!=nullptr && d->type==7)
       for(auto& e:d->delivery)
         if(int i = world->npcByEntity(e); i>=0 && world->followMode(size_t(i))==3) world->setFollow(size_t(i),0);
-    std::string done = text("GO_QuestSuccess","Zadanie wypełnione") + ": " + questTitle(quest);
-    if(d!=nullptr && d->xp>0) {
-      giveXp(d->xp);
-      done += "  (" + text("GO_QuestXP","Doświadczenie") + " +" + std::to_string(d->xp) + ")";
-      }
-    printGameMessage(done,1);
     }
-  else if(state==Dialogs::Closed)
-    printGameMessage(text("GO_QuestFailure","Zadanie nieudane") + ": " + questTitle(quest),2);
   toastUntil = Application::tickCount()+3500;
   if(world->onLog) {
     world->onLog("quest " + quest + ": " + std::to_string(state));
     auto items = [this](const std::string& n) { return itemCount(n); };
     world->onLog("  " + world->dialogs().questReport(quest,talkState,items));
     }
+    return true;
   }
 
 // ---- guards and crimes ----------------------------------------------------------------------------------------
@@ -6909,17 +7079,18 @@ bool Viewer::scriptCommand(const g3::InfoLine& l) {
     dbg::scriptCall(l.command,dbg::Via::Missing,"dialog " + talk.owner + ": " + l.id1 + " " + l.id2 + " [" + l.entity1 + " -> " + l.entity2 + "]",
                     "polecenie rozmowy (IS_Running_ProcessInfo 0x100b7f10)");
     }
-  else if(c=="runquest" && talkState.quest(l.id1)==Dialogs::NotStarted) {
-    talkState.quests[l.id1] = Dialogs::Running;
-    questChanged(l.id1,Dialogs::Running);
-    }
-  else if(c=="succeedquest" && (talkState.quest(l.id1)==Dialogs::NotStarted || talkState.quest(l.id1)==Dialogs::Running)) {
-    talkState.quests[l.id1] = Dialogs::Success;
-    questChanged(l.id1,Dialogs::Success);
-    }
-  else if((c=="closequest" || c=="failquest" || c=="cancelquest") && talkState.quest(l.id1)==Dialogs::Running) {
-    talkState.quests[l.id1] = Dialogs::Closed;
-    questChanged(l.id1,Dialogs::Closed);
+  // the quest commands as gCQuestManager_PS has them (Fix 619): RunQuest (0x1015e170) only an Open quest -> Running;
+  // SucceedQuest (0x1015e210) Open or Running -> Success; FailQuest (0x1015e250) -> Failed (SetStatus: from Open or
+  // Running); CloseQuest (0x1015e1b0) Open -> Obsolete, else -> Cancelled; CancelQuest (no command of the game's
+  // table, kept): as SetCancelled. Each through questStatus (refused ones: in the log)
+  else if(c=="runquest" || c=="succeedquest" || c=="failquest" || c=="closequest" || c=="cancelquest") {
+    const int now = talkState.status(l.id1);
+    if(world->dialogs().quest(l.id1)==nullptr && world->onLog)
+      world->onLog("quest-core: " + l.command + " " + l.id1 + ": no such quest file read");
+    if(c=="runquest")          return now==0 && questStatus(l.id1,1,"RunQuest");
+    if(c=="succeedquest")      return (now==0 || now==1) && questStatus(l.id1,2,"SucceedQuest");
+    if(c=="failquest")         return questStatus(l.id1,3,"FailQuest");
+    return questStatus(l.id1,now==0 ? 4 : 5,l.command);
     }
   else
     return false;
@@ -7112,6 +7283,7 @@ void Viewer::talkNext() {
     const int qs = Dialogs::told(in,talkState);
     if(qs>=0)
       questChanged(in.quest,qs);
+    questAfterInfo(in);
   }
   talk.info = nullptr;
   if(tradeAfter) {

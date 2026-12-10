@@ -1,0 +1,209 @@
+# System zadań Gothic 3 – odczyt z `Game.dll` i stan portu (Fix 619)
+
+Źródła: dekompilacja `Game.dll` (Ghidra 11.4), `Script_Game.dll` (skrypty), pliki `.quest` (INI) i rozmowy
+(`gCInfo_PS`). Adresy to adresy funkcji w DLL. Oznaczenia: **[pewne]** – odczytane wprost z kodu; **[do potwierdzenia]**
+– wynik zależy od fragmentu, którego dekompilacja nie pokazała; **[brak]** – nieodczytane, potrzebny dodatkowy plik.
+
+## 1. Architektura w DLL
+
+### Klasy i dane
+
+- `gCQuestManager_PS` – lista zadań (`+0x14` tablica, `+0x18` liczba; `+0x90/+0x94` lista do `OnEnter`), wczytanie
+  z plików `.quest` (`LoadQuestsFromInis`), operacje po nazwie: `RunQuest` 0x1015e170, `SucceedQuest` 0x1015e210,
+  `FailQuest` 0x1015e250, `CloseQuest` 0x1015e1b0; zdarzenia świata przekazywane każdemu zadaniu: `OnNPCKilled`
+  0x1015ed00, `OnNPCDefeated`, `OnReceiveItem`, `OnEnter` 0x1015ec20, `OnLeave`, `OnSpellCast`,
+  `OnEnclaveStateChanged`.
+- `gCQuest_PS` – jedno zadanie. Pola (przesunięcia z kodu, nazwy z właściwości i z ich użycia):
+
+  | przes. | pole | pewność |
+  |---|---|---|
+  | +0x0c | `Name` | pewne (log „Quest %s”) |
+  | +0x14 | `Type` (`gEQuestType`) | pewne |
+  | +0x24 | `LogTopic` (`eCLocString`, tytuł) | pewne (`GetString` w komunikatach) |
+  | +0x34 | `ExperiencePoints` | pewne (`GiveXP`) |
+  | +0x3c / +0x40 | `PoliticalSuccess` / `Amount` | pewne (`GO_PoliticalFame_`) |
+  | +0x44 / +0x48 | `EnclaveSuccess` / `Amount` | pewne (`GO_EnclaveFame`) |
+  | +0x4c / +0x50 | `AttribSuccess` / `Amount` | pewne (`GetBaseValue`/`SetBaseValue`) |
+  | +0x54 / +0x58 | `DeliveryEntities` (nazwy) / liczba | pewne |
+  | +0x60 | `DeliveryAmounts` | pewne |
+  | +0x6c / +0x70 | `DeliveryCounter` / liczba | pewne (komunikat „# of delivery entities is != # of delivery entity counters”) |
+  | +0x78 | `DestinationEntity` | pewne |
+  | +0x80 | `RunningTimeDays` | do potwierdzenia (`GO_QuestTimeLimit` z `$(day)`) |
+  | +0x88 | `SpellName` | pewne (`OnSpellCast`) |
+  | +0x98 / +0x9c | `PoliticalFailure` / `Amount` | pewne |
+  | +0xa0 / +0xa4 | `EnclaveFailure` / `Amount` | pewne |
+  | +0xac | `Status` (`gEQuestStatus`) | pewne |
+  | +0xb0..+0xb8 | czas aktywacji (rok, dzień, godzina z `gCClock_PS`) | pewne |
+
+- `gEQuestType`: 0 HasItems, 1 Report, 2 Kill, 3 Defeat, 4 DriveAway, 5 Arena, 6 BringNpc, 7 FollowNpc, 8 EnterArea,
+  10 FreeEnclave, 11 Plunder, 12 Sparring, 13 SpellCast.
+- `gEQuestStatus`: 0 Open, 1 Running, 2 Success, 3 Failed, 4 Obsolete, 5 Cancelled, 6 Lost, 7 Won.
+  `IsSucceeded` (0x10156c70): 2 lub 7. `IsInFinalState` (0x101571c0): każdy poza 0, 1, 6.
+
+### `gCQuest_PS::SetStatus` (0x10157840) – jedyne miejsce zmiany stanu
+
+```
+SetStatus(to):
+  to == Open                      -> błąd, false
+  to == Running   : wymaga Open albo Lost; zapisuje czas aktywacji;
+                    komunikat GO_QuestRunning + tytuł (typ 7);
+                    RunningTimeDays != 0 -> GO_QuestTimeLimit z $(day) (typ 12)
+  to == Success/Won: wymaga Open albo Running; GO_QuestSuccess + tytuł (typ 8);
+                    PoliticalSuccessAmount > 0: sława strony += kwota, najwyżej 100 (GO_PoliticalFame_<strona>, typ 11)
+                    PoliticalFailureAmount > 0: sława strony -= kwota, nie poniżej 0 (typ 13)
+                    AttribSuccess niepuste: BaseValue(atrybut) += kwota (typ 15)
+                    EnclaveSuccess/Failure: PlayerFame miasta +/- kwota, 0..100 (GO_EnclaveFame, typ 10 / 13)
+                    ExperiencePoints > 0: skrypt GiveXP(gracz, XP), gCInfoManager_PS::StartComment
+                    nazwa "Ardea_Revolution": samouczek TUT_AfterFight (flaga 8 PlayerMemory)
+  to == Failed    : wymaga Open albo Running; GO_QuestFailure tylko gdy było Running (typ 13)
+  to == Obsolete  : wymaga Open
+  to == Cancelled : wymaga Running; GO_QuestCancel (typ 12)
+  to == Lost      : wymaga Running; GO_QuestCancel (typ 12)
+  potem: Status = to; typy 5 i 12 (Arena, Sparring): gCArena_PS::SetStatus(Status == Running) encji DestinationEntity
+```
+
+**Artefakty:** Ghidra pokazała gałąź Success z `goto` do bloku z `GiveXP` i logiem „changed to status = Success”
+po pętli miast. Kolejność XP a zapisu `Status` jest **do potwierdzenia**, ale skutek jest ten sam.
+
+### Menedżer – polecenia rozmów
+
+- `RunQuest`: tylko zadanie Open → Running (ostrzejsze niż `SetStatus`, które pozwala też z Lost).
+- `SucceedQuest`: Open albo Running → Success.
+- `FailQuest`: → Failed (ograniczenie `SetStatus`: z Open albo Running).
+- `CloseQuest`: Open → Obsolete, inaczej → Cancelled. `gCQuest_PS::SetFailed` / `SetCancelled` (0x10158bf0 /
+  0x10158c30) mają tę samą regułę „Open → Obsolete”.
+
+### Rozmowy a zadania
+
+- `gCInfo_PS::AreConditionsFulfilled` (0x101c3370) – warunki według `ConditionType` (opis w `docs/formats.md` i
+  `docs/walka.md`).
+- `gCInfo_PS::OnEndInfo` (0x101c1270) po rozmowie:
+  - 6 Activator / 21 Reactivator → `SetStatus(Running)`, potem według typu:
+    - 7 FollowNpc: inne trwające FollowNpc → Lost; skrypt `StartGuidePlayer`;
+    - 6 BringNpc: `StartBringNPC` dla każdej postaci (w `Script_Game.dll` to **pusta funkcja** 0x10056a80);
+    - 5 / 12 Arena: `SendToArena(postać, arena)`, `AIFullStop` + `AIContinueRoutine`;
+  - 11 DoCancel → `SetCancelled`;
+  - 14 / 15 / 28 / 29 / 33 / 34 → skrypty drużyny (Fix 617–618);
+  - 26 / 27 → stan strażnika (opisane w `docs/walka.md`).
+- `gCInfo_PS::OnDelivery` (0x101c2620) dla warunków 8 Delivery i 9 PartDelivery:
+  - typ 0 HasItems: `PSInfoManager::Give` od gracza do właściciela rozmowy (`DeliveryAmounts − DeliveryCounter` każdego
+    przedmiotu); jeśli celem nie jest bohater, `HUD_MissingItem` z `$(name)`, `$(value)`, `$(item)` dla brakujących
+    (typ 12);
+  - tylko 8, typy 1 Report i 4 DriveAway: licznik właściciela rozmowy +1, `CheckDeliveryEntitiesStatus`;
+  - tylko 8, typy 3 Defeat, 6 BringNpc, 13 SpellCast: `SetStatus(Success)`; dla każdej postaci `StopBringNPC`
+    (0x100a9370: `PartyEnabled` false, `DismissPlayerParty`) oraz `PartyEnabled`, `SlaveryEnabled`, `MobEnabled` = false;
+  - tylko 8, typ 7 FollowNpc: `SetStatus(Success)`, `StopGuidePlayer`.
+
+### Zdarzenia świata (cykl życia zadania)
+
+Każde zdarzenie trafia do zadań w stanie Open, Running albo Lost (wyjątki opisane przy funkcjach).
+
+- `OnNPCKilled` (0x10159110), dla każdej postaci poza `PC_Hero`:
+  - typy 2, 3, 4: licznik postaci +1, potem `CheckDeliveryEntitiesStatus`;
+  - zginęła `DestinationEntity`: typy 0 i 13 → Failed; typy 2, 3, 4 → Cancelled tylko przy alternatywnym balansie;
+  - typ 1 Report: zginęła postać z listy z niepełnym licznikiem → Failed (Open → Obsolete);
+  - typ 13: postać z listy (bez `gCNPC_PS` albo z typem 0 lub 5) zabita przed czarem → Failed (Open → Obsolete);
+  - typy 5 i 12: zginęła postać z listy → Failed (Open → Obsolete);
+  - typ 6: zginęła przyprowadzana postać przed doprowadzeniem albo `DestinationEntity` → Failed (Open → Obsolete);
+  - typ 7: zginął przewodnik przed dotarciem → Failed (Open → Obsolete).
+- `OnNPCDefeated` (0x10159490):
+  - typ 3: licznik +1, `CheckDeliveryEntitiesStatus`;
+  - typy 5 i 12 w toku: pokonany bohater i jego zwycięzca na liście → Lost; pokonana postać z listy → licznik +1,
+    `CheckDeliveryEntitiesStatus`.
+- `OnReceiveItem` (0x10158c70), tylko typy 0 i 11:
+  - typ 0: przedmiot przekazany `DestinationEntity` podnosi licznik, zabrany jej obniża;
+  - typ 11 Plunder: odwrotnie (zabrany z `DestinationEntity`);
+  - przy dodatniej zmianie `CheckDeliveryEntitiesStatus`.
+- `OnEnter` (0x10158e20): typ 8, obszar = `DestinationEntity`, wchodzący = pierwsza postać z listy → licznik +1,
+  `CheckDeliveryEntitiesStatus`.
+- `OnLeave` (0x10158e90): typy 5 i 12; bohater wychodzi z areny w trakcie walki (`gCArena_PS` +0x18 == 1) → Lost;
+  postacie z listy wychodzące z areny → licznik.
+- `OnSpellCast` (0x1015acc0): czar = `SpellName`, typ 13, cel na liście → licznik +1, `CheckDeliveryEntitiesStatus`.
+- `OnEnclaveStateChanged` (0x10159710): typ 10 FreeEnclave, miasto z listy → licznik +1, `CheckDeliveryEntitiesStatus`.
+- `IsOvertime` (0x101570b0): limit `RunningTime*` (warunek rozmowy 4 Overtime).
+- **[brak]** `CheckDeliveryEntitiesStatus` (0x10156bb0): dla stanów Open, Running, Lost (typ 13 tylko Running) skacze
+  przez tablicę po typie (`DAT_10156c50`, indeksy bajtowe `DAT_10156c58`), a gałęzi Ghidra nie pokazała. Najpewniej
+  porównują liczniki z `DeliveryAmounts` i kończą zadanie bez rozmowy, ale to trzeba odczytać z samego `Game.dll`
+  (deasemblacja 0x10156bd0–0x10156c70).
+
+## 2. Wspólne mechaniki
+
+- **Warunki rozmów:**
+  - stan zadania: 5 Open, 6 Activator, 7 Running, 10 Success, 12 Failed, 13 Cancelled, 19 Ready, 20 Lost, 21 Reactivator,
+    22 Won, 4 Overtime, 8 / 9 Delivery / PartDelivery;
+  - `FinishedQuests` (`AreFinishedQuestsFinished`);
+  - przedmioty (`CondItems`);
+  - wiedza (`ConditionPlayerKnows` / `KnowsNot`, zdarzenia gry);
+  - flagi rozmówcy (`gCDialog_PS`: Teach, Party, Mob, Slavery, Trade, TalkedToPlayer);
+  - drużyna (`gCParty_PS`);
+  - straż i przestępstwa;
+  - strefy.
+- **Zmiany stanu:** polecenia w skrypcie rozmowy (`IS_Running_ProcessInfo`, tabela 69 poleceń – `docs/walka.md`),
+  potem `OnEndInfo` i `OnDelivery` według warunku rozmowy.
+- **Zachowanie postaci:** drużyna (dołączenie, odprawienie, czekanie, tłum, niewolnicy), prowadzenie
+  (`StartGuidePlayer` / `StopGuidePlayer`), arena (`SendToArena`), rutyna (`SetRoutine`, `Set*Point`), przestępstwa
+  (`ResetCrime`), stronnictwo (`SetPAL`), klasa, miasto (`Raid`, `Revolution`).
+- **Nagrody:** w `SetStatus(Success/Won)` – XP, sława stronnictwa, sława miasta i atrybut; w poleceniach rozmów – `Give`,
+  `GiveXP`, `BoostAttribs`, `ModReputEnc` / `ModReputPol`, nauka. Kolejne zadania i rozmowy odblokowują się przez
+  stany zadań i zdarzenia gry.
+
+## 3. Stan portu i kolejność łatania
+
+| element | gra | port przed Fix 619 | Fix 619 |
+|---|---|---|---|
+| stany | 8 (`gEQuestStatus`) | 4 (`NotStarted/Running/Success/Closed`) | pełny stan w `nums` (`qstatus.<zadanie>`), 4 stany dalej dla warunków |
+| przejścia | reguły `SetStatus` | brak | `Viewer::questStatus` (odrzucone przejścia w logu) |
+| komunikaty | Running, TimeLimit, Success, Failure (tylko z Running), Cancel | Running, Success, Failure | jak w grze |
+| nagrody | XP, sława stronnictwa/miasta, atrybut | tylko XP | wszystkie (nazwy z pliku `.quest`; atrybut bez odpowiednika → log i raport) |
+| `CloseQuest` / `FailQuest` | Open → Obsolete / z Open dozwolone | tylko z Running | jak w grze |
+| DoCancel (11) | `SetCancelled` | brak | jest |
+| Failed / Cancelled / Lost / Won / Reactivator | osobne stany | jeden „Closed” | osobne (stare zapisy: jak dotąd) |
+| HasItems: oddanie | `Give` od gracza, liczniki, `HUD_MissingItem` | przedmioty zostawały u gracza | `qcount.<zadanie>.<i>`, `giveItem(-n)`, komunikat |
+| Defeat / BringNpc / SpellCast: oddanie | `StopBringNPC`, flagi drużyny wyłączone | brak | jest |
+| FollowNpc: aktywacja | inne FollowNpc → Lost | brak | jest |
+| Arena: aktywacja / koniec | `SendToArena`, `gCArena_PS` | brak | log + raport jako brak |
+| zdarzenia świata (liczniki) | `OnNPCKilled` … `OnEnclaveStateChanged` | własne sprawdzanie celów (`questGoals`, `G3A_Goal_`) | bez zmian – czeka na `CheckDeliveryEntitiesStatus` |
+
+Kolejność dalszych prac:
+
+1. Fundament (Fix 619): stany, przejścia, nagrody, `OnEndInfo` / `OnDelivery`, logowanie.
+2. `CheckDeliveryEntitiesStatus` z samego `Game.dll` (deasemblacja tablicy skoków). Potem zdarzenia świata jako
+   liczniki: `OnNPCKilled` i `OnNPCDefeated` z walki portu, `OnReceiveItem` z `Give` i handlu, `OnEnter` ze stref,
+   `OnEnclaveStateChanged` z wyzwolenia miast. To zastąpi własne `questGoals`.
+3. Porażki z `OnNPCKilled` (śmierć celu lub zleceniodawcy → Failed / Obsolete).
+4. Arena (`SendToArena`, `gCArena_PS`, `OnLeave`), `SpellCast`.
+5. Mapowanie nazw: `PoliticalSuccess` (wartości z plików `.quest` → klucze `GO_PoliticalFame_*` i reputacja
+   `ModReputPol`), `AttribSuccess` (nazwy atrybutów `gCPlayerMemory_PS` → atrybuty portu).
+
+## 4. Rdzeń w porcie (Fix 619)
+
+- `Dialogs::State::status(zadanie)` – `gEQuestStatus` (z `nums`, dla starych zapisów z 4 stanów);
+  `State::counter(zadanie, i)` – `DeliveryCounter`.
+- `Viewer::questStatus(zadanie, do, dlaczego, z)` – reguły `SetStatus`, komunikaty, nagrody, stan portu.
+- `Viewer::questChanged(zadanie, stan portu)` – dotychczasowe wywołania (rozmowy, historia) przechodzą przez
+  `questStatus`.
+- `Viewer::questAfterInfo(rozmowa)` – reszta `OnEndInfo` i `OnDelivery`.
+- Polecenia `RunQuest`, `SucceedQuest`, `FailQuest`, `CloseQuest` (i portowe `CancelQuest`) – według
+  `gCQuestManager_PS`.
+
+Log (do szukania przy testach):
+
+- `quest-core: <zadanie> <stan> -> <stan> (<przyczyna>): <nagrody>` – każda zmiana;
+- `… refused (SetStatus 0x10157840)` – przejście, którego gra nie pozwala (stan portu wraca);
+- `quest-core: info <rozmowa> c<warunek> quest <zadanie> type <typ>: …` – działania po rozmowie;
+- `NOT MAPPED` – atrybut nagrody bez odpowiednika.
+
+W panelu Skrypty i w raporcie skryptów: `SetStatus` (port) oraz braki `SendToArena`, `gCArena_PS::SetStatus`,
+`AttribSuccess …`.
+
+Ryzyka i co testować:
+
+- **Stare zapisy:** bez `qstatus` warunki 12/13/20/21/22 działają jak dotąd; nowy stan pojawia się przy pierwszej
+  zmianie zadania.
+- **Podwójne zabieranie przedmiotów:** rozmowa Delivery typu HasItems z własnym `Give` tych przedmiotów od gracza.
+  Log `OnDelivery HasItems, handed over: …` pokaże liczniki; sprawdzić ekwipunek po oddaniu.
+- **Reactivator** przy znanym stanie wymaga teraz Lost i typu Arena. Zadania nie-arenowe, które port dotąd
+  wznawiał, zostaną zamknięte (tak jest w grze).
+- **`FailQuest` z Open** (dozwolone w grze) zamyka zadanie, którego bohater nie zaczął.
+- **Nagrody sławy** używają nazw z plików `.quest` jako kluczy reputacji. Sprawdzić w logu, czy pasują do kluczy
+  `ModReputPol` / `ModReputEnc`.

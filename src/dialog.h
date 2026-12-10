@@ -43,6 +43,12 @@ class Dialogs {
       int         guardStatus = 3, lastCrime = 0;
       float       guardHere = 0, guardLast = 0;
       int quest(const std::string& q) const { auto i = quests.find(q); return i==quests.end() ? NotStarted : i->second; }
+      // gEQuestStatus of the game (Fix 619): 0 Open, 1 Running, 2 Success, 3 Failed, 4 Obsolete, 5 Cancelled, 6 Lost,
+      // 7 Won - kept in nums (qstatus.<quest>, lower case) by Viewer::questStatus; a quest of an older saved game
+      // without it: from its state (NotStarted 0, Running 1, Success 2, Closed 3); known: whether it was kept
+      int status(const std::string& q, bool* known = nullptr) const;
+      // the DeliveryCounter of a quest (gCQuest_PS +0x6c): what was handed over of its DeliveryEntities[i]
+      int counter(const std::string& q, size_t i) const;
       };
     using ItemCount = std::function<int(const std::string&)>;   // how many of an item the player has (It_Gold: gold)
 
@@ -56,6 +62,12 @@ class Dialogs {
       std::vector<std::string> delivery;     // DeliveryEntities (items, persons, the place)
       std::vector<int>         amounts;      // DeliveryAmounts
       std::vector<std::string> finished;     // FinishedQuests: begun only when these are over (not open, running, lost)
+      // the rewards gCQuest_PS::SetStatus (Game 0x10157840) gives at Success / Won (Fix 619): the fame of a political
+      // side (+ capped at 100, - not below 0), of a town (gCEnclave_PS PlayerFame, the same caps), an attribute (the
+      // base value of gCPlayerMemory_PS); the values as the .quest file has them (the names not mapped here)
+      std::string              politicalSuccess, politicalFailure, enclaveSuccess, enclaveFailure, attribSuccess, spellName;
+      int                      politicalSuccessAmount = 0, politicalFailureAmount = 0, enclaveSuccessAmount = 0,
+                               enclaveFailureAmount = 0, attribSuccessAmount = 0;
       };
     void            loadQuest(const std::string& ini);
     size_t          questCount() const { return quests.size(); }

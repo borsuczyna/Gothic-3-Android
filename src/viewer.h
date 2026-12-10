@@ -359,6 +359,13 @@ class Viewer final : public Tempest::Window {
     float                    musicPlaceT = 0;
     void                     talkUpdate(float dt);
     void                     questChanged(const std::string& quest, int state);   // toast, experience, the log
+    // Fix 619, the core of the quests (Game.dll gCQuest_PS::SetStatus 0x10157840): to a gEQuestStatus (1 Running,
+    // 2 Success, 3 Failed, 4 Obsolete, 5 Cancelled, 6 Lost, 7 Won) when the status of now allows it; its messages,
+    // the rewards of Success / Won, the state of the port (Dialogs::Quest) and the log ("quest-core: ..."). from: the
+    // status before when the caller changed the state already (-1: as kept). false: refused (and logged)
+    bool                     questStatus(const std::string& quest, int to, const std::string& why, int from = -1);
+    // what gCInfo_PS::OnEndInfo (0x101c1270) and OnDelivery (0x101c2620) do for the quest of an info told
+    void                     questAfterInfo(const g3::Info& in);
     std::string              questTitle(const std::string& quest) const;
     // the pages of the side bar (gEHUDPage): 0 inventory, 1 skills, 2 spells, 3 documents, 4 quests
     int                      invPage = 0;

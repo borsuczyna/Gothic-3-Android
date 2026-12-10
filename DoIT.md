@@ -232,6 +232,18 @@ plik lub log od użytkownika.
   jest osoba, a nie miasto (właściciel bez `PSEnclave`) – wtedy `AssessPlayerZone` i `AssessPlayerEnterZone` nic nie
   robią. Reagują tylko pokoje miast. W domach osób działa ocena kradzieży (`IsBotheredByPlayerTheftOf`).
 
+## Zadania (Fix 619, `docs/zadania.md`)
+
+- **[brak]** `gCQuest_PS::CheckDeliveryEntitiesStatus` (Game 0x10156bb0): gałęzie tablicy skoków po typie nieodczytane
+  (potrzebny sam `Game.dll`). Do tego czasu cele bez rozmowy sprawdza port po swojemu (`questGoals`, `G3A_Goal_`), a
+  liczniki zdarzeń świata (`OnNPCKilled`, `OnNPCDefeated`, `OnReceiveItem`, `OnEnter`, `OnSpellCast`,
+  `OnEnclaveStateChanged`) nie są prowadzone.
+- **[brak]** Porażki z `OnNPCKilled` (śmierć `DestinationEntity` / postaci z listy → Failed / Obsolete), arena
+  (`SendToArena`, `gCArena_PS`, `OnLeave` → Lost), `SpellCast`.
+- **[zgad]** Nazwy w nagrodach: `PoliticalSuccess` / `EnclaveSuccess` jako klucze reputacji portu (te same co
+  `ModReputPol` / `ModReputEnc`?), `AttribSuccess` przez `attribByTag` (inne nazwy → `NOT MAPPED` w logu).
+- **[zgad]** Report / DriveAway: oddanie kończy zadanie od razu (w grze licznik + `CheckDeliveryEntitiesStatus`).
+
 ## Skrzynie – podejście (Fix 571)
 
 - **[nasze]** Bohater „jest na miejscu” w promieniu 8 cm; po 5 s (zablokowany) otwiera tam, gdzie stoi; obrót w

@@ -13,6 +13,19 @@
 
 ## Historia
 
+- Fix 619: rdzeń systemu zadań według `Game.dll` (opis całości: `docs/zadania.md`). Pełny stan zadania gry
+  (`gEQuestStatus`: Open, Running, Success, Failed, Obsolete, Cancelled, Lost, Won) zapisywany w grze obok 4 stanów portu;
+  każda zmiana przechodzi przez `Viewer::questStatus` z regułami `gCQuest_PS::SetStatus` (0x10157840) – przejścia
+  niedozwolone są odrzucane i zapisywane w logu. Komunikaty jak w grze (limit czasu `GO_QuestTimeLimit`, porażka tylko
+  trwającego zadania, `GO_QuestCancel`). Nagrody za powodzenie: XP oraz – nowe – sława stronnictwa (`PoliticalSuccess` /
+  `PoliticalFailure`, 0..100), sława miasta (`EnclaveSuccess` / `EnclaveFailure`) i atrybut (`AttribSuccess`), czytane z
+  plików `.quest`. Polecenia `RunQuest` / `SucceedQuest` / `FailQuest` / `CloseQuest` według `gCQuestManager_PS`
+  (`CloseQuest` nierozpoczętego → Obsolete). Po rozmowie (`OnEndInfo` / `OnDelivery`): DoCancel anuluje zadanie,
+  nowe FollowNpc gubi poprzednie (Lost), oddanie HasItems zabiera przedmioty od bohatera z licznikiem dostaw i
+  komunikatem `HUD_MissingItem`, oddanie Defeat / BringNpc / SpellCast odprawia przyprowadzone postacie (`StopBringNPC`)
+  i wyłącza ich flagi drużyny. Warunki rozmów Failed / Cancelled / Lost / Won / Reactivator rozróżniają stany gry (stare
+  zapisy jak dotąd). Log: `quest-core: …`; braki (arena) w raporcie skryptów.
+
 - Fix 618: `JoinPlayerMob` (0x100a8900), `JoinPlayerSlavery` (0x100a8d30) i `DismissPlayerMob` (0x100a8b10) z
   `Script_Game.dll` zamiast przybliżenia z Fix 617: komunikat gry `GO_MobJoin` / `GO_SlaveJoin` / `GO_MobDismiss` z
   imieniem postaci, postać zwalnia zajmowane miejsce i idzie z bohaterem (typ członka drużyny 2 tłum, 3 niewolnik)

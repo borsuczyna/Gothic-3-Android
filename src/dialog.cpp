@@ -234,14 +234,21 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
       return itemsOk && (q<0 || (q==NotStarted && prerequisitesDone(in.quest,st)));
     case 19:                    // Ready: the quest open or running (not over yet)
       return itemsOk && (q<0 || q==NotStarted || q==Running);
-    case 21:                    // Reactivator: begins the quest again as the Activator does (OnEndInfo: the same
-                                // case); open while it does not run and has not succeeded (a guess: the check of
-                                // AreConditionsFulfilled for it not read)
+    case 21: {                  // Reactivator: AreConditionsFulfilled - the quest Lost (6) and of the type Arena (5);
+                                // OnEndInfo begins it again (SetStatus Running is allowed from Lost). Without the
+                                // status of the game (an older saved game): as before, not running and not succeeded
+      bool known = false;
+      const int gs = in.quest.empty() ? -1 : st.status(in.quest,&known);
+      if(known) { const QuestDef* d = quest(in.quest); return itemsOk && gs==6 && d!=nullptr && (d->type==5 || d->type==12); }
       return itemsOk && (q<0 || ((q==NotStarted || q==Closed) && prerequisitesDone(in.quest,st)));
+      }
     case 7: case 11:            // Running, DoCancel: while the quest runs
       return itemsOk && (q<0 || q==Running);
-    case 12:                    // Failed
-      return itemsOk && q==Closed;
+    case 12: {                  // Failed: gEQuestStatus 3 (Fix 619; an older saved game: Closed)
+      bool known = false;
+      const int gs = in.quest.empty() ? -1 : st.status(in.quest,&known);
+      return itemsOk && (known ? gs==3 : q==Closed);
+      }
     case 8: case 9: {           // Delivery, PartDelivery: the quest running, by its gEQuestType
       if(q>=0 && q!=Running)
         return false;
@@ -256,7 +263,8 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
           return false;
         int have = 0, full = 0;
         for(size_t i=0; i<d->delivery.size(); ++i) {
-          const int n = items(d->delivery[i]), want = i<d->amounts.size() ? std::max(1,d->amounts[i]) : 1;
+          // what the hero has and what he handed over already (DeliveryCounter, OnDelivery of a PartDelivery)
+          const int n = items(d->delivery[i]) + st.counter(in.quest,i), want = i<d->amounts.size() ? std::max(1,d->amounts[i]) : 1;
           if(n>0)     ++have;
           if(n>=want) ++full;
           }
@@ -278,10 +286,16 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
       // quest manager that we do not have)
       return itemsOk && st.known.count("G3A_Goal_"+lower(in.quest))>0;
       }
-    case 13: case 20:           // Cancelled, Lost: the quest ended without success (we keep one such state)
-      return itemsOk && q==Closed;
-    case 22:                    // Won (an arena fight): succeeded
-      return itemsOk && q==Success;
+    case 13: case 20: {         // Cancelled (5), Lost (6) of the game (Fix 619; an older saved game: Closed)
+      bool known = false;
+      const int gs = in.quest.empty() ? -1 : st.status(in.quest,&known);
+      return itemsOk && (known ? gs==(in.cond==13 ? 5 : 6) : q==Closed);
+      }
+    case 22: {                  // Won (7) (Fix 619; the port ends its arena quests with Success: that too)
+      bool known = false;
+      const int gs = in.quest.empty() ? -1 : st.status(in.quest,&known);
+      return itemsOk && (known ? (gs==7 || gs==2) : q==Success);
+      }
     case 14: case 15: {         // Join / Dismiss (AreConditionsFulfilled 0x101c3370): PartyEnabled of the gCDialog_PS
                                 // of the one talked to (+0x29; SetPartyEnabled, IS_Running_ProcessInfo 24:
                                 // G3A_PartyOn_<who>) and not with the hero yet / with him (G3A_Party_<who>: Viewer
@@ -744,9 +758,33 @@ void Dialogs::loadQuest(const std::string& ini) {
     else if(k=="DeliveryEntities")  d.delivery = list(v);
     else if(k=="DeliveryAmounts")   for(auto& x:list(v)) d.amounts.push_back(std::atoi(x.c_str()));
     else if(k=="FinishedQuests")    d.finished = list(v);
+    else if(k=="PoliticalSuccess")        d.politicalSuccess = v;
+    else if(k=="PoliticalSuccessAmount")  d.politicalSuccessAmount = std::atoi(v.c_str());
+    else if(k=="PoliticalFailure")        d.politicalFailure = v;
+    else if(k=="PoliticalFailureAmount")  d.politicalFailureAmount = std::atoi(v.c_str());
+    else if(k=="EnclaveSuccess")          d.enclaveSuccess = v;
+    else if(k=="EnclaveSuccessAmount")    d.enclaveSuccessAmount = std::atoi(v.c_str());
+    else if(k=="EnclaveFailure")          d.enclaveFailure = v;
+    else if(k=="EnclaveFailureAmount")    d.enclaveFailureAmount = std::atoi(v.c_str());
+    else if(k=="AttribSuccess")           d.attribSuccess = v;
+    else if(k=="AttribSuccessAmount")     d.attribSuccessAmount = std::atoi(v.c_str());
+    else if(k=="SpellName")               d.spellName = v;
     }
   if(!d.name.empty())
     quests[lower(d.name)] = std::move(d);
+  }
+
+int Dialogs::State::status(const std::string& q, bool* known) const {
+  auto it = nums.find("qstatus." + lower(q));
+  if(known) *known = it!=nums.end();
+  if(it!=nums.end()) return it->second;
+  const int s = quest(q);
+  return s==Running ? 1 : s==Success ? 2 : s==Closed ? 3 : 0;
+  }
+
+int Dialogs::State::counter(const std::string& q, size_t i) const {
+  auto it = nums.find("qcount." + lower(q) + "." + std::to_string(i));
+  return it==nums.end() ? 0 : it->second;
   }
 
 const Dialogs::QuestDef* Dialogs::quest(const std::string& name) const {
