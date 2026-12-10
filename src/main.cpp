@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "g3/pak.h"
+#include "debuglog.h"
 #include "viewer.h"
 #include "world.h"
 
@@ -33,9 +34,10 @@ FILE* logFile = nullptr;
 template<class... A>
 void log(const A&... a) {
   Log::i(a...);
+  std::string s;
+  ((s += [&]{ if constexpr(std::is_arithmetic_v<A>) return std::to_string(a); else return std::string(a); }()), ...);
+  dbg::log(s);       // the Log tab of the debug panel of the console
   if(logFile!=nullptr) {
-    std::string s;
-    ((s += [&]{ if constexpr(std::is_arithmetic_v<A>) return std::to_string(a); else return std::string(a); }()), ...);
     std::fprintf(logFile,"%s\n",s.c_str());
     std::fflush(logFile);
     }

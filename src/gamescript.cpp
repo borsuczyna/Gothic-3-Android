@@ -1,5 +1,6 @@
 #include "gamescript.h"
 
+#include "debuglog.h"
 #include "viewer.h"
 #include "world.h"
 #include "g3/infos.h"
@@ -121,6 +122,8 @@ GameScript::Result GameScript::call(const Call& c) {
   if(it!=fns.end()) {
     Result r = it->second.fn(c);
     if(tracing()) trace(c,r);
+    dbg::scriptCall(it->second.name.empty() ? c.name : it->second.name,dbg::Via::Port,traceWho(c),
+                    (r.done ? std::to_string(r.value) + " " : std::string("nie wykonane ")) + r.text);
     return r;
     }
   Result r;
@@ -142,7 +145,22 @@ GameScript::Result GameScript::call(const Call& c) {
             (e!=nullptr ? std::string(", ") + gs::kindName(e->kind) + " " + e->source : std::string(", unknown to the game")));
     }
   if(tracing()) trace(c,r);
+  dbg::scriptCall(e!=nullptr ? std::string(e->name) : c.name,dbg::Via::Missing,traceWho(c),
+                  e!=nullptr ? std::string(gs::kindName(e->kind)) + ", " + e->source : std::string("nieznana grze"));
   return r;
+  }
+
+// for the debug panel: who calls, about whom, with what ("console: player -> Hamlar (It_Gold, 5)")
+std::string GameScript::traceWho(const Call& c) {
+  std::string s = c.from.empty() ? std::string() : c.from + ": ";
+  s += c.self.empty() ? std::string("-") : c.self;
+  if(!c.target.empty()) s += " -> " + c.target;
+  if(!c.args.empty()) {
+    s += " (";
+    for(size_t i=0; i<c.args.size(); ++i) s += (i ? ", " : "") + c.args[i];
+    s += ")";
+    }
+  return s;
   }
 
 void GameScript::report(const char* why) {

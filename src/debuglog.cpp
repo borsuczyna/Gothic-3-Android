@@ -1,0 +1,124 @@
+#include "debuglog.h"
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <mutex>
+
+namespace dbg {
+
+namespace {
+
+constexpr size_t kLogLines = 4000, kCalls = 600;
+
+std::mutex                            lock;
+std::deque<Line>                      lines;
+uint64_t                              lineSeq = 0;
+std::deque<Call>                      calls;
+std::unordered_map<std::string,Stat>  stats;
+uint64_t                              callSeq = 0;
+
+const auto t0 = std::chrono::steady_clock::now();
+
+std::string lower(std::string s) {
+  for(auto& c:s) c = char(std::tolower(static_cast<unsigned char>(c)));
+  return s;
+  }
+
+}
+
+uint64_t nowMs() {
+  return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-t0).count());
+  }
+
+Level classify(const std::string& text) {
+  const std::string l = lower(text);
+  for(const char* w:{"error","crash","cannot","unable","failed","not readable","stopped at","exception"})
+    if(l.find(w)!=std::string::npos)
+      return Level::Error;
+  for(const char* p:{"scriptdll","script ","game script","console:","x86"})
+    if(l.rfind(p,0)==0)
+      return Level::Debug;
+  return Level::Info;
+  }
+
+void log(const std::string& text) {
+  log(text,classify(text));
+  }
+
+void log(const std::string& text, Level level) {
+  std::lock_guard<std::mutex> g(lock);
+  Line l;
+  l.seq   = ++lineSeq;
+  l.ms    = nowMs();
+  l.level = level;
+  l.text  = text;
+  lines.push_back(std::move(l));
+  while(lines.size()>kLogLines)
+    lines.pop_front();
+  }
+
+void withLog(const std::function<void(const std::deque<Line>&)>& fn) {
+  std::lock_guard<std::mutex> g(lock);
+  fn(lines);
+  }
+
+uint64_t logSeq() {
+  std::lock_guard<std::mutex> g(lock);
+  return lineSeq;
+  }
+
+void clearLog() {
+  std::lock_guard<std::mutex> g(lock);
+  lines.clear();
+  }
+
+const char* viaName(Via v) {
+  switch(v) {
+    case Via::Port:    return "port";
+    case Via::Dll:     return "DLL";
+    case Via::Missing: return "brak";
+    case Via::Fault:   return "błąd";
+    }
+  return "?";
+  }
+
+void scriptCall(const std::string& name, Via via, const std::string& who, const std::string& result, int depth) {
+  std::lock_guard<std::mutex> g(lock);
+  Call c;
+  c.seq    = ++callSeq;
+  c.ms     = nowMs();
+  c.name   = name;
+  c.who    = who;
+  c.result = result;
+  c.via    = via;
+  c.depth  = uint8_t(std::clamp(depth,0,255));
+  auto& s = stats[lower(name)];
+  if(s.count==0) s.name = name;
+  ++s.count;
+  s.lastMs     = c.ms;
+  s.via        = via;
+  s.lastWho    = who;
+  s.lastResult = result;
+  calls.push_back(std::move(c));
+  while(calls.size()>kCalls)
+    calls.pop_front();
+  }
+
+void withScripts(const std::function<void(const std::deque<Call>&, const std::unordered_map<std::string,Stat>&)>& fn) {
+  std::lock_guard<std::mutex> g(lock);
+  fn(calls,stats);
+  }
+
+uint64_t scriptSeq() {
+  std::lock_guard<std::mutex> g(lock);
+  return callSeq;
+  }
+
+void clearScripts() {
+  std::lock_guard<std::mutex> g(lock);
+  calls.clear();
+  stats.clear();
+  }
+
+}

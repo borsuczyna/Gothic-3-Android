@@ -260,6 +260,28 @@ class Viewer final : public Tempest::Window {
     void                     conKey(int action);
     std::vector<std::string> conSuggestions() const;
     void                     paintConsole(Tempest::Painter& p);
+    // the debug panel of the console (as the Debug window of OpenGothic): tabs Konsola / Log / Skrypty; the log of the
+    // application with a filter (words, -word), the calls of the script functions as they happen and their counts
+    // (debuglog.h); the keyboard of the game types into the field of the tab
+    int                      conTab = 0;                 // 0 console, 1 log, 2 scripts
+    std::string              dbgFilter, dbgQuery;
+    bool                     dbgKbd = false;             // the keyboard shown in the log / scripts tab
+    bool                     dbgInfo = true, dbgDebug = true, dbgErrors = true, dbgPause = false;
+    uint64_t                 dbgPauseSeq = 0;            // the log stopped at this line
+    int                      dbgScriptMode = 0;          // 0 the calls as they come, 1 the most called
+    bool                     dbgScriptPause = false;
+    uint64_t                 dbgScriptPauseSeq = 0;
+    bool                     dbgTicker = false;          // the last script calls on the game screen
+    float                    dbgScroll = 0, dbgScroll0 = 0, dbgDragY0 = 0, dbgLinePx = 1;
+    bool                     dbgTouch = false, dbgDrag = false;
+    float                    dbgListRect[4] = {};
+    std::vector<std::string> dbgRows;                    // the names of the rows of the scripts tab (a tap: script NAME)
+    std::string&             conField();
+    bool                     dbgPointer(float x, float y, bool down, bool up);
+    void                     paintDebugLog(Tempest::Painter& p, float y0);
+    void                     paintDebugScripts(Tempest::Painter& p, float y0);
+    void                     paintKeyboard(Tempest::Painter& p, float y0, bool suggestions);
+    void                     paintScriptTicker(Tempest::Painter& p);
     void                     talkNext();                 // the next line of the info, its commands; then the choices
     void                     talkChoices();
     void                     talkEnd();

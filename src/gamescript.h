@@ -92,6 +92,7 @@ class GameScript {
     struct Missing { uint64_t count = 0; std::string shown, from, args; };
     struct Later { Call c; uint64_t at = 0; bool waitDialog = false; };
     void   trace(const Call& c, const Result& r);
+    static std::string traceWho(const Call& c);
     std::unordered_map<std::string,Bound>            fns;     // lower case name
     std::unordered_map<std::string,const gs::Entry*> index;   // lower case name
     std::unordered_map<std::string,Missing>          missing; // lower case name

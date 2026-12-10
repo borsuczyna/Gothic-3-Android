@@ -1,6 +1,8 @@
 // The console of the test mode (as the "marvin" console of OpenGothic): commands typed on a keyboard drawn by the
 // game (the system keyboard does not come to a NativeActivity), names suggested above it as you type.
 #include "viewer.h"
+#include "debuglog.h"
+#include "gamedll.h"
 #include "hudart.h"
 
 #include <Tempest/Application>
@@ -8,7 +10,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <iterator>
 #include <sstream>
 
 using namespace Tempest;
@@ -56,6 +60,12 @@ const ConCommand kCommands[] = {
 const char* kRows[4] = {"1234567890", "qwertyuiop", "asdfghjkl_", "zxcvbnm.-"};
 constexpr int kKey = 7000, kBackspace = 7300, kEnter = 7301, kClose = 7302, kHistory = 7303, kSpace = 7304,
               kShift = 7305, kSugg = 7400;
+// the debug panel: the tabs, the field of the tab, the chips of the log filter, the check boxes, the scripts tab,
+// the rows of its list
+constexpr int kTabConsole = 7310, kTabScripts = 7312, kField = 7320, kChip = 7321,
+              kInfo = 7330, kDebug = 7331, kErrors = 7332, kPause = 7333,
+              kLive = 7340, kMost = 7341, kTicker = 7342, kSPause = 7343, kSClear = 7344,
+              kRow = 7420, kRowCount = 70;
 
 }
 
@@ -336,7 +346,50 @@ void Viewer::conExec(const std::string& line) {
     conPrint("nieznane polecenie '" + w[0] + "' (help)",3);
   }
 
+// the field the keyboard types into: the command line, the filter of the log, the search of the scripts
+std::string& Viewer::conField() {
+  return conTab==1 ? dbgFilter : conTab==2 ? dbgQuery : conInput;
+  }
+
 void Viewer::conKey(int a) {
+  if(a>=kTabConsole && a<=kTabScripts) {
+    conTab    = a-kTabConsole;
+    dbgScroll = 0;
+    dbgKbd    = false;
+    return;
+    }
+  if(a==kField) { dbgKbd = !dbgKbd; return; }
+  if(a>=kChip && a<kChip+8) {
+    // the chips of the log: a filter at a tap (as OpenGothic: all, mem_, not implemented, TODO ...)
+    static const char* chips[] = {"","not implemented","missing","scriptdll","error"};
+    const size_t k = size_t(a-kChip);
+    if(k<std::size(chips)) dbgFilter = chips[k];
+    else { dbg::clearLog(); dbgPause = false; }
+    dbgScroll = 0;
+    return;
+    }
+  switch(a) {
+    case kInfo:    dbgInfo   = !dbgInfo;   dbgScroll = 0; return;
+    case kDebug:   dbgDebug  = !dbgDebug;  dbgScroll = 0; return;
+    case kErrors:  dbgErrors = !dbgErrors; dbgScroll = 0; return;
+    case kPause:   dbgPause  = !dbgPause;  dbgPauseSeq = dbg::logSeq(); return;
+    case kLive:    dbgScriptMode = 0; dbgScroll = 0; return;
+    case kMost:    dbgScriptMode = 1; dbgScroll = 0; return;
+    case kTicker:  dbgTicker = !dbgTicker; return;
+    case kSPause:  dbgScriptPause = !dbgScriptPause; dbgScriptPauseSeq = dbg::scriptSeq(); return;
+    case kSClear:  dbg::clearScripts(); dbgScriptPause = false; dbgScroll = 0; return;
+    default: break;
+    }
+  if(a>=kRow && a<kRow+kRowCount) {
+    // a function of the list: to the console, to be called (script NAME ...)
+    const size_t k = size_t(a-kRow);
+    if(k<dbgRows.size()) {
+      conTab   = 0;
+      dbgKbd   = false;
+      conInput = "script " + dbgRows[k] + " ";
+      }
+    return;
+    }
   if(a>=kSugg && a<kSugg+8) {
     // the suggestion replaces the word being typed
     const auto sug = conSuggestions();
@@ -349,18 +402,21 @@ void Viewer::conKey(int a) {
     conInput += sug[k] + " ";
     return;
     }
+  std::string& field = conField();
   if(a>=kKey && a<kKey+128) {
     char ch = char(a-kKey);
     if(conShift && ch>='a' && ch<='z') ch = char(ch-'a'+'A');
-    conInput += ch;
-    conShift = false;
+    field += ch;
+    conShift  = false;
+    dbgScroll = 0;
     return;
     }
   switch(a) {
-    case kBackspace: if(!conInput.empty()) conInput.pop_back(); break;
-    case kSpace:     if(!conInput.empty() && conInput.back()!=' ') conInput += ' '; break;
+    case kBackspace: if(!field.empty()) field.pop_back(); dbgScroll = 0; break;
+    case kSpace:     if(!field.empty() && field.back()!=' ') field += ' '; break;
     case kShift:     conShift = !conShift; break;
     case kEnter: {
+      if(conTab!=0) { dbgKbd = false; break; }
       std::string l = conInput;
       while(!l.empty() && l.back()==' ') l.pop_back();
       conInput.clear();
@@ -368,74 +424,206 @@ void Viewer::conKey(int a) {
       break;
       }
     case kHistory:
-      if(conHistory.empty()) break;
+      if(conTab!=0 || conHistory.empty()) break;
       conHistPos = conHistPos<0 ? int(conHistory.size())-1 : std::max(0,conHistPos-1);
       conInput = conHistory[size_t(conHistPos)];
       break;
     case kClose:
+      dbgKbd = false;
       if(screen==Screen::Console) screen = conBack==Screen::Console ? Screen::Game : conBack;
       break;
     }
   }
 
+// A drag in the list of the log or the scripts scrolls it (by rows); true: the touch is the list's
+bool Viewer::dbgPointer(float x, float y, bool down, bool up) {
+  if(conTab==0)
+    return false;
+  const auto& r = dbgListRect;
+  const bool in = x>=r[0] && x<=r[0]+r[2] && y>=r[1] && y<=r[1]+r[3];
+  if(down) {
+    dbgTouch  = in;
+    dbgDrag   = false;
+    dbgDragY0 = y;
+    dbgScroll0 = dbgScroll;
+    return false;
+    }
+  if(!dbgTouch)
+    return false;
+  const float dy = y-dbgDragY0;
+  if(up) {
+    const bool was = dbgDrag;
+    dbgTouch = dbgDrag = false;
+    if(was) menuPressed = -1;
+    return was;
+    }
+  if(dbgDrag || std::fabs(dy)>dbgLinePx*0.5f) {
+    dbgDrag     = true;
+    menuPressed = -1;
+    // the log grows at the bottom (a drag down shows older lines), the scripts from the top
+    dbgScroll = std::max(0.f,dbgScroll0 + (conTab==1 ? dy : -dy)/std::max(1.f,dbgLinePx));
+    return true;
+    }
+  return false;
+  }
+
+namespace {
+
+float textWidth(const Font& f, const std::string& s) {
+  float x = 0;
+  Utf8Iterator i(s);
+  while(i.hasData()) x += float(f.letterGeometry(char16_t(i.next())).advance.x);
+  return x;
+  }
+
+void shadowText(Painter& p, Font& f, const std::string& s, float x, float base, Color c) {
+  p.setFont(f);
+  p.setBrush(Brush(Color(0.f,0.f,0.f,0.8f)));
+  p.drawText(int(x+1),int(base+1),s);
+  p.setBrush(Brush(c));
+  p.drawText(int(x),int(base),s);
+  }
+
+// a long line in rows of the width (broken at a space when there is one)
+std::vector<std::string> wrapText(const Font& f, const std::string& s, float maxW) {
+  std::vector<std::string> out;
+  size_t start = 0, brk = std::string::npos, i = 0;
+  float  x = 0;
+  while(i<s.size()) {
+    const unsigned char c = static_cast<unsigned char>(s[i]);
+    const size_t n = c<0x80 ? 1 : (c>>5)==6 ? 2 : (c>>4)==14 ? 3 : 4;
+    uint32_t cp = n==1 ? c : n==2 ? (c&0x1fu) : n==3 ? (c&0x0fu) : (c&0x07u);
+    for(size_t k=1; k<n && i+k<s.size(); ++k) cp = (cp<<6) | (static_cast<unsigned char>(s[i+k])&0x3fu);
+    const float adv = float(f.letterGeometry(char16_t(cp)).advance.x);
+    if(x+adv>maxW && i>start) {
+      const bool atSpace = brk!=std::string::npos && brk>start;
+      const size_t cut = atSpace ? brk : i;
+      out.push_back(s.substr(start,cut-start));
+      start = atSpace ? cut+1 : cut;
+      brk   = std::string::npos;
+      x     = textWidth(f,s.substr(start,i-start));
+      if(out.size()>=12) { start = s.size(); break; }   // a very long one: its beginning
+      continue;
+      }
+    if(c==' ') brk = i;
+    x += adv;
+    i += n;
+    }
+  if(start<s.size() || out.empty())
+    out.push_back(s.substr(std::min(start,s.size())));
+  return out;
+  }
+
+std::string lowerText(std::string s) {
+  for(auto& c:s) c = char(std::tolower(static_cast<unsigned char>(c)));
+  return s;
+  }
+
+std::string seconds(uint64_t ms) {
+  char b[32];
+  std::snprintf(b,sizeof(b),"%.1f s",double(ms)/1000.0);
+  return b;
+  }
+
+const Color kText(0.85f,0.83f,0.78f,1.f), kGold(0.93f,0.80f,0.45f,1.f), kGreen(0.65f,0.9f,0.6f,1.f),
+            kRed(0.95f,0.5f,0.42f,1.f), kGrey(0.58f,0.56f,0.52f,1.f), kBlue(0.62f,0.74f,0.86f,1.f);
+
+Color viaColor(dbg::Via v) {
+  switch(v) {
+    case dbg::Via::Port:    return kGreen;
+    case dbg::Via::Dll:     return kGold;
+    case dbg::Via::Missing: return Color(0.95f,0.68f,0.40f,1.f);
+    case dbg::Via::Fault:   return kRed;
+    }
+  return kText;
+  }
+
+}
+
+// the panel: tabs over all, then the tab
 void Viewer::paintConsole(Painter& p) {
   menuItems.clear();
   if(!fontOk)
     return;
   const float W = float(w()), H = float(h());
-  auto textW = [&](const Font& f, const std::string& s) {
-    float x = 0;
-    Utf8Iterator i(s);
-    while(i.hasData()) x += float(f.letterGeometry(char16_t(i.next())).advance.x);
-    return x;
-    };
-  auto put = [&](Font& f, const std::string& s, float x, float base, Color c) {
-    p.setFont(f);
-    p.setBrush(Brush(Color(0.f,0.f,0.f,0.8f)));
-    p.drawText(int(x+1),int(base+1),s);
-    p.setBrush(Brush(c));
-    p.drawText(int(x),int(base),s);
-    };
-  const Color colors[4] = {Color(0.85f,0.83f,0.78f,1.f),Color(0.93f,0.80f,0.45f,1.f),Color(0.65f,0.9f,0.6f,1.f),Color(0.95f,0.5f,0.42f,1.f)};
-  // the upper part: what was said, the line being typed; the lower part: the keyboard
+  const float u = H*0.06f;
+  p.setBrush(Brush(Color(0.03f,0.03f,0.03f,conTab==0 ? 0.0f : 0.9f)));
+  p.drawRect(0,0,int(W),int(H));
+  // the tabs and the close button (as the Debug window of OpenGothic)
+  {
+    const float th = u*1.1f;
+    p.setBrush(Brush(Color(0.02f,0.02f,0.02f,0.95f)));
+    p.drawRect(0,0,int(W),int(th));
+    fontSmall.setPixelSize(u*0.55f);
+    static const char* names[] = {"Konsola","Log","Skrypty"};
+    float x = u*0.3f;
+    for(int k=0; k<3; ++k) {
+      const float tw = textWidth(fontSmall,names[k])+u*1.2f;
+      const bool on = conTab==k, pr = menuPressed==kTabConsole+k;
+      p.setBrush(Brush(on || pr ? Color(0.24f,0.19f,0.10f,0.98f) : Color(0.09f,0.08f,0.07f,0.95f)));
+      p.drawRect(int(x),int(u*0.12f),int(tw),int(th-u*0.2f));
+      shadowText(p,fontSmall,names[k],x+u*0.6f,th*0.68f,on ? kGold : kText);
+      menuItems.push_back({x,0,tw,th,kTabConsole+k});
+      x += tw+u*0.2f;
+      }
+    shadowText(p,fontSmall,"debug",x+u*0.6f,th*0.68f,kGrey);
+    const float cw = th*1.3f;
+    p.setBrush(Brush(menuPressed==kClose ? Color(0.45f,0.36f,0.18f,0.95f) : Color(0.12f,0.10f,0.08f,0.92f)));
+    p.drawRect(int(W-cw-u*0.2f),int(u*0.12f),int(cw),int(th-u*0.2f));
+    shadowText(p,fontSmall,"X",W-cw*0.5f-u*0.2f-textWidth(fontSmall,"X")*0.5f,th*0.68f,kText);
+    menuItems.push_back({W-cw-u*0.2f,0,cw+u*0.2f,th,kClose});
+  }
+  const float y0 = u*1.25f;
+  if(conTab==1) { paintDebugLog(p,y0); return; }
+  if(conTab==2) { paintDebugScripts(p,y0); return; }
+
+  // the console: what was said, the line being typed; below the keyboard
   const float topH = H*0.42f;
   p.setBrush(Brush(Color(0.03f,0.03f,0.03f,0.86f)));
-  p.drawRect(0,0,int(W),int(topH));
+  p.drawRect(0,int(y0),int(W),int(topH-y0));
+  const Color colors[4] = {kText,kGold,kGreen,kRed};
   const float lh = H*0.034f;
   fontSmall.setPixelSize(lh*0.82f);
   const float inputY = topH-lh*0.5f;
   {
-    const size_t rows = size_t(std::max(1.f,(topH-lh*2.f)/lh));
+    const size_t rows = size_t(std::max(1.f,(topH-y0-lh*1.5f)/lh));
     const size_t from = conLines.size()>rows ? conLines.size()-rows : 0;
     float y = inputY-lh*1.4f-float(conLines.size()-from-1)*lh;
     for(size_t i=from; i<conLines.size(); ++i, y+=lh) {
       std::string s = conLines[i].first;
-      while(s.size()>4 && textW(fontSmall,s)>W-24.f) s.pop_back();
-      put(fontSmall,s,12.f,y,colors[std::clamp(conLines[i].second,0,3)]);
+      while(s.size()>4 && textWidth(fontSmall,s)>W-24.f) s.pop_back();
+      shadowText(p,fontSmall,s,12.f,y,colors[std::clamp(conLines[i].second,0,3)]);
       }
   }
   const bool blink = (Application::tickCount()/450)%2==0;
-  put(fontSmall,"> " + conInput + (blink ? "_" : ""),12.f,inputY,colors[1]);
-  // the suggestions: a row of chips over the keyboard
-  const float kbTop = topH+H*0.015f;
-  fontSmall.setPixelSize(H*0.032f);
-  {
+  shadowText(p,fontSmall,"> " + conInput + (blink ? "_" : ""),12.f,inputY,colors[1]);
+  paintKeyboard(p,topH+H*0.015f,true);
+  }
+
+// the keyboard of the game from y0 to the bottom; suggestions: the chips of the names over it (the console)
+void Viewer::paintKeyboard(Painter& p, float y0, bool suggestions) {
+  const float W = float(w()), H = float(h());
+  p.setBrush(Brush(Color(0.03f,0.03f,0.03f,0.92f)));
+  p.drawRect(0,int(y0),int(W),int(H-y0));
+  float ky0 = y0+H*0.01f;
+  if(suggestions) {
+    fontSmall.setPixelSize(H*0.032f);
     const auto sug = conSuggestions();
     float x = 8.f;
     const float ch = H*0.07f;
     for(size_t k=0; k<sug.size(); ++k) {
-      const float tw = textW(fontSmall,sug[k])+H*0.04f;
+      const float tw = textWidth(fontSmall,sug[k])+H*0.04f;
       if(x+tw>W-8.f) break;
       const bool pr = menuPressed==kSugg+int(k);
       p.setBrush(Brush(pr ? Color(0.45f,0.36f,0.18f,0.95f) : Color(0.18f,0.14f,0.10f,0.92f)));
-      p.drawRect(int(x),int(kbTop),int(tw),int(ch));
-      put(fontSmall,sug[k],x+H*0.02f,kbTop+ch*0.68f,colors[0]);
-      menuItems.push_back({x,kbTop,tw,ch,kSugg+int(k)});
+      p.drawRect(int(x),int(y0),int(tw),int(ch));
+      shadowText(p,fontSmall,sug[k],x+H*0.02f,y0+ch*0.68f,kText);
+      menuItems.push_back({x,y0,tw,ch,kSugg+int(k)});
       x += tw+6.f;
       }
-  }
-  // the keyboard: 4 rows of letters, then shift, space, backspace, history, enter, close
-  const float ky0 = kbTop+H*0.085f;
+    ky0 = y0+H*0.085f;
+    }
+  // 4 rows of letters, then shift, space, backspace, history, enter, close
   const float kh  = (H-ky0-H*0.02f)/5.f;
   const float kw  = std::min(W/11.f,kh*1.6f);
   fontItem.setPixelSize(kh*0.5f);
@@ -443,7 +631,7 @@ void Viewer::paintConsole(Painter& p) {
     const bool pr = menuPressed==action;
     p.setBrush(Brush(pr || on ? Color(0.45f,0.36f,0.18f,0.95f) : Color(0.12f,0.10f,0.08f,0.92f)));
     p.drawRect(int(x+2),int(y+2),int(w-4),int(kh-4));
-    put(fontItem,label,x+w*0.5f-textW(fontItem,label)*0.5f,y+kh*0.66f,colors[0]);
+    shadowText(p,fontItem,label,x+w*0.5f-textWidth(fontItem,label)*0.5f,y+kh*0.66f,kText);
     menuItems.push_back({x,y,w,kh,action});
     };
   for(int r=0; r<4; ++r) {
@@ -455,14 +643,316 @@ void Viewer::paintConsole(Painter& p) {
       key(x0+float(k)*kw,ky0+float(r)*kh,kw,std::string(1,c),kKey+row[k]);
       }
     }
-  {
-    const float y = ky0+4.f*kh;
-    const float total = kw*10.f, x0 = (W-total)*0.5f;
-    key(x0,           y,kw*1.4f,"Shift",kShift,conShift);
-    key(x0+kw*1.4f,   y,kw*3.0f,"spacja",kSpace);
-    key(x0+kw*4.4f,   y,kw*1.4f,"<-",kBackspace);
-    key(x0+kw*5.8f,   y,kw*1.2f,"^",kHistory);
-    key(x0+kw*7.0f,   y,kw*1.8f,"Wykonaj",kEnter);
-    key(x0+kw*8.8f,   y,kw*1.2f,"X",kClose);
+  const float y = ky0+4.f*kh;
+  const float total = kw*10.f, x0 = (W-total)*0.5f;
+  key(x0,           y,kw*1.4f,"Shift",kShift,conShift);
+  key(x0+kw*1.4f,   y,kw*3.0f,"spacja",kSpace);
+  key(x0+kw*4.4f,   y,kw*1.4f,"<-",kBackspace);
+  if(conTab==0) {
+    key(x0+kw*5.8f, y,kw*1.2f,"^",kHistory);
+    key(x0+kw*7.0f, y,kw*1.8f,"Wykonaj",kEnter);
+    key(x0+kw*8.8f, y,kw*1.2f,"X",kClose);
+    }
+  else
+    key(x0+kw*5.8f, y,kw*3.0f,"Gotowe",kEnter);
   }
+
+void Viewer::paintDebugLog(Painter& p, float y0) {
+  const float W = float(w()), H = float(h());
+  const float u = H*0.06f, pad = u*0.3f;
+  fontSmall.setPixelSize(u*0.5f);
+  const bool blink = (Application::tickCount()/450)%2==0;
+  auto box = [&](float x, float y, float bw, float bh, bool on, int action) {
+    const bool pr = menuPressed==action;
+    p.setBrush(Brush(Color(0.55f,0.47f,0.30f,0.9f)));
+    p.drawRect(int(x),int(y),int(bw),int(bh));
+    p.setBrush(Brush(pr ? Color(0.30f,0.24f,0.12f,0.98f) : on ? Color(0.20f,0.16f,0.09f,0.98f) : Color(0.06f,0.05f,0.04f,0.98f)));
+    p.drawRect(int(x+1),int(y+1),int(bw-2),int(bh-2));
+    if(action>0) menuItems.push_back({x,y,bw,bh,action});
+    };
+  auto chip = [&](float& x, float y, const std::string& label, int action, bool on = false) {
+    const float tw = textWidth(fontSmall,label)+u*0.8f;
+    box(x,y,tw,u*0.9f,on,action);
+    shadowText(p,fontSmall,label,x+u*0.4f,y+u*0.62f,on ? kGold : kText);
+    x += tw+u*0.2f;
+    };
+  auto check = [&](float& x, float y, const std::string& label, bool on, int action) {
+    const float s = u*0.8f;
+    box(x,y,s,s,false,action);
+    if(on) {
+      p.setBrush(Brush(kGold));
+      p.drawRect(int(x+s*0.25f),int(y+s*0.25f),int(s*0.5f),int(s*0.5f));
+      }
+    shadowText(p,fontSmall,label,x+s+u*0.2f,y+s*0.72f,kText);
+    menuItems.push_back({x,y,s+u*0.3f+textWidth(fontSmall,label),s,action});
+    x += s+u*0.6f+textWidth(fontSmall,label);
+    };
+
+  // the filter: words that must be in the line, -word: must not
+  float y = y0;
+  {
+    const float fw = W*0.6f;
+    box(pad,y,fw,u*0.95f,dbgKbd,kField);
+    shadowText(p,fontSmall,dbgFilter + (dbgKbd && blink ? "_" : ""),pad+u*0.3f,y+u*0.66f,kText);
+    shadowText(p,fontSmall,"filtr: słowa, -słowo",pad+fw+u*0.4f,y+u*0.66f,kGrey);
+    y += u*1.15f;
+  }
+  {
+    float x = pad;
+    chip(x,y,"wszystko",kChip+0,dbgFilter.empty());
+    chip(x,y,"not implemented",kChip+1,dbgFilter=="not implemented");
+    chip(x,y,"missing",kChip+2,dbgFilter=="missing");
+    chip(x,y,"scriptdll",kChip+3,dbgFilter=="scriptdll");
+    chip(x,y,"error",kChip+4,dbgFilter=="error");
+    chip(x,y,"wyczyść",kChip+7);
+    y += u*1.1f;
+  }
+  // the lines that pass, newest last
+  std::vector<std::string> plus, minus;
+  for(auto& w:words(lowerText(dbgFilter)))
+    if(w.size()>1 && w[0]=='-') minus.push_back(w.substr(1));
+    else if(w!="-") plus.push_back(w);
+  struct Shown { std::string text; dbg::Level level; uint64_t ms; };
+  std::vector<Shown> shown;
+  size_t total = 0;
+  const uint64_t upTo = dbgPause ? dbgPauseSeq : ~uint64_t(0);
+  dbg::withLog([&](const std::deque<dbg::Line>& lines) {
+    total = lines.size();
+    for(auto& l:lines) {
+      if(l.seq>upTo) break;
+      if((l.level==dbg::Level::Info && !dbgInfo) || (l.level==dbg::Level::Debug && !dbgDebug) ||
+         (l.level==dbg::Level::Error && !dbgErrors))
+        continue;
+      if(!plus.empty() || !minus.empty()) {
+        const std::string t = lowerText(l.text);
+        bool ok = true;
+        for(auto& w:plus)  if(t.find(w)==std::string::npos) { ok = false; break; }
+        for(auto& w:minus) if(ok && t.find(w)!=std::string::npos) ok = false;
+        if(!ok) continue;
+        }
+      shown.push_back(Shown{l.text,l.level,l.ms});
+      }
+    });
+  {
+    float x = pad;
+    check(x,y,"info",dbgInfo,kInfo);
+    check(x,y,"debug",dbgDebug,kDebug);
+    check(x,y,"błędy",dbgErrors,kErrors);
+    check(x,y,"pauza",dbgPause,kPause);
+    shadowText(p,fontSmall,std::to_string(shown.size()) + " z " + std::to_string(total) + " linii",x+u*0.2f,y+u*0.6f,kGrey);
+    y += u*1.05f;
+  }
+  // the list: from the bottom up, rows of the wrapped lines; the scroll in rows from the newest
+  const float listBottom = dbgKbd ? H*0.5f : H-pad;
+  const float lh = u*0.6f;
+  fontSmall.setPixelSize(lh*0.8f);
+  dbgLinePx = lh;
+  dbgListRect[0] = pad; dbgListRect[1] = y; dbgListRect[2] = W-pad*2.f; dbgListRect[3] = std::max(0.f,listBottom-y);
+  p.setBrush(Brush(Color(0.55f,0.47f,0.30f,0.6f)));
+  p.drawRect(int(pad),int(y),int(W-pad*2.f),int(listBottom-y));
+  p.setBrush(Brush(Color(0.01f,0.01f,0.01f,0.97f)));
+  p.drawRect(int(pad+1),int(y+1),int(W-pad*2.f-2),int(listBottom-y-2));
+  const float textW = W-pad*2.f-u*0.8f;
+  const int   rows  = std::max(1,int((listBottom-y-lh*0.4f)/lh));
+  // the wrapped rows from the newest back, as far as the scroll and the page need
+  const int need = int(dbgScroll)+rows;
+  std::vector<std::pair<std::string,Color>> back;   // newest row first
+  for(size_t i=shown.size(); i-- > 0 && int(back.size())<need; ) {
+    const Color c = shown[i].level==dbg::Level::Error ? kRed : shown[i].level==dbg::Level::Debug ? kBlue : kText;
+    auto parts = wrapText(fontSmall,shown[i].text,textW);
+    for(size_t k=parts.size(); k-- > 0; )
+      back.emplace_back((k==0 ? "" : "   ") + parts[k],c);
+    }
+  const int maxScroll = std::max(0,int(back.size())-rows);
+  if(dbgScroll>float(maxScroll) && !dbgDrag) dbgScroll = float(maxScroll);
+  const int first = std::min(int(dbgScroll),maxScroll);
+  float by = listBottom-lh*0.45f;
+  for(int k=first; k<int(back.size()) && k<first+rows; ++k, by-=lh)
+    shadowText(p,fontSmall,back[size_t(k)].first,pad+u*0.4f,by,back[size_t(k)].second);
+  if(first>0)
+    shadowText(p,fontSmall,"v " + std::to_string(first) + " niżej",W-pad-u*0.4f-textWidth(fontSmall,"v " + std::to_string(first) + " niżej"),
+               y+lh*0.9f,kGold);
+  if(dbgKbd)
+    paintKeyboard(p,H*0.5f+u*0.1f,false);
+  }
+
+void Viewer::paintDebugScripts(Painter& p, float y0) {
+  const float W = float(w()), H = float(h());
+  const float u = H*0.06f, pad = u*0.3f;
+  fontSmall.setPixelSize(u*0.5f);
+  const bool blink = (Application::tickCount()/450)%2==0;
+  auto box = [&](float x, float y, float bw, float bh, bool on, int action) {
+    const bool pr = menuPressed==action;
+    p.setBrush(Brush(Color(0.55f,0.47f,0.30f,0.9f)));
+    p.drawRect(int(x),int(y),int(bw),int(bh));
+    p.setBrush(Brush(pr ? Color(0.30f,0.24f,0.12f,0.98f) : on ? Color(0.20f,0.16f,0.09f,0.98f) : Color(0.06f,0.05f,0.04f,0.98f)));
+    p.drawRect(int(x+1),int(y+1),int(bw-2),int(bh-2));
+    if(action>0) menuItems.push_back({x,y,bw,bh,action});
+    };
+  auto chip = [&](float& x, float y, const std::string& label, int action, bool on = false) {
+    const float tw = textWidth(fontSmall,label)+u*0.8f;
+    box(x,y,tw,u*0.9f,on,action);
+    shadowText(p,fontSmall,label,x+u*0.4f,y+u*0.62f,on ? kGold : kText);
+    x += tw+u*0.2f;
+    };
+  float y = y0;
+  const std::string q = lowerText(dbgQuery);
+  while(!dbgQuery.empty() && dbgQuery.back()==' ') dbgQuery.pop_back();
+  {
+    const float fw = W*0.6f;
+    box(pad,y,fw,u*0.95f,dbgKbd,kField);
+    shadowText(p,fontSmall,dbgQuery + (dbgKbd && blink ? "_" : ""),pad+u*0.3f,y+u*0.66f,kText);
+    shadowText(p,fontSmall,"szukaj funkcji: 2+ litery",pad+fw+u*0.4f,y+u*0.66f,kGrey);
+    y += u*1.15f;
+  }
+  // what the list shows and the counts
+  uint64_t calls = 0;
+  size_t   names = 0;
+  dbg::withScripts([&](const std::deque<dbg::Call>&, const std::unordered_map<std::string,dbg::Stat>& st) {
+    names = st.size();
+    for(auto& [k,s]:st) calls += s.count;
+    });
+  {
+    float x = pad;
+    chip(x,y,"na żywo",kLive,dbgScriptMode==0 && q.size()<2);
+    chip(x,y,"najczęstsze",kMost,dbgScriptMode==1 && q.size()<2);
+    chip(x,y,"na ekranie gry",kTicker,dbgTicker);
+    chip(x,y,"pauza",kSPause,dbgScriptPause);
+    chip(x,y,"wyczyść",kSClear);
+    shadowText(p,fontSmall,std::to_string(calls) + " wywołań, " + std::to_string(names) + " funkcji",x+u*0.2f,y+u*0.62f,kGrey);
+    y += u*1.1f;
+  }
+  // a row: its text, colour, the name a tap takes into the console ("" none)
+  struct Row { std::string text; Color c; std::string name; int depth = 0; };
+  std::vector<Row> rows;
+  const uint64_t now = dbg::nowMs();
+  auto ago = [&](uint64_t ms) { return ms==0 ? std::string() : seconds(now>ms ? now-ms : 0) + " temu"; };
+  if(q.size()>=2) {
+    // the functions of the name: of the index of the DLLs, ours, and every one called, with how often
+    std::unordered_map<std::string,dbg::Stat> st;
+    dbg::withScripts([&](const std::deque<dbg::Call>&, const std::unordered_map<std::string,dbg::Stat>& s) { st = s; });
+    auto list = script.names(q,false,300);
+    for(auto& [k,s]:st)
+      if(k.find(q)!=std::string::npos && std::find_if(list.begin(),list.end(),[&](const std::string& n){ return lowerText(n)==k; })==list.end())
+        list.push_back(s.name);
+    for(auto& n:list) {
+      const auto it = st.find(lowerText(n));
+      std::string t = n;
+      const auto* e = script.find(n);
+      t += script.implemented(n) ? "   [port]" : (scriptDll && scriptDll->function(n)!=0) ? "   [DLL]" : "   [brak]";
+      if(e!=nullptr) t += std::string("  ") + gs::kindName(e->kind) + ", " + e->source;
+      Color c = script.implemented(n) ? kGreen : (scriptDll && scriptDll->function(n)!=0) ? kGold : kGrey;
+      if(it!=st.end()) {
+        t += "   x" + std::to_string(it->second.count) + ", " + ago(it->second.lastMs) + ": " + it->second.lastWho + " = " + it->second.lastResult;
+        c  = viaColor(it->second.via);
+        }
+      rows.push_back(Row{t,c,n});
+      }
+    if(rows.empty()) rows.push_back(Row{"nic o tej nazwie",kGrey,""});
+    }
+  else if(dbgScriptMode==1) {
+    std::vector<dbg::Stat> v;
+    dbg::withScripts([&](const std::deque<dbg::Call>&, const std::unordered_map<std::string,dbg::Stat>& s) {
+      for(auto& [k,x]:s) v.push_back(x);
+      });
+    std::sort(v.begin(),v.end(),[](const dbg::Stat& a, const dbg::Stat& b) { return a.count>b.count; });
+    for(auto& s:v)
+      rows.push_back(Row{s.name + "  x" + std::to_string(s.count) + "  [" + dbg::viaName(s.via) + "]  " + ago(s.lastMs) + ": " +
+                         s.lastWho + " = " + s.lastResult,viaColor(s.via),s.name});
+    if(rows.empty()) rows.push_back(Row{"jeszcze żadnego wywołania",kGrey,""});
+    }
+  else {
+    // the calls as they come, the newest on top (as the scripts are run: by the port, by Script_Game.dll)
+    const uint64_t upTo = dbgScriptPause ? dbgScriptPauseSeq : ~uint64_t(0);
+    dbg::withScripts([&](const std::deque<dbg::Call>& c, const std::unordered_map<std::string,dbg::Stat>&) {
+      for(size_t i=c.size(); i-- > 0; ) {
+        if(c[i].seq>upTo) continue;
+        rows.push_back(Row{seconds(c[i].ms) + "   " + c[i].name + "  [" + dbg::viaName(c[i].via) + "]  " + c[i].who +
+                           " = " + c[i].result,viaColor(c[i].via),c[i].name,c[i].depth});
+        }
+      });
+    if(rows.empty()) rows.push_back(Row{"jeszcze żadnego wywołania (zamknij konsolę i graj; włącz \"na ekranie gry\")",kGrey,""});
+    }
+  // the list from the top; a tap on a row: the function into the console
+  const float listBottom = dbgKbd ? H*0.5f : H-pad;
+  const float lh = u*0.72f;
+  fontSmall.setPixelSize(u*0.46f);
+  dbgLinePx = lh;
+  dbgListRect[0] = pad; dbgListRect[1] = y; dbgListRect[2] = W-pad*2.f; dbgListRect[3] = std::max(0.f,listBottom-y);
+  p.setBrush(Brush(Color(0.55f,0.47f,0.30f,0.6f)));
+  p.drawRect(int(pad),int(y),int(W-pad*2.f),int(listBottom-y));
+  p.setBrush(Brush(Color(0.01f,0.01f,0.01f,0.97f)));
+  p.drawRect(int(pad+1),int(y+1),int(W-pad*2.f-2),int(listBottom-y-2));
+  const int page = std::max(1,int((listBottom-y-lh*0.2f)/lh));
+  const int maxScroll = std::max(0,int(rows.size())-page);
+  if(dbgScroll>float(maxScroll) && !dbgDrag) dbgScroll = float(maxScroll);
+  const int first = std::min(int(dbgScroll),maxScroll);
+  dbgRows.clear();
+  float ry = y+lh*0.1f;
+  for(int k=first; k<int(rows.size()) && k<first+page && k-first<kRowCount; ++k, ry+=lh) {
+    const auto& r = rows[size_t(k)];
+    const int action = kRow+(k-first);
+    if(menuPressed==action) {
+      p.setBrush(Brush(Color(0.24f,0.19f,0.10f,0.9f)));
+      p.drawRect(int(pad+2),int(ry),int(W-pad*2.f-4),int(lh));
+      }
+    std::string s = std::string(size_t(std::min(r.depth,6))*2,' ') + r.text;
+    const float maxW = W-pad*2.f-u*0.8f;
+    if(textWidth(fontSmall,s)>maxW) {
+      while(s.size()>4 && textWidth(fontSmall,s+"...")>maxW) {
+        s.pop_back();
+        while(!s.empty() && (static_cast<unsigned char>(s.back())&0xC0)==0x80) s.pop_back();   // a whole letter
+        }
+      s += "...";
+      }
+    shadowText(p,fontSmall,s,pad+u*0.4f,ry+lh*0.7f,r.c);
+    dbgRows.push_back(r.name);
+    if(!r.name.empty())
+      menuItems.push_back({pad,ry,W-pad*2.f,lh,action});
+    }
+  if(dbgKbd)
+    paintKeyboard(p,H*0.5f+u*0.1f,false);
+  }
+
+// On the game screen (and in talks): the last calls of the script functions, fading after a few seconds, so what
+// runs is seen while playing ("na ekranie gry" in the Skrypty tab of the console)
+void Viewer::paintScriptTicker(Painter& p) {
+  if(!dbgTicker || !fontOk)
+    return;
+  const float W = float(w()), H = float(h());
+  const uint64_t now = dbg::nowMs();
+  constexpr uint64_t kShow = 6000;
+  std::vector<dbg::Call> last;
+  dbg::withScripts([&](const std::deque<dbg::Call>& c, const std::unordered_map<std::string,dbg::Stat>&) {
+    for(size_t i=c.size(); i-- > 0 && last.size()<10; ) {
+      if(now-c[i].ms>kShow) break;
+      last.push_back(c[i]);
+      }
+    });
+  if(last.empty())
+    return;
+  const float lh = H*0.03f, maxW = W*0.48f, x = W*0.01f;
+  fontSmall.setPixelSize(lh*0.85f);
+  float y = H*0.22f;
+  p.setBrush(Brush(Color(0.f,0.f,0.f,0.45f)));
+  p.drawRect(int(x),int(y-lh*0.9f),int(maxW+lh),int(lh*float(last.size())+lh*0.4f));
+  for(auto& c:last) {
+    const float fade = std::clamp(float(kShow-(now-c.ms))/1500.f,0.15f,1.f);
+    Color col = viaColor(c.via);
+    col = Color(col.r(),col.g(),col.b(),fade);
+    std::string s = std::string(size_t(std::min<int>(c.depth,6))*2,' ') + c.name + " [" + dbg::viaName(c.via) + "] " + c.who + " = " + c.result;
+    if(textWidth(fontSmall,s)>maxW) {
+      while(s.size()>4 && textWidth(fontSmall,s+"...")>maxW) {
+        s.pop_back();
+        while(!s.empty() && (static_cast<unsigned char>(s.back())&0xC0)==0x80) s.pop_back();
+        }
+      s += "...";
+      }
+    p.setFont(fontSmall);
+    p.setBrush(Brush(Color(0.f,0.f,0.f,0.8f*fade)));
+    p.drawText(int(x+lh*0.5f+1),int(y+1),s);
+    p.setBrush(Brush(col));
+    p.drawText(int(x+lh*0.5f),int(y),s);
+    y += lh;
+    }
   }

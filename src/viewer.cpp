@@ -1543,6 +1543,8 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
     if(up)
       invTouch = false;
     }
+  if(screen==Screen::Console && dbgPointer(float(e.x),float(e.y),down,up))
+    return;     // a drag of the list of the debug panel
   if(screen!=Screen::Game) {
     // menus: an item acts when the finger is lifted on it
     auto at = [&](int x, int y) {
@@ -1939,7 +1941,7 @@ void Viewer::keyDownEvent(KeyEvent& e) {
     if(e.key==KeyEvent::K_Back)        conKey(7300);
     else if(e.key==KeyEvent::K_Return) conKey(7301);
     else if(e.key==KeyEvent::K_Up)     conKey(7303);
-    else if(e.code>=32 && e.code<127)  conInput += char(e.code);
+    else if(e.code>=32 && e.code<127)  { conField() += char(e.code); dbgScroll = 0; }
     return;
     }
   if(e.key==KeyEvent::K_F2 && settings.test && world!=nullptr) {
@@ -2144,6 +2146,7 @@ void Viewer::backKey() {
   else if(screen==Screen::Trade) menuAction(5400);
   else if(screen==Screen::Smithing) menuAction(5601);
   else if(screen==Screen::Hint) menuAction(6000);
+  else if(screen==Screen::Console && dbgKbd && conTab!=0) dbgKbd = false;   // first the keyboard of the debug panel
   else if(screen==Screen::Console) conKey(7302);
   }
 
@@ -6527,6 +6530,7 @@ void Viewer::paintMenu(Painter& p) {
   if(screen==Screen::Game) {
     // in the game: the item in front of the hero and what was just taken (the rest: drawControls)
     paintHud(p);
+    paintScriptTicker(p);
     return;
     }
   if(screen==Screen::Inventory) {
@@ -6535,6 +6539,7 @@ void Viewer::paintMenu(Painter& p) {
     }
   if(screen==Screen::Dialog) {
     paintDialog(p);
+    paintScriptTicker(p);
     return;
     }
   if(screen==Screen::Loot) {

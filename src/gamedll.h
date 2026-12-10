@@ -200,6 +200,7 @@ class ScriptDll {
     uint32_t app = 0;                                      // the application object (eCApplication::GetInstance)
     uint32_t spu = 0;                                      // the gCScriptProcessingUnit the scripts get (zeroed)
     uint32_t selfNow = 0, otherNow = 0;
+    int      nested = 0;                                   // CallScriptFromScript inside a call (debug panel)
     std::unordered_map<std::string,uint32_t> scripts;      // name -> address
     std::unordered_map<std::string,uint32_t> registrar;    // name -> its registrar
     uint32_t stateStack = 0;                               // a state stack of one empty entry (dry runs)

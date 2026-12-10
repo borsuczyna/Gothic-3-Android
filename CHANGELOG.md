@@ -13,6 +13,15 @@
 
 ## Historia
 
+- Fix 587: panel debug w konsoli trybu testowego (jak okno Debug w OpenGothic): zakładki Konsola / Log / Skrypty.
+  Log: cały log aplikacji w pamięci (ostatnie 4000 linii), filtr słów (`słowo`, `-słowo` wyklucza), szybkie filtry
+  (`not implemented`, `missing`, `scriptdll`, `error`), pola info / debug / błędy, pauza, licznik „N z M linii”, błędy na
+  czerwono, przewijanie palcem. Skrypty: każde wywołanie funkcji skryptu na bieżąco – nasze (port), z `Script_Game.dll`
+  w interpreterze (także zagnieżdżone `CallScriptFromScript`, z wcięciem), jeszcze nie zrobione (brak) i zatrzymane na
+  błędzie – kto je woła, dla kogo i z jakim wynikiem; widok najczęściej wołanych, wyszukiwanie funkcji po nazwie (2+
+  litery: port / DLL / brak, ile razy, kiedy ostatnio), dotknięcie wiersza wpisuje `script NAZWA` w konsoli. Opcja „na
+  ekranie gry” pokazuje ostatnie wywołania w grze i w rozmowie (znikają po 6 s).
+
 - Fix 586: talent broni bohatera według broni w ręku. Poziom walki (`OnHit`, 0x1002afc0: perk `_3` → 2, `_2` → 1,
   inaczej 0) port brał zawsze z perków broni jednoręcznej. Teraz według `gEUseType` broni w prawej ręce, w tych
   samych grupach co `GetPlayerSkillDamageBonus` (0x1002e410): 2 (1H) → `Perk_1H_*`, 3 (2H), 51 (halabarda),

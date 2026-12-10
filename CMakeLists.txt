@@ -54,7 +54,7 @@ add_library(g3combat STATIC
 target_include_directories(g3combat PUBLIC src)
 
 set(APP_SOURCES src/main.cpp src/particles.cpp src/precipitation.cpp src/viewer.cpp src/console.cpp src/gamescript.cpp src/world.cpp src/fight.cpp src/ambience.cpp src/music.cpp src/dialog.cpp src/video.cpp
-                src/gamedll.cpp src/performance.cpp
+                src/gamedll.cpp src/performance.cpp src/debuglog.cpp
                 lib/bink/video.cpp lib/bink/frame.cpp)
 if(ANDROID)
   add_library(gothic3 SHARED ${APP_SOURCES})
@@ -75,7 +75,7 @@ if(NOT ANDROID)
   add_executable(g3check tests/g3check.cpp)
   target_link_libraries(g3check PRIVATE g3formats)
   # the scripts of the game in the x86 interpreter: x86check <Script_Game.dll>
-  add_executable(x86check tests/x86check.cpp src/gamedll.cpp)
+  add_executable(x86check tests/x86check.cpp src/gamedll.cpp src/debuglog.cpp)
   target_link_libraries(x86check PRIVATE g3formats)
   # the fight module against stand-in bodies: combat_check
   add_executable(combat_check tests/combat_check.cpp)
