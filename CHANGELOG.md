@@ -13,14 +13,14 @@
 
 ## Historia
 
-- Fix 599: księga zaklęć – siatki, nagłówki i opis na swoich miejscach. Położenia zmierzone na zrzucie z PC dotyczą
+- Fix 600: księga zaklęć – siatki, nagłówki i opis na swoich miejscach. Położenia zmierzone na zrzucie z PC dotyczą
   samej księgi, a obrazek tła ma wokół niej czerwone sukno: przeliczone na księgę w obrazku (0,0924; 0,0944;
   0,8295 × 0,822). Puste pola brązowe ze złotą ramką jak na PC.
-- Fix 598: mapa na stronie Dokumenty. Obraz mapy z `Bitmap` jej szablonu szukany w `g3.igl` (arkusze
+- Fix 599: mapa na stronie Dokumenty. Obraz mapy z `Bitmap` jej szablonu szukany w `g3.igl` (arkusze
   `g3_hud_maps_NN.dds`), potem jako tekstura; mapa świata bez znalezionego obrazu – `g3_hud_maps_03.dds` (ta z
   dziennika). Na mapie miejsce bohatera według `WorldTopLeft` / `WorldBottomRight`. Wcześniej rysował się pusty
   pergamin z tekstem opisu. Ślad: `document …: … (map drawn from …)` albo `(map picture not found)`.
-- Fix 597: ikony perków: szablon przedmiotu `It_<perk>` szukany raz (wcześniej co klatkę po wszystkich szablonach,
+- Fix 598: ikony perków: szablon przedmiotu `It_<perk>` szukany raz (wcześniej co klatkę po wszystkich szablonach,
   gdy go nie było), a bez ikony z jego `Texture` – obrazek `IT_<perk>` z `g3.igl`. Ślad dla każdej brakującej:
   `skill icon <nazwa>: none (przyczyna); g3.igl has N perk/spell pictures: …`.
 - Fix 597: lista wyborów w rozmowie przewija się palcem (przesunięcie w górę/dół o wiersz na wysokość wiersza), jak

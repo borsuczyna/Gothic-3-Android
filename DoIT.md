@@ -266,7 +266,7 @@ plik lub log od użytkownika.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
 
-- Fix 597–599: `skill icon …` – czemu brak ikon perków (brak szablonu `It_…`, brak `Texture`, nazwa spoza
+- Fix 598–600: `skill icon …` – czemu brak ikon perków (brak szablonu `It_…`, brak `Texture`, nazwa spoza
   `g3.igl`); `document It_Map_…: … (map drawn from …)`.
 - Fix 595–596: karta 3 → `document It_…: kind N …, picture <nazwa> WxH` – czy księgi mają `kind 1`, a obraz księgi
   się znalazł; zakładki z ikonami.
