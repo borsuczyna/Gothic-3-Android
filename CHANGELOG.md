@@ -13,6 +13,10 @@
 
 ## Historia
 
+- Fix 609: okrzyki tylko dźwiękiem, bez napisu na ekranie (prośba gracza). Postać bez kwestii, która spławia bohatera
+  (`brushOff`), nie pokazuje już „Imię: tekst”; `SayKeepItUp` nauczyciela nigdy nie pokazuje tekstu. Napis zostaje
+  tylko w logu. Komunikaty HUD gry (np. `HUD_NotDuringBattle`, `HUD_MissingAttrib`) i kwestie rozmów bez zmian.
+
 - Fix 608: raport brakujących skryptów `Gothic3Android/skrypty-raport.txt`. Nowa opcja w ustawieniach (Inne →
   „Raport skryptów”, domyślnie wyłączona) zapisuje go co 2 minuty (gdy przyszły nowe wywołania) i przy zapisie gry;
   w zakładce Skrypty konsoli jest też przycisk „zapisz raport”. Treść: (1) funkcje skryptów bez implementacji w porcie

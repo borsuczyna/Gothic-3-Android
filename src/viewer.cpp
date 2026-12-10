@@ -6550,8 +6550,7 @@ void Viewer::talkNext() {
       playShout(voice,"KeepItUp",hero || talk.npc==SIZE_MAX ? heroPos : world->npcPos(talk.npc));
       if(world->onLog) world->onLog("info " + in.name + ": SayKeepItUp [" + l.entity1 + "] text '" + l.text + "' id '" + l.id1 + "' '" +
                                     l.id2 + "': svm " + (voice.empty() ? std::string("(no voice)") : voice) + " KeepItUp");
-      if(l.text.empty() || world->gameText(l.text).empty())
-        continue;
+      continue;                    // a shout: heard only, no subtitle
       }
     if(c=="say" || c=="saykeepitup" || c=="saysvm" || c=="showsubtitle") {
       const std::string txt = l.text.empty() ? std::string() : world->gameText(l.text);
@@ -7875,7 +7874,7 @@ void Viewer::playFile(const std::string& f, const Float3& at, float loud, bool f
   }
 
 // A person with nothing to say for the hero (no infos open): one of the lines of its voice that send him off
-// (SVM_<voice>_<key>[_NN]_<Language>.ogg), the subtitle from the string table of the game when it has one. Which
+// (SVM_<voice>_<key>[_NN]_<Language>.ogg), heard only (its subtitle in the string table only for the log). Which
 // keys the voices have is written into the log once per voice (names only); the keys are picked by their names.
 // Bothered again within a minute: the sharper ones (trouble, warning). Ours: which SVM the game plays for a
 // person without infos is not read (the scripts' ZS_Talk), nor whether it ever attacks for it - here it does not.
@@ -7950,8 +7949,8 @@ bool Viewer::brushOff(size_t npc, const std::string& title) {
   world->npcFace(npc,heroPos);
   world->npcGesture(npc,2.5f);
   playFile(file,world->npcPos(npc),1.f,false);
-  toast = text.empty() ? title + ": …" : title + ": " + text;
-  toastUntil = now+3000;
+  // a shout is heard only: no subtitle on the screen (asked by the player; the line stays in the log)
+  (void)title; (void)text;
   if(world->onLog)
     world->onLog("brush off: " + world->npcEntity(npc) + " " + key + " (" + std::to_string(times) + ". time, " + file +
                  (from.empty() ? ", no subtitle" : ", subtitle " + from) + ")");
