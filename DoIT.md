@@ -226,6 +226,8 @@ plik lub log od użytkownika.
   stosów) jak przy innych zestawach.
 - **[zgad]** Poziom walki bohatera (Fix 586) dla topora / 2H / halabardy (`Perk_Axe_*`) i kija (`Perk_Staff_*`) –
   grupy z `GetPlayerSkillDamageBonus`; w 0x1002afc0 nie sprawdzone. Dwie bronie 1H (`Perk_1H1H_*`) – brak.
+- **[zgad]** `SayKeepItUp` (Fix 605): okrzyk SVM `KeepItUp` nauczyciela – klucz z nazwy polecenia; gdy log pokaże
+  `sounds svm_…_keepitup: 0 files`, szukać klucza w `Game.dll` (polecenie kwestii) i w nazwach plików SVM.
 - **[nasze]** Przewijanie palcem listy wyborów w rozmowie (Fix 597) – zamiast kółka myszy z PC.
 - **[zgad]** Lekcje nauki jako kwestie `PC_Hero` (Fix 591): menu, `Powrót`, powtarzalność lekcji atrybutów i powrót
   do góry w nowej rozmowie – nasze; sprawdzić w logu (`lessons …`) i na PC, jak wygląda lista nauki.

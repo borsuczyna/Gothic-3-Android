@@ -13,6 +13,12 @@
 
 ## Historia
 
+- Fix 605: nauczyciel komentuje lekcję atrybutu. 18 kwestii nauki atrybutów (dziewięć atrybutów, lekcje +1 i +5) ma w
+  skrypcie polecenie `SayKeepItUp`. Port grał je jak zwykłą kwestię z tekstem `INFO_…`; ta linia go nie ma, więc była
+  pomijana bez dźwięku. Teraz nauczyciel mówi swoim głosem losowy okrzyk SVM `KeepItUp` (`svm_<głos>_KeepItUp_NN`,
+  np. „Dalej”, „Tak trzymaj”). Klucz wzięty z nazwy polecenia – kod polecenia w `Game.dll` nieczytany. Log:
+  `info …: SayKeepItUp [kto] text '…' id '…': svm <głos> KeepItUp` i `sounds svm_<głos>_keepitup: N files`.
+
 - Fix 604: księga zaklęć na miejscu dziennika: jej widok ma 937 × 638 (`g3.igl`: `g3_hud_backgrounds_13.dds` 1,1), jak
   dziennik stojący w 14,16 – tam też księga (wcześniej na środku, zachodziła na pasek boczny).
 - Fix 603: okno umiejętności pokazuje perki mające przedmiot (`It_Perk_*`), jak na PC: bez ukrytego

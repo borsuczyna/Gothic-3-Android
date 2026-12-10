@@ -6529,6 +6529,18 @@ void Viewer::talkNext() {
   while(talk.line<in.lines.size()) {
     const auto& l = in.lines[talk.line++];
     const std::string c = g3::lowerName(l.command);
+    if(c=="saykeepitup" && g3::lowerName(l.text).rfind("info_",0)!=0) {
+      // SayKeepItUp (the 18 lessons of attributes, +1 and +5 of each): no line of the talk of its own - the
+      // speaker (the teacher) says its SVM KeepItUp ("Dalej", "Tak trzymaj"...) in its voice, a random one of
+      // svm_<voice>_KeepItUp_NN. The key is the name of the command (the code of the command in Game.dll not read)
+      const bool hero = lowerEq(l.entity1,"player");
+      const std::string voice = hero ? std::string("Player") : talk.npc!=SIZE_MAX ? world->npcVoice(talk.npc) : std::string();
+      playShout(voice,"KeepItUp",hero || talk.npc==SIZE_MAX ? heroPos : world->npcPos(talk.npc));
+      if(world->onLog) world->onLog("info " + in.name + ": SayKeepItUp [" + l.entity1 + "] text '" + l.text + "' id '" + l.id1 + "' '" +
+                                    l.id2 + "': svm " + (voice.empty() ? std::string("(no voice)") : voice) + " KeepItUp");
+      if(l.text.empty() || world->gameText(l.text).empty())
+        continue;
+      }
     if(c=="say" || c=="saykeepitup" || c=="saysvm" || c=="showsubtitle") {
       const std::string txt = l.text.empty() ? std::string() : world->gameText(l.text);
       if(txt.empty())
