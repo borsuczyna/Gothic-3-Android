@@ -13,6 +13,12 @@
 
 ## Historia
 
+- Fix 621: narzędzia do odczytu logiki gry. Nowy `tools/skrypty_katalog.py` wypisuje z `Script_Game.dll` (przez
+  `src/gamescript_index.inc`) dla każdego skryptu i jego funkcji pomocniczych: wołane skrypty, funkcje silnika, napisy
+  (stany `ZS_*`, polecenia SI, klucze SVM, szablony) i stałe z `.rdata` – wynik zostaje poza repozytorium. Logger PC
+  (`tools/g3logger`, zastępczy `Script_Game.dll`) liczy teraz każdą funkcję silnika wołaną przez skrypty, zapisuje
+  wybrane (`ImportInclude`, przypisania właściwości z wartością, np. przestępstwa i kradzież), co `StatsEverySeconds`
+  pisze statystykę skryptów i funkcji silnika oraz polecenia skryptów rozmów z ID (`InfoCommands`).
 - Fix 620: cel bohatera w walce według `GetFocusEntityPriority` (`Script_Game.dll` 0x100aa4a0, w `PS_Melee`: walczący
   z graczem lub wrogi 3, rozgniewany 2, neutralny 1, przyjaciel i drużyna −1). Port wybierał cel tylko po odległości i
   kącie, więc w pojedynku z Toporkiem przeskoczył na stojącego obok Kliffa; bohater go uderzył, Kliff oddawał (powód 9)

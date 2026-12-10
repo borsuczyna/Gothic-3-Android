@@ -10,7 +10,11 @@
 //    script, self, other, target, the result) and then goes on to the original;
 //  - exits: some engine functions the original imports (PSRoutine::SetState/SetTask, Entity::StartGoto, Kill,
 //    Teleport, StartSaySVM, PSNpc::SetCurrentTarget, the attack reason, CallScriptFromScript...) are replaced in the
-//    import table of the original by wrappers that write what is asked.
+//    import table of the original by wrappers that write what is asked;
+//  - every other function the original imports from Script.dll / Game.dll / Engine.dll goes through a counting thunk:
+//    written when its name is asked for (ImportInclude; a property set with "=" with its value), and all of them
+//    (with the scripts) counted in the statistics every StatsEverySeconds;
+//  - the commands of the scripts of the talks (PSInfoScriptCommand::GetCommand with its two IDs).
 // Only names and numbers are written (no texts of the game). Settings: <game>/G3Logger/g3logger.ini.
 //
 // Built with mingw (i686), see build.sh. Nothing of the game is in this file: the names of the exports are those any
@@ -21,6 +25,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cmath>
+#include <algorithm>
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -42,6 +47,15 @@ struct Settings {
   int  heroEvery     = 10;       // s: the position of the hero
   char include[512]  = "";       // only scripts whose name has one of these parts (comma separated); empty: all
   char exclude[512]  = "";       // none of these
+  // every engine function the scripts import (not only the watched ones above): each call counted; written when its
+  // name has one of the parts of importInclude (and none of importExclude). A property set by "=" (??4Property...)
+  // is written with its value
+  int  imports       = 1;
+  char importInclude[1024] = "Set,Start,Stop,Kill,Give,Assure,Purge,Remove,??4Property,Send,Join,Dismiss,Spawn,"
+                             "Equip,Open,Close,Enable,Clear,PrintGameMessage,Effect,Crime,Learn,Transfer,Drop,Hold,Wear,Use";
+  char importExclude[512] = "SetState,SetTask,SetCurrentTarget,SetRoutine,StartGoto,StartSaySVM";
+  int  statsEvery    = 60;       // s: how many times each script and engine function was called (0: never)
+  int  infoCommands  = 1;        // the commands of the scripts of the talks (PSInfoScriptCommand: command, IDs)
   };
 
 Settings    S;
@@ -213,8 +227,10 @@ struct Script {
   void*       fn = nullptr;
   int         kind = 0;
   bool        on = true;
+  uint32_t    count = 0, counted = 0;   // calls, and at the last statistics
   };
 std::vector<Script> scripts;
+void statsLine();      // (below: the counts of the scripts and of the engine functions)
 
 // one call under way (the return address is replaced by our own to see the result)
 struct Frame { uint32_t index; void* ret; void* self; void* other; int arg; bool write; };
@@ -250,6 +266,7 @@ extern "C" void* __cdecl g3_enter(uint32_t* frame) {
     }
   bool write = sc.on && S.entries && (sc.kind!=Function || S.functions);
   EnterCriticalSection(&lock);
+  ++sc.count;
   int skipped = 0;
   if(write) write = nearHero(self) && fresh(i,self,other,skipped);
   if(write && sc.kind!=Function) {
@@ -264,6 +281,7 @@ extern "C" void* __cdecl g3_enter(uint32_t* frame) {
     write = false;      // nothing more at its end
     }
   heroLine();
+  statsLine();
   LeaveCriticalSection(&lock);
   // (too deep: the call goes on unwatched, its end not seen)
   if(depth<0 || depth>=512) return sc.fn;
@@ -444,6 +462,117 @@ bool THISCALL hSetRoutine(void* self, const void* name) {
   return r;
   }
 
+// ---------------------------------------------------------------------------------------------------------------
+// the commands of the scripts of the talks: IS_Running_ProcessInfo asks PSInfoScriptCommand for each command line
+// (GetCommand, then its IDs) - written with its two IDs
+
+typedef void* (THISCALL *FnGetStr)(void* self, void* ret);     // bCString by value: the hidden return object
+typedef void  (THISCALL *FnStrDtor)(void* self);
+FnGetStr  oGetCommand = nullptr, pGetID1 = nullptr, pGetID2 = nullptr;
+FnStrDtor strDtor = nullptr;
+
+void* THISCALL hGetCommand(void* self, void* ret) {
+  void* r = oGetCommand(self,ret);
+  if(S.infoCommands && readable(ret,4)) {
+    const char* cmd = str(*static_cast<const char* const*>(ret));
+    void* id1[1] = {nullptr}; void* id2[1] = {nullptr};
+    if(pGetID1) pGetID1(self,id1);
+    if(pGetID2) pGetID2(self,id2);
+    char line[600];
+    std::snprintf(line,sizeof(line),"%*s# dialog command %s id1=%s id2=%s",std::min(depth,20)*2,"",cmd,
+                  id1[0] ? str(id1[0]) : "-",id2[0] ? str(id2[0]) : "-");
+    EnterCriticalSection(&lock);
+    int skipped = 0;
+    if(fresh(0xDD000000u,reinterpret_cast<void*>(uintptr_t(hashStr(line))),nullptr,skipped)) writeLine(line);
+    LeaveCriticalSection(&lock);
+    if(strDtor) { strDtor(id1); strDtor(id2); }
+    }
+  return r;
+  }
+
+// ---------------------------------------------------------------------------------------------------------------
+// every other engine function the original imports: a thunk (push i; jmp g3_imp_entry) counts the call and writes
+// it when its name is asked for, then goes on to the engine (the registers as they were: this in ecx)
+
+struct Import { std::string name; void* orig = nullptr; uint32_t count = 0, counted = 0; bool write = false;
+                int self = 0; };   // self: 1 an Entity wrapper (this), 2 a property set wrapper, 0 none (static)
+std::vector<Import> imps;
+uint8_t* impThunks = nullptr;
+
+} // namespace
+extern "C" void  g3_imp_entry() __asm__("_g3_imp_entry");
+extern "C" void* __cdecl g3_import(uint32_t* regs) __asm__("_g3_import") __attribute__((used));
+namespace {
+} // namespace
+// regs: after pushal - edi esi ebp esp ebx edx ecx eax, then the index, the return address, the arguments
+extern "C" void* __cdecl g3_import(uint32_t* regs) {
+  Import& im = imps[regs[8]];
+  ++im.count;
+  if(im.write && S.imports) {
+    void* thisp = reinterpret_cast<void*>(regs[6]);
+    void* ent = im.self==1 ? entOfEntity(thisp) : im.self==2 ? entOfPs(thisp) : nullptr;
+    const uint32_t* a0 = reinterpret_cast<const uint32_t*>(regs[10]);
+    char val[64] = "";
+    if(im.name.rfind("??4Property",0)==0 && readable(a0,4)) {
+      float f; std::memcpy(&f,a0,4);
+      std::snprintf(val,sizeof(val)," = %d (%g)",int(*a0),double(f));
+      }
+    EnterCriticalSection(&lock);
+    int skipped = 0;
+    if((ent==nullptr || nearHero(ent)) && fresh(0xEE000000u|regs[8],ent,a0 && readable(a0,4) ? reinterpret_cast<void*>(uintptr_t(*a0)) : nullptr,skipped)) {
+      char n[64], line[700];
+      std::snprintf(line,sizeof(line),"%*s~ %s: %s%s%s",std::min(depth,20)*2,"",ent ? nameOf(ent,n,sizeof(n)) : "-",im.name.c_str(),val,
+                    skipped>0 ? (" (+" + std::to_string(skipped) + " before)").c_str() : "");
+      writeLine(line);
+      }
+    LeaveCriticalSection(&lock);
+    }
+  return im.orig;
+  }
+namespace {
+asm(R"(
+.text
+.globl _g3_imp_entry
+_g3_imp_entry:
+    pushal
+    push %esp
+    call _g3_import
+    add  $4, %esp
+    mov  %eax, 32(%esp)
+    popal
+    ret
+)");
+
+// an import is a function (not data such as None or gui2): in the name of MSVC, after the qualified name ("@@") a
+// letter of access comes for a function, a digit for a variable
+bool isFunctionImport(const char* n) {
+  if(n[0]!='?') return false;
+  if(n[1]=='?' && n[2]=='_') return false;                  // vftables and other special data (??_7 ...)
+  const char* at = std::strstr(n,"@@");
+  return at && at[2] && !(at[2]>='0' && at[2]<='9');
+  }
+
+// how many times each script and engine function was called in the last statsEvery seconds (the most first)
+DWORD statsAt = 0;
+void statsLine() {
+  if(S.statsEvery<=0) return;
+  const DWORD now = GetTickCount();
+  if(statsAt==0) { statsAt = now; return; }
+  if(now-statsAt<DWORD(S.statsEvery)*1000u) return;
+  statsAt = now;
+  std::vector<std::pair<uint32_t,const std::string*>> a, b;
+  for(auto& sc:scripts) { if(sc.count>sc.counted) a.push_back({sc.count-sc.counted,&sc.name}); sc.counted = sc.count; }
+  for(auto& im:imps)    { if(im.count>im.counted) b.push_back({im.count-im.counted,&im.name}); im.counted = im.count; }
+  auto dump = [&](const char* what, std::vector<std::pair<uint32_t,const std::string*>>& v) {
+    std::sort(v.begin(),v.end(),[](auto& x, auto& y) { return x.first>y.first; });
+    std::string line = std::string("stats ") + what + " (" + std::to_string(S.statsEvery) + " s, " + std::to_string(v.size()) + " different):";
+    for(size_t k=0; k<v.size() && k<60; ++k) line += " " + *v[k].second + " x" + std::to_string(v[k].first);
+    if(logFile) std::fprintf(logFile,"%9.3f %s\n",(now-t0)/1000.0,line.c_str());
+    };
+  dump("scripts",a);
+  dump("engine",b);
+  }
+
 struct Hook { const char* dll; const char* name; void* mine; void** orig; };
 Hook hooks[] = {
   {"Script.dll","?SetState@PSRoutine@@QAEXVbCString@@@Z",                          (void*)&hSetState,     (void**)&oSetState},
@@ -461,7 +590,56 @@ Hook hooks[] = {
   {"Script.dll","??4PropertyAttackReason@PSNpc@@QAEAAV01@ABW4gEAttackReason@@@Z",  (void*)&hAttackReason, (void**)&oAttackReason},
   {"Script.dll","??4PropertyAttitudeToPlayer2@PSNpc@@QAEAAV01@ABW4gEAttitude@@@Z", (void*)&hAttitude,     (void**)&oAttitude},
   {"Script.dll","?SetRoutine@PSNavigation@@QAE_NABVbCString@@@Z",                  (void*)&hSetRoutine,   (void**)&oSetRoutine},
+  {"Script.dll","?GetCommand@PSInfoScriptCommand@@QBE?AVbCString@@XZ",             (void*)&hGetCommand,   (void**)&oGetCommand},
   };
+
+// every function import of the original not hooked above (and not of the C runtime): a counting thunk
+int patchAllImports(HMODULE mod) {
+  auto* base = reinterpret_cast<uint8_t*>(mod);
+  auto* nt   = reinterpret_cast<IMAGE_NT_HEADERS32*>(base+reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+  const auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+  if(dir.VirtualAddress==0) return 0;
+  std::vector<std::pair<DWORD*,std::string>> todo;
+  for(auto* d = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base+dir.VirtualAddress); d->Name; ++d) {
+    const char* dll = reinterpret_cast<const char*>(base+d->Name);
+    if(lstrcmpiA(dll,"Script.dll")!=0 && lstrcmpiA(dll,"Game.dll")!=0 && lstrcmpiA(dll,"Engine.dll")!=0) continue;
+    auto* names = reinterpret_cast<IMAGE_THUNK_DATA32*>(base+(d->OriginalFirstThunk ? d->OriginalFirstThunk : d->FirstThunk));
+    auto* iat   = reinterpret_cast<IMAGE_THUNK_DATA32*>(base+d->FirstThunk);
+    for(; names->u1.AddressOfData; ++names, ++iat) {
+      if(names->u1.Ordinal & IMAGE_ORDINAL_FLAG32) continue;
+      const char* fn = reinterpret_cast<const char*>(reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(base+names->u1.AddressOfData)->Name);
+      // (the instructions of the processing unit, sAI*Instr: the engine keeps their addresses and compares them)
+      if(!isFunctionImport(fn) || std::strstr(fn,"Instr@gCScriptProcessingUnit")) continue;
+      bool hooked = false;
+      for(auto& h:hooks) if(reinterpret_cast<DWORD>(h.mine)==iat->u1.Function) hooked = true;
+      if(!hooked) todo.push_back({reinterpret_cast<DWORD*>(&iat->u1.Function),fn});
+      }
+    }
+  impThunks = static_cast<uint8_t*>(VirtualAlloc(nullptr,todo.size()*10+64,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE));
+  if(!impThunks) return 0;
+  imps.reserve(todo.size());
+  for(auto& [slot,fname]:todo) {
+    const char* fn = fname.c_str();
+    Import im;
+    im.name = fn;
+    im.orig = reinterpret_cast<void*>(*slot);
+    im.write = listHas(S.importInclude,fn) && !listHas(S.importExclude,fn);
+    // this of a member function (Q/A/I/E/M/U after "@@"; S static: none): an Entity or a property set wrapper
+    const char* at = std::strstr(fn,"@@");
+    const bool member = at && at[2]!='S' && at[2]!='K';
+    im.self = !member ? 0 : std::strstr(fn,"@Entity@@") ? 1 : std::strstr(fn,"@PS") ? 2 : 0;
+    const uint32_t i = uint32_t(imps.size());
+    imps.push_back(im);
+    uint8_t* t = impThunks+i*10;
+    t[0] = 0x68; std::memcpy(t+1,&i,4);
+    const int32_t rel = int32_t(reinterpret_cast<uint8_t*>(&g3_imp_entry)-(t+10));
+    t[5] = 0xE9; std::memcpy(t+6,&rel,4);
+    DWORD old;
+    if(VirtualProtect(slot,4,PAGE_READWRITE,&old)) { *slot = reinterpret_cast<DWORD>(t); VirtualProtect(slot,4,old,&old); }
+    }
+  FlushInstructionCache(GetCurrentProcess(),impThunks,todo.size()*10+64);
+  return int(imps.size());
+  }
 
 // replaces the imports named in hooks[] in the import table of the module; returns how many
 int patchImports(HMODULE mod) {
@@ -509,6 +687,14 @@ void loadSettings() {
   S.heroEvery   = int(GetPrivateProfileIntA(sec,"HeroEverySeconds",S.heroEvery,ini.c_str()));
   GetPrivateProfileStringA(sec,"Include","",S.include,sizeof(S.include),ini.c_str());
   GetPrivateProfileStringA(sec,"Exclude","",S.exclude,sizeof(S.exclude),ini.c_str());
+  S.imports      = int(GetPrivateProfileIntA(sec,"ImportCalls",S.imports,ini.c_str()));
+  S.statsEvery   = int(GetPrivateProfileIntA(sec,"StatsEverySeconds",S.statsEvery,ini.c_str()));
+  S.infoCommands = int(GetPrivateProfileIntA(sec,"InfoCommands",S.infoCommands,ini.c_str()));
+  char buf[1024];
+  GetPrivateProfileStringA(sec,"ImportInclude","\x01",buf,sizeof(buf),ini.c_str());
+  if(buf[0]!=1 && buf[0]) std::snprintf(S.importInclude,sizeof(S.importInclude),"%s",buf);
+  GetPrivateProfileStringA(sec,"ImportExclude","\x01",buf,sizeof(buf),ini.c_str());
+  if(buf[0]!=1 && buf[0]) std::snprintf(S.importExclude,sizeof(S.importExclude),"%s",buf);
   }
 
 typedef void* (__stdcall *FnScriptInit)();
@@ -553,8 +739,16 @@ extern "C" void* __stdcall ScriptInit() {
   logf("engine functions: GetSelfEntity %d, GetName %d, GetWorldPosition %d, PropertySet::GetEntity %d, GetPlayer %d",
        spuSelf!=nullptr,entName!=nullptr,entPos!=nullptr,psEntity!=nullptr,getPlayer!=nullptr);
 
+  pGetID1 = reinterpret_cast<FnGetStr>(proc("Script.dll","?GetID1@PSInfoScriptCommand@@QBE?AVbCString@@XZ"));
+  pGetID2 = reinterpret_cast<FnGetStr>(proc("Script.dll","?GetID2@PSInfoScriptCommand@@QBE?AVbCString@@XZ"));
+  strDtor = reinterpret_cast<FnStrDtor>(proc("SharedBase.dll","??1bCString@@QAE@XZ"));
   const int patched = S.exits ? patchImports(orig) : 0;
   logf("engine calls watched: %d of %d", patched, int(sizeof(hooks)/sizeof(hooks[0])));
+  const int all = S.imports || S.statsEvery>0 ? patchAllImports(orig) : 0;
+  int written = 0;
+  for(auto& im:imps) written += im.write;
+  logf("engine functions counted: %d (written: %d by ImportInclude), dialog commands %d (GetID1 %d, GetID2 %d)",
+       all,written,S.infoCommands,pGetID1!=nullptr,pGetID2!=nullptr);
 
   // the arrays of the scripts: five of { data, count, capacity }, an entry { bCString name, function, bCString file }
   void* res = origInit();
