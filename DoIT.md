@@ -208,6 +208,23 @@ plik lub log od użytkownika.
 - **[nasze]** Bez DLL morderstwo liczy się tylko przy zabiciu pokojowej osoby (świadkowie do 15 m, jak inne
   przestępstwa).
 
+## Pokoje z właścicielem, spanie, polecenia rozmów (Fix 610–613)
+
+- **[brak]** Polecenia rozmów wykonuje `IS_Running_ProcessInfo` (`Script_Game.dll` 0x100b7f10, ok. 20 KB) – Ghidra
+  jej nie zdekompilowała (`(failed)`). Potrzebny sam `Script_Game.dll` (deasemblacja tej funkcji): `InfoWait`,
+  `ShowPicture`, `SetSlaveryEnabled`, `SetPAL`, `Sleep`, `Use`, `StartEffect`, `SetRaidEnabled`,
+  `SetRevolutionEnabled`, `SetClass`, `BoostAttribs`, `SaySound`, `SetMobEnabled`… (lista w raporcie skryptów).
+- **[zgad]** Kto widzi bohatera w pokoju (`zonesUpdate`): żywe, spokojne postacie do 1500 cm, ±400 cm w pionie, z wolną
+  linią – zasięgów percepcji silnika nie odczytano; co 0,5 s.
+- **[zgad]** `GetDirectionTo`: wektor w układzie świata (y w górę); układ gry nieodczytany. `PlayerFame` miasta =
+  reputacja `ModReputEnc` o jego nazwie. `GetPoliticalFame` bez wersji portu (zgłoszony w raporcie).
+- **[brak]** `ZS_ObserveSuspect`: siedząca postać, która widzi bohatera, w grze zostaje i patrzy głową – port ją
+  podnosi; skradanie (`AniState` 4) nie istnieje. `ZS_ReactToZone`: `_AI_SelectWeapon` (broń w ręku) nie pokazany;
+  `FUN_10032bd0` po okrzyku (ostrzeżenie innych?) nieodczytany; okrzyk `FUN_1000baf0` gra zawsze (warunek nieodczytany).
+- **[brak]** Spanie: ruch kładzenia się (`gEAction` 0x53) i odłożenie pochodni nie grane, zamiast nich ściemnienie
+  ekranu (nasze); ważna rozmowa łóżka (0x10030d50) nie sprawdzana; nazwy `FO_Bed` / `FO_SleepGround` zgadywane
+  (inaczej „Łóżko” / „Posłanie”). Łóżko zajęte przez postać nie jest sprawdzane.
+
 ## Skrzynie – podejście (Fix 571)
 
 - **[nasze]** Bohater „jest na miejscu” w promieniu 8 cm; po 5 s (zablokowany) otwiera tam, gdzie stoi; obrót w
@@ -270,6 +287,13 @@ plik lub log od użytkownika.
   formaty) i sprawdzamy je w DLL i `.pak`.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
+
+- Fix 610–613: przy wczytaniu `scriptdll: zone reaction times: TaskTime … (0x101073ec), second warning … (0x10107534,
+  as double …)` – czy liczby są sensowne (sekundy). Wejście do cudzego domu w mieście (np. Montera, Faring) →
+  `zone: X perceives the hero in …: 0x1002fca0 = 1` i `zone: X ZS_ObserveSuspect` / `ZS_ReactToZone: says GetLost`;
+  przy `engine functions missing: …` – lista do dorobienia. Ostatni cios → `IsDeadlyDamage … (Script_Game.dll, used`
+  (już bez `not used: missing ??BPropertyRaid`). Łóżko → `sleep: PS_Interact_SleepBed …`. Raport: część 4 (przegląd
+  przy starcie) i polecenia rozmów jako brakujące.
 
 - Fix 598–600: `skill icon …` – czemu brak ikon perków (brak szablonu `It_…`, brak `Texture`, nazwa spoza
   `g3.igl`); `document It_Map_…: … (map drawn from …)`.

@@ -1876,3 +1876,48 @@ odczytanie, bo port nie stosuje samej bazy (patrz DoIT.md).
   It_Scroll_Fireball 3, It_Scroll_HealOther 1; potem stosy wszystkich czarów i perków, nauczone: It_Perk_PotionHP,
   Bow_1, Smith_1, 1H_1, LockPick_1, Sneak_1. Na końcu `EquipStackToSlot(stos Orkowej zguby, 6)`.
 - Encja PC_Hero w świecie (sysdyn) ma tylko sloty głowy i ciała i dwa stosy bez szablonu – nie atrybuty ani przedmioty.
+
+## Pokoje z właścicielem, spanie, funkcje silnika (Fix 610–613)
+
+**`AssessActivePerception`** (0x100295f0) po kolei: ważna rozmowa z bohaterem do 2000 cm (`HasImportantInfo`,
+0x10030d50), ucieczka (`ZS_Flee`), reakcja na wroga (0x10031470 z powodem `LastPlayerAR`), zjadanie ciała
+(`ZS_EatBody`), wróg 0xe, towarzysze (typ członka 5 → powód 0xc), **pokój bohatera (0x1002fca0)**, zagrożenie
+(`ZS_Threaten`), 0x1002f780, strażnik bramy (`LastDistToGuardPoint` − 80 → atak z powodem 10), skradanie (0x1002f5b0 →
+`ZS_ReactToSneak`), komentarz (`HasCommentInfo` → `StartComment`).
+
+**0x1002fca0** (bohater w pokoju):
+
+- tylko gdy inny jest graczem; nic, gdy jeden prowadzi drużynę drugiego albo bohater przemieniony (poza nastawieniem
+  3–5 z 0x1000fbc0);
+- strefa bohatera (`GetZone`) z właścicielem (`GetAIZoneOwner`), nastawienie strefy 0x1000f410 ≠ 1, `SecurityLevel` ≠ 0;
+- 0x1000f410: poziom 3 – sława polityczna gracza (`GetPoliticalFame` stronnictwa miasta) < 75 → 3; poziom 2 –
+  `PlayerFame` miasta < 75 → 3; poziom 1 → 2;
+- poziom 2 lub 3 i postać po stronie właściciela (0x1000f620 == 1): gdy |y| kierunku (`GetDirectionTo`) ≤ stała
+  0x10107590 → `ZS_ReactToZone`, inaczej nic; w pozostałych przypadkach `ZS_ObserveSuspect`.
+
+**`ZS_ObserveSuspect`** (0x1001e570 / `_Loop` 0x1001e8b0): bez celu i po rozmowie – `ContinueRoutine`; `AIMode` 1;
+strażnik bramy → `ZS_Guard`; siedząca (`AniState` 6–9) i widząca cel zostaje (`SetLookAtTarget`), inaczej
+`_AI_StandUp` i `SetAlignmentTarget`. Pętla: co 1 s siedząca, która przestała widzieć → od nowa; nie strażnik i cel
+dalej niż 700 cm (0x101074c4) → `ContinueRoutine`. Po `TaskTime` > 0x101073ec pilnuje dalej, gdy cel jest w jej
+pokoju (strefa typu 1) i nie jest jej przyjacielem, śpi w łóżku do 500 cm (`UseType` 0x4a / 0x4b) albo skrada się
+(`AniState` 4) / 0x10001f10; inaczej `ContinueRoutine`.
+
+**`ZS_ReactToZone`** (0x10021dd0): okrzyk `GetLost` (0x1000baf0, po nim 0x10032bd0), `AIMode` 1, `_AI_StandUp`,
+`SetAlignmentTarget`, `_AI_SelectWeapon`, callback `OnReactToZone`. Pętla (0x100224c0): co 1 s cel dalej niż 500 cm
+(0x10107420) → `_AI_Goto_Ext` do niego. `OnReactToZone` (0x100221c0): blisko – `StopAIGoto`; `TaskPosition` 0 i
+`TaskTime` > 0x101073ec: bohater wciąż w strefie z właścicielem i poziomem ≥ 2 → `ISaidGetOutOfHere`,
+`TaskPosition` 1, inaczej koniec (0x1001a4d0); `TaskPosition` 1 i `TaskTime` > 0x10107534: wciąż tam → `FullStop` i
+atak (0x10031470) z powodem 0xb `Intruder`, inaczej koniec.
+
+**Spanie**: `PS_Interact_SleepBed` (0x10075d40) – pochodnia (`UseType` 0x18) odłożona, `_AI_HoldInventoryItems`
+(-1, -1), `_AI_AniStateAction` 0x53; bez ważnej rozmowy łóżka (0x10030d50) `PlayerSleep(8)` i `PS_Interact_End`.
+`_SleepGround` (0x100760f0) też `PlayerSleep(8)`. `PlayerSleep` (0x10076440): czas świata do godziny 8 (gdy już po
+niej: + 0x10107678, doba), `SetPlayingTime` o tyle dalej, `SetHitPoints(GetHitPointsMax)`, to samo dla wytrzymałości
+i many. `CanSleep` (0x1000e060): gatunki 0, 5, 6, 9–20, 22, 33, 34, 39, 41, 51.
+
+**Polecenia rozmów**: wykonuje je stan `IS_Running_ProcessInfo` (0x100b7f10) – Ghidra go nie zdekompilowała; do
+odczytania z samego DLL.
+
+**Funkcje silnika** (port, `src/gamedll.cpp`): `PSEnclave::PropertyRaid` / `PropertyRevolution` (bool, zapisywane
+w grze), `PropertyPlayerFame`, `PSPlayerMemory::PropertyChapter`, `PSNpc::PropertyLastFightTimestamp` (float),
+`Entity::GetDirectionTo` (wektor jednostkowy).

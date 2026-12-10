@@ -19,6 +19,7 @@ std::unordered_map<std::string,Stat>  stats;
 uint64_t                              callSeq = 0;
 std::unordered_map<std::string,Engine> engine;
 std::unordered_map<std::string,Fault>  faults;
+std::vector<std::string>              keptLines;
 
 const auto t0 = std::chrono::steady_clock::now();
 
@@ -55,9 +56,17 @@ void log(const std::string& text, Level level) {
   l.ms    = nowMs();
   l.level = level;
   l.text  = text;
+  for(const char* p:{"scriptdll: coverage","story: commands we do not","story: conditions that never","story: reachable infos",
+                     "story: game events no info sets"})
+    if(text.rfind(p,0)==0 && keptLines.size()<60) { keptLines.push_back(text); break; }
   lines.push_back(std::move(l));
   while(lines.size()>kLogLines)
     lines.pop_front();
+  }
+
+std::vector<std::string> kept() {
+  std::lock_guard<std::mutex> g(lock);
+  return keptLines;
   }
 
 void withLog(const std::function<void(const std::deque<Line>&)>& fn) {

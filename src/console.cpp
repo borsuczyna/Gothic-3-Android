@@ -1025,7 +1025,11 @@ void Viewer::writeScriptReport(const char* why) {
         << " | " << f.who << "\n";
     }
 
-  out << "\n== 4. Wszystkie wolane funkcje: " << all.size() << " ==\n";
+  out << "\n== 4. Przeglad przy starcie: funkcje silnika potrzebne wszystkim skryptom DLL (proba na sucho), polecenia i warunki rozmow, ktorych port nie wykonuje ==\n";
+  for(auto& k:dbg::kept())
+    out << k << "\n";
+
+  out << "\n== 5. Wszystkie wolane funkcje: " << all.size() << " ==\n";
   for(auto& a:all)
     out << a.name << " | x" << a.count << " | " << dbg::viaName(a.via) << " | ostatnio: " << a.lastWho << " = " << a.lastResult << "\n";
   out.close();

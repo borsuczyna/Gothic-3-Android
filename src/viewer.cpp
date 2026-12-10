@@ -1214,7 +1214,7 @@ void Viewer::render() {
       if(screen!=Screen::Dialog && screen!=Screen::Trade)
         world->endHeroKneel(3);     // the talk with the statue over: he gets up     // the window of a body gone some other way (a loaded game): he gets up
       if(walk) storyUpdate();
-      if(walk) { crimesUpdate(); guardsUpdate(); scriptSelfTest(); scriptTick(); }
+      if(walk) { crimesUpdate(); guardsUpdate(); zonesUpdate(); scriptSelfTest(); scriptTick(); }
       const bool worldRunning = started && (screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint);
       auto shouts = world->takeShouts();
       if(worldRunning) {
@@ -1685,7 +1685,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       // PS_Interact (Script_Game.dll 0x1006da40): with enemies on him the use of a thing (a chest, a bookstand, an
       // anvil, a statue) is refused - HUD_NotDuringBattle and StartSayDoesntWork (0x1006f660: DoesntWork_00..02 at
       // random, voice Player)
-      if(walk && focus.valid && (focus.chest || focus.bookstand || focus.anvil || focus.shrine) && !world->heroBusy() &&
+      if(walk && focus.valid && (focus.chest || focus.bookstand || focus.anvil || focus.shrine || focus.bed) && !world->heroBusy() &&
          world->heroInFight()) {
         toast = text("HUD_NotDuringBattle","Nie podczas walki");
         toastUntil = Application::tickCount()+3000;
@@ -1721,6 +1721,12 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
           heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
           openChestNow(focus);
           }
+        for(auto& tt:touches) tt = Touch{};
+        return;
+        }
+      else if(walk && focus.valid && focus.bed && !world->heroBusy() && heroWater==0) {
+        heroYaw = std::atan2(focus.pos.x-heroPos.x,focus.pos.z-heroPos.z);
+        heroSleep(focus);
         for(auto& tt:touches) tt = Touch{};
         return;
         }
@@ -1902,6 +1908,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       return;
       } else if(t.button==BtnPause) {
       screen = Screen::Pause;
+      if(settings.scriptReport && dbg::scriptSeq()!=scriptReportSeq) writeScriptReport("pause");
       for(auto& tt:touches) tt = Touch{};
       return;
       } else {
@@ -2172,7 +2179,11 @@ enum MenuAction {
 }
 
 void Viewer::backKey() {
-  if(screen==Screen::Game) screen = Screen::Pause;
+  if(screen==Screen::Game) {
+    screen = Screen::Pause;
+    // the script report up to now (when on and something new was called): the pause is where a test ends
+    if(settings.scriptReport && dbg::scriptSeq()!=scriptReportSeq) writeScriptReport("pause");
+    }
   else if(screen==Screen::Pause) menuAction(ActResume);
   else if(screen==Screen::Options || screen==Screen::Save || screen==Screen::Load || screen==Screen::About) menuAction(ActBack);
   else if(screen==Screen::Inventory) menuAction(1000);
@@ -5386,6 +5397,20 @@ void Viewer::scriptSelfTest() {
   host.enclaveSwitched  = [this](const std::string& e) { return enclaveSwitched.count(e)>0; };
   host.setEnclaveAlignment = [this](const std::string& e, int v) { enclaveAlign[e] = v; };
   host.setEnclaveSwitched  = [this](const std::string& e, bool v) { if(v) enclaveSwitched.insert(e); else enclaveSwitched.erase(e); };
+  // Fix 610: Raid / Revolution of a town: kept as known events of the story (saved with the game)
+  host.enclaveFlag    = [this](const std::string& e, const std::string& f) { return talkState.known.count("G3A_Enclave_" + f + "_" + g3::lowerName(e))>0; };
+  host.setEnclaveFlag = [this,log](const std::string& e, const std::string& f, bool v) {
+    const std::string k = "G3A_Enclave_" + f + "_" + g3::lowerName(e);
+    if(v) talkState.known.insert(k); else talkState.known.erase(k);
+    log("scriptdll: PSEnclave " + f + " " + e + (v ? " on" : " off"));
+    };
+  host.enclaveFame    = [this](const std::string& e) { auto it = talkState.reput.find(g3::lowerName(e)); return it==talkState.reput.end() ? 0L : long(it->second); };
+  host.chapter        = [this]() {
+    long ch = 0;
+    for(auto& k:talkState.known)
+      if(k.rfind("G3A_Chapter_",0)==0) ch = std::max(ch,std::atol(k.c_str()+12));
+    return ch;
+    };
   host.setRoutine    = [this,log](size_t n, const std::string& r) {
     std::string why;
     const bool okR = world->setRoutine(n,r,why);
@@ -5545,8 +5570,14 @@ void Viewer::scriptSelfTest() {
       world->npcFlee(n,-1,rev);
       log("scriptdll: " + world->npcEntity(n) + " ZS_Flee: runs from the hero");
       }
+    else if(task=="ZS_ObserveSuspect" || task=="ZS_ReactToZone") {
+      world->npcZoneReact(n,task=="ZS_ObserveSuspect" ? 1 : 2);
+      log("scriptdll: " + world->npcEntity(n) + " " + task + ": the hero in an owned room");
+      }
     else log("scriptdll: " + world->npcEntity(n) + " " + task + ": not carried out (no such state in the port)");
     };
+  // Fix 611: ZS_ReactToZone's last step (OnReactToZone 0x100221c0: FUN_10031470 with gEAttackReason 11 Intruder)
+  world->zoneAttack = [this](size_t n) { if(world->attackStarted) world->attackStarted(n,-1,11); };
   // the fight of the port turns a person against someone: ZS_Attack's StartSayAttackReason with the reason the
   // scripts would have set (once per start: a crime judged just before said it already)
   world->attackStarted = [this](size_t n, int target, int reason) {
@@ -5666,6 +5697,23 @@ void Viewer::scriptSelfTest() {
   std::snprintf(at,sizeof(at),"IsGateGuard at 0x%08x, GetPlayerCrime at 0x%08x",unsigned(scriptDll->function("IsGateGuard")),
                 unsigned(scriptDll->function("GetPlayerCrime")));
   log("scriptdll: loaded in "+std::to_string(Application::tickCount()-t0)+" ms; "+at);
+  // Fix 611: the times of ZS_ObserveSuspect / ZS_ReactToZone from the DLL's constants (a float where the pseudocode
+  // compares it as one; 0x10107534 is shown without a cast: a float, else - not a sensible number of seconds - the
+  // double there)
+  {
+    World::ZoneTimes z;
+    z.task   = float(scriptDll->constant(0x101073ec,false,0));
+    z.second = float(scriptDll->constant(0x10107534,false,0));
+    const double d2 = scriptDll->constant(0x10107534,true,0);
+    if(!(z.second>0.5f && z.second<600.f) && d2>0.5 && d2<600.0) z.second = float(d2);
+    z.far    = float(scriptDll->constant(0x101074c4,false,700));
+    z.near   = float(scriptDll->constant(0x10107420,true,500));
+    world->zoneTimes = z;
+    char b[200];
+    std::snprintf(b,sizeof(b),"scriptdll: zone reaction times: TaskTime %.2f s (0x101073ec), second warning %.2f s (0x10107534, as double %.2f), far %.0f cm (0x101074c4), near %.0f cm (0x10107420)",
+                  double(z.task),double(z.second),d2,double(z.far),double(z.near));
+    log(b);
+  }
   int same = 0, diff = 0, failed = 0, guards = 0, others = 0;
   const uint64_t s0 = scriptDll->m.steps;
   for(size_t i=0; i<world->npcCount(); ++i) {
@@ -5704,6 +5752,71 @@ void Viewer::scriptSelfTest() {
   for(auto& [name,count]:scriptDll->m.missing) miss += " "+name;
   log("scriptdll: test: "+std::to_string(same)+" same, "+std::to_string(diff)+" different, "+std::to_string(failed)+
       " stopped; "+std::to_string(scriptDll->m.steps-s0)+" x86 instructions"+(miss.empty() ? std::string(", no engine function missing") : ", missing:"+miss));
+  }
+
+// The hero in an owned room (gCAIZone_PS with an owner and a SecurityLevel): AssessActivePerception (0x100295f0)
+// asks 0x1002fca0 of each person that perceives him - the party and those he leads aside; level 2 / 3 and its owner's
+// side (0x1000f620 == 1) with him not far above or below: ZS_ReactToZone ("GetLost", then the attack), otherwise
+// ZS_ObserveSuspect (it watches him). The function of the game runs in the interpreter; the world carries out the
+// state (SetTask). Who perceives him: [guess] alive, calm people within 1500 cm with a free line to him (the ranges
+// of the engine's perception are not read), every 0.5 s
+// PS_Interact_SleepBed (0x10075d40) / _SleepGround (0x100760f0): the hands emptied (_AI_HoldInventoryItems -1 -1, a
+// torch put away), gEAction 0x53 (lying down), then - when the bed has no important info to start (0x10030d50) -
+// PlayerSleep(8) and PS_Interact_End. PlayerSleep (0x10076440): to 8 o'clock, the next day when it is past 8 (+ a day,
+// DAT_10107678), the playing time goes on by as much; hit, stamina and mana points to their maximum. The motion of
+// lying down is not shown (the screen goes black); the info of the bed is not asked
+void Viewer::heroSleep(const World::Focus& f) {
+  if(world==nullptr) return;
+  double day = scriptDll ? scriptDll->constant(0x10107678,true,24.0) : 24.0;
+  if(!(day>1.0 && day<100.0)) day = 24.0;
+  const float target = 8.f;
+  const float before = hour;
+  const bool  next = target<=hour;
+  const float slept = next ? float(day)-hour+target : target-hour;
+  if(next) gameDay += 1;
+  hour = target;
+  stats.hp = stats.hpMax; stats.sta = stats.staMax; stats.mana = stats.manaMax;
+  world->heroSleeping = true;
+  sleepFadeAt = Application::tickCount();
+  if(world->onLog) {
+    char b[200];
+    std::snprintf(b,sizeof(b),"sleep: %s (UseType %d) at %.2f h: PlayerSleep(8) %.2f h slept, day %d, HP/SP/MP full (day length %.0f, 0x10107678)",
+                  f.bedUse==74 ? "PS_Interact_SleepBed" : "PS_Interact_SleepGround",f.bedUse,double(before),double(slept),gameDay,day);
+    world->onLog(b);
+    }
+  dbg::scriptCall("PlayerSleep",dbg::Via::Port,"PC_Hero (" + f.title + ")","8:00");
+  }
+
+void Viewer::zonesUpdate() {
+  if(world==nullptr || !scriptDll || screen!=Screen::Game) return;
+  const uint64_t now = Application::tickCount();
+  if(now<zonesAt) return;
+  zonesAt = now+500;
+  const long z = world->heroSecuredZone(1);
+  if(z<0) return;
+  const auto* oz = world->ownerZone(size_t(z));
+  for(size_t i=0; i<world->npcCount(); ++i) {
+    if(!world->npcAlive(i) || world->npcHostile(i) || world->npcFleeing(i) || world->npcZoneReaction(i)!=0) continue;
+    const Float3 p = world->npcPos(i);
+    const float dx = p.x-heroPos.x, dy = p.y-heroPos.y, dz = p.z-heroPos.z;
+    if(dx*dx+dz*dz>1500.f*1500.f || std::fabs(dy)>400.f) continue;
+    {
+      const Float3 o{p.x,p.y+160.f,p.z}, e{heroPos.x,heroPos.y+160.f,heroPos.z};
+      Float3 dv = e-o;
+      const float len = std::sqrt(dv.x*dv.x+dv.y*dv.y+dv.z*dv.z);
+      float t = 0;
+      if(len>1.f && world->raycast(o,dv*(1.f/len),len,t)) continue;
+    }
+    int r = 0;
+    scriptActs = true;
+    const bool ok = scriptDll->callAddress(0x1002fca0,"AssessActivePerception zone (0x1002fca0)",ScriptDll::npcHandle(i),ScriptDll::kHero,0,r);
+    scriptActs = false;
+    const std::string key = world->npcEntity(i) + "/" + std::to_string(z) + "/" + std::to_string(r) + "/" + scriptDll->missingInCall;
+    if(world->onLog && zoneLogged.insert(key).second)
+      world->onLog("zone: " + world->npcEntity(i) + " perceives the hero in " + (oz ? oz->name + " of " + oz->owner + ", security " +
+                   std::to_string(oz->security) : std::string("a room")) + ": 0x1002fca0 = " + std::to_string(r) +
+                   (ok ? "" : " (stopped)") + (scriptDll->missingInCall.empty() ? "" : ", engine functions missing: " + scriptDll->missingInCall));
+    }
   }
 
 void Viewer::guardsUpdate() {
@@ -6465,8 +6578,12 @@ bool Viewer::scriptCommand(const g3::InfoLine& l) {
           c=="setraidenabled" || c=="setmobenabled" || c=="playmusic" || c=="saysound" || c=="erase" ||
           c=="startrevolution" || c=="decreaserevolcount" || c=="sayconfirm" || c=="pickpocket" || c=="humanize" ||
           c=="fullstop" || c=="excuse" || c=="bribe" || c=="endgame" || c=="sayholdingposition") {
-    // not carried out yet: written (with their ids, to port them by what the story uses), the talk goes on
+    // not carried out yet: written (with their ids, to port them by what the story uses), the talk goes on; in the
+    // debug panel and the script report as missing (IS_Running_ProcessInfo 0x100b7f10 carries them out in the game:
+    // its pseudocode could not be made, the DLL itself is needed)
     if(world->onLog) world->onLog("dialog command " + l.command + " " + l.id1 + " " + l.id2 + " [" + l.entity1 + "]: not done yet (ignored)");
+    dbg::scriptCall(l.command,dbg::Via::Missing,"dialog " + talk.owner + ": " + l.id1 + " " + l.id2 + " [" + l.entity1 + " -> " + l.entity2 + "]",
+                    "polecenie rozmowy (IS_Running_ProcessInfo 0x100b7f10)");
     }
   else if(c=="setguardstatus") {
     // SetGuardStatus (Game 0x100ba4a6): the guard Active (0) or Inactive (3: lets him pass, IsGateGuard false)
@@ -6509,6 +6626,8 @@ bool Viewer::scriptCommand(const g3::InfoLine& l) {
           c=="setsleepingpoint" || c=="setworkingpoint" || c=="setrelaxingpoint") {
     // carried out as nothing yet (pictures, effects, guards, single points): written, the talk goes on
     if(world->onLog) world->onLog("dialog command " + l.command + " " + l.id1 + " " + l.id2 + ": not done yet (ignored)");
+    dbg::scriptCall(l.command,dbg::Via::Missing,"dialog " + talk.owner + ": " + l.id1 + " " + l.id2 + " [" + l.entity1 + " -> " + l.entity2 + "]",
+                    "polecenie rozmowy (IS_Running_ProcessInfo 0x100b7f10)");
     }
   else if(c=="runquest" && talkState.quest(l.id1)==Dialogs::NotStarted) {
     talkState.quests[l.id1] = Dialogs::Running;
@@ -7118,6 +7237,14 @@ void Viewer::paintMenu(Painter& p) {
     // in the game: the item in front of the hero and what was just taken (the rest: drawControls)
     paintHud(p);
     paintScriptTicker(p);
+    if(sleepFadeAt!=0) {
+      // sleeping: the screen goes black and comes back (ours: the game shows its own screen of the sleep)
+      const float t = float(Application::tickCount()-sleepFadeAt)/1000.f;
+      const float a = t<0.6f ? t/0.6f : t<1.8f ? 1.f : std::max(0.f,1.f-(t-1.8f)/0.8f);
+      p.setBrush(Brush(Color(0.f,0.f,0.f,a)));
+      p.drawRect(0,0,w(),h());
+      if(t>2.6f) { sleepFadeAt = 0; if(world) world->heroSleeping = false; }
+      }
     return;
     }
   if(screen==Screen::Inventory) {

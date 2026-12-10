@@ -296,6 +296,14 @@ class Viewer final : public Tempest::Window {
     bool                     pickPocket(size_t npc);   // the dialog command PickPocket (0x1003dd70); true: caught
     int                      guardStatusOf(size_t npc) const;
     void                     guardsUpdate();
+    // Fix 611: the hero in an owned room: the decision of AssessActivePerception (Script_Game.dll 0x1002fca0) for the
+    // people near him, ZS_ObserveSuspect / ZS_ReactToZone carried out by the world
+    void                     zonesUpdate();
+    uint64_t                 zonesAt = 0;
+    std::set<std::string>    zoneLogged;
+    // Fix 612: the hero sleeps in a bed (PS_Interact_SleepBed / _SleepGround -> PlayerSleep 0x10076440)
+    void                     heroSleep(const World::Focus& f);
+    uint64_t                 sleepFadeAt = 0;
     void                     crimesUpdate();
     int                      crimeLevel(const std::string& town, int type) const;
     std::map<size_t,uint64_t> crimeSeen;   // a person attacked: when last counted (one Attack per fight)

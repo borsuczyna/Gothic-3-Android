@@ -139,6 +139,8 @@ class World {
       int         craftUse = 57;
       bool        shrine = false;    // a statue of a god (gEUseType_Shrine = 107): talked to, owner = its entity
       bool        boulder = false;   // an orc boulder (gEUseType_OrcBoulder = 102): useFunc OB_Light / _Medium / ...
+      bool        bed = false;       // a bed (74) or a place to sleep on the ground (75): PS_Interact_SleepBed / _SleepGround
+      int         bedUse = 74;
       std::string owner;
       std::optional<std::string> useFunc;
       std::string useId;
@@ -249,6 +251,20 @@ class World {
     // ZS_Flee: the person runs from its attacker (from -1: the hero); revolution: its town rises (RunRevolution)
     void           npcFlee(size_t i, int from, bool revolution);
     bool           npcFleeing(size_t i) const { return i<npcs.size() && npcs[i].flee!=0; }
+    // Fix 611: the hero in an owned room. The scripts (0x1002fca0) give ZS_ObserveSuspect (kind 1: the person watches
+    // him) or ZS_ReactToZone (kind 2: "GetLost", the weapon out, after a while "ISaidGetOutOfHere", then the attack
+    // with the reason 11 Intruder); zoneAttack: the viewer starts that attack (StartSayAttackReason)
+    void           npcZoneReact(size_t i, int kind);
+    int            npcZoneReaction(size_t i) const { return i<npcs.size() ? npcs[i].zone : 0; }
+    std::function<void(size_t)> zoneAttack;
+    // the times of the states, constants of Script_Game.dll read where it is loaded (Viewer): TaskTime of the look
+    // (DAT_101073ec), of the second warning (DAT_10107534), farther than which the watcher gives up (DAT_101074c4),
+    // the near distance (DAT_10107420)
+    struct ZoneTimes { float task = 0, second = 0, far = 700.f, near = 500.f; };
+    ZoneTimes      zoneTimes;
+    bool           heroSleeping = false;      // the hero in a bed (UseType 74 / 75): ZS_ObserveSuspect watches that
+    // the owned room the hero stands in with an owner and a security level of at least min (-1: none)
+    long           heroSecuredZone(int min) const;
     // the fight of the port turns a person against a target (-1 the hero, else a person) with a gEAttackReason
     // (9 ReactToDamage: struck by it, 12 Enemy): ZS_Attack says StartSayAttackReason (0x100512d0) as it starts.
     // Set by the viewer (the scripts run there); false: not said (no scripts), the port's own shout then
@@ -902,6 +918,11 @@ class World {
       int                                   fleePoint = -1;
       Float3                                fleeTo;
       float                                 fleeT = 0, fleeWatchT = 0, fleeSayT = 0, fleeStuck = 0;
+      // the hero in an owned room (AssessActivePerception's 0x1002fca0, Fix 611): 0 none, 1 ZS_ObserveSuspect
+      // (0x1001e570), 2 ZS_ReactToZone (0x10021dd0); zonePos: PSRoutine TaskPosition of OnReactToZone (0 warned
+      // once, 1 warned twice); TaskTime / StateTime of the state
+      int                                   zone = 0, zonePos = 0;
+      float                                 zoneTaskT = 0, zoneStateT = 0;
       float                                 raidBlockedT = 0;    // no movement towards its assigned raider
       float                                 detourT = 0;        // going round what stopped it (s left)
       float                                 strafeT = 0;        // stepping aside round the one it fights (s left)
@@ -977,6 +998,7 @@ class World {
     void                      loadCell(int64_t key, Cell& cell);
     void                      addBookstand(Cell& cell, const g3::PlacedObject& o);
     void                      addAnvil(Cell& cell, const g3::PlacedObject& o);
+    void                      addBed(Cell& cell, const g3::PlacedObject& o);
     void                      addShrine(Cell& cell, const g3::PlacedObject& o);
     void                      addBoulder(Cell& cell, const g3::PlacedObject& o);
     static void               cellBounds(Cell& cell);
@@ -1096,6 +1118,7 @@ class World {
       struct Stand { Float3 pos; Float3 fwd; std::optional<std::string> useFunc; std::string id; bool usedByPlayer = false; int use = 64; };
       std::vector<Stand>               bookstands; // bookstands (gEUseType_Bookstand = 64), static and of the locations
       std::vector<Stand>               anvils;
+      std::vector<Stand>               beds;       // beds (gEUseType 74 SleepBed) and places to sleep on the ground (75)
       struct Shrine { Float3 pos; std::string owner; };
       std::vector<Shrine>              shrines;    // statues of Innos and Beliar (gEUseType_Shrine = 107)
       struct Boulder { Float3 pos; std::optional<std::string> useFunc; std::string mesh; };
@@ -1112,6 +1135,7 @@ class World {
     int                               taskMotion(const char* act) const;
     int                               taskMotion(const Npc& n, const char* act) const;
     bool                              seatedMotion(int m) const;   // sitting, lying, kneeling (not a work at a point)
+    bool                              zoneStep(Npc& n, float dt, const Float3& hero, bool near);
     // SelectRoutineTask (Script_Game.dll 0x100a9440): the state for the use of a point (gEInteractionUseType), by
     // the kind of the person (empty: human, "orc", else a creature); sub: its part, act: our motion there
     static std::string routineTask(const std::string& kind, int use, std::string& sub, const char*& act);

@@ -2245,6 +2245,32 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
     }
   for(auto& [k,c]:cells) {
     if(!c.loaded) continue;
+    for(size_t i=0; i<c.beds.size(); ++i) {
+      Float3 d = c.beds[i].pos-feet;
+      if(d.y<-80.f || d.y>150.f) continue;
+      d.y = 0;
+      const float dist = d.length();
+      if(dist>200.f) continue;
+      const float ahead = dist>1.f ? dot(d*(1.f/dist),dir) : 1.f;
+      if(ahead<0.3f) continue;
+      const float score = dist*(1.6f-ahead);
+      if(score<best) {
+        best = score;
+        f = Focus{};
+        f.valid = true; f.bed = true; f.cell = k; f.item = i;
+        f.bedUse = c.beds[i].use;
+        // gEUseType names (Game.dll): SleepBed, SleepGround; the FO_ keys are a guess (as of the stations)
+        f.title = strings.get(f.bedUse==74 ? "FO_Bed" : "FO_SleepGround");
+        if(f.title.empty()) f.title = f.bedUse==74 ? "Łóżko" : "Posłanie";
+        f.pos = c.beds[i].pos+Float3{0,80.f,0};
+        f.useFunc = c.beds[i].useFunc;
+        f.useId = c.beds[i].id;
+        f.usedByPlayer = c.beds[i].usedByPlayer;
+        }
+      }
+    }
+  for(auto& [k,c]:cells) {
+    if(!c.loaded) continue;
     for(size_t i=0; i<c.anvils.size(); ++i) {
       Float3 d = c.anvils[i].pos-feet;
       if(d.y<-80.f || d.y>200.f) continue;
@@ -4940,6 +4966,93 @@ void World::npcFlee(size_t i, int from, bool revolution) {
   fleePick(n,heroAt);
   }
 
+long World::heroSecuredZone(int min) const {
+  const long z = indoorOwnerZoneAt(heroAt);
+  if(z<0 || size_t(z)>=ownerZones.size()) return -1;
+  const auto& o = ownerZones[size_t(z)];
+  return !o.owner.empty() && o.security>=min ? z : -1;
+  }
+
+void World::npcZoneReact(size_t i, int kind) {
+  if(i>=npcs.size()) return;
+  auto& n = npcs[i];
+  if(n.down() || n.knocked || n.off || n.hostile || n.flee!=0) return;
+  if(n.zone==kind) return;
+  // _AI_StandUp: up from a seat (ZS_ObserveSuspect stays seated when it sees him: AniState 6..9 and IsInFOV - the
+  // port stands it up either way)
+  leaveSeat(n); n.chatWith = -1; n.action = 0; n.walk = 2; n.path.clear();
+  n.zone = kind; n.zonePos = 0; n.zoneTaskT = 0; n.zoneStateT = 0;
+  n.task = kind==1 ? "ZS_ObserveSuspect" : "ZS_ReactToZone"; n.taskSub.clear();
+  if(kind==2 && !n.voice.empty()) {
+    shouts.push_back({n.voice,"getlost",n.pos});
+    }
+  // (_AI_SelectWeapon of ZS_ReactToZone: the port draws the weapons of the people only in its fight - not shown here)
+  if(onLog) onLog("zone: " + n.e.name + " " + n.task + (kind==2 ? ": says GetLost" : ": watches the hero"));
+  }
+
+// ZS_ObserveSuspect_Loop (0x1001e8b0) and ZS_ReactToZone_Loop / OnReactToZone (0x100224c0 / 0x100221c0)
+bool World::zoneStep(Npc& n, float dt, const Float3& hero, bool near) {
+  auto end = [&](const std::string& why) {
+    if(onLog) onLog("zone: " + n.e.name + " ends " + n.task + " (" + why + "), ContinueRoutine");
+    n.zone = 0; n.zonePos = 0; n.walk = 2; n.action = 0;
+    n.task = "ZS_HangAround"; n.taskSub = "Stand";
+    n.phase = -1;
+    return false;
+    };
+  if(n.hostile) { n.zone = 0; return false; }
+  if(!near) return end("out of reach");
+  const float dx = hero.x-n.pos.x, dz = hero.z-n.pos.z, d = std::sqrt(dx*dx+dz*dz);
+  n.zoneTaskT += dt; n.zoneStateT += dt;
+  // SetAlignmentTarget: it faces the hero the whole state
+  const float y = std::atan2(dx,dz);
+  if(std::fabs(std::remainder(y-n.yaw,6.2831853f))>0.05f) { n.yawTarget = y; n.turning = true; }
+  if(n.zone==1) {
+    if(n.zoneStateT>1.f) {
+      n.zoneStateT = 0;
+      if(d>zoneTimes.far) return end("the hero " + std::to_string(int(d)) + " cm away, over DAT_101074c4");
+      }
+    if(n.zoneTaskT>zoneTimes.task) {
+      // still something to watch: the hero in the indoor room it stands in (and it is not his friend), in a bed
+      // near it (UseType 74 / 75 within 500 cm), or armed (FUN_10001f10 - [guess] the weapon out)
+      const long hz = indoorOwnerZoneAt(heroAt);
+      const bool room  = hz>=0 && hz==indoorOwnerZoneAt(n.pos) && !n.ally;
+      const bool sleep = heroSleeping && d<=zoneTimes.near;
+      const bool armed = heroArmed();
+      if(!room && !sleep && !armed) return end("nothing more to watch");
+      n.zoneTaskT = 0;
+      }
+    return true;
+    }
+  // ZS_ReactToZone: farther than 500 cm it goes to the hero (_AI_Goto_Ext, looked at every second), near it stops
+  if(d>zoneTimes.near) {
+    const Float3 goal{hero.x-dx/d*zoneTimes.near*0.8f,hero.y,hero.z-dz/d*zoneTimes.near*0.8f};
+    n.walk = 1;
+    moveTo(n,goal,std::min(150.f*dt,d-zoneTimes.near*0.8f));
+    float gy = 0;
+    if(groundHeight(n.pos.x,n.pos.z,std::max(n.pos.y,goal.y)+120.f,gy) && gy-n.pos.y<160.f) n.pos.y = gy;
+    placeNpc(n);
+    }
+  else n.walk = 2;
+  // OnReactToZone: still in a room with an owner and a security level of 2 or more
+  const bool still = heroSecuredZone(2)>=0;
+  if(n.zonePos==0 && n.zoneTaskT>zoneTimes.task) {
+    if(!still) return end("the hero left the room");
+    if(!n.voice.empty()) shouts.push_back({n.voice,"isaidgetoutofhere",n.pos});
+    n.zonePos = 1;
+    if(onLog) onLog("zone: " + n.e.name + " says ISaidGetOutOfHere (TaskTime " + std::to_string(n.zoneTaskT) + " s)");
+    }
+  else if(n.zonePos==1 && n.zoneTaskT>zoneTimes.second) {
+    if(!still) return end("the hero left the room");
+    const size_t self = size_t(&n-npcs.data());
+    n.zone = 0;
+    if(onLog) onLog("zone: " + n.e.name + " attacks the intruder (gEAttackReason 11, TaskTime " + std::to_string(n.zoneTaskT) + " s)");
+    npcAttackHero(self);
+    if(zoneAttack) zoneAttack(self);
+    return false;
+    }
+  return true;
+  }
+
 // 0x100086e0: Entity::GetNearestFleePoint (gCNavigationMap: the flee points of its navigation zone, at least 1000 cm
 // away, nearest; on the far side of the attacker first) - the flee points are not read by the port. Without one: of
 // the entities (Entity::GetEntities) the humanoids (IsHumanoid) and the points of UseType 109 Roam farther from the
@@ -6734,6 +6847,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       }
     if(n.flee!=0 && !n.knocked && n.fight==0 && !n.down() && int(&n-npcs.data())!=talkNpc && dt>0)
       fleeStep(n,dt,hero,n.ch && d<=roi);
+    else if(n.zone!=0 && !n.knocked && n.fight==0 && !n.down() && int(&n-npcs.data())!=talkNpc && dt>0)
+      zoneStep(n,dt,hero,n.ch && d<=roi);
     else if(!n.knocked && n.e.kind.empty() && n.fight==0 && int(&n-npcs.data())!=talkNpc && dt>0) {
       if(ransackStep(n,dt,n.ch && d<=roi)) {}
       else if(n.follow!=0) followHero(n,hero,dt,n.ch && d<=roi);
@@ -8464,6 +8579,12 @@ void World::addBookstand(Cell& c, const g3::PlacedObject& o) {
     }
   }
 
+// the beds (gEUseType 74 SleepBed) and the places to sleep on the ground (75 SleepGround): the hero sleeps there
+// (PS_Interact_SleepBed 0x10075d40 / _SleepGround 0x100760f0 of Script_Game.dll)
+void World::addBed(Cell& c, const g3::PlacedObject& o) {
+  c.beds.push_back({Float3{o.m[12],o.m[13],o.m[14]},Float3{},o.useFunc,interactionId(o),o.usedByPlayer,o.useType});
+  }
+
 void World::addAnvil(Cell& c, const g3::PlacedObject& o) {
   c.anvils.push_back({Float3{o.m[12],o.m[13],o.m[14]},Float3{},o.useFunc,interactionId(o),o.usedByPlayer,o.useType});
   }
@@ -8518,6 +8639,8 @@ void World::loadCell(int64_t key, Cell& c) {
         addBookstand(c,o);
       if(o.useType==57 || o.useType==59 || o.useType==60 || o.useType==62)
         addAnvil(c,o);
+      if(o.useType==74 || o.useType==75)
+        addBed(c,o);
       if(o.useType==107)
         addShrine(c,o);
       if(o.useType==102 || (o.useFunc && g3::lowerName(*o.useFunc).starts_with("ob_")))
@@ -8562,6 +8685,8 @@ void World::loadCell(int64_t key, Cell& c) {
       addBookstand(c,o);
     if(o.useType==57 || o.useType==59 || o.useType==60 || o.useType==62)
       addAnvil(c,o);
+    if(o.useType==74 || o.useType==75)
+      addBed(c,o);
     if(o.useType==107)
       addShrine(c,o);
     if(o.useType==102 || (o.useFunc && g3::lowerName(*o.useFunc).starts_with("ob_")))

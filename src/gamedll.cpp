@@ -513,6 +513,69 @@ void ScriptDll::bindEngine() {
     c.ret(c.self());
     });
 
+  // Fix 610: Raid and Revolution of a town (the talks switch them: SetRaidEnabled, SetRevolutionEnabled; the scripts
+  // read them in GetRevolutionAttitude 0x1000ea50 and in IsDeadlyDamage's attitude). Both operator= forms (a bool,
+  // another property)
+  for(const char* flag:{"Raid","Revolution"}) {
+    const std::string f = flag, lf = lower(f);
+    M.bind("??BProperty" + f + "@PSEnclave@@QBE_NXZ", [this,lf](Machine& c) {
+      const std::string e = enclaveName(entityOf(c.self()));
+      c.ret(!e.empty() && host.enclaveFlag && host.enclaveFlag(e,lf) ? 1u : 0u);
+      });
+    auto set = [this,f,lf](Machine& c, bool v) {
+      const std::string e = enclaveName(entityOf(c.self()));
+      if(!e.empty()) {
+        change(f + " " + e + (v ? " true" : " false"));
+        if(!dry && host.setEnclaveFlag) host.setEnclaveFlag(e,lf,v);
+        }
+      c.ret(c.self());
+      };
+    M.bind("??4Property" + f + "@PSEnclave@@QAEAAV01@AB_N@Z", [this,set](Machine& c) { set(c,m.mem.r8(c.arg(0))!=0); });
+    M.bind("??4Property" + f + "@PSEnclave@@QAEAAV01@ABV01@@Z", [this,set,lf](Machine& c) {
+      const std::string e = enclaveName(entityOf(m.mem.r32(c.arg(0))));
+      set(c,!e.empty() && host.enclaveFlag && host.enclaveFlag(e,lf));
+      });
+    }
+  // the fame of the hero in a town (gCEnclave_PS PlayerFame): the reputation the talks give it (ModReputEnc of its
+  // name) - [guess] that ModReputEnc changes this PlayerFame
+  M.bind("??BPropertyPlayerFame@PSEnclave@@QBEJXZ", [this](Machine& c) {
+    const std::string e = enclaveName(entityOf(c.self()));
+    c.ret(!e.empty() && host.enclaveFame ? uint32_t(int32_t(host.enclaveFame(e))) : 0u);
+    });
+  M.bind("??BPropertyChapter@PSPlayerMemory@@QBEJXZ", [this](Machine& c) {
+    c.ret(host.chapter ? uint32_t(int32_t(host.chapter())) : 0u);
+    });
+  // LastFightTimestamp of a person (a float of the playing time): the scripts set it (0x10011790 ...) and read it
+  // (StartSayAttackReason); kept here per person, 0 until a script sets it
+  M.bind("??BPropertyLastFightTimestamp@PSNpc@@QBEMXZ", [this](Machine& c) {
+    auto it = lastFight.find(entityOf(c.self()));
+    c.retF(it==lastFight.end() ? 0.0 : double(it->second));
+    });
+  M.bind("??4PropertyLastFightTimestamp@PSNpc@@QAEAAV01@ABM@Z", [this](Machine& c) {
+    const uint32_t b = m.mem.r32(c.arg(0));
+    float v; std::memcpy(&v,&b,4);
+    change("LastFightTimestamp " + who(entityOf(c.self())) + " " + num(v));
+    if(!dry) lastFight[entityOf(c.self())] = v;
+    c.ret(c.self());
+    });
+  M.bind("??4PropertyLastFightTimestamp@PSNpc@@QAEAAV01@ABV01@@Z", [this](Machine& c) {
+    auto it = lastFight.find(entityOf(m.mem.r32(c.arg(0))));
+    if(!dry) lastFight[entityOf(c.self())] = it==lastFight.end() ? 0.f : it->second;
+    c.ret(c.self());
+    });
+  // the direction from the entity to another (a unit vector in the world; y up): ZS_ReactToZone's decision 0x1002fca0
+  // compares its y (the other not far above or below). [guess] the world frame: its frame not read
+  M.bind("?GetDirectionTo@Entity@@QBE?AVbCVector@@ABV1@@Z", [=,this](Machine& c) {
+    V3 a, b, d;
+    if(posOf(entityOf(c.self()),a) && posOf(entityOf(c.arg(1)),b)) {
+      d = V3{b.x-a.x,b.y-a.y,b.z-a.z};
+      const float l = std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z);
+      if(l>1e-3f) d = V3{d.x/l,d.y/l,d.z/l};
+      }
+    wv(c.arg(0),d);
+    c.ret(c.arg(0));
+    });
+
   // the people of a town (a bTValArray of eCEntity*: data, count, capacity): the scripts (0x100b0b10, called from
   // OnEnclaveSectorRefresh before the sectors of a town change) only free the seats those people hold
   // (PSInteraction::SetUser None, PSAnchor UserCount - 1); our world frees them itself (setRoutine -> leaveSeat), so
@@ -1176,10 +1239,25 @@ void ScriptDll::bindEngine() {
     });
   }
 
+double ScriptDll::constant(uint32_t addr, bool isDouble, double def) const {
+  if(!ok) return def;
+  if(isDouble) {
+    const uint64_t bits = uint64_t(m.mem.r32(addr)) | (uint64_t(m.mem.r32(addr+4))<<32);
+    double d; std::memcpy(&d,&bits,8);
+    return d;
+    }
+  const uint32_t bits = m.mem.r32(addr);
+  float f; std::memcpy(&f,&bits,4);
+  return double(f);
+  }
+
 bool ScriptDll::callFunction(const std::string& name, uint32_t self, uint32_t other, int param, int& result) {
+  return callAddress(function(name),name,self,other,param,result);
+  }
+
+bool ScriptDll::callAddress(uint32_t addr, const std::string& name, uint32_t self, uint32_t other, int param, int& result) {
   result = 0;
   did.clear();
-  const uint32_t addr = function(name);
   if(!ok || addr==0) return false;
   selfNow  = self;
   otherNow = other;

@@ -122,6 +122,12 @@ class ScriptDll {
       std::function<bool()>                   altBalance;
       std::function<int(const std::string&)>  enclaveKnownCrime;
       std::function<int(const std::string&, int)> enclaveCrimeCount;
+      // Fix 610: the flags of a town the talks switch (PSEnclave Raid, Revolution: SetRaidEnabled,
+      // SetRevolutionEnabled), the fame of the hero in a town (PSEnclave PlayerFame), the chapter (PSPlayerMemory)
+      std::function<bool(const std::string&, const std::string&)> enclaveFlag;
+      std::function<void(const std::string&, const std::string&, bool)> setEnclaveFlag;
+      std::function<long(const std::string&)> enclaveFame;
+      std::function<long()>                   chapter;
       // changes (not called in a dry run)
       std::function<void(const std::string&, int)>  setEnclaveAlignment;
       std::function<void(const std::string&, bool)> setEnclaveSwitched;
@@ -155,10 +161,15 @@ class ScriptDll {
     enum class Kind { Function, State, AiCommand, Callback, Routine, Other };
     Kind     kindOf(const std::string& name) const;
     size_t   functionCount() const { return scripts.size(); }
+    // a constant of the DLL's .rdata (the numbers of the pseudocode, DAT_101074c4 ...): a float, or a double (the
+    // ones the pseudocode casts, "(float)_DAT_10107420"); def when the DLL is not loaded
+    double   constant(uint32_t addr, bool isDouble, double def) const;
 
     // a script function of the kind Function (stdcall: the processing unit, self, other, an int); self / other:
     // handles; false when it stopped on a fault (the log says where)
     bool     callFunction(const std::string& name, uint32_t self, uint32_t other, int param, int& result);
+    // the same for a function of the DLL without a registered name (its address; name: for the log and the panel)
+    bool     callAddress(uint32_t addr, const std::string& name, uint32_t self, uint32_t other, int param, int& result);
     // the engine functions without a version of ours the last callFunction called ("" none): its result rests on
     // values we do not give, so the caller keeps its own
     std::string missingInCall;
@@ -200,7 +211,8 @@ class ScriptDll {
     uint32_t app = 0;                                      // the application object (eCApplication::GetInstance)
     uint32_t spu = 0;                                      // the gCScriptProcessingUnit the scripts get (zeroed)
     uint32_t selfNow = 0, otherNow = 0;
-    int      nested = 0;                                   // CallScriptFromScript inside a call (debug panel)
+    int      nested = 0;
+    std::unordered_map<uint32_t,float> lastFight;           // PSNpc LastFightTimestamp (the scripts set and read it)                                   // CallScriptFromScript inside a call (debug panel)
     std::unordered_map<std::string,uint32_t> scripts;      // name -> address
     std::unordered_map<std::string,uint32_t> registrar;    // name -> its registrar
     uint32_t stateStack = 0;                               // a state stack of one empty entry (dry runs)

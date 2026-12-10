@@ -10,6 +10,7 @@
 #include <functional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace dbg {
 
@@ -80,6 +81,10 @@ void  engineMissing(const std::string& script, const std::string& imports);
 void  withMissing(const std::function<void(const std::unordered_map<std::string,Engine>&,
                                            const std::unordered_map<std::string,Fault>&,
                                            const std::unordered_map<std::string,Stat>&)>& fn);
+
+// the lines of the reviews at the start (scriptdll: coverage ..., story: commands we do not carry out ...): kept for
+// the script report even when the log has gone past them
+std::vector<std::string> kept();
 
 uint64_t nowMs();
 

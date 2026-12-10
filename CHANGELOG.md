@@ -13,6 +13,31 @@
 
 ## Historia
 
+- Fix 613: raport skryptów i panel: polecenia rozmów, których port nie wykonuje (`InfoWait`, `ShowPicture`,
+  `SetSlaveryEnabled`, `SetPAL`, `Sleep`, `Use`, `StartEffect`…), trafiają do panelu Skrypty i do raportu jako brakujące,
+  z rozmową i argumentami. Raport ma nową część z przeglądu przy starcie (funkcje silnika potrzebne wszystkim skryptom
+  `Script_Game.dll` w próbie na sucho, polecenia i warunki rozmów, których port nie wykonuje) i zapisuje się też przy
+  wejściu w pauzę (przy włączonej opcji). Interpreter umie wołać funkcję DLL po adresie (bez nazwy w rejestrze) i czytać
+  stałe z jej `.rdata` (`ScriptDll::constant`).
+- Fix 612: spanie bohatera. Łóżka (`UseType` 74) i posłania na ziemi (75) można użyć przyciskiem akcji, jak w
+  `PS_Interact_SleepBed` / `_SleepGround` (0x10075d40 / 0x100760f0): `PlayerSleep(8)` (0x10076440) – sen do 8:00
+  (następnego dnia, gdy już po 8; długość doby ze stałej DLL 0x10107678), życie, wytrzymałość i mana do maksimum. W walce
+  odmowa jak przy innych rzeczach (`HUD_NotDuringBattle`). Ekran na chwilę ciemnieje (ruchu kładzenia się port nie gra).
+  Log: `sleep: PS_Interact_SleepBed (UseType 74) at H h: PlayerSleep(8) N h slept, day D, HP/SP/MP full`.
+- Fix 611: reakcja na bohatera w cudzym domu. Gdy bohater stoi w pomieszczeniu z właścicielem (`gCAIZone_PS`,
+  SecurityLevel ≥ 1), port co 0,5 s woła dla postaci, które go widzą, funkcję gry 0x1002fca0 z `AssessActivePerception`
+  (w interpreterze). Ta wybiera `ZS_ObserveSuspect` (0x1001e570: postać wstaje, obraca się do bohatera i patrzy; kończy,
+  gdy odejdzie dalej niż 700 cm albo po czasie nie ma już czego pilnować – bohater poza jej pokojem, nie śpi w łóżku,
+  nie ma broni w ręku) albo, przy poziomie 2–3 i stronie właściciela, `ZS_ReactToZone` (0x10021dd0: „GetLost”, podchodzi
+  na 500 cm; po czasie z DLL „ISaidGetOutOfHere”, potem atak z powodem 11 `Intruder`, okrzyk z `StartSayAttackReason`;
+  wyjście z pokoju kończy stan). Czasy to stałe DLL (0x101073ec, 0x10107534, 0x101074c4, 0x10107420), w logu przy
+  wczytaniu. Log: `zone: X perceives the hero in …: 0x1002fca0 = N`, `zone: X ZS_ReactToZone: says GetLost`, `… attacks
+  the intruder`.
+- Fix 610: funkcje silnika dla skryptów DLL: `PSEnclave` `Raid` i `Revolution` (odczyt i zapis, zapamiętane w grze),
+  `PlayerFame` miasta (z reputacji `ModReputEnc` – zgadywane), `PSPlayerMemory::Chapter`,
+  `PSNpc::LastFightTimestamp`, `Entity::GetDirectionTo`. Dzięki temu `IsDeadlyDamage` z `Script_Game.dll` (dotąd
+  pomijany: `not used: missing ??BPropertyRaid`) i `StartSayAttackReason` (brak `LastFightTimestamp`) liczą się w całości.
+
 - Fix 609: okrzyki tylko dźwiękiem, bez napisu na ekranie (prośba gracza). Postać bez kwestii, która spławia bohatera
   (`brushOff`), nie pokazuje już „Imię: tekst”; `SayKeepItUp` nauczyciela nigdy nie pokazuje tekstu. Napis zostaje
   tylko w logu. Komunikaty HUD gry (np. `HUD_NotDuringBattle`, `HUD_MissingAttrib`) i kwestie rozmów bez zmian.
