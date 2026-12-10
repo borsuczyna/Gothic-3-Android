@@ -13,6 +13,13 @@
 
 ## Historia
 
+- Fix 615: spanie jak w grze. `PS_Interact_SleepBed` woła `AssessTalk` (0x10030d50) bohatera z łóżkiem: gdy łóżko ma
+  rozmowy (`HasInfo`), otwiera się rozmowa z nim, a jej wybory to godziny snu (polecenie `Sleep` z godziną w `ID1`); bez
+  rozmów `PlayerSleep(8)`. Właściciel rozmów łóżka to nazwa jego modelu, jak przy posągach (zgadywane – log przy
+  wczytaniu podaje `story: infos with Sleep by owner: …`). Bohater kładzie się w łóżku ruchami z `SleepBed` w nazwie
+  (zejście, leżenie jak u śpiących ludzi, wstawanie – log `hero bed motions: …`), w miejscu i kierunku łóżka; ekran
+  ciemnieje, czas mija, bohater wstaje i staje tam, skąd się położył.
+
 - Fix 614: polecenia rozmów jak w grze. Wykonuje je stan `IS_Running_ProcessInfo` (`Script_Game.dll` 0x100b7f10),
   odczytany z samego DLL (Ghidra z dłuższym limitem czasu i tablica nazw poleceń 0x10119a20). Nowe: `InfoWait` (pauza
   w rozmowie, `ID1` w ms – jednostka zgadywana), `ShowPicture` (obraz z `g3.igl` na cały ekran, rozmowa czeka do

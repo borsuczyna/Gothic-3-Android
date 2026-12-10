@@ -1909,9 +1909,16 @@ pokoju (strefa typu 1) i nie jest jej przyjacielem, śpi w łóżku do 500 cm (`
 `TaskPosition` 1, inaczej koniec (0x1001a4d0); `TaskPosition` 1 i `TaskTime` > 0x10107534: wciąż tam → `FullStop` i
 atak (0x10031470) z powodem 0xb `Intruder`, inaczej koniec.
 
+**Strefy**: 0x1002fca0 to `AssessPlayerZone`; `GetZoneAttitudeToPlayer` (0x1000f410): właściciel strefy z `PSEnclave`
+(miasto) – poziom 3: `GetPoliticalFame` < 75 → 3, poziom 2: `PlayerFame` < 75 → 3, poziom 1 → 2; inaczej (osoba albo brak
+miasta) 1 – wtedy brak reakcji. `SendPerceptionEnterZone` (0x10033170): dla postaci z `GetNPCs`, które mogą odebrać
+percepcję (0x10031c80), `AssessPlayerEnterZone` (0x10030000): strefa bohatera ≠ strefa postaci, jej miejsce snu leży w tej
+strefie, `GetZoneAttitudeToPlayer` ≠ 1, odległość (0x10008bd0) → `FullStop`, cel bohater, `ZS_GotoPlayerZone`.
+
 **Spanie**: `PS_Interact_SleepBed` (0x10075d40) – pochodnia (`UseType` 0x18) odłożona, `_AI_HoldInventoryItems`
 (-1, -1), `_AI_AniStateAction` 0x53; bez ważnej rozmowy łóżka (0x10030d50) `PlayerSleep(8)` i `PS_Interact_End`.
-`_SleepGround` (0x100760f0) też `PlayerSleep(8)`. `PlayerSleep` (0x10076440): czas świata do godziny 8 (gdy już po
+`_SleepGround` (0x100760f0) też `PlayerSleep(8)`. `AssessTalk` (0x10030d50) z łóżkiem: gdy encja bez `PSNpc` ma
+rozmowy dla gracza (`HasInfo`) – obie strony `ZS_Talk` (rozmowa z łóżkiem; jej polecenia `Sleep <godzina>`). `PlayerSleep` (0x10076440): czas świata do godziny 8 (gdy już po
 niej: + 0x10107678, doba), `SetPlayingTime` o tyle dalej, `SetHitPoints(GetHitPointsMax)`, to samo dla wytrzymałości
 i many. `CanSleep` (0x1000e060): gatunki 0, 5, 6, 9–20, 22, 33, 34, 39, 41, 51.
 

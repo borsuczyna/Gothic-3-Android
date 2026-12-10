@@ -141,6 +141,8 @@ class World {
       bool        boulder = false;   // an orc boulder (gEUseType_OrcBoulder = 102): useFunc OB_Light / _Medium / ...
       bool        bed = false;       // a bed (74) or a place to sleep on the ground (75): PS_Interact_SleepBed / _SleepGround
       int         bedUse = 74;
+      Float3      bedPos;            // its place and the way one lies in it (the z axis of the object, as the seats)
+      float       bedYaw = 0;
       std::string owner;
       std::optional<std::string> useFunc;
       std::string useId;
@@ -560,6 +562,7 @@ class World {
     // unless held while its lines are spoken
     bool startHeroKneel(int kind);
     void endHeroKneel(int onlyKind = -1);
+    int  heroKneelPhase() const;     // 0 none, 1 going down, 2 in the middle (lying, kneeling), 3 getting up
     void holdBookstand(bool hold) { bookstandHeld = hold; }
     bool focusIsPlant(const Focus& f) const;
     bool heroBusy() const { return heroAnim && (heroAnim->taking!=0 || heroAnim->drawing!=0 || heroAnim->kneel!=0 ||
@@ -719,6 +722,7 @@ class World {
       int                                   bookBegin = -1, bookLoop = -1, bookEnd = -1;
       int                                   craftBegin[3] = {-1,-1,-1}, craftLoop[3] = {-1,-1,-1};   // anvil, alchemy, cauldron (kneelKind 4..6)
       int                                   pickBegin = -1, pickEnd = -1;   // a plant from the ground (_PickGround_)
+      int                                   sleepBegin = -1, sleepLoop = -1, sleepEnd = -1;   // a bed (kneelKind 7, Fix 615)
       uint32_t                              grabs = 0;
       uint32_t                              uses = 0;
       std::vector<int>                      idles;
@@ -1123,7 +1127,8 @@ class World {
       // loc: its object in locations; inst: its model in instances (none: SIZE_MAX)
       struct Chest { Float3 pos; uint64_t id; size_t loc; size_t inst = SIZE_MAX; };
       std::vector<Chest>               chests;     // chests (gEUseType_Chest) standing there
-      struct Stand { Float3 pos; Float3 fwd; std::optional<std::string> useFunc; std::string id; bool usedByPlayer = false; int use = 64; };
+      struct Stand { Float3 pos; Float3 fwd; std::optional<std::string> useFunc; std::string id; bool usedByPlayer = false; int use = 64;
+                     std::string mesh; float yaw = 0; };   // mesh, yaw: the beds (the owner of their talks, the way one lies)
       std::vector<Stand>               bookstands; // bookstands (gEUseType_Bookstand = 64), static and of the locations
       std::vector<Stand>               anvils;
       std::vector<Stand>               beds;       // beds (gEUseType 74 SleepBed) and places to sleep on the ground (75)

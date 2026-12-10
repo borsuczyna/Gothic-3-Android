@@ -524,6 +524,16 @@ void Viewer::bindScript() {
       "sayholdingposition","endgame",
       // nothing in the game either (the default of its switch)
       "playmusic","setenclave","back"};
+    // the owners of the infos with Sleep (the beds: AssessTalk with the bed, Fix 615) and their hours
+    {
+      std::map<std::string,std::string> sleepers;
+      for(auto& in:world->dialogs().all())
+        for(auto& l:in.lines)
+          if(g3::lowerName(l.command)=="sleep") sleepers[in.owner] += " " + l.id1;
+      std::string a;
+      for(auto& [o,h]:sleepers) a += " " + o + " [" + h.substr(1) + "]";
+      world->onLog("story: infos with Sleep by owner:" + (a.empty() ? std::string(" none") : a));
+    }
     for(auto& l:world->dialogs().census([this](const std::string& c) { return ours.count(c)>0 || script.implemented(c); }))
       world->onLog(l);
     }

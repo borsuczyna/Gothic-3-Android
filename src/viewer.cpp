@@ -1215,6 +1215,7 @@ void Viewer::render() {
         world->endHeroKneel(3);     // the talk with the statue over: he gets up     // the window of a body gone some other way (a loaded game): he gets up
       if(walk) storyUpdate();
       if(walk) { crimesUpdate(); guardsUpdate(); zonesUpdate(); scriptSelfTest(); scriptTick(); }
+      sleepUpdate();
       const bool worldRunning = started && (screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint);
       auto shouts = world->takeShouts();
       if(worldRunning) {
@@ -5770,11 +5771,65 @@ void Viewer::scriptSelfTest() {
 // DAT_10107678), the playing time goes on by as much; hit, stamina and mana points to their maximum. The motion of
 // lying down is not shown (the screen goes black); the info of the bed is not asked
 void Viewer::heroSleep(const World::Focus& f) {
-  heroSleepTo(8,std::string(f.bedUse==74 ? "PS_Interact_SleepBed" : "PS_Interact_SleepGround") + " (" + f.title + ", UseType " +
-                std::to_string(f.bedUse) + ")");
+  if(world==nullptr || sleepStep!=0) return;
+  sleepBedOn  = true;
+  sleepBedOwner = f.owner;
+  sleepBedPos = f.bedPos;
+  sleepBedYaw = f.bedYaw;
+  const std::string why = std::string(f.bedUse==74 ? "PS_Interact_SleepBed" : "PS_Interact_SleepGround") + " (" + f.owner + ", UseType " +
+                          std::to_string(f.bedUse) + ")";
+  // AssessTalk (0x10030d50) of the hero with the bed: when it has infos (HasInfo), the talk with it - its choices
+  // are the hours (the command Sleep with the hour in ID1); else PlayerSleep(8)
+  if(!f.owner.empty() && world->dialogs().has(f.owner)) {
+    if(world->onLog) world->onLog("sleep: " + why + ": the talk of the bed (AssessTalk -> ZS_Talk), the hour chosen there");
+    talkBeginObject(f.owner,f.title,f.bedPos+Float3{0,100.f,0});
+    return;
+    }
+  if(world->onLog) world->onLog("sleep: " + why + ": no infos of " + f.owner + " (AssessTalk false): PlayerSleep(8)");
+  heroSleepTo(8,why);
   }
 
+// PS_Interact_SleepBed: _AI_AniStateAction 0x53 (into the bed) before PlayerSleep; here the hero lies down (the
+// motions with SleepBed: begin, the loop of the people asleep), the screen goes dark, the time goes on, he gets up
 void Viewer::heroSleepTo(int hourTo, const std::string& why) {
+  if(world==nullptr || sleepStep!=0) return;
+  sleepHour = hourTo;
+  sleepWhy  = why;
+  if(sleepBedOn && world->startHeroKneel(7)) {
+    sleepFrom = heroPos; sleepFromYaw = heroYaw;
+    heroPos = sleepBedPos; heroYaw = sleepBedYaw;
+    world->setHero(true,heroPos,heroYaw);
+    sleepStep = 1; sleepStepAt = Application::tickCount();
+    if(world->onLog) world->onLog("sleep: lies down at " + std::to_string(int(heroPos.x)) + "," + std::to_string(int(heroPos.y)) + "," +
+                                  std::to_string(int(heroPos.z)) + " (hero bed motions)");
+    return;
+    }
+  if(world->onLog && sleepBedOn) world->onLog("sleep: no bed motions of the hero (log: hero bed motions): the screen only goes dark");
+  sleepBedOn = false;
+  sleepApply(hourTo,why);
+  }
+
+// each frame: the steps of the sleep in a bed
+void Viewer::sleepUpdate() {
+  if(sleepStep==0 || world==nullptr) return;
+  const uint64_t now = Application::tickCount();
+  const float t = float(now-sleepStepAt)/1000.f;
+  if(sleepStep==1 && (world->heroKneelPhase()==2 || t>4.f)) {
+    sleepApply(sleepHour,sleepWhy);                 // dark for 2.6 s (sleepFadeAt), the time goes on in it
+    sleepStep = 2; sleepStepAt = now;
+    }
+  else if(sleepStep==2 && t>2.0f) {
+    world->endHeroKneel(7);
+    sleepStep = 3; sleepStepAt = now;
+    }
+  else if(sleepStep==3 && (world->heroKneelPhase()==0 || t>4.f)) {
+    heroPos = sleepFrom; heroYaw = sleepFromYaw;     // beside the bed again, where he stood
+    sleepStep = 0; sleepBedOn = false;
+    if(world->onLog) world->onLog("sleep: up again");
+    }
+  }
+
+void Viewer::sleepApply(int hourTo, const std::string& why) {
   if(world==nullptr) return;
   double day = scriptDll ? scriptDll->constant(0x10107678,true,24.0) : 24.0;
   if(!(day>1.0 && day<100.0)) day = 24.0;
@@ -6321,6 +6376,7 @@ void Viewer::talkBegin(size_t npc, const std::string& title) {
 void Viewer::talkBegin(size_t npc, const std::string& title, const std::string& objOwner, const Float3& objPos) {
   if(world==nullptr)
     return;
+  if((npc!=SIZE_MAX || objOwner!=sleepBedOwner) && sleepStep==0) sleepBedOn = false;   // another talk: not in the bed
   talk       = Talk{};
   talk.npc   = npc;
   talk.owner = npc==SIZE_MAX ? objOwner : world->npcEntity(npc);

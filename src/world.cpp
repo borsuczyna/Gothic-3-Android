@@ -769,6 +769,30 @@ void World::loadHeroMotions() {
     // praying at a statue: Hero_Stand_None_None_P0_Kneel_Begin (down on the knees; the game has no Kneel_End), then
     // kneeling and getting up as at a chest (a guess: the action the statue gives _AI_AniStateAction is not read)
     a.prayBegin = useMotion("kneel","begin",true);
+    // a bed (Fix 615): the motions with SleepBed of the hero - down into it (Hero_Stand_..._P0_SleepBed_Begin), lying
+    // (Hero_SleepBed_..._Ambient_Loop, the one of the people asleep) and up (Hero_SleepBed_..._Stand_Begin or
+    // _SleepBed_End); by their names, all of them to the log
+    {
+      std::string all;
+      auto prefixOf = [](const std::string& f) {
+        const auto n = f.find("_n_");
+        const auto e = n==std::string::npos ? std::string::npos : f.find('_',n+3);
+        return e==std::string::npos ? f : f.substr(0,e+1);
+        };
+      for(auto& f:vfs.find("sleepbed")) {
+        if(!f.starts_with("hero_") || !f.ends_with(".xmot")) continue;
+        all += " " + f;
+        const bool inBed = f.starts_with("hero_sleepbed_");
+        if(!inBed && f.find("_sleepbed_begin_")!=std::string::npos && a.sleepBegin<0)
+          a.sleepBegin = motion(prefixOf(f),true);
+        else if(inBed && f.find("_ambient_loop_")!=std::string::npos && a.sleepLoop<0)
+          a.sleepLoop = motion(prefixOf(f),false);
+        else if(inBed && f.find("_ambient_")==std::string::npos && (f.find("_begin_")!=std::string::npos || f.find("_end_")!=std::string::npos) && a.sleepEnd<0)
+          a.sleepEnd = motion(prefixOf(f),true);
+        }
+      heroLog += "hero bed motions: begin " + std::to_string(a.sleepBegin) + " loop " + std::to_string(a.sleepLoop) + " end " +
+                 std::to_string(a.sleepEnd) + ":" + (all.empty() ? std::string(" none") : all) + "\n";
+    }
     heroLog += "hero use motions (bookstand, praying):" + (names.empty() ? std::string(" none") : names) + "\n";
   }
   // the moments of the steps in the gaits (Game.dll 0x100dc5d0, on the motions whose file has _Walk_, _Run_ or
@@ -929,8 +953,9 @@ bool World::startHeroKneel(int kind) {
   if(kind==2) { b = a.bookBegin; l = a.bookLoop; e = a.bookEnd; }
   if(kind==3 && a.prayBegin>=0) b = a.prayBegin;
   if(kind>=4 && kind<=6) { b = a.craftBegin[kind-4]; l = a.craftLoop[kind-4]; e = -1; }
+  if(kind==7) { b = a.sleepBegin; l = a.sleepLoop; e = a.sleepEnd; if(b<0) b = l; }
   // (not with the weapon in his hand: a guess, the game puts it away first)
-  if(b<0 || l<0 || (e<0 && kind!=2 && kind<4) || a.stance!=0 || a.inHand || a.taking!=0 || a.drawing!=0 ||
+  if(b<0 || l<0 || (e<0 && kind!=2 && kind<4) || (kind!=7 && (a.stance!=0 || a.inHand)) || a.taking!=0 || a.drawing!=0 ||
      a.kneel!=0)
     return false;
   a.kB = b; a.kL = l; a.kE = e;
@@ -965,6 +990,10 @@ bool World::startHeroHeavyLand() {
   heroAnim->seqAt = 0;
   heroAnim->airTime = 0;
   return true;
+  }
+
+int World::heroKneelPhase() const {
+  return heroAnim ? heroAnim->kneel : 0;
   }
 
 void World::endHeroKneel(int onlyKind) {
@@ -2259,6 +2288,9 @@ World::Focus World::focusItem(const Float3& feet, const Float3& dir) const {
         f = Focus{};
         f.valid = true; f.bed = true; f.cell = k; f.item = i;
         f.bedUse = c.beds[i].use;
+        f.bedPos = c.beds[i].pos;
+        f.bedYaw = c.beds[i].yaw;
+        f.owner  = c.beds[i].mesh;
         // gEUseType names (Game.dll): SleepBed, SleepGround; the FO_ keys are a guess (as of the stations)
         f.title = strings.get(f.bedUse==74 ? "FO_Bed" : "FO_SleepGround");
         if(f.title.empty()) f.title = f.bedUse==74 ? "Łóżko" : "Posłanie";
@@ -8582,7 +8614,11 @@ void World::addBookstand(Cell& c, const g3::PlacedObject& o) {
 // the beds (gEUseType 74 SleepBed) and the places to sleep on the ground (75 SleepGround): the hero sleeps there
 // (PS_Interact_SleepBed 0x10075d40 / _SleepGround 0x100760f0 of Script_Game.dll)
 void World::addBed(Cell& c, const g3::PlacedObject& o) {
-  c.beds.push_back({Float3{o.m[12],o.m[13],o.m[14]},Float3{},o.useFunc,interactionId(o),o.usedByPlayer,o.useType});
+  // the owner of the talks of a bed (AssessTalk 0x10030d50 with the bed: HasInfo -> ZS_Talk, the choices of the hours
+  // with the command Sleep): the name of its model, as of the statues (a guess, the log of the story lists the owners of
+  // the infos with Sleep)
+  c.beds.push_back({Float3{o.m[12],o.m[13],o.m[14]},Float3{},o.useFunc,interactionId(o),o.usedByPlayer,o.useType,
+                    o.mesh.substr(0,o.mesh.rfind('.')),std::atan2(o.m[8],o.m[10])});
   }
 
 void World::addAnvil(Cell& c, const g3::PlacedObject& o) {

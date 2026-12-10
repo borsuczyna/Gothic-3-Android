@@ -303,7 +303,16 @@ class Viewer final : public Tempest::Window {
     std::set<std::string>    zoneLogged;
     // Fix 612: the hero sleeps in a bed (PS_Interact_SleepBed / _SleepGround -> PlayerSleep 0x10076440)
     void                     heroSleep(const World::Focus& f);
-    void                     heroSleepTo(int hourTo, const std::string& why);   // PlayerSleep(hour)
+    void                     heroSleepTo(int hourTo, const std::string& why);   // PlayerSleep(hour): lies down first
+    void                     sleepApply(int hourTo, const std::string& why);    // the time and the points (PlayerSleep)
+    void                     sleepUpdate();
+    // Fix 615: the bed in use (its place, the way one lies), the steps: 0 none, 1 lying down, 2 asleep (dark), 3 up
+    bool                     sleepBedOn = false;
+    Float3                   sleepBedPos, sleepFrom;
+    float                    sleepBedYaw = 0, sleepFromYaw = 0;
+    int                      sleepStep = 0, sleepHour = 8;
+    std::string              sleepWhy, sleepBedOwner;
+    uint64_t                 sleepStepAt = 0;
     // Fix 614: ShowPicture of a talk (GUI2::ShowPicture -> gCGUIManager: the picture view 0x10 over the game, the
     // talk waits until it is closed)
     std::string              talkPicture;

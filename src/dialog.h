@@ -64,6 +64,7 @@ class Dialogs {
     const QuestDef* quest(const std::string& name) const;
 
     void   load(std::vector<g3::Info> all);
+    const std::vector<g3::Info>& all() const { return infos; }
     // the towns of the world (ardea, gotha, ...): an info whose Folder names one is said only there
     void   setTowns(std::set<std::string> t) { towns = std::move(t); }
     // the quest has an info that finishes it (condition 8 or 9); without one it ends when its goal is reached

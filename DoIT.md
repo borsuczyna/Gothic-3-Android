@@ -224,9 +224,13 @@ plik lub log od użytkownika.
 - **[brak]** `ZS_ObserveSuspect`: siedząca postać, która widzi bohatera, w grze zostaje i patrzy głową – port ją
   podnosi; skradanie (`AniState` 4) nie istnieje. `ZS_ReactToZone`: `_AI_SelectWeapon` (broń w ręku) nie pokazany;
   `FUN_10032bd0` po okrzyku (ostrzeżenie innych?) nieodczytany; okrzyk `FUN_1000baf0` gra zawsze (warunek nieodczytany).
-- **[brak]** Spanie: ruch kładzenia się (`gEAction` 0x53) i odłożenie pochodni nie grane, zamiast nich ściemnienie
-  ekranu (nasze); ważna rozmowa łóżka (0x10030d50) nie sprawdzana; nazwy `FO_Bed` / `FO_SleepGround` zgadywane
-  (inaczej „Łóżko” / „Posłanie”). Łóżko zajęte przez postać nie jest sprawdzane.
+- **[zgad]** Spanie (Fix 615): właściciel rozmów łóżka = nazwa modelu (sprawdzić z `story: infos with Sleep by owner`);
+  ruchy łóżka wybierane po nazwach (`hero bed motions`), miejsce = początek obiektu łóżka, kierunek = jego oś z (jak
+  ławki); ściemnienie ekranu nasze; odłożenie pochodni nie grane; nazwy `FO_Bed` / `FO_SleepGround` zgadywane (inaczej
+  „Łóżko” / „Posłanie”). Łóżko zajęte przez postać nie jest sprawdzane.
+- **[gra]** Reakcja na pokój: `GetZoneAttitudeToPlayer` (0x1000f410) daje 1 (przyjazny) dla pokoju, którego właścicielem
+  jest osoba, a nie miasto (właściciel bez `PSEnclave`) – wtedy `AssessPlayerZone` i `AssessPlayerEnterZone` nic nie
+  robią. Reagują tylko pokoje miast. W domach osób działa ocena kradzieży (`IsBotheredByPlayerTheftOf`).
 
 ## Skrzynie – podejście (Fix 571)
 
