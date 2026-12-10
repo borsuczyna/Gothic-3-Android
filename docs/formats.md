@@ -316,7 +316,14 @@ Teksty (`Strings.pak`, `stringtable.ini`): UTF-16 LE, sekcja `[LocAdmin_Strings]
 
 Mapa (`gCMap_PS`, np. `Maps_Story_It_Map_World.tple`): `Bitmap` (`G3_Map_World.tga`), `WorldTopLeft` i `WorldBottomRight` (`bCVector`, x i z rogów obrazu w cm; dla mapy świata −236416, 171128 i 121239, −186527: kwadrat ok. 3,58 km, +z w górę obrazu, +x w prawo), dalej znaczniki `MAP_World_<kraina>_<miejsce>` (miasta, jaskinie, farmy). Sprawdzone na Ardei (x 91000, z −11000 → 467, 260 na mapie 510 px; znak miasta leży w 464, 259).
 
-Ikony przedmiotów leżą w arkuszach `gui.pak` (`icons/compiled/g3_hud_it_*.dds`); położenia ikon na arkuszach nie ma ani w `g3.gui.res`, ani w `theme_g3.thm` (ten opisuje ramki okien na `theme_g3_00.dds`).
+Ikony przedmiotów leżą w arkuszach `gui.pak` (`icons/compiled/g3_hud_it_*.dds`). Spis obrazków jest w `g3.igl`
+(lista grup `eCImageAdmin`: `Game.dll` 0x1007b220 wywołuje `eCImageAdmin::LoadGroupList` 0x10108d70 z `Engine.dll`):
+opcjonalnie GENOMFLE (napisy jako indeksy u16), u32 liczba grup, ich nazwy (`bCString`), potem każda grupa
+(`eCImageGroup::Read` 0x1010d640): u32 wersja 2, 4 × `bCString`, `bCPoint`, `bCRect`, pole czytane wirtualnie, 2 × u32,
+i32 liczba obrazków, każdy: `bCString` nazwa pliku `.tga`, `bCString` arkusz (`compiled/…_NN.dds`), `bCRect` (lewo,
+góra, prawo, dół) na arkuszu. Port szuka rekordów obrazków (nazwa, arkusz, prostokąt) w całym pliku.
+Klucze opisu umiejętności / zaklęcia w widoku przedmiotu: `HUD_Req_<znacznik atrybutu>`, `HUD_Req_Skill`, `HUD_Req_MP`
+(`gCMagic_PS` `MinManaCost`).
 
 ## Postacie (NPC)
 

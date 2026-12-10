@@ -2531,6 +2531,56 @@ bool Viewer::screenPicture(Painter& p, const HudSprite& sp) {
   return true;
   }
 
+const g3::UiImage* Viewer::uiImage(const std::string& name) {
+  if(!uiImgsLoaded && world!=nullptr) {
+    uiImgsLoaded = true;
+    std::string info = "not found";
+    const auto data = world->readFile("g3.igl");
+    if(!data.empty()) {
+      auto list = g3::loadImageGroupList(data,info);
+      for(auto& e:list) uiImgs.emplace(e.name,std::move(e));
+      }
+    if(world->onLog) {
+      world->onLog("g3.igl (eCImageAdmin::LoadGroupList): " + info);
+      // the backs of the views and their sheets, for the places of the windows
+      for(auto& [n,e]:uiImgs)
+        if(e.tex.find("backgrounds")!=std::string::npos || n.find("view")!=std::string::npos)
+          world->onLog("g3.igl: " + n + " on " + e.tex + " " + std::to_string(int(e.x)) + "," + std::to_string(int(e.y)) + " " +
+                       std::to_string(int(e.w)) + "x" + std::to_string(int(e.h)));
+      }
+    }
+  auto it = uiImgs.find(g3::lowerName(name));
+  return it==uiImgs.end() ? nullptr : &it->second;
+  }
+
+const g3::UiImage* Viewer::uiImageOn(const std::string& sheet, float w, float h) {
+  uiImage("");
+  const g3::UiImage* best = nullptr;
+  for(auto& [n,e]:uiImgs) {
+    if(e.tex!=sheet) continue;
+    if(w>0 && h>0) { if(std::abs(e.w-w)<=1 && std::abs(e.h-h)<=1) return &e; continue; }
+    if(best==nullptr || e.w*e.h>best->w*best->h) best = &e;
+    }
+  return best;
+  }
+
+std::string Viewer::iconVariant(const std::string& key) {
+  if(auto it = uiVariants.find(key); it!=uiVariants.end())
+    return it->second;
+  uiImage("");
+  std::string found, all;
+  for(auto& [n,e]:uiImgs)
+    if(n.size()>key.size()+1 && n.compare(0,key.size(),key)==0 && !std::isdigit(uint8_t(n[key.size()+1])) &&
+       (n[key.size()]=='_' || n[key.size()]=='-')) {
+      all += " " + n;
+      if(found.empty() || n<found) found = n;
+      }
+  uiVariants[key] = found;
+  if(world!=nullptr && world->onLog && uiVariants.size()<=6)
+    world->onLog("icon " + key + ": variants" + (all.empty() ? std::string(" none") : all));
+  return found;
+  }
+
 std::string Viewer::text(const std::string& key, const char* fallback) const {
   if(world!=nullptr) {
     auto s = world->gameText(key);
@@ -2804,7 +2854,7 @@ void Viewer::paintInventory(Painter& p) {
     paintQuests(p,pg);
   else {
   // ---- the character (IDD_VIEW_CHARACTER at 14,16): experience, attributes, protection
-  {
+  if(invPage!=2) {
     const float vx = 14, vy = 16;
     sprite(p,hud::character,X(vx),Y(vy),312*S,638*S);
     auto row = [&](float top, const std::string& l, const std::string& v) {
@@ -2839,34 +2889,65 @@ void Viewer::paintInventory(Painter& p) {
   }
 
   if(invPage==1 || invPage==2) {
-    // ---- the skills (IDD_VIEW_SKILL) / the spell book: the view of 621 x 638 beside the character (14+312 .. 946;
-    // its place on the page a guess: g3.gui.res not read for it). The groups of the game: HL_Skills_STR, DEX, INT,
-    // SMT, THF, ALC, Misc set by 0x10085da0 (the skills by gESkillCategory of their template, Cooking with Misc), the
-    // spell book HL_Innos, HL_Beliar, HL_Adanos (0x100872c0; by SpellDeity). In a group its entries by SortOrder;
-    // learned bright, the others dim with their learning points (ours: the look of the lists)
+    // ---- the skills (IDD_VIEW_SKILL beside the character, 621 x 638 at 326,16) and the spell book (its own page, the
+    // open book). The groups of the game: HL_Skills_STR, DEX, INT, SMT on the left half, THF, ALC, Misc on the right
+    // (0x10085da0; a perk by gESkillCategory of its template, Cooking with Misc), the book HL_Innos and HL_Adanos on the
+    // left page, HL_Beliar on the right (0x100872c0; by SpellDeity). A group is a grid of 6 icons a row, its entries
+    // by SortOrder; the picture of an entry is the icon of its item (It_<name>, gCItem_PS Texture) found in g3.igl.
+    // The places of the grids, the titles and the box of the description were measured on screenshots of the PC game
+    // (1280 x 1024): g3.gui.res was not read for them
     const bool spells = invPage==2;
-    const float vx = 325, vy = 16, vw = 621, vh = 638;
-    tile(X(vx),Y(vy),0.f,Color(0,0,0,0),0.f);
-    sprite(p,hud::stoneDark,X(vx),Y(vy),vw*S,vh*S,Color(0.16f,0.13f,0.10f,0.96f));
-    sprite(p,hud::frameGold,X(vx),Y(vy),vw*S,vh*S,Color(0.85f,0.72f,0.55f,1.f));
-    struct Group { const char* key; const char* fall; std::vector<int> cats; };
+    struct Group { const char* key; const char* fall; std::vector<int> cats; float gx, cx, hy, ry; int rows; };
+    // skills: in the units of the view (its left top 326,16); the spell book: in parts of the picture of the book
     static const std::vector<Group> skillGroups = {
-      {"HL_Skills_STR","Walka",{0}},{"HL_Skills_DEX","Łowiectwo",{1}},{"HL_Skills_INT","Magia",{2}},
-      {"HL_Skills_SMT","Kowalstwo",{3}},{"HL_Skills_THF","Złodziejstwo",{4}},{"HL_Skills_ALC","Alchemia",{5}},
-      {"HL_Skills_Misc","Inne",{6,7,-1}}};
+      {"HL_Skills_STR","Zdolności bojowe",{0},        12,154, 20, 41,3},
+      {"HL_Skills_DEX","Zdolności łowieckie",{1},     12,154,212,233,2},
+      {"HL_Skills_INT","Zdolności magiczne",{2},      12,154,359,380,2},
+      {"HL_Skills_SMT","Zdolności kowalskie",{3},     12,154,500,533,1},
+      {"HL_Skills_THF","Zdolności złodziejskie",{4}, 320,462, 24, 45,2},
+      {"HL_Skills_ALC","Zdolności alchemiczne",{5},  320,462,168,186,2},
+      {"HL_Skills_Misc","Inne zdolności",{6,7,-1},   320,462,312,344,1}};
     static const std::vector<Group> spellGroups = {
-      {"HL_Innos","Innos",{2}},{"HL_Beliar","Beliar",{1}},{"HL_Adanos","Adanos",{0,3,-1}}};
+      {"HL_Innos","Innos",{2},          0.0735f,0.256f,0.109f,0.1542f,3},
+      {"HL_Adanos","Adanos",{0,3,-1},   0.0735f,0.256f,0.5527f,0.599f,3},
+      {"HL_Beliar","Beliar",{1},        0.550f,0.7336f,0.109f,0.1542f,3}};
     const auto& groups = spells ? spellGroups : skillGroups;
-    int& grp = spells ? spellGroup : skillGroup;
     int& sel = spells ? spellSel : skillSel;
-    grp = std::clamp(grp,0,int(groups.size())-1);
-    // the entries: perks (Perk_*) or spells (Spell_*), one of each name
+    // the place of the view on the page
+    float vx = 326, vy = 16, vw = 621, vh = 638;
+    HudSprite back{"g3_hud_backgrounds_10.dds",315,1,621,638};   // [zgad] when g3.igl gives none of 621 x 638
+    bool haveBack = true;
+    if(const auto* im = uiImageOn(spells ? "g3_hud_backgrounds_13.dds" : "g3_hud_backgrounds_10.dds",spells ? 0.f : 621.f,spells ? 0.f : 638.f))
+      back = HudSprite{im->tex.c_str(),im->x,im->y,im->w,im->h};
+    else if(spells)
+      haveBack = false;
+    if(spells) {
+      // the book: as large as it fits over the windows (8..1014 x 10..662), in their middle
+      const float bw = haveBack ? back.w : 1000.f, bh = haveBack ? back.h : 680.f;
+      const float k = std::min(1.f,std::min(1006.f/bw,652.f/bh));
+      vw = bw*k; vh = bh*k; vx = 511.f-vw*0.5f; vy = 336.f-vh*0.5f;
+      }
+    if(haveBack)
+      sprite(p,back,X(vx),Y(vy),vw*S,vh*S);
+    else {
+      sprite(p,hud::stoneDark,X(vx),Y(vy),vw*S,vh*S,Color(0.55f,0.45f,0.32f,1.f));
+      sprite(p,hud::frameGold,X(vx),Y(vy),vw*S,vh*S,Color(0.85f,0.72f,0.55f,1.f));
+      }
+    // a point of the layout on the page
+    auto PX = [&](float v) { return spells ? vx+v*vw : vx+v; };
+    auto PY = [&](float v) { return spells ? vy+v*vh : vy+v; };
+    const float slot  = spells ? 0.0536f*vw : 43.f, pitchX = spells ? 0.0614f*vw : 48.f, pitchY = spells ? 0.0925f*vh : 48.f;
+    const float slotH = spells ? 0.0797f*vh : 43.f;
+    const Color ink(0.29f,0.15f,0.07f,1.f);
+    // the entries: perks (Perk_*) or spells (Spell_*), one of each name; the book: the spells learned [zgad]
     std::vector<const g3::SkillTemplate*> all;
+    auto learned = [&](const g3::SkillTemplate& t) { return talkState.known.count("G3A_Skill_"+g3::lowerName(t.name))>0; };
     if(world!=nullptr) {
       std::set<std::string> seen;
       for(auto& t:world->skillList()) {
         const std::string l = g3::lowerName(t.name);
         if(!(spells ? l.rfind("spell_",0)==0 : l.rfind("perk_",0)==0) || !seen.insert(l).second) continue;
+        if(spells && !learned(t)) continue;
         all.push_back(&t);
         }
       }
@@ -2876,71 +2957,110 @@ void Viewer::paintInventory(Painter& p) {
         for(int c:groups[g].cats) if(c==v) return int(g);
       return int(groups.size())-1;
       };
-    auto learned = [&](const g3::SkillTemplate& t) { return talkState.known.count("G3A_Skill_"+g3::lowerName(t.name))>0; };
-    // the groups on the left
+    // the icon of an entry: the Texture of its item; learned perks: the variant of the icon when g3.igl has one, else
+    // the icon tinted red as on the PC [zgad: the red of a learned perk]
+    auto iconOf = [&](const g3::SkillTemplate& t, bool on, HudSprite& out, bool& tint) {
+      tint = false;
+      if(world==nullptr) return false;
+      const auto* it = world->findItemTemplate("It_"+t.name);
+      if(it==nullptr || it->icon.empty()) return false;
+      std::string key = g3::lowerName(it->icon);
+      if(auto k = key.rfind('.'); k!=std::string::npos) key.resize(k);
+      if(on) {
+        const std::string v = iconVariant(key);
+        if(!v.empty()) key = v; else tint = true;
+        }
+      const auto* im = uiImage(key);
+      if(im==nullptr) return false;
+      out = HudSprite{im->tex.c_str(),im->x,im->y,im->w,im->h};
+      return true;
+      };
+    std::vector<const g3::SkillTemplate*> flat;
     for(size_t g=0; g<groups.size(); ++g) {
-      const float gx = vx+18, gy = vy+28+46.f*float(g), gw = 176, gh = 40;
-      int have = 0, total = 0;
-      for(auto* t:all) if(groupOf(*t)==int(g)) { ++total; if(learned(*t)) ++have; }
-      const bool on = int(g)==grp;
-      sprite(p,hud::stoneDark,X(gx),Y(gy),gw*S,gh*S,on ? Color(0.20f,0.42f,0.42f,1.f) : Color(0.09f,0.22f,0.22f,1.f));
-      sprite(p,hud::frameThin,X(gx),Y(gy),gw*S,gh*S,on ? Color(1.f,0.95f,0.75f,1.f) : Color(0.75f,0.65f,0.48f,1.f));
-      put(fontItem,15,text(groups[g].key,groups[g].fall),X(gx+10),Y(gy+25),on ? head : light);
-      right(fontItem,13,std::to_string(have) + "/" + std::to_string(total),X(gx+gw-8),Y(gy+25),dim);
-      menuItems.push_back({X(gx),Y(gy),gw*S,gh*S,(spells ? 1510 : 1500)+int(g)});
+      const auto& G = groups[g];
+      std::vector<const g3::SkillTemplate*> list;
+      for(auto* t:all) if(groupOf(*t)==int(g)) list.push_back(t);
+      std::stable_sort(list.begin(),list.end(),[](auto* a, auto* b) { return a->sortOrder<b->sortOrder; });
+      centred(fontTitle,spells ? 26 : 22,text(G.key,G.fall),X(PX(G.cx)-150),X(PX(G.cx)+150),Y(PY(G.hy)+8),spells ? ink : head);
+      for(int k=0; k<G.rows*6; ++k) {
+        const float x = PX(G.gx)+pitchX*float(k%6), y = PY(G.ry)+pitchY*float(k/6);
+        if(k>=int(list.size())) {
+          // an empty place of the grid
+          sprite(p,hud::stoneDark,X(x),Y(y),slot*S,slotH*S,spells ? Color(0.40f,0.33f,0.24f,0.55f) : Color(0.12f,0.10f,0.07f,0.55f));
+          sprite(p,hud::frameThin,X(x),Y(y),slot*S,slotH*S,Color(0.55f,0.46f,0.32f,0.8f));
+          continue;
+          }
+        const auto& t = *list[size_t(k)];
+        const bool has = learned(t), on = int(flat.size())==sel;
+        HudSprite ic;
+        bool tint = false;
+        if(iconOf(t,!spells && has,ic,tint))
+          sprite(p,ic,X(x),Y(y),slot*S,slotH*S,tint ? Color(1.f,0.38f,0.32f,1.f) : Color(1,1,1,1));
+        else {
+          sprite(p,hud::stoneDark,X(x),Y(y),slot*S,slotH*S,has && !spells ? Color(0.55f,0.12f,0.10f,1.f) : Color(0.35f,0.35f,0.35f,1.f));
+          put(fontSmall,10,t.name.substr(t.name.find('_')+1,7),X(x+2),Y(y+slotH*0.6f),light);
+          }
+        if(on) sprite(p,hud::frameThin,X(x-1),Y(y-1),(slot+2)*S,(slotH+2)*S,Color(1.f,0.95f,0.7f,1.f));
+        if(spells)
+          for(int q=0; q<10; ++q)
+            if(g3::lowerName(quick[size_t(q)])==g3::lowerName("It_"+t.name))
+              put(fontSmall,14,std::to_string((q+1)%10),X(x+3),Y(y+15),Color(1,1,1,1));
+        menuItems.push_back({X(x),Y(y),slot*S,slotH*S,1600+int(flat.size())});
+        flat.push_back(&t);
+        }
       }
-    // the entries of the group
-    std::vector<const g3::SkillTemplate*> list;
-    for(auto* t:all) if(groupOf(*t)==grp) list.push_back(t);
-    std::stable_sort(list.begin(),list.end(),[](auto* a, auto* b) { return a->sortOrder<b->sortOrder; });
-    centred(fontTitle,22,text(groups[size_t(grp)].key,groups[size_t(grp)].fall),X(vx+214),X(vx+600),Y(vy+44),head);
-    const float lx = vx+214, ly = vy+58, lw = 386, rh = 23;
-    const int rows = int(420/rh);
-    if(sel>=int(list.size())) sel = -1;
-    for(int k=0; k<int(list.size()) && k<rows; ++k) {
-      const auto& t = *list[size_t(k)];
-      const bool on = k==sel, has = learned(t);
-      const float ry = ly+rh*float(k);
-      if(on) sprite(p,hud::stoneDark,X(lx),Y(ry),lw*S,rh*S,Color(0.20f,0.42f,0.42f,0.9f));
-      put(fontItem,15,text("FO_It_"+t.name,t.name.c_str()),X(lx+8),Y(ry+17),has ? light : dim);
-      right(fontItem,14,has ? std::string("✓") : std::to_string(t.learnPoints) + " " + text("G3A_LP","PN"),X(lx+lw-8),Y(ry+17),has ? green : dim);
-      menuItems.push_back({X(lx),Y(ry),lw*S,rh*S,1600+k});
-      }
-    // the one selected: its description and what it needs (ReqAttrib*, ReqSkill1, LearnPoints)
-    if(sel>=0 && size_t(sel)<list.size() && world!=nullptr) {
-      const auto& t = *list[size_t(sel)];
-      const float dx = vx+214, dy = vy+490;
-      put(fontBig,17,text("FO_It_"+t.name,t.name.c_str()),X(dx),Y(dy),head);
+    if(sel>=int(flat.size())) sel = -1;
+    // the description of the one selected: its name, the description of its item, what it needs (HUD_Req_<attribute
+    // tag>, HUD_Req_Skill, HUD_Req_MP - the rows of the item view of Game.dll)
+    if(sel>=0 && world!=nullptr) {
+      const auto& t = *flat[size_t(sel)];
+      const float dx0 = spells ? PX(0.552f) : PX(331), dx1 = spells ? PX(0.911f) : PX(590);
+      const float dy  = spells ? PY(0.504f) : PY(470);
+      const Color tc = spells ? ink : head, bc = spells ? ink : light;
+      centred(fontTitle,spells ? 20 : 18,text("FO_It_"+t.name,t.name.c_str()),X(dx0),X(dx1),Y(dy),tc);
       std::string desc;
-      if(const auto* it = world->findItemTemplate("It_"+t.name)) desc = world->itemDescription(*it);
-      std::string need;
-      for(auto& [tag,val]:t.reqAttribs) need += (need.empty() ? "" : ", ") + text("ATTRIB_"+upperTag(tag),tag.c_str()) + " " + std::to_string(val);
+      const auto* it = world->findItemTemplate("It_"+t.name);
+      if(it!=nullptr) desc = world->itemDescription(*it);
+      std::vector<std::pair<std::string,std::string>> rows;
+      for(auto& [tag,val]:t.reqAttribs) rows.push_back({text("HUD_Req_"+upperTag(tag),tag.c_str()),std::to_string(val)});
       if(!t.reqSkill.empty())
-        if(const auto* rq = world->skillByGuid(t.reqSkill)) need += (need.empty() ? "" : ", ") + text("FO_It_"+rq->name,rq->name.c_str());
-      fontTitle.setPixelSize(14*S);
+        if(const auto* rq = world->skillByGuid(t.reqSkill)) rows.push_back({text("HUD_Req_Skill","Wymaga"),text("FO_It_"+rq->name,rq->name.c_str())});
+      if(spells && t.manaCost>0) rows.push_back({text("HUD_Req_MP","Mana"),std::to_string(t.manaCost)});
+      const float px = spells ? 15.f : 14.f;
+      fontItem.setPixelSize(px*S);
       std::vector<std::string> lines;
       std::string line, word;
       auto flush = [&]() {
         if(word.empty()) return;
         const std::string tt = line.empty() ? word : line + " " + word;
-        if(!line.empty() && textW(fontTitle,tt)>380*S) { lines.push_back(line); line = word; } else line = tt;
+        if(!line.empty() && textW(fontItem,tt)>(dx1-dx0)*S) { lines.push_back(line); line = word; } else line = tt;
         word.clear();
         };
       for(char ch:desc) { if(ch==' ' || ch=='\n') flush(); else word += ch; }
       flush();
       if(!line.empty()) lines.push_back(line);
-      for(size_t k=0; k<lines.size() && k<4; ++k) put(fontTitle,14,lines[k],X(dx),Y(dy+20+17.f*float(k)),light);
-      put(fontItem,14,(learned(t) ? std::string("Nauczone") : std::to_string(t.learnPoints) + " " + text("GO_LearningPoints","Punkty nauki")) +
-          (need.empty() ? std::string() : "   " + text("G3A_Needs","Wymaga:") + " " + need),X(dx),Y(dy+96),learned(t) ? green : goldC);
+      const float lh = spells ? 0.0308f*vh : 17.f;
+      const size_t maxLines = spells ? 5 : 5;
+      for(size_t k=0; k<lines.size() && k<maxLines; ++k) put(fontItem,px,lines[k],X(dx0),Y(dy+lh*float(k+1)+4),bc);
+      const float ry0 = spells ? PY(0.740f) : PY(590)-17.f*float(rows.size()-1), rstep = spells ? 0.0283f*vh : 17.f;
+      for(size_t k=0; k<rows.size(); ++k) {
+        put(fontItem,px,rows[k].first,X(dx0),Y(ry0+rstep*float(k)),bc);
+        right(fontItem,px,rows[k].second,X(dx1),Y(ry0+rstep*float(k)),bc);
+        }
       }
     if(world!=nullptr && docLogged.insert(spells ? "page:spells" : "page:skills").second && world->onLog) {
       std::string c;
       for(size_t g=0; g<groups.size(); ++g) {
         int n = 0;
         for(auto* t:all) if(groupOf(*t)==int(g)) ++n;
-        c += " " + std::string(groups[g].key) + " " + std::to_string(n);
+        c += " " + std::string(groups[g].key) + " " + std::to_string(n) + (n>groups[g].rows*6 ? " (more than its grid)" : "");
         }
-      world->onLog(std::string(spells ? "spell book" : "skills page") + ": " + std::to_string(all.size()) + " entries:" + c);
+      int icons = 0;
+      for(auto* t:all) { HudSprite ic; bool tn = false; if(iconOf(*t,false,ic,tn)) ++icons; }
+      world->onLog(std::string(spells ? "spell book" : "skills page") + ": " + std::to_string(all.size()) + " entries (" +
+                   std::to_string(icons) + " with an icon in g3.igl):" + c + "; back " + (haveBack ? std::string(back.file) + " " +
+                   std::to_string(int(back.x)) + "," + std::to_string(int(back.y)) + " " + std::to_string(int(back.w)) + "x" +
+                   std::to_string(int(back.h)) : std::string("none")));
       }
     }
   else if(invPage==3) {

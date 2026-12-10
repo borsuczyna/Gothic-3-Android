@@ -166,4 +166,12 @@ std::vector<GuidEntity> findNamed(const std::vector<uint8_t>& data, const std::s
 // parts: the range of a person reaches over the parts kept at 0,0,0 behind it (files of the locations, not sysdyn)
 std::vector<NpcEntry> loadNpcEntities(const std::vector<uint8_t>& data, bool parts = true);
 
+// g3.igl (gui.pak): the list of the image groups of the interface (eCImageAdmin::LoadGroupList, Engine.dll
+// 0x10108d70; read by Game.dll 0x1007b220). Each group (eCImageGroup::Read 0x1010d640, version 2) ends with its images:
+// bCString name of the picture (IT_Perk_1H_1.tga, the backs of the views), bCString the sheet it was packed onto
+// (g3_hud_it_*_NN.dds, g3_hud_backgrounds_NN.dds), bCRect its place there. name: lower case, no folder, no extension
+struct UiImage { std::string name, tex; float x = 0, y = 0, w = 0, h = 0; };
+// info: what was found (for the log)
+std::vector<UiImage> loadImageGroupList(const std::vector<uint8_t>& data, std::string& info);
+
 }

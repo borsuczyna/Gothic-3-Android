@@ -2,6 +2,7 @@
 #include "genome.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <regex>
@@ -1332,5 +1333,82 @@ std::vector<g3::NavShape> g3::loadNavigation(const std::vector<uint8_t>& d) {
       break;
       }
     }
+  return out;
+  }
+
+// g3.igl: the images are found by their records (name, sheet, rectangle) rather than by walking every field of the
+// groups: a group also streams a member through a virtual Read (eCImageGroup::Read calls [vtbl+4] of its field 0x34)
+// whose size is not known. A record: string (u16 length), string (u16 length), 4 x i32
+std::vector<g3::UiImage> g3::loadImageGroupList(const std::vector<uint8_t>& d, std::string& info) {
+  std::vector<UiImage> out;
+  auto str = [&](size_t at, std::string& s, size_t& next) {
+    if(at+2>d.size()) return false;
+    const size_t n = size_t(d[at]) | size_t(d[at+1])<<8;
+    if(n<3 || n>260 || at+2+n>d.size()) return false;
+    for(size_t k=0; k<n; ++k) {
+      const uint8_t c = d[at+2+k];
+      if(c<0x20 || c>=0x7f) return false;
+      }
+    s.assign(reinterpret_cast<const char*>(&d[at+2]),n);
+    next = at+2+n;
+    return true;
+    };
+  auto base = [](std::string s) {
+    for(auto& c:s) { if(c=='\\') c = '/'; c = char(std::tolower(uint8_t(c))); }
+    if(auto k = s.rfind('/'); k!=std::string::npos) s = s.substr(k+1);
+    return s;
+    };
+  // in a GENOMFLE container (LoadGroupList checks for one) the strings are u16 indices into its table
+  std::vector<std::string> S;
+  size_t tableAt = 0;
+  const bool genome = readStringTable(d,S,tableAt);
+  const size_t end = genome ? std::min(tableAt,d.size()) : d.size();
+  auto text = [&](size_t at, std::string& s, size_t& next) {
+    if(!genome) return str(at,s,next);
+    if(at+2>end) return false;
+    const size_t id = size_t(d[at]) | size_t(d[at+1])<<8;
+    if(id>=S.size() || S[id].size()<3) return false;
+    s = S[id];
+    next = at+2;
+    return true;
+    };
+  std::vector<std::array<int32_t,4>> rects;
+  for(size_t i=genome ? 14 : 0; i+2<end; ) {
+    std::string a, b;
+    size_t n1 = 0, n2 = 0;
+    if(text(i,a,n1) && text(n1,b,n2) && n2+16<=end && a!=b) {
+      std::string bl = base(b);
+      const bool sheet = bl.size()>4 && (bl.ends_with(".dds") || bl.find("g3_")==0 || bl.find("theme")==0);
+      int32_t r[4];
+      std::memcpy(r,&d[n2],16);
+      bool ok = sheet;
+      for(int k=0; k<4 && ok; ++k) ok = r[k]>=0 && r[k]<=4096;
+      if(ok) {
+        if(!bl.ends_with(".dds")) bl += ".dds";
+        std::string an = base(a);
+        if(auto k = an.rfind('.'); k!=std::string::npos) an.resize(k);
+        out.push_back({an,bl,float(r[0]),float(r[1]),0,0});
+        rects.push_back({r[0],r[1],r[2],r[3]});
+        i = n2+16;
+        continue;
+        }
+      }
+    ++i;
+    }
+  // bCRect: left, top, right, bottom (right/bottom past the last pixel when the view of the inventory, 312 x 638
+  // at 1,1 of g3_hud_backgrounds_10.dds, comes out 312 wide; one more when it comes out 311)
+  bool xywh = false;
+  for(auto& r:rects) if(r[2]<=r[0] || r[3]<=r[1]) xywh = true;
+  int add = 0;
+  for(size_t k=0; k<out.size(); ++k)
+    if(!xywh && out[k].tex=="g3_hud_backgrounds_10.dds" && rects[k][0]==1 && rects[k][1]==1 && rects[k][2]-rects[k][0]==311) add = 1;
+  for(size_t k=0; k<out.size(); ++k) {
+    out[k].w = float(xywh ? rects[k][2] : rects[k][2]-rects[k][0]+add);
+    out[k].h = float(xywh ? rects[k][3] : rects[k][3]-rects[k][1]+add);
+    }
+  std::unordered_set<std::string> sheets;
+  for(auto& e:out) sheets.insert(e.tex);
+  info = std::string(genome ? "GENOMFLE, " : "plain, ") + std::to_string(out.size()) + " images on " + std::to_string(sheets.size()) + " sheets, rectangles as " +
+         (xywh ? "x,y,w,h" : add ? "left,top,right,bottom (inclusive)" : "left,top,right,bottom");
   return out;
   }

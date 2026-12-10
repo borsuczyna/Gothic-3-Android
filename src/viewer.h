@@ -339,6 +339,15 @@ class Viewer final : public Tempest::Window {
     int                      skillGroup = 0, skillSel = -1, spellGroup = 0, spellSel = -1, docSel = -1;
     float                    docScroll = 0;
     std::set<std::string>    docLogged;
+    // the pictures of the interface by their names (g3.igl): name -> sheet and place; variants of icons found
+    std::unordered_map<std::string,g3::UiImage> uiImgs;
+    std::unordered_map<std::string,std::string> uiVariants;
+    bool                     uiImgsLoaded = false;
+    const g3::UiImage*       uiImage(const std::string& name);
+    // the largest picture on a sheet, or the one of that size (w,h > 0)
+    const g3::UiImage*       uiImageOn(const std::string& sheet, float w, float h);
+    // another picture of an icon (IT_Perk_1H_1 -> IT_Perk_1H_1_<something>): empty when g3.igl has none
+    std::string              iconVariant(const std::string& key);
     int                      questTab = 0;           // 0 running, 1 succeeded, 2 failed
     int                      questSel = -1;
     float                    questScroll = 0, questLogScroll = 0;

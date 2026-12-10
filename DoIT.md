@@ -228,10 +228,11 @@ plik lub log od użytkownika.
   grupy z `GetPlayerSkillDamageBonus`; w 0x1002afc0 nie sprawdzone. Dwie bronie 1H (`Perk_1H1H_*`) – brak.
 - **[zgad]** Lekcje nauki jako kwestie `PC_Hero` (Fix 591): menu, `Powrót`, powtarzalność lekcji atrybutów i powrót
   do góry w nowej rozmowie – nasze; sprawdzić w logu (`lessons …`) i na PC, jak wygląda lista nauki.
-- **[nasze]** Strony Umiejętności, Zaklęcia i Dokumenty (Fix 588–590): grupy, kolejność i teksty z plików gry, ale
-  układ, tło (kamień + złota ramka), miejsce widoku umiejętności na arkuszu `g3_hud_backgrounds_10.dds` i wygląd
-  list są nasze – `g3.gui.res` (okna `IDD_VIEW_SKILL…`, księga, dokument) nie odczytany. Potrzebne: wynik
-  `tools/guires.py` dla tych okien i zrzuty z PC.
+- **[zgad]** Okno umiejętności i księga (Fix 592–593): położenia siatek, nagłówków i opisu zmierzone na zrzutach z
+  PC (`g3.gui.res` nie odczytany). Nauczony perk: wariant ikony z `g3.igl` (`icon …: variants …` w logu), a bez niego
+  ikona barwiona na czerwono. Księga pokazuje tylko nauczone zaklęcia; miejsce księgi na stronie (środek) zgadywane.
+  Puste pola siatek rysowane przez port – jeśli tło już je ma, będą ciemniejsze.
+- **[nasze]** Strona Dokumenty (Fix 590): układ nasz (brak zrzutu z PC).
 - **[brak]** Dokumenty: obraz mapy (`gCMap_PS`, `WorldTopLeft`/`WorldBottomRight`) i `Bitmap` dokumentu nie są
   rysowane; `Header`/`LeftText`/`RightText` czytane jako indeks napisu (u16) – jeśli w logu puste, inny zapis
   `eCLocString` w szablonach.
@@ -262,6 +263,9 @@ plik lub log od użytkownika.
 
 ## Do sprawdzenia w następnym teście (log z telefonu)
 
+- Fix 592–594: `g3.igl (eCImageAdmin::LoadGroupList): N images…` (jeśli `not found` albo 0 – plik ma inną nazwę lub
+  zapis), `skills page: … (K with an icon in g3.igl) … back <arkusz> x,y wxh`, `spell book: …`, `icon it_perk_…:
+  variants …`. Porównać okna ze zrzutami z PC.
 - Fix 588–590: karta 1 → `skills page: N entries: HL_Skills_STR n …` (czy grupy nie są puste, czy wszystko nie
   trafia do Misc); karta 2 → `spell book: …`; karta 3, wybór dokumentu → `document It_…: Header '…' LeftText '…'`.
   Jeśli `LeftText ''` przy listach i księgach – teksty dokumentów zapisane inaczej niż u16.

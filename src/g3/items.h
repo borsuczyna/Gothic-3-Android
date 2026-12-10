@@ -109,6 +109,7 @@ struct SkillTemplate {
   // 7 Cooking - the order of the registration in Game.dll), SortOrder; gCMagic_PS SpellDeity (gESpellDeity: 0 Adanos,
   // 1 Beliar, 2 Innos, 3 None; the values pushed by its registration 0x102095d0); -1 not given
   int         category = -1, sortOrder = 0, deity = -1;
+  int         manaCost = 0;   // gCMagic_PS MinManaCost (the row HUD_Req_MP of the item view)
   };
 bool loadSkillTemplate(const std::vector<uint8_t>& data, const std::string& fileName, SkillTemplate& out);
 // a teacher in its template: TeachAttribs and TeachSkills (GUIDs), TeachEnabled

@@ -13,6 +13,19 @@
 
 ## Historia
 
+- Fix 594: obrazki interfejsu po nazwie z `g3.igl`. Gra pakuje obrazki `.tga` interfejsu (ikony przedmiotów, tła
+  okien) w arkusze `.dds` i zapisuje ich spis w `g3.igl` (`eCImageAdmin::LoadGroupList`, `Engine.dll` 0x10108d70,
+  wczytywany z `Game.dll` 0x1007b220; grupa `eCImageGroup::Read` 0x1010d640: nazwa obrazka, arkusz, prostokąt).
+  Port czyta ten spis (zwykły i w GENOMFLE), więc ikony perków i zaklęć oraz tła okien mają dokładne położenia
+  zamiast zgadywanych. Ślad: `g3.igl (eCImageAdmin::LoadGroupList): N images on M sheets…` i linie z tłami okien.
+- Fix 593: księga zaklęć jak na PC: całostronicowa otwarta księga (największy obrazek arkusza
+  `g3_hud_backgrounds_13.dds`), na lewej stronie siatki 6 × 3 Innosa i Adanosa, na prawej Beliara, ikony zaklęć,
+  numer klawisza paska szybkiego wyboru w rogu, pod siatką Beliara nazwa, opis i wymagania (`HUD_Req_<atrybut>`,
+  `HUD_Req_Skill`, `HUD_Req_MP` z `MinManaCost`). Pokazuje nauczone zaklęcia.
+- Fix 592: okno umiejętności jak na PC: tło widoku 621 × 638 z `g3.igl` obok karty postaci, siedem grup w dwóch
+  kolumnach (bojowe, łowieckie, magiczne, kowalskie | złodziejskie, alchemiczne, inne) z siatkami ikon po 6 w rzędzie
+  (3, 2, 2, 1 | 2, 2, 1 rzędy), nauczone perki na czerwono, w ramce na dole opis i wymagania wybranego. Położenia
+  zmierzone na zrzucie z PC.
 - Fix 591: kwestie nauki u nauczycieli się pokazują. Ze 146 kwestii z warunkiem `Teach` dwie trzecie należą do
   posągów bogów, reszta to wspólne lekcje bohatera (`PC_Hero`) – za mało na osobny zestaw dla każdego nauczyciela.
   Port brał do wyboru tylko kwestie samej postaci, więc żaden nauczyciel nie miał opcji nauki (np. otwierania

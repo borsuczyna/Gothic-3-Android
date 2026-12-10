@@ -470,6 +470,7 @@ bool g3::loadSkillTemplate(const std::vector<uint8_t>& d, const std::string& fil
       else if(pr.name=="Category" && pr.size==6) out.category = int(pr.enumValue());
       else if(pr.name=="SpellDeity" && pr.size==6) out.deity = int(pr.enumValue());
       else if(pr.name=="SortOrder" && pr.size==4) { int32_t v = 0; std::memcpy(&v,pr.data,4); out.sortOrder = v; }
+      else if(pr.name=="MinManaCost" && pr.size==4) { int32_t v = 0; std::memcpy(&v,pr.data,4); out.manaCost = v; }
       else if(pr.name=="ReqSkill1" && pr.size==0x17) {
         std::string g;
         for(int k=0; k<16; ++k) { const uint8_t v = pr.data[3+k]; g += hx[v>>4]; g += hx[v&15]; }
