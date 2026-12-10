@@ -1995,3 +1995,31 @@ inaczej `PrintGameMessage(GO_PartyDismiss / GO_MobDismiss, typ 7)`, przywódca N
 `Waiting` false; `DismissPlayerParty` dla typu 4 `FullStop` + `ContinueRoutine`, inaczej 0x100a7ca0 i typ 0;
 `DismissPlayerMob` od razu typ 0.
 
+
+## Log PC z loggera (g3dll-log, ~20 min: Ardea → Reddock) – ustalenia (Fix 622–623)
+
+- **Obracanie się do bohatera** (`ZS_ObserveSuspect`) uruchamia `AssessActivePerception` (0x100295f0), wołane z
+  `OnWork`, `OnFollowPlayer`, `OnGuidePlayer` i pętli stanów (nie przez silnik, więc logger nie widzi samego wywołania,
+  tylko `SetTask ZS_ObserveSuspect`). Kolejność: ważna informacja w ≤ 2000 cm (`AssessTalk`), ucieczka, cel walki,
+  ciało do zjedzenia, drużyna, **`AssessPlayerZone`** (0x1002fca0), `ZS_Threaten`, **`AssessPlayerWeapon`**
+  (0x1002f780; `ZS_ObserveSuspect` tylko u niewolnika – stronnictwo 8 – inaczej `ZS_ReactToWeapon`), strażnik bramy,
+  `AssessPlayerSneaking`, komentarz (`StartComment`).
+- `AssessPlayerZone` pyta `Entity::GetZone` bohatera (Script.dll 0x10019410: strefa nawigacji, **każdy `Type`**), potem
+  właściciel (`GetAIZoneOwner`), `GetZoneAttitudeToPlayer` ≠ 1 i `SecurityLevel` ≠ 0; przy 2/3 i właścicielu tej samej
+  strony (0x1000f620 == 1) i różnicy wysokości ≤ 330 cm (DAT_10107590) `ZS_ReactToZone`, inaczej `ZS_ObserveSuspect`.
+  Na PC w Reddock (Sebastian, RebWarrior_07) – port nie miał tam stref: pliki nawigacji Reddock nie mają `_reddock_` w
+  nazwie, a port brał tylko wnętrza (`Type` 1). Fix 622: strefy z właścicielem każdego typu (`GetZone`), także z plików
+  spoza miast (`World::ownerZonesOutside`); kradzież dalej tylko wnętrza (`GetIndoorOwnerZone`). Log:
+  `owned zones outside the towns' files (Fix 622, GetZone): N, owners named M, Type …; files …` i
+  `owned rooms of <miasto> …, SecurityLevel …, Type …`.
+- **Spanie** na PC: `_AI_Goto_Ext` do łóżka, `PS_Interact_SleepBed` (`gEAction` 83, `GetAniStateByAction` = 10 –
+  leży), **potem** `ZS_Talk` z łóżkiem; polecenie `Sleep` (ID1 = godzina): `SetManaPoints`, `ContinueRoutine` →
+  `PS_Normal` (wstaje). Fix 623: port w tej kolejności (najpierw się kładzie, rozmowa łóżka na leżąco; rozmowa bez
+  wyboru godziny – wstaje). Log: `sleep: … lies down first …`, `sleep: lies in the bed: the talk of the bed`.
+- **Kliff** na PC: `SetGameEvent Kliff_IsFree`, `Kliff_WantsToGoReddock`, `SetSlaveryEnabled true` (z tym
+  `StartBringNPC(Kliff, Javier)`, pusta funkcja), wybór bohatera `SaySVM CmdSlaveJoin` → `JoinPlayerSlavery`:
+  `SetPartyLeader`, `Waiting`, `PartyMemberType` = 3; koniec rozmowy → `ContinueRoutine` → `ZS_FollowPlayer`
+  (`AIMode` 11). W Reddock rozmowa z Javierem: `SetPAL Reb`, `SetRoutine Reddock`, `SetSlaveryEnabled false`, `Give
+  It_Gold 300`, `GiveXP 50`. Port robi to od Fix 618/620 – do sprawdzenia w grze.
+- **Sektory Ardei**: w rozmowie z Javierem (`Javier_HisDuties`) `SetSectorStatus G3_Myrtana_01_Ardea_NPC_02 true` i
+  `…_NPC_01 false`.

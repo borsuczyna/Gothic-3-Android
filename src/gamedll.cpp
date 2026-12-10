@@ -1194,10 +1194,19 @@ void ScriptDll::bindEngine() {
     const long z = host.ownerZoneAt(p);
     return z<0 ? kNone : zoneHandle(size_t(z));
     };
-  // GetZone: the zone a person stands in (its navigation); here only the owned rooms are known (GUESSED for the
-  // others: none - FUN_10008f70 then asks for a free line of sight instead)
-  M.bind("?GetZone@Entity@@QBE?AV1@XZ", [this,self,zoneOf](Machine& c) {
-    fillEntity(c.arg(0),zoneOf(self(c)));
+  // GetZone (Script.dll 0x10019410): the zone a person stands in (gCNavigationAdmin::GetZone), of any Type - indoor
+  // or not (Fix 622: AssessPlayerZone asks it for the hero, ZS_ObserveSuspect in Reddock in the log of the PC); here
+  // only the zones with gCAIZone_PS, an owner and a SecurityLevel are known (GUESSED for the others: none -
+  // FUN_10008f70 then asks for a free line of sight instead)
+  auto anyZoneOf = [this,zoneOf](uint32_t h) -> uint32_t {
+    V3 p;
+    if(!host.zoneAt) return zoneOf(h);
+    if(!posOf(h,p)) return kNone;
+    const long z = host.zoneAt(p);
+    return z<0 ? kNone : zoneHandle(size_t(z));
+    };
+  M.bind("?GetZone@Entity@@QBE?AV1@XZ", [this,self,anyZoneOf](Machine& c) {
+    fillEntity(c.arg(0),anyZoneOf(self(c)));
     c.ret(c.arg(0));
     });
   // GetIndoorOwnerZone (Script.dll 0x10019510): the zone at its position with SecurityLevel > 0, Type 1 (indoor) and
@@ -1213,7 +1222,9 @@ void ScriptDll::bindEngine() {
     c.ret(c.arg(0));
     });
   M.bind("?GetAIZoneType@Entity@@QBE?AW4gEZoneType@@XZ", [this,self](Machine& c) {
-    size_t z; c.ret(isZone(self(c),z) ? 1u : 0u);          // only the indoor ones (Type 1) are kept
+    size_t z;
+    if(!isZone(self(c),z)) { c.ret(0u); return; }
+    c.ret(host.zoneType ? uint32_t(std::max(host.zoneType(z),0)) : 1u);   // gCAIZone_PS Type as read
     });
   M.bind("?GetAIZoneSecurityLevel@Entity@@QBE?AW4gESecurityLevel@@XZ", [this,self](Machine& c) {
     size_t z; std::string owner, name; int sec = 0;

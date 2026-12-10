@@ -1178,11 +1178,16 @@ class World {
     struct OwnerZone {
       std::vector<Float3> poly; float y = 0, area = 0, minX = 0, maxX = 0, minZ = 0, maxZ = 0;
       int security = 0; std::string ownerGuid, owner, city, name;   // name: of the zone's entity
+      int type = 1;                                                    // gCAIZone_PS Type (gEZoneType; 1 indoor)
       };
-    long             indoorOwnerZoneAt(const Float3& p) const;          // -1: none
+    long             indoorOwnerZoneAt(const Float3& p) const;          // -1: none (Type 1 only)
+    long             ownerZoneAt(const Float3& p) const;                // -1: none (any Type: GetZone, Fix 622)
+    void             ownerZonesOutside();                               // Fix 622: those of no town's files
     const OwnerZone* ownerZone(size_t i) const { return i<ownerZones.size() ? &ownerZones[i] : nullptr; }
   private:
     std::vector<OwnerZone>            ownerZones;
+    std::set<std::string>             zoneFilesRead;          // navigation files whose owned zones are read
+    bool                              zonesOutsideDone = false;
     std::vector<Float3>               navRoute(const Float3& from, const Float3& to) const;
     std::unordered_map<std::string,bool> sectorDefault;   // as the .sec of the game says (the flag at its end)
     std::map<std::string,bool>        sectorChanged;      // switched by the story since the beginning

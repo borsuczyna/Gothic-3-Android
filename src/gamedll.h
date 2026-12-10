@@ -108,7 +108,9 @@ class ScriptDll {
       std::function<bool(int)>                politicalCrime;
       std::function<float()>                  heroYaw;
       std::function<bool(V3, V3)>             freeLos;
-      std::function<long(V3)>                 ownerZoneAt;
+      std::function<long(V3)>                 ownerZoneAt;    // GetIndoorOwnerZone: Type 1 only
+      std::function<long(V3)>                 zoneAt;         // GetZone: an owned zone of any Type (Fix 622)
+      std::function<int(size_t)>              zoneType;       // gCAIZone_PS Type of an owned zone
       std::function<bool(size_t, std::string&, int&, std::string&)> ownerZone;
       std::function<bool(const std::string&, int)> heroHasItems;
       // the crimes a town knows of the hero (PSEnclave: KnownPlayerCrime, GetCrimeCount of a gEPlayerCrime)

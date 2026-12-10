@@ -13,6 +13,13 @@
 
 ## Historia
 
+- Fix 623: spanie w kolejności z logu PC: bohater najpierw kładzie się do łóżka (`PS_Interact_SleepBed`), rozmowa
+  łóżka z wyborem godziny otwiera się na leżąco, po wyborze mija czas i bohater wstaje; rozmowa zakończona bez wyboru –
+  wstaje od razu. Wcześniej wybór godziny był na stojąco, a kładzenie się dopiero po nim.
+- Fix 622: reakcja na bohatera w cudzej strefie według `AssessPlayerZone` (`Script_Game.dll` 0x1002fca0): `GetZone`
+  bierze strefę z właścicielem każdego typu, nie tylko wnętrza, a strefy z plików nawigacji spoza miast (np. Reddock,
+  gdzie na PC Sebastian i strażnik obserwują bohatera) są wczytywane raz z właścicielami szukanymi po GUID-zie.
+  Kradzież dalej sprawdza tylko wnętrza (`GetIndoorOwnerZone`). `GetAIZoneType` zwraca typ odczytany ze strefy.
 - Fix 621: narzędzia do odczytu logiki gry. Nowy `tools/skrypty_katalog.py` wypisuje z `Script_Game.dll` (przez
   `src/gamescript_index.inc`) dla każdego skryptu i jego funkcji pomocniczych: wołane skrypty, funkcje silnika, napisy
   (stany `ZS_*`, polecenia SI, klucze SVM, szablony) i stałe z `.rdata` – wynik zostaje poza repozytorium. Logger PC

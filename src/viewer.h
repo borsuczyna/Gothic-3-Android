@@ -314,7 +314,8 @@ class Viewer final : public Tempest::Window {
     Float3                   sleepBedPos, sleepFrom;
     float                    sleepBedYaw = 0, sleepFromYaw = 0;
     int                      sleepStep = 0, sleepHour = 8;
-    std::string              sleepWhy, sleepBedOwner;
+    std::string              sleepWhy, sleepBedOwner, sleepTitle;
+    bool                     sleepTalk = false;   // the bed has infos: its talk while the hero lies (Fix 623)
     uint64_t                 sleepStepAt = 0;
     // Fix 614: ShowPicture of a talk (GUI2::ShowPicture -> gCGUIManager: the picture view 0x10 over the game, the
     // talk waits until it is closed)

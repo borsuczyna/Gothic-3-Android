@@ -4077,10 +4077,12 @@ void World::resolvePlaces(const std::string& city) {
     std::vector<g3::NavShape> paths;
     for(auto& f:vfs.find("_"+city+"_")) {
       if(!f.ends_with("_shyb.node") || f.find("navzone")==std::string::npos) continue;
+      const bool zonesKnown = !zoneFilesRead.insert(f).second;   // read already (ownerZonesOutside)
       for(auto& sh:g3::loadNavigation(vfs.read(f))) {
         if(sh.path) { paths.push_back(std::move(sh)); continue; }
-        // an owned room (GetIndoorOwnerZone: Type 1, SecurityLevel > 0, an owner)
-        if(sh.aiZone && sh.zoneType==1 && sh.security>0 && !sh.owner.empty() && sh.pts.size()>=3) {
+        // an owned zone (SecurityLevel > 0, an owner): GetIndoorOwnerZone takes those of Type 1 (indoor), GetZone of
+        // AssessPlayerZone any Type (Fix 622)
+        if(!zonesKnown && sh.aiZone && sh.security>0 && !sh.owner.empty() && sh.pts.size()>=3) {
           OwnerZone z;
           for(auto& p:sh.pts) { z.poly.push_back(Float3{p[0],p[1],p[2]}); z.y += p[1]; }
           z.y /= float(z.poly.size());
@@ -4091,7 +4093,7 @@ void World::resolvePlaces(const std::string& city) {
             z.minX = std::min(z.minX,p.x); z.maxX = std::max(z.maxX,p.x); z.minZ = std::min(z.minZ,p.z); z.maxZ = std::max(z.maxZ,p.z);
             }
           z.area = std::fabs(z.area)*0.5f;
-          z.security = sh.security; z.ownerGuid = sh.owner; z.city = city; z.name = sh.name;
+          z.security = sh.security; z.ownerGuid = sh.owner; z.city = city; z.name = sh.name; z.type = sh.zoneType;
           ownerZones.push_back(std::move(z));
           }
         NavRoom r;
@@ -4144,15 +4146,18 @@ void World::resolvePlaces(const std::string& city) {
         for(auto& [g,e]:g3::findEntities(vfs.read(f),rest)) names[g] = e.name;
         }
     size_t named = 0, people = 0;
-    std::map<int,int> bySecurity;
+    std::map<int,int> bySecurity, byType;
     for(size_t i=z0; i<ownerZones.size(); ++i) {
       auto it = names.find(ownerZones[i].ownerGuid);
       if(it!=names.end()) { ownerZones[i].owner = it->second; ++named; if(npcByEntity(it->second)>=0) ++people; }
       ++bySecurity[ownerZones[i].security];
+      ++byType[ownerZones[i].type];
       }
     if(onLog && ownerZones.size()>z0) {
       std::string sec;
       for(auto& [k,v]:bySecurity) sec += " " + std::to_string(k) + ":" + std::to_string(v);
+      sec += ", Type";
+      for(auto& [k,v]:byType) sec += " " + std::to_string(k) + ":" + std::to_string(v);
       std::string ex;
       for(size_t i=z0; i<ownerZones.size() && i<z0+6; ++i) ex += " " + (ownerZones[i].owner.empty() ? "?" + ownerZones[i].ownerGuid.substr(0,8) : ownerZones[i].owner);
       onLog("owned rooms of " + city + " (gCAIZone_PS, GetIndoorOwnerZone): " + std::to_string(ownerZones.size()-z0) +
@@ -4233,6 +4238,89 @@ std::string World::cityAt(const Float3& p) const {
 // the height: within 250 cm of the mean height of its points, as navRoomOf - GUESSED, the tolerance of GetZone not
 // read); the smallest when they overlap
 long World::indoorOwnerZoneAt(const Float3& p) const {
+  long best = -1;
+  for(size_t i=0; i<ownerZones.size(); ++i) {
+    const auto& r = ownerZones[i];
+    if(r.type!=1) continue;
+    if(p.x<r.minX || p.x>r.maxX || p.z<r.minZ || p.z>r.maxZ || std::fabs(p.y-r.y)>250.f) continue;
+    bool in = false;
+    for(size_t a=0, b=r.poly.size()-1; a<r.poly.size(); b=a++) {
+      const auto& A = r.poly[a]; const auto& B = r.poly[b];
+      if((A.z>p.z)!=(B.z>p.z) && p.x<(B.x-A.x)*(p.z-A.z)/(B.z-A.z)+A.x) in = !in;
+      }
+    if(in && (best<0 || r.area<ownerZones[size_t(best)].area)) best = long(i);
+    }
+  return best;
+  }
+
+// Fix 622: the owned zones in navigation files no town's name matches (Reddock: "navigation of reddock: 0 rooms" in
+// the log of the phone, while Sebastian and RebWarrior_07 go to ZS_ObserveSuspect there on the PC - AssessPlayerZone).
+// Once: every *navzone*_shyb.node not read with a town, its gCNavZone_PS with gCAIZone_PS (SecurityLevel > 0, an
+// owner); the owners by their GUIDs among the people of the world (*_npc_*.lrentdat), then sysdyn
+void World::ownerZonesOutside() {
+  if(zonesOutsideDone) return;
+  zonesOutsideDone = true;
+  const auto t0 = std::chrono::steady_clock::now();
+  const size_t z0 = ownerZones.size();
+  std::map<std::string,int> perFile;
+  for(auto& f:vfs.find("navzone")) {
+    if(!f.ends_with("_shyb.node") || zoneFilesRead.count(f)) continue;
+    zoneFilesRead.insert(f);
+    for(auto& sh:g3::loadNavigation(vfs.read(f))) {
+      if(sh.path || !sh.aiZone || sh.security<=0 || sh.owner.empty() || sh.pts.size()<3) continue;
+      OwnerZone z;
+      for(auto& p:sh.pts) { z.poly.push_back(Float3{p[0],p[1],p[2]}); z.y += p[1]; }
+      z.y /= float(z.poly.size());
+      z.minX = z.maxX = z.poly[0].x; z.minZ = z.maxZ = z.poly[0].z;
+      for(size_t i=0; i<z.poly.size(); ++i) {
+        const auto& p = z.poly[i]; const auto& q = z.poly[(i+1)%z.poly.size()];
+        z.area += p.x*q.z-q.x*p.z;
+        z.minX = std::min(z.minX,p.x); z.maxX = std::max(z.maxX,p.x); z.minZ = std::min(z.minZ,p.z); z.maxZ = std::max(z.maxZ,p.z);
+        }
+      z.area = std::fabs(z.area)*0.5f;
+      z.security = sh.security; z.ownerGuid = sh.owner; z.name = sh.name; z.type = sh.zoneType;
+      ownerZones.push_back(std::move(z));
+      ++perFile[f];
+      }
+    }
+  if(ownerZones.size()==z0) {
+    if(onLog) onLog("owned zones outside the towns' files: none");
+    return;
+    }
+  std::vector<std::string> want;
+  for(size_t i=z0; i<ownerZones.size(); ++i)
+    if(std::find(want.begin(),want.end(),ownerZones[i].ownerGuid)==want.end()) want.push_back(ownerZones[i].ownerGuid);
+  std::map<std::string,std::string> names;
+  for(int pass=0; pass<2 && names.size()<want.size(); ++pass)
+    for(auto& f:vfs.find(pass==0 ? std::string("_npc_") : std::string("sysdyn_"))) {
+      if(!f.ends_with(".lrentdat")) continue;
+      std::vector<std::string> rest;
+      for(auto& g:want) if(!names.count(g)) rest.push_back(g);
+      if(rest.empty()) break;
+      for(auto& [g,e]:g3::findEntities(vfs.read(f),rest)) names[g] = e.name;
+      }
+  size_t named = 0;
+  std::map<int,int> byType;
+  std::string ex;
+  for(size_t i=z0; i<ownerZones.size(); ++i) {
+    auto it = names.find(ownerZones[i].ownerGuid);
+    if(it!=names.end()) { ownerZones[i].owner = it->second; ++named; }
+    ++byType[ownerZones[i].type];
+    if(i<z0+8) ex += " " + ownerZones[i].name + "(" + (ownerZones[i].owner.empty() ? "?" : ownerZones[i].owner) + ", type " +
+                     std::to_string(ownerZones[i].type) + ", security " + std::to_string(ownerZones[i].security) + ")";
+    }
+  if(onLog) {
+    std::string files, types;
+    for(auto& [f,n]:perFile) files += " " + f + ":" + std::to_string(n);
+    for(auto& [k,n]:byType) types += " " + std::to_string(k) + ":" + std::to_string(n);
+    onLog("owned zones outside the towns' files (Fix 622, GetZone): " + std::to_string(ownerZones.size()-z0) + ", owners named " +
+          std::to_string(named) + ", Type" + types + ", " + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-t0).count()) + " ms; files" + files + "; e.g." + ex);
+    }
+  }
+
+// Entity::GetZone (Script.dll 0x10019410, gCNavigationAdmin::GetZone) as far as the port knows the zones: the owned
+// zone of any Type the point stands in (the smallest when they overlap); the height as above (GUESSED)
+long World::ownerZoneAt(const Float3& p) const {
   long best = -1;
   for(size_t i=0; i<ownerZones.size(); ++i) {
     const auto& r = ownerZones[i];
@@ -5010,7 +5098,7 @@ void World::npcFlee(size_t i, int from, bool revolution) {
   }
 
 long World::heroSecuredZone(int min) const {
-  const long z = indoorOwnerZoneAt(heroAt);
+  const long z = ownerZoneAt(heroAt);          // GetZone of AssessPlayerZone: any Type (Fix 622)
   if(z<0 || size_t(z)>=ownerZones.size()) return -1;
   const auto& o = ownerZones[size_t(z)];
   return !o.owner.empty() && o.security>=min ? z : -1;

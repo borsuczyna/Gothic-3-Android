@@ -5770,6 +5770,8 @@ void Viewer::scriptSelfTest() {
     return !world->raycast(o,dv,len,t);
     };
   host.ownerZoneAt   = [this](ScriptDll::V3 p) { return world->indoorOwnerZoneAt(Float3{p.x,p.y,p.z}); };
+  host.zoneAt        = [this](ScriptDll::V3 p) { return world->ownerZoneAt(Float3{p.x,p.y,p.z}); };
+  host.zoneType      = [this](size_t z) { const auto* oz = world->ownerZone(z); return oz ? oz->type : -1; };
   host.ownerZone     = [this](size_t z, std::string& owner, int& sec, std::string& name) {
     const auto* oz = world->ownerZone(z);
     if(oz==nullptr) return false;
@@ -6029,9 +6031,25 @@ void Viewer::heroSleep(const World::Focus& f) {
   const std::string why = std::string(f.bedUse==74 ? "PS_Interact_SleepBed" : "PS_Interact_SleepGround") + " (" + f.owner + ", UseType " +
                           std::to_string(f.bedUse) + ")";
   // AssessTalk (0x10030d50) of the hero with the bed: when it has infos (HasInfo), the talk with it - its choices
-  // are the hours (the command Sleep with the hour in ID1); else PlayerSleep(8)
-  if(!f.owner.empty() && world->dialogs().has(f.owner)) {
-    if(world->onLog) world->onLog("sleep: " + why + ": the talk of the bed (AssessTalk -> ZS_Talk), the hour chosen there");
+  // are the hours (the command Sleep with the hour in ID1); else PlayerSleep(8).
+  // Fix 623: the order of the game (the log of the PC, g3dll-log: _AI_Goto_Ext to the bed, PS_Interact_SleepBed with
+  // gEAction 83 - he lies down -, then ZS_Talk with the bed while he lies; the command Sleep: SetManaPoints,
+  // ContinueRoutine - PS_Normal, he gets up): first into the bed, the talk when he lies
+  sleepTalk = !f.owner.empty() && world->dialogs().has(f.owner);
+  sleepTitle = f.title;
+  if(world->startHeroKneel(7)) {
+    sleepFrom = heroPos; sleepFromYaw = heroYaw;
+    heroPos = sleepBedPos; heroYaw = sleepBedYaw;
+    world->setHero(true,heroPos,heroYaw);
+    sleepStep = 10; sleepStepAt = Application::tickCount();
+    sleepWhy = why;
+    if(world->onLog) world->onLog("sleep: " + why + ": lies down first (PS_Interact_SleepBed, gEAction 83) at " +
+                                  std::to_string(int(heroPos.x)) + "," + std::to_string(int(heroPos.y)) + "," + std::to_string(int(heroPos.z)) +
+                                  (sleepTalk ? ", then the talk of the bed" : ", no infos of " + f.owner + " (AssessTalk false): PlayerSleep(8)"));
+    return;
+    }
+  if(sleepTalk) {
+    if(world->onLog) world->onLog("sleep: " + why + ": no bed motions of the hero: the talk of the bed standing (AssessTalk -> ZS_Talk)");
     talkBeginObject(f.owner,f.title,f.bedPos+Float3{0,100.f,0});
     return;
     }
@@ -6042,7 +6060,15 @@ void Viewer::heroSleep(const World::Focus& f) {
 // PS_Interact_SleepBed: _AI_AniStateAction 0x53 (into the bed) before PlayerSleep; here the hero lies down (the
 // motions with SleepBed: begin, the loop of the people asleep), the screen goes dark, the time goes on, he gets up
 void Viewer::heroSleepTo(int hourTo, const std::string& why) {
-  if(world==nullptr || sleepStep!=0) return;
+  if(world==nullptr) return;
+  if(sleepStep==11) {
+    // already in the bed (Fix 623): the time goes on, then he gets up
+    sleepHour = hourTo;
+    sleepApply(hourTo,sleepWhy + ", " + why);
+    sleepStep = 2; sleepStepAt = Application::tickCount();
+    return;
+    }
+  if(sleepStep!=0) return;
   sleepHour = hourTo;
   sleepWhy  = why;
   if(sleepBedOn && world->startHeroKneel(7)) {
@@ -6064,6 +6090,20 @@ void Viewer::sleepUpdate() {
   if(sleepStep==0 || world==nullptr) return;
   const uint64_t now = Application::tickCount();
   const float t = float(now-sleepStepAt)/1000.f;
+  if(sleepStep==10 && (world->heroKneelPhase()==2 || t>4.f)) {
+    // lying (Fix 623): the talk of the bed now, or PlayerSleep(8) when it has no infos
+    if(sleepTalk) {
+      sleepStep = 11; sleepStepAt = now;
+      if(world->onLog) world->onLog("sleep: lies in the bed: the talk of the bed (AssessTalk -> ZS_Talk)");
+      talkBeginObject(sleepBedOwner,sleepTitle,sleepBedPos+Float3{0,100.f,0});
+      }
+    else {
+      sleepHour = 8;
+      sleepApply(8,sleepWhy);
+      sleepStep = 2; sleepStepAt = now;
+      }
+    return;
+    }
   if(sleepStep==1 && (world->heroKneelPhase()==2 || t>4.f)) {
     sleepApply(sleepHour,sleepWhy);                 // dark for 2.6 s (sleepFadeAt), the time goes on in it
     sleepStep = 2; sleepStepAt = now;
@@ -6106,6 +6146,7 @@ void Viewer::zonesUpdate() {
   const uint64_t now = Application::tickCount();
   if(now<zonesAt) return;
   zonesAt = now+500;
+  world->ownerZonesOutside();                // once (Fix 622)
   const long z = world->heroSecuredZone(1);
   if(z<0) return;
   const auto* oz = world->ownerZone(size_t(z));
@@ -7373,6 +7414,12 @@ void Viewer::dialogCamera(float dt) {
 void Viewer::talkEnd() {
   if(world!=nullptr)
     world->npcSpeak(talk.npc,{});
+  if(sleepStep==11 && world!=nullptr) {
+    // the talk of the bed ended with no hour chosen (End): ContinueRoutine, he gets up (Fix 623)
+    world->endHeroKneel(7);
+    sleepStep = 3; sleepStepAt = Application::tickCount();
+    if(world->onLog) world->onLog("sleep: the talk of the bed ended without Sleep: gets up (ContinueRoutine)");
+    }
   if(!talk.owner.empty()) {
     const bool first = talkState.known.count("G3A_Talked_"+g3::lowerName(talk.owner))==0;
     Dialogs::talkEnded(talk.owner,talkState);
