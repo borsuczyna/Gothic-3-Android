@@ -13,6 +13,12 @@
 
 ## Historia
 
+- Fix 616: umiejętności startowe w starszych zapisach. `InventoryAssureStartupItems` gry daje na start wyuczone
+  `Perk_PotionHP`, `Perk_Bow_1`, `Perk_Smith_1`, `Perk_1H_1`, `Perk_LockPick_1` (proste zamki) i `Perk_Sneak_1`; port robił
+  to tylko przy nowej grze (od Fix 537), więc zapisy sprzed tej poprawki ich nie miały – skrzynie z zamkiem pisały
+  „Brakująca zdolność: Otwieranie prostych zamków”, a Lares nie uczył `Perk_LockPick_2`. Tych umiejętności nie da się
+  stracić, więc wczytanie gry uzupełnia brakujące. Log: `loaded game: the start skills … were missing, added: …`.
+
 - Fix 615: spanie jak w grze. `PS_Interact_SleepBed` woła `AssessTalk` (0x10030d50) bohatera z łóżkiem: gdy łóżko ma
   rozmowy (`HasInfo`), otwiera się rozmowa z nim, a jej wybory to godziny snu (polecenie `Sleep` z godziną w `ID1`); bez
   rozmów `PlayerSleep(8)`. Właściciel rozmów łóżka to nazwa jego modelu, jak przy posągach (zgadywane – log przy

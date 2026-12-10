@@ -3868,6 +3868,21 @@ void Viewer::applyWorldAttributes() {
 // learned - SetLearned) for each thing, then EquipStackToSlot of the stack of It_1H_OrcSlayer_01 (slot 6). The
 // skill stacks it gives unlearned (all spells and perks) are no things of the port: only the learned ones count.
 // Fist is the default item of the hands, not of the bag
+// the skills InventoryAssureStartupItems gives learned (SetLearned) at the start of the game; they cannot be lost,
+// so a saved game without them (made before Fix 537) gets them when it is loaded (Fix 616). The names learned now:
+// the log
+std::string Viewer::startupSkills() {
+  static const char* learned[] = {"Perk_PotionHP","Perk_Bow_1","Perk_Smith_1","Perk_1H_1","Perk_LockPick_1","Perk_Sneak_1"};
+  std::string added;
+  for(const char* p:learned) {
+    if(talkState.known.insert("G3A_Skill_"+g3::lowerName(p)).second) added += std::string(" ") + p;
+    if(world!=nullptr)
+      if(const auto* sk = world->skillByName(p))
+        for(auto& g:sk->guids) talkState.known.insert("G3A_Learned_"+g);
+    }
+  return added;
+  }
+
 void Viewer::giveStartupItems() {
   if(world==nullptr)
     return;
@@ -3877,7 +3892,6 @@ void Viewer::giveStartupItems() {
     {"It_Potion_Health",10,5}, {"It_Gold",123,-1}, {"It_Key_Lockpick",3,-1}, {"It_Potion_Mana",5,-1},
     {"It_Scroll_Light",1,-1}, {"It_Scroll_Fireball",3,-1}, {"It_Scroll_HealOther",1,-1},
     };
-  static const char* learned[] = {"Perk_PotionHP","Perk_Bow_1","Perk_Smith_1","Perk_1H_1","Perk_LockPick_1","Perk_Sneak_1"};
   std::string given, missing;
   for(const auto& s:things) {
     const g3::ItemTemplate* t = g3::lowerName(s.name)=="it_gold" ? nullptr : world->findItemTemplate(s.name);
@@ -3889,11 +3903,7 @@ void Viewer::giveStartupItems() {
     if(s.hotKey>=1 && s.hotKey<=10) quick[size_t(s.hotKey-1)] = name;
     given += " " + name + " x" + std::to_string(s.amount) + (s.hotKey>=1 ? " [" + std::to_string(s.hotKey) + "]" : "");
     }
-  for(const char* p:learned) {
-    talkState.known.insert("G3A_Skill_"+g3::lowerName(p));
-    if(const auto* sk = world->skillByName(p))
-      for(auto& g:sk->guids) talkState.known.insert("G3A_Learned_"+g);
-    }
+  startupSkills();
   if(itemCount("It_1H_OrcSlayer_01")>0 && !settings.test) equipWeapon(world->findItemTemplate("It_1H_OrcSlayer_01")->name);
   if(world->onLog) world->onLog("InventoryAssureStartupItems (0x100784a0):" + given +
                                 "; learned Perk_PotionHP Perk_Bow_1 Perk_Smith_1 Perk_1H_1 Perk_LockPick_1 Perk_Sneak_1; worn " +
@@ -4069,6 +4079,8 @@ bool Viewer::loadGame(int i) {
     return false;   // cut short: not used
   gold = g; inventory = std::move(inv); quick = q; invSel = -1; stats = st; gameDay = day;
   attr = at; talkState = std::move(ts);
+  if(const std::string added = startupSkills(); !added.empty() && world!=nullptr && world->onLog)
+    world->onLog("loaded game: the start skills (InventoryAssureStartupItems, SetLearned) were missing, added:" + added);
   // the hero's own protection is not saved (it does not change in the game): from his player memory again
   if(world!=nullptr) {
     static const char* protTag[6] = {"PROT_BLADE","PROT_IMPACT","PROT_MISSILE","PROT_FIRE","PROT_ICE","PROT_LIGHTNING"};
