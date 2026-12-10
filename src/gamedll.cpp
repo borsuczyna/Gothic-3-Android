@@ -1196,12 +1196,16 @@ bool ScriptDll::callFunction(const std::string& name, uint32_t self, uint32_t ot
     // self / other as 0: the script asks the processing unit for them (GetSelfEntity / GetOtherEntity)
     result = int(m.call(addr,{spu,0,0,uint32_t(param)},0,2'000'000));
     missedNow();
+    if(!dry && !missingInCall.empty())
+      dbg::engineMissing(name,missingInCall);
     if(!dry)
       dbg::scriptCall(name,dbg::Via::Dll,who(self) + " -> " + who(other) + (param ? " (" + std::to_string(param) + ")" : std::string()),
                       std::to_string(result) + (missingInCall.empty() ? std::string() : ", bez silnika: " + missingInCall));
     }
   catch(const x86::Fault& f) {
     missedNow();
+    if(!dry && !missingInCall.empty())
+      dbg::engineMissing(name,missingInCall);
     if(!dry)
       dbg::scriptCall(name,dbg::Via::Fault,who(self) + " -> " + who(other),"stoi na " + hex(m.insnAt) + ": " + f.what);
     if(host.log && !dry) host.log("scriptdll: "+name+" stopped at "+hex(m.insnAt)+" ("+hex(f.addr)+"): "+f.what+" (after "+std::to_string(m.steps-s0)+" instructions)");

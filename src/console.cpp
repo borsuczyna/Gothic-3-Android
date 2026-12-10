@@ -12,6 +12,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <sstream>
 
@@ -64,7 +66,7 @@ constexpr int kKey = 7000, kBackspace = 7300, kEnter = 7301, kClose = 7302, kHis
 // the rows of its list
 constexpr int kTabConsole = 7310, kTabScripts = 7312, kField = 7320, kChip = 7321,
               kInfo = 7330, kDebug = 7331, kErrors = 7332, kPause = 7333,
-              kLive = 7340, kMost = 7341, kTicker = 7342, kSPause = 7343, kSClear = 7344,
+              kLive = 7340, kMost = 7341, kTicker = 7342, kSPause = 7343, kSClear = 7344, kSReport = 7345,
               kRow = 7420, kRowCount = 70;
 
 }
@@ -378,6 +380,7 @@ void Viewer::conKey(int a) {
     case kTicker:  dbgTicker = !dbgTicker; return;
     case kSPause:  dbgScriptPause = !dbgScriptPause; dbgScriptPauseSeq = dbg::scriptSeq(); return;
     case kSClear:  dbg::clearScripts(); dbgScriptPause = false; dbgScroll = 0; return;
+    case kSReport: writeScriptReport("button"); return;
     default: break;
     }
   if(a>=kRow && a<kRow+kRowCount) {
@@ -819,6 +822,7 @@ void Viewer::paintDebugScripts(Painter& p, float y0) {
     chip(x,y,"na ekranie gry",kTicker,dbgTicker);
     chip(x,y,"pauza",kSPause,dbgScriptPause);
     chip(x,y,"wyczyść",kSClear);
+    chip(x,y,"zapisz raport",kSReport);
     shadowText(p,fontSmall,std::to_string(calls) + " wywołań, " + std::to_string(names) + " funkcji",x+u*0.2f,y+u*0.62f,kGrey);
     y += u*1.1f;
   }
@@ -955,4 +959,81 @@ void Viewer::paintScriptTicker(Painter& p) {
     p.drawText(int(x+lh*0.5f),int(y),s);
     y += lh;
     }
+  }
+
+// skrypty-raport.txt in the folder of the user: what the scripts called that the port lacks, the most called first,
+// so one file after playing tells which functions of Script_Game.dll to read next
+void Viewer::writeScriptReport(const char* why) {
+  namespace fs = std::filesystem;
+  scriptReportSeq = dbg::scriptSeq();
+  const fs::path dir  = !saveDir.empty() ? fs::path(saveDir) : settingsFile.empty() ? fs::path(".") : fs::path(settingsFile).parent_path();
+  const fs::path file = dir/"skrypty-raport.txt";
+  std::vector<dbg::Stat>  missing, all;
+  std::vector<std::pair<std::string,dbg::Engine>> engine;
+  std::vector<dbg::Fault> faults;
+  dbg::withMissing([&](const std::unordered_map<std::string,dbg::Engine>& e, const std::unordered_map<std::string,dbg::Fault>& f,
+                       const std::unordered_map<std::string,dbg::Stat>& st) {
+    for(auto& [k,v]:st) {
+      all.push_back(v);
+      if(v.via==dbg::Via::Missing) missing.push_back(v);
+      }
+    for(auto& [k,v]:e) engine.emplace_back(k,v);
+    for(auto& [k,v]:f) faults.push_back(v);
+    });
+  auto byCount = [](const dbg::Stat& a, const dbg::Stat& b) { return a.count>b.count; };
+  std::sort(missing.begin(),missing.end(),byCount);
+  std::sort(all.begin(),all.end(),byCount);
+  std::sort(engine.begin(),engine.end(),[](auto& a, auto& b) { return a.second.count>b.second.count; });
+  std::sort(faults.begin(),faults.end(),[](auto& a, auto& b) { return a.count>b.count; });
+  auto hex = [](uint32_t v) { char b[16]; std::snprintf(b,sizeof(b),"0x%08x",v); return std::string(b); };
+
+  std::ofstream out(file,std::ios::trunc);
+  if(!out) {
+    if(world!=nullptr && world->onLog) world->onLog("script report: cannot write " + file.string());
+    return;
+    }
+  out << "Gothic 3 Android: raport skryptow (" << why << "), " << seconds(dbg::nowMs()) << " od startu\n";
+  out << "Script_Game.dll: " << (scriptDll && scriptDll->loaded() ? std::to_string(scriptDll->functionCount()) + " funkcji" : std::string("nie wczytany"))
+      << "; port: " << script.boundCount() << " zrobionych (" << script.boundOfIndex() << " z " << gs::dllIndex().size() << " w indeksie DLL)\n\n";
+
+  out << "== 1. Funkcje skryptow bez implementacji w porcie: " << missing.size() << " (od najczesciej wolanych) ==\n";
+  out << "nazwa | ile razy | rodzaj | plik zrodlowy gry | adres | w Script_Game.dll\n";
+  for(auto& m:missing) {
+    const auto* e = script.find(m.name);
+    const bool inDll = scriptDll && scriptDll->function(m.name)!=0;
+    out << m.name << " | x" << m.count << " | " << (e ? gs::kindName(e->kind) : "?") << " | " << (e ? e->source : "nieznana grze")
+        << " | " << (e && e->address ? hex(e->address) : std::string("-")) << " | " << (inDll ? "tak" : "nie") << "\n";
+    out << "    pierwsze (" << seconds(m.firstMs) << "): " << m.firstWho << "\n";
+    if(m.count>1)
+      out << "    ostatnie (" << seconds(m.lastMs) << "): " << m.lastWho << "\n";
+    }
+
+  out << "\n== 2. Funkcje silnika potrzebne skryptom z Script_Game.dll, bez wersji portu: " << engine.size() << " ==\n";
+  out << "import | ile razy | skrypty, ktore go wolaly\n";
+  for(auto& [name,e]:engine) {
+    std::vector<std::pair<std::string,uint64_t>> by(e.scripts.begin(),e.scripts.end());
+    std::sort(by.begin(),by.end(),[](auto& a, auto& b) { return a.second>b.second; });
+    out << name << " | x" << e.count << " | ";
+    for(size_t i=0; i<by.size(); ++i) out << (i ? ", " : "") << by[i].first << " x" << by[i].second;
+    out << "\n";
+    }
+
+  out << "\n== 3. Skrypty z Script_Game.dll zatrzymane na bledzie: " << faults.size() << " ==\n";
+  for(auto& f:faults) {
+    const auto* e = script.find(f.name);
+    out << f.name << " | x" << f.count << " | " << (e && e->address ? hex(e->address) : std::string("-")) << " | " << f.where
+        << " | " << f.who << "\n";
+    }
+
+  out << "\n== 4. Wszystkie wolane funkcje: " << all.size() << " ==\n";
+  for(auto& a:all)
+    out << a.name << " | x" << a.count << " | " << dbg::viaName(a.via) << " | ostatnio: " << a.lastWho << " = " << a.lastResult << "\n";
+  out.close();
+
+  const std::string line = "script report (" + std::string(why) + "): " + std::to_string(missing.size()) + " missing functions, " +
+                           std::to_string(engine.size()) + " missing engine functions, " + std::to_string(faults.size()) +
+                           " scripts stopped -> " + file.string();
+  if(world!=nullptr && world->onLog) world->onLog(line);
+  if(screen==Screen::Console)
+    conPrint("raport skryptów zapisany: " + file.string(),0);
   }

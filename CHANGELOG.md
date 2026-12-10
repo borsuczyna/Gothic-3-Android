@@ -13,6 +13,14 @@
 
 ## Historia
 
+- Fix 608: raport brakujących skryptów `Gothic3Android/skrypty-raport.txt`. Nowa opcja w ustawieniach (Inne →
+  „Raport skryptów”, domyślnie wyłączona) zapisuje go co 2 minuty (gdy przyszły nowe wywołania) i przy zapisie gry;
+  w zakładce Skrypty konsoli jest też przycisk „zapisz raport”. Treść: (1) funkcje skryptów bez implementacji w porcie
+  od najczęściej wołanych, z rodzajem, plikiem źródłowym gry, adresem w `Script_Game.dll`, pierwszym i ostatnim
+  wywołaniem (kto, dla kogo, z czym); (2) funkcje silnika importowane przez `Script_Game.dll`, których port nie ma,
+  z liczbą wywołań i skryptami, które ich potrzebowały; (3) skrypty z DLL zatrzymane na błędzie (adres, przyczyna);
+  (4) wszystkie wołane funkcje z liczbą wywołań. Log: `script report (why): N missing functions, …`.
+
 - Fix 607: okrzyk `KeepItUp` nauczyciela (Fix 605) naprawdę się odtwarza. Pliki są (`SVM_<głos>_KeepItUp_00..04_Polish.ogg`
   dla każdego głosu, lista od użytkownika), ale port porównuje nazwy plików małymi literami, a klucz był podany jako
   `KeepItUp` – nie pasował żaden plik. `playShout` zmienia teraz każdy klucz na małe litery.

@@ -17,6 +17,8 @@ uint64_t                              lineSeq = 0;
 std::deque<Call>                      calls;
 std::unordered_map<std::string,Stat>  stats;
 uint64_t                              callSeq = 0;
+std::unordered_map<std::string,Engine> engine;
+std::unordered_map<std::string,Fault>  faults;
 
 const auto t0 = std::chrono::steady_clock::now();
 
@@ -94,7 +96,14 @@ void scriptCall(const std::string& name, Via via, const std::string& who, const 
   c.via    = via;
   c.depth  = uint8_t(std::clamp(depth,0,255));
   auto& s = stats[lower(name)];
-  if(s.count==0) s.name = name;
+  if(s.count==0) { s.name = name; s.firstWho = who; s.firstMs = c.ms; }
+  if(via==Via::Fault) {
+    auto& f = faults[lower(name)];
+    f.name  = name;
+    ++f.count;
+    f.where = result;
+    f.who   = who;
+    }
   ++s.count;
   s.lastMs     = c.ms;
   s.via        = via;
@@ -119,6 +128,30 @@ void clearScripts() {
   std::lock_guard<std::mutex> g(lock);
   calls.clear();
   stats.clear();
+  engine.clear();
+  faults.clear();
+  }
+
+void engineMissing(const std::string& script, const std::string& imports) {
+  std::lock_guard<std::mutex> g(lock);
+  size_t b = 0;
+  while(b<imports.size()) {
+    size_t e = imports.find(' ',b);
+    if(e==std::string::npos) e = imports.size();
+    if(e>b) {
+      auto& x = engine[imports.substr(b,e-b)];
+      ++x.count;
+      ++x.scripts[script];
+      }
+    b = e+1;
+    }
+  }
+
+void withMissing(const std::function<void(const std::unordered_map<std::string,Engine>&,
+                                          const std::unordered_map<std::string,Fault>&,
+                                          const std::unordered_map<std::string,Stat>&)>& fn) {
+  std::lock_guard<std::mutex> g(lock);
+  fn(engine,faults,stats);
   }
 
 }

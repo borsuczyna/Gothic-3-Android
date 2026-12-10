@@ -55,6 +55,19 @@ struct Stat {
   uint64_t    lastMs = 0;
   Via         via    = Via::Port;
   std::string lastWho, lastResult;
+  std::string firstWho;  // the first call: who, about whom, with what (the report of the missing ones)
+  uint64_t    firstMs = 0;
+  };
+// an engine function Script_Game.dll imports and the port does not bind: how often, by which scripts
+struct Engine {
+  uint64_t count = 0;
+  std::unordered_map<std::string,uint64_t> scripts;
+  };
+// a script of the DLL stopped on a fault: how often, the last place and why
+struct Fault {
+  std::string name;
+  uint64_t    count = 0;
+  std::string where, who;
   };
 
 void  scriptCall(const std::string& name, Via via, const std::string& who, const std::string& result, int depth = 0);
@@ -62,6 +75,11 @@ void  scriptCall(const std::string& name, Via via, const std::string& who, const
 void  withScripts(const std::function<void(const std::deque<Call>&, const std::unordered_map<std::string,Stat>&)>& fn);
 uint64_t scriptSeq();
 void  clearScripts();
+// imports: the names of the engine functions without a version of ours, separated by spaces (ScriptDll::missingInCall)
+void  engineMissing(const std::string& script, const std::string& imports);
+void  withMissing(const std::function<void(const std::unordered_map<std::string,Engine>&,
+                                           const std::unordered_map<std::string,Fault>&,
+                                           const std::unordered_map<std::string,Stat>&)>& fn);
 
 uint64_t nowMs();
 

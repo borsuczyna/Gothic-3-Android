@@ -5,6 +5,7 @@
 #include <sstream>
 #include <tuple>
 #include "viewer.h"
+#include "debuglog.h"
 #include "g3/rules.h"
 #include "g3/bookstand.h"
 
@@ -1113,6 +1114,8 @@ void Viewer::render() {
       std::snprintf(buf,sizeof(buf),"fps %.0f, hour %.1f, drawn %zu",fps,hour,world->stats().drawn);
       world->onLog(buf);
       // the loading of the world again every two minutes (cells come and go as he walks)
+      if(settings.scriptReport && (fpsLogs+1)%12==0 && dbg::scriptSeq()!=scriptReportSeq)
+        writeScriptReport("2 min");
       if(++fpsLogs%12==0 && screen!=Screen::Loading)
         world->logLoadReport();
       // the functions of the game still missing, how many times called (every 5 minutes; also at a save)
@@ -2021,6 +2024,7 @@ void Viewer::setSettingsFile(const std::string& file) {
     if(k=="ui")      settings.ui      = std::clamp(v,0,3);
     if(k=="speed")   settings.speed   = std::clamp(v,0,3);
     if(k=="test")    settings.test    = std::clamp(v,0,1);
+    if(k=="scriptreport") settings.scriptReport = std::clamp(v,0,1);
     if(k=="videos")  settings.videos  = std::clamp(v,0,1);
     if(k=="hints")   settings.hints   = std::clamp(v,0,1);
     if(k=="altbalance") settings.altBalance = std::clamp(v,0,1);
@@ -2067,6 +2071,7 @@ void Viewer::saveSettings() const {
       << "ui="      << settings.ui      << "\n"
       << "speed="   << settings.speed   << "\n"
       << "test="    << settings.test    << "\n"
+      << "scriptreport=" << settings.scriptReport << "\n"
       << "videos="  << settings.videos  << "\n"
       << "hints="   << settings.hints   << "\n"
       << "altbalance=" << settings.altBalance << "\n"
@@ -2161,7 +2166,7 @@ namespace {
 enum MenuAction {
   ActNew=1, ActContinue, ActOptions, ActAbout, ActExit, ActResume, ActMainMenu, ActBack, ActSaveMenu, ActLoadMenu,
   ActGrass, ActShadows, ActDay, ActFps, ActFpsLimit, ActLook, ActMusic, ActUi, ActSpeed, ActTest, ActVideos, ActWait, ActAltBalance, ActDifficulty,
-  ActDistance, ActRelief, ActTextures, ActHints, ActConsole, ActQuality, ActBright, ActContrast, ActEffects, ActUiScale,
+  ActDistance, ActRelief, ActTextures, ActHints, ActConsole, ActQuality, ActBright, ActContrast, ActEffects, ActUiScale, ActScriptReport,
   ActOptGroup = 100      // + the group (5 of them): before, the next action after it was taken for a group
   };
 }
@@ -2440,6 +2445,10 @@ void Viewer::menuAction(int a) {
     case ActBright:   settings.bright   = (settings.bright+1)%5;   saveSettings(); logGammaRamp(); break;
     case ActContrast: settings.contrast = (settings.contrast+1)%3; saveSettings(); logGammaRamp(); break;
     case ActEffects:  settings.effects  = (settings.effects+1)%3;  saveSettings(); logGammaRamp(); break;
+    case ActScriptReport:
+      settings.scriptReport = 1-settings.scriptReport; saveSettings();
+      if(settings.scriptReport) writeScriptReport("option on");
+      break;
     case ActUiScale:  settings.uiScale  = (settings.uiScale+1)%4;  saveSettings(); break;
     case ActDay:      settings.day     = (settings.day+1)%3;     saveSettings(); break;
     case ActFps:      settings.fps     = (settings.fps+1)%2;     saveSettings(); break;
@@ -3615,6 +3624,8 @@ std::string Viewer::slotSummary(int i) const {
 
 bool Viewer::saveGame(int i) {
   script.report("save");
+  if(settings.scriptReport)
+    writeScriptReport("save");
   namespace fs = std::filesystem;
   try {
     const fs::path f = slotFile(i);
@@ -7244,7 +7255,7 @@ void Viewer::paintMenu(Painter& p) {
       {
         // a long page (Grafika: 9 settings) went off the bottom of the screen: the rows get lower (and the letters
         // smaller) until the page and "Wróć" fit above the lower edge
-        static const int rows[] = {5,9,2,1,4,4};
+        static const int rows[] = {5,9,2,1,4,6};   // Inne: 6 with "Raport skryptów"
         const int   n     = rows[std::clamp(optionsPage,0,5)];
         const float avail = H*0.97f - y;
         dy = std::min(H*0.07f, avail/(float(n)+1.3f));
@@ -7308,6 +7319,7 @@ void Viewer::paintMenu(Painter& p) {
               item(text("HUD_Menu_Options_Difficulty","Poziom trudności") + ": " + text(diffKey[dk],diff[dk]),y,ActDifficulty); y += dy;
             }
             item(std::string("Tryb testowy: ")+(settings.test ? "włączony" : "wyłączony"),y,ActTest); y += dy;
+            item(std::string("Raport skryptów: ")+(settings.scriptReport ? "włączony" : "wyłączony"),y,ActScriptReport); y += dy;
             break;
           }
         }

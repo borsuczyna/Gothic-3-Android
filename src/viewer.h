@@ -282,6 +282,11 @@ class Viewer final : public Tempest::Window {
     void                     paintDebugScripts(Tempest::Painter& p, float y0);
     void                     paintKeyboard(Tempest::Painter& p, float y0, bool suggestions);
     void                     paintScriptTicker(Tempest::Painter& p);
+    // the report of what the scripts still lack (Gothic3Android/skrypty-raport.txt): the functions the port does not
+    // have, the engine functions Script_Game.dll needs, the scripts stopped on a fault; by the button of the
+    // Skrypty tab, and with the option "Raport skryptów" every 2 minutes (when something new came) and at a save
+    void                     writeScriptReport(const char* why);
+    uint64_t                 scriptReportSeq = 0;        // dbg::scriptSeq at the last report
     void                     talkNext();                 // the next line of the info, its commands; then the choices
     void                     talkChoices();
     void                     talkEnd();
@@ -391,6 +396,7 @@ class Viewer final : public Tempest::Window {
       int ui      = 1;   // size of the controls: 0 small, 1 medium, 2 large, 3 very large
       int speed   = 1;   // fast-forward: 0 x1.5, 1 x2, 2 x2.5, 3 x3
       int test    = 0;   // test mode: the strongest sword and a paladin armour
+      int scriptReport = 0;  // skrypty-raport.txt: the script functions still missing, written by itself (ours)
       int videos  = 1;   // the logos at the start and the intro of a new game
       int altBalance = 0;  // the "alternative balancing" of the game's options (other formulas of its scripts)
       int difficulty = 1;  // the difficulty of the game's options: 0 Easy, 1 Medium, 2 Hard (GetCurrentDifficulty)
