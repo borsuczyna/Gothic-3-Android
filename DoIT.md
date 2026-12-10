@@ -8,6 +8,28 @@ Oznaczenia: **[brak]** – nie ma tego w porcie; **[zgad]** – jest, ale warto�
 `.pak`); **[nasze]** – dodatek portu, którego oryginał nie ma (do sprawdzenia, czy usunąć); **[dane]** – czekamy na
 plik lub log od użytkownika.
 
+## Percepcja i skradanie (Fix 643–648)
+
+- **[zgad]** Prędkość skradania 160 cm/s tylko awaryjnie, gdy brak plików ruchu. Z plikami: 150 cm/s z nazwy
+  `Hero_Sneak_None_None_P0_Move_Walk_N_*_150` (nazwy potwierdzone listą `lista_SNEAK`).
+- **[brak]** Skradanie z pochodnią, kosturem, łukiem, kuszą i zaklęciem. Gra ma zestawy `Hero_Sneak_Torch_None`,
+  `Staff_None/Cast`, `Bow_None/Arrow`, `CrossBow_None/Bolt` i `None_Cast`, port skrada się tylko bez broni. Zestawów
+  1H/2H gra nie ma. Czy w oryginale można się skradać z wyciągniętym mieczem, nie odczytano.
+- **[brak]** `Hero_Sneak_*_Ambient_Loop` nieużywany (port stoi w `Move_Stand`).
+- **[zgad]** Gest „warn” w `ZS_Threaten` to nazwa animacji zadania. Gra woła `gEAction` 121 Warn, nazwa ruchu
+  nieodczytana.
+- **[nasze]** `AssessActivePerception` co 0.5 s tylko do 2000 cm od bohatera. Gra woła ją z pętli stanów dnia każdej
+  postaci w ROI. Strażnicy bram są pominięci (zostają w `guardsUpdate`).
+- **[brak]** Nieprzeniesione:
+  - `HasImportantInfo` / `HasCommentInfo` / `StartComment` (zwracają 0);
+  - `ZS_WatchFight`, `ZS_RansackBody`;
+  - `AssessFightSound` / `CheerFight`;
+  - `ZS_ObserveZonePlayer`, `ZS_ReactToFootsteps`, `AssessDefeat`;
+  - stan bohatera `PS_Ranged` (gałąź `Perk_Sneak_2` u stworzeń);
+  - efekty statusu 0x40/0x80;
+  - percepcja między NPC (sloty 1–9 liczone tylko wobec gracza i postaci przy nim).
+- **[zgad]** Jednostka `GetPlayingTime` w `IsUpset` / `IsTemporaryFriendlyToPlayer` (0.24 / 1.2) nieodczytana.
+
 ## Oświetlenie i pogoda
 
 - **[zgad]** Spadek światła punktowego z odległością (`(1 − d/Range)²`) i migotanie pochodni – nasze; `Effect`
@@ -223,7 +245,7 @@ plik lub log od użytkownika.
   bohatera albo gdy napastnik leży (nasze – w DLL stan trwa). `RunAway` raz na 5 s na postać (nasze; rodzaje przerw
   0x1000bc20 nieodczytane). Uciekają tylko ci, którym skrypty dały `ZS_Flee` (świadkowie kradzieży i morderstwa);
   zwierzęta (`IsAmbientCreature`, `CanAttack` 0x10057ce0) po ciosie nie uciekają.
-- **[brak]** `AssessPlayerSneaking` – port nie ma skradania (`AniState` zawsze 2). `GetProtection` z DLL – gałąź
+- **[brak]** `GetProtection` z DLL – gałąź
   zrównoważenia alternatywnego czyta obiekt zbroi silnika wprost; zostaje `rules::heroProtection`. Reszta
   `AssessHit` z DLL (zatrzymanie w kodzie CRT 0x100bee3a).
 - **[brak]** Dobijanie (`HasAttackReasonToKill` → `_AI_FinishingAttack`): na razie tylko log przy ogłuszeniu.
@@ -247,8 +269,8 @@ plik lub log od użytkownika.
 - **[zgad]** `GetDirectionTo`: wektor w układzie świata (y w górę); układ gry nieodczytany. `PlayerFame` miasta =
   reputacja `ModReputEnc` o jego nazwie. `GetPoliticalFame` bez wersji portu (zgłoszony w raporcie).
 - **[brak]** `ZS_ObserveSuspect`: siedząca postać, która widzi bohatera, w grze zostaje i patrzy głową – port ją
-  podnosi; skradanie (`AniState` 4) nie istnieje. `ZS_ReactToZone`: `_AI_SelectWeapon` (broń w ręku) nie pokazany;
-  `FUN_10032bd0` po okrzyku (ostrzeżenie innych?) nieodczytany; okrzyk `FUN_1000baf0` gra zawsze (warunek nieodczytany).
+  podnosi. `ZS_ReactToZone`: `_AI_SelectWeapon` (broń w ręku) nie pokazany;
+  okrzyk `FUN_1000baf0` gra zawsze (warunek nieodczytany).
 - **[zgad]** Spanie (Fix 615): właściciel rozmów łóżka = nazwa modelu (sprawdzić z `story: infos with Sleep by owner`);
   ruchy łóżka wybierane po nazwach (`hero bed motions`), miejsce = początek obiektu łóżka, kierunek = jego oś z (jak
   ławki); ściemnienie ekranu nasze; odłożenie pochodni nie grane; nazwy `FO_Bed` / `FO_SleepGround` zgadywane (inaczej

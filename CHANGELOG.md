@@ -13,6 +13,38 @@
 
 ## Historia
 
+- Fix 649: Przy skradaniu bohater obraca się w miejscu ruchami `Hero_Sneak_None_None_P0_Move_Turn90`, a nie
+  ruchami chodu. Nazwy plików skradania i prędkość 150 cm/s potwierdzone listą plików gry. W `DoIT.md` dopisane
+  nieużywane zestawy skradania z pochodnią, kosturem, łukiem, kuszą i zaklęciem.
+- Fix 648: Dokumentacja percepcji NPC w `docs/walka.md`:
+  - tabela slotów i zasięgów;
+  - zmysły;
+  - kolejność `AssessActivePerception`;
+  - skradanie, `ZS_Threaten`, `ZS_ReactToWeapon`;
+  - `GetAttitudeToPlayer`, `IsUpset`, `CallHelp`;
+  - wartości `gEAIMode` (dotąd błędne), `gEAniState` i `gEAction` z `Game.dll`.
+- Fix 647: `CallHelp` (0x100332e0) z DLL po ataku bohatera na postać. Strażnicy do 1000 cm, przyjaźni ofierze, wchodzą
+  do walki (powód 3). Log: `perception: ... CallHelp`.
+- Fix 646: `zonesUpdate` woła całe `AssessActivePerception` (0x100295f0) zamiast samej strefy (0x1002fca0) i naszego
+  zgadywanego promienia widzenia:
+  - co 0.5 s, dla spokojnych ludzi i orków do 2000 cm;
+  - log `perception: ...` i raport co minutę.
+- Fix 645: Stany reakcji z DLL wykonywane przez świat:
+  - `ZS_Threaten`: gest ostrzeżenia; bliżej niż 700 cm albo po 5 s atak (powód 7); dalej niż 1000 cm koniec;
+  - `ZS_ReactToSneak`: okrzyk, po 0.2 s obserwacja;
+  - `ZS_ReactToWeapon`: po 4 s „schowaj broń” i ostrzeżenie innych, po kolejnych 4 s atak (powód 6);
+  - `SendPerceptionWarn` z DLL.
+- Fix 644: Skradanie bohatera:
+  - przycisk biegu przełącza chód → skradanie → wyłączone;
+  - `AniState` 3 dla skryptów;
+  - ruchy `hero_sneak_*`, jeśli są; bez nich 160 cm/s (zgadywane);
+  - NPC do 700 cm, który widzi bohatera, reaguje `ZS_ReactToSneak` (`AssessPlayerSneaking`).
+- Fix 643: Interpreter `Script_Game.dll` liczy percepcję:
+  - `g_fPosInfinity` = +∞;
+  - `rand` CRT jak w MSVC;
+  - obejście `type_info` w `FUN_10001280`;
+  - `GetNPCs` z graczem;
+  - `PropertyAIMode`, `IsSwimming`, `IsDiving`, `IsStanding`, `GetCurrentState`, `IsCheatInvisibleEnabled`.
 - Fix 642: głazy orków: pusty `UseFunc` działa jak `OB_Light` (`PS_Interact_TiltOrcBoulder` 0x100765b0); wcześniej
   bohater podnosił taki głaz bez względu na siłę. Kolejność Tilt → Hold → Lift potwierdzona w DLL (każdy stan ustawia
   następny albo `PS_Interact_End`).
