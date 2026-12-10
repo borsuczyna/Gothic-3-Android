@@ -2992,10 +2992,9 @@ void Viewer::paintInventory(Painter& p) {
     else if(spells)
       haveBack = false;
     if(spells) {
-      // the book: as large as it fits over the windows (8..1014 x 10..662), in their middle
-      const float bw = haveBack ? back.w : 1000.f, bh = haveBack ? back.h : 680.f;
-      const float k = std::min(1.f,std::min(1006.f/bw,652.f/bh));
-      vw = bw*k; vh = bh*k; vx = 511.f-vw*0.5f; vy = 336.f-vh*0.5f;
+      // the book: its view is 937 x 638 (g3.igl: g3_hud_backgrounds_13.dds 1,1), the size of the journal, which
+      // stands at 14,16: the book there too [zgad: its place in g3.gui.res]
+      vw = haveBack ? back.w : 937.f; vh = haveBack ? back.h : 638.f; vx = 14; vy = 16;
       }
     if(haveBack)
       sprite(p,back,X(vx),Y(vy),vw*S,vh*S);
@@ -3039,7 +3038,8 @@ void Viewer::paintInventory(Painter& p) {
       std::string key = skillIconKey(t.name);
       if(key.empty()) return false;
       if(on) {
-        const std::string v = iconVariant(key);
+        // the grey picture of the icon: <icon>_grey in g3.igl (it_perk_shield_1_grey)
+        std::string v = uiImage(key+"_grey")!=nullptr ? key+"_grey" : iconVariant(key);
         if(!v.empty()) key = v; else tint = true;
         }
       const auto* im = uiImage(key);
@@ -3047,12 +3047,24 @@ void Viewer::paintInventory(Painter& p) {
       out = HudSprite{im->tex.c_str(),im->x,im->y,im->w,im->h};
       return true;
       };
+    // the view shows the skills that have an item (It_Perk_*, gEItemCategory Skill): a perk without one
+    // (Perk_1H1H_SecretBonus) is not in it on the PC; the order: SortOrder of the item, else of the skill
+    {
+      int withItem = 0;
+      for(auto* t:all) if(itemTemplateCached("It_"+t->name)!=nullptr) ++withItem;
+      if(withItem*2>int(all.size()))
+        all.erase(std::remove_if(all.begin(),all.end(),[&](auto* t) { return itemTemplateCached("It_"+t->name)==nullptr; }),all.end());
+      }
+    auto orderOf = [&](const g3::SkillTemplate* t) {
+      const auto* it = itemTemplateCached("It_"+t->name);
+      return it!=nullptr && it->hasSortOrder ? it->sortOrder : t->sortOrder;
+      };
     std::vector<const g3::SkillTemplate*> flat;
     for(size_t g=0; g<groups.size(); ++g) {
       const auto& G = groups[g];
       std::vector<const g3::SkillTemplate*> list;
       for(auto* t:all) if(groupOf(*t)==int(g)) list.push_back(t);
-      std::stable_sort(list.begin(),list.end(),[](auto* a, auto* b) { return a->sortOrder<b->sortOrder; });
+      std::stable_sort(list.begin(),list.end(),[&](auto* a, auto* b) { return orderOf(a)<orderOf(b); });
       centred(fontTitle,spells ? 26 : 22,text(G.key,G.fall),X(PX(G.cx)-150),X(PX(G.cx)+150),Y(PY(G.hy)+8),spells ? ink : head);
       for(int k=0; k<G.rows*6; ++k) {
         const float x = PX(G.gx)+pitchX*float(k%6), y = PY(G.ry)+pitchY*float(k/6);
@@ -3131,6 +3143,12 @@ void Viewer::paintInventory(Painter& p) {
         int n = 0;
         for(auto* t:all) if(groupOf(*t)==int(g)) ++n;
         c += " " + std::string(groups[g].key) + " " + std::to_string(n) + (n>groups[g].rows*6 ? " (more than its grid)" : "");
+        // the order (SortOrder of the item / of the skill) of the first ones
+        int m = 0;
+        for(auto* t:all) if(groupOf(*t)==int(g) && m++<6) {
+          const auto* it = itemTemplateCached("It_"+t->name);
+          c += " " + t->name + ":" + (it!=nullptr && it->hasSortOrder ? std::to_string(it->sortOrder) : "-") + "/" + std::to_string(t->sortOrder);
+          }
         }
       int icons = 0;
       for(auto* t:all) { HudSprite ic; bool tn = false; if(iconOf(*t,false,ic,tn)) ++icons; }

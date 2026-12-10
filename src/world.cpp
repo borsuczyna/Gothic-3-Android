@@ -2795,8 +2795,10 @@ const g3::ItemTemplate* World::findItemTemplate(const std::string& name) {
     if(stem!=n+".tple" && !stem.ends_with("_"+n+".tple"))
       continue;
     g3::ItemTemplate t;
-    if(!g3::loadItemTemplate(vfs.read(f),f,t))
+    if(!g3::loadItemTemplate(vfs.read(f),f,t)) {
+      if(onLog) onLog("item template " + name + ": " + f + " is not read as an item (no Texture / GoldValue of gCItem_PS)");
       continue;
+      }
     t.name = name;
     if(t.guids.empty()) t.guids.push_back("name:"+n);
     const std::string key = t.guids.front();

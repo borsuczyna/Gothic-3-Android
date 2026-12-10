@@ -13,6 +13,14 @@
 
 ## Historia
 
+- Fix 604: księga zaklęć na miejscu dziennika: jej widok ma 937 × 638 (`g3.igl`: `g3_hud_backgrounds_13.dds` 1,1), jak
+  dziennik stojący w 14,16 – tam też księga (wcześniej na środku, zachodziła na pasek boczny).
+- Fix 603: okno umiejętności pokazuje perki mające przedmiot (`It_Perk_*`), jak na PC: bez ukrytego
+  `Perk_1H1H_SecretBonus` (17 → 16 bojowych). Kolejność według `SortOrder` przedmiotu, a bez niego umiejętności.
+  Szablon `It_Perk_*` jest przedmiotem także wtedy, gdy ma tylko `Skill` (GUID umiejętności); `Texture` dowolnego typu
+  napisu. Ślad: `skills page: … HL_Skills_STR 16 perk_…:<SortOrder przedmiotu>/<umiejętności> …`, a gdy plik się
+  nie wczyta – `item template It_perk_…: … is not read as an item`.
+- Fix 602: szara ikona nienauczonego perka: `<ikona>_grey` z `g3.igl` (np. `it_perk_shield_1_grey`, z logu).
 - Fix 601: ikony perków: obrazek z `Texture` przedmiotu ma czerwone tło nauczonego perka (w porcie wszystkie wyszły
   czerwone), więc nienauczony bierze drugi obrazek tej ikony z `g3.igl` (`icon …: variants …` w logu), a bez niego
   czerwony pod szarą zasłoną. Wcześniej odwrotnie.

@@ -34,7 +34,7 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         out.damageType = int(pr.enumValue());
       else if(pr.name=="ResourceFileName" && pr.u16(id) && id<S.size() && out.mesh.empty())
         out.mesh = S[id];
-      else if(pr.name=="Texture" && pr.type=="bCString" && pr.u16(id) && id<S.size()) {
+      else if(pr.name=="Texture" && pr.type.find("String")!=std::string_view::npos && pr.u16(id) && id<S.size()) {
         out.icon = S[id];
         item = true;
         }
@@ -62,6 +62,9 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         out.category = pr.enumValue();
       else if(pr.name=="Craft" && pr.size==6)
         out.recipeCraft = int(pr.enumValue());
+      else if(pr.name=="SortOrder" && pr.size==4) { std::memcpy(&out.sortOrder,pr.data,4); out.hasSortOrder = true; }
+      else if(pr.name=="Skill" && pr.size==0x17)
+        item = true;   // an item of a skill (It_Perk_*: gCItem_PS Skill, the GUID of its skill template)
       else if((pr.name=="Header" || pr.name=="LeftText" || pr.name=="RightText" || pr.name=="Bitmap") && pr.size>=2 &&
               pr.u16(id) && id<S.size())
         (pr.name=="Header" ? out.docHeader : pr.name=="LeftText" ? out.docLeft : pr.name=="RightText" ? out.docRight : out.docBitmap) = S[id];

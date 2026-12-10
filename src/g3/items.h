@@ -57,6 +57,9 @@ struct ItemTemplate {
   // which of them gCHUDViewDocument2::SetStack shows it as: 0 none, 1 book, 2 letter, 3 recipe, 4 map (the
   // classes in its string table; two at once as the game decides); recipeCraft: gCRecipe_PS Craft (gESkillCategory)
   int         docKind = 0, recipeCraft = -1;
+  // gCItem_PS SortOrder when the template has one (the order of the skill items in the view of the skills)
+  int         sortOrder = 0;
+  bool        hasSortOrder = false;
   };
 // false when the template is not an item
 bool loadItemTemplate(const std::vector<uint8_t>& data, const std::string& fileName, ItemTemplate& out);
