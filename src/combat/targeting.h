@@ -59,6 +59,10 @@ struct TargetCandidate {
   Vec3      pos;
   float     radius = 40.f;
   bool      hostile = false;     // fights the one choosing (goes for it, or is of an enemy team)
+  // the focus priority (Fix 620, GetFocusEntityPriority of Script_Game.dll 0x100aa4a0 in PS_Melee: one fighting the
+  // player or hostile 3, angry 2, neutral 1, a friend or one of the party -1): only the highest priority in the cone
+  // is chosen from; 0: by hostile (3 / 1)
+  int       priority = 0;
   };
 
 struct SoftLockParams {

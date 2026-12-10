@@ -5158,8 +5158,16 @@ bool Viewer::questStatus(const std::string& quest, int to, const std::string& wh
       // PoliticalFailure + Amount (down, not below 0; 13), AttribSuccess + Amount (the base value; 15), EnclaveSuccess /
       // EnclaveFailure + Amounts (the PlayerFame of the town, the same caps; GO_EnclaveFame, 10 / 13). The names of
       // the sides and towns as the .quest file has them; the fame is the reputation of the port (ModReputPol/Enc)
-      auto fame = [&](const std::string& who, int amount, bool up, const char* key) {
-        if(who.empty() || amount<=0) return;
+      auto fame = [&](const std::string& whoRaw, int amount, bool up, const char* key) {
+        if(whoRaw.empty() || amount<=0) return;
+        // a political side given as its number (gEPoliticalAlignment, as SetPAL of IS_Running_ProcessInfo numbers
+        // them: 1 Orc, 2 Nrd, 3 Reb, 4 Mid, 5 Ass, 6 Nom, 7 Out, 8 Slave, 9 Pir) by its name
+        std::string who = whoRaw;
+        if(std::string(key)=="GO_PoliticalFame_" && !who.empty() && std::isdigit(static_cast<unsigned char>(who[0]))) {
+          static const char* pal[] = {"None","Orc","Nrd","Reb","Mid","Ass","Nom","Out","Slave","Pir"};
+          const int k = std::atoi(who.c_str());
+          if(k>=0 && k<=9) who = pal[k];
+          }
         int& v = talkState.reput[g3::lowerName(who)];
         const int before = v;
         v = up ? std::min(100,v+amount) : std::max(0,v-amount);

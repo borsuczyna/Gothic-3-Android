@@ -13,6 +13,14 @@
 
 ## Historia
 
+- Fix 620: cel bohatera w walce według `GetFocusEntityPriority` (`Script_Game.dll` 0x100aa4a0, w `PS_Melee`: walczący
+  z graczem lub wrogi 3, rozgniewany 2, neutralny 1, przyjaciel i drużyna −1). Port wybierał cel tylko po odległości i
+  kącie, więc w pojedynku z Toporkiem przeskoczył na stojącego obok Kliffa; bohater go uderzył, Kliff oddawał (powód 9)
+  bez końca – bohater na 1. i 2. poziomie przy łatwym i średnim poziomie trudności nie może paść (`CanBeKilled`, jak w
+  grze), więc walka trwała też podczas rozmów. Teraz postronny jest celem tylko wtedy, gdy w stożku nie ma wroga.
+  Nagroda `PoliticalSuccess` / `PoliticalFailure` podana numerem stronnictwa zamieniana na nazwę (1 Orc, 2 Nrd, 3 Reb,
+  4 Mid, 5 Ass, 6 Nom, 7 Out, 8 Slave, 9 Pir – numeracja `SetPAL`).
+
 - Fix 619: rdzeń systemu zadań według `Game.dll` (opis całości: `docs/zadania.md`). Pełny stan zadania gry
   (`gEQuestStatus`: Open, Running, Success, Failed, Obsolete, Cancelled, Lost, Won) zapisywany w grze obok 4 stanów portu;
   każda zmiana przechodzi przez `Viewer::questStatus` z regułami `gCQuest_PS::SetStatus` (0x10157840) – przejścia
