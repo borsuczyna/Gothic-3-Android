@@ -123,6 +123,7 @@ bool CombatSystem::knockDown(FighterId id) {
   if(f->state==State::KnockDown) return true;
   if(f->data.noKnockdown) return false;
   if(!f->moves.sitDown.valid || !f->moves.sitUp.valid) return false;
+  f->sitByBlow = false;
   stagger(*f,Reel::SitDown,{},0);
   return f->state==State::KnockDown;
   }
@@ -131,13 +132,12 @@ FighterId CombatSystem::target(FighterId id) const { const auto* f = find(id); r
 void CombatSystem::input(FighterId id, Action a) {
   auto* f = find(id);
   if(!f || f->state==State::Dead) return;
-  if(id==player_ && a==Action::Dodge &&
-     (f->state==State::Windup || f->state==State::Strike || f->state==State::Recover))
-    f->comboInput.clear();
-  if(id==player_ && isAttack(a) &&
+  // the player's next command while a blow plays: the game keeps one, the newest (FUN_10007940 clears the list of
+  // the player's commands and puts the new one in); PS_Melee_Loop takes it when the blow's Hit is over
+  if(id==player_ && (isAttack(a) || a==Action::Dodge) &&
      (f->state==State::Windup || f->state==State::Strike || f->state==State::Recover)) {
-    bufferCombo(*f);
-    if(f->comboInput.size()<size_t(2-f->combo)) f->comboInput.push_back(a);
+    f->comboInput.clear();
+    f->comboInput.push_back(a);
     return;
     }
   f->in.push(a,clock_);
@@ -203,8 +203,7 @@ void CombatSystem::enter(Fighter& f, State s, const MoveData* m, bool loop) {
 
 bool CombatSystem::startAction(Fighter& f, Action a) {
   if(isAttack(a)) {
-    const bool counter = f.counterT>0;
-    const float cost = counter ? 0.f : costOf(a);
+    const float cost = costOf(a);
     // no stamina at all: no blow. Too little: the blow goes as any other - _AI_Attack (0x100381a0) checks nothing,
     // it takes the cost (AddStaminaPoints) and strikes
     if(cost>0.f && f.res.sp()<tuning_.minStaminaToAct) {
@@ -228,32 +227,42 @@ bool CombatSystem::startAction(Fighter& f, Action a) {
     f.bladePrev = false;
     ++f.attackInstance;            // a new swing: its blade is not swept from the last one
     f.poseWaitLogged = false;
-    // the soft lock: the player's target chosen anew in the cone of his aim; the turning goes on while raising
+    // the soft lock: the player's target chosen anew in the cone of his aim
     if(f.id==player_ && autoTarget_) softLock(f);
-    if(counter)
-      if(auto* t = find(f.target); t && t->body && f.body && inCone(f,*t))
-        f.body->setYaw(yawTo(f.body->position(),t->body->position()));   // a counter: at once, no raising
+    // the motion of the blow by the side its target is on (sAICombatMoveStart, Game.dll 0x1016abb0) and, for the
+    // quick attack, by the hit direction of the routine (_AI_QuickAttack 0x10048340: R and L by turns)
+    f.combo = sideOf(f,a);
+    f.blowT = 0;
     const float rateNow = f.rate;
     const auto& b = f.moves.blow(a,f.combo);
-    if(counter) enter(f,State::Strike,&b.hit);
-    else        enter(f,State::Windup,&b.raise);
+    // the phases the command plays (the phase table g_pstrPhaseString of Game.dll: 0 Raise, 1 Hit, 3 Recover):
+    // _AI_Attack, _AI_QuickAttack only the Hit; _AI_PowerAttack the Raise, then the Hit. The Recover after a Hit
+    // the engine starts itself (sAICombatMoveStartRecover) and lets go of: any next command cuts it
+    const bool raise = a==Action::PowerAttack && b.raise.valid;
+    if(raise) enter(f,State::Windup,&b.raise);
+    else      enter(f,State::Strike,&b.hit);
     f.rate = rateNow;
+    aimAt(f);
     if(f.state==State::Strike && f.body) {
       // the step of the blow forward: as far as its motion carries (the name of the motion; GetCombatMoveLength)
       const float len = b.hit.moveLength>0 ? b.hit.moveLength : float(std::max(0,g3::rules::combatMoveLength(gameAction(a))));
       f.carryDir = forwardOf(f.body->yaw()); f.carryTotal = len;
       }
-    f.counterT = 0;
     f.sinceFought = 0;
-    if(f.id==player_)
-      log("fight: " + f.data.name + " combo blow " + std::to_string(f.combo+1) +
-          " hit clip " + std::to_string(b.hit.valid ? b.hit.clip : -1));
+    static const char* sideNames[3] = {"Fwd","Left","Right"};
+    log("fight: " + f.data.name + " " + (a==Action::PowerAttack ? "PowerAttack" : a==Action::QuickAttack ? "QuickAttack" : "Attack") +
+        " " + (a==Action::QuickAttack ? (f.combo==0 ? "R" : "L") : sideNames[std::clamp(f.combo,0,2)]) +
+        (raise ? " (Raise, Hit)" : " (Hit)") + ", harms after " + std::to_string(int(harmAfter(a)*1000.f)) + " ms" +
+        (f.turnSpeed>0.f ? ", turns " + std::to_string(int(f.turnSpeed*57.3f)) + " deg/s" : ""));
     events_.onActionStarted(f.id,a,f.combo);
     return true;
     }
   if(a==Action::Dodge) {
-    if(f.res.sp()<tuning_.minStaminaToAct || !f.res.trySpend(costOf(a))) return false;
+    // _AI_JumpBack (0x10046560): AddStaminaPoints -10, then its motion (it checks nothing more)
+    if(f.res.sp()<tuning_.minStaminaToAct) return false;
+    f.res.spendUpTo(costOf(a));
     enter(f,State::Dodge,&f.moves.dodge);
+    log("fight: " + f.data.name + " JumpBack (_AI_JumpBack, stamina -" + std::to_string(int(costOf(a))) + ")");
     if(f.body) {
       f.carryDir   = forwardOf(f.body->yaw())*-1.f;
       f.carryTotal = f.moves.dodge.valid && f.moves.dodge.moveLength>0 ? f.moves.dodge.moveLength : tuning_.dodgeDistance;
@@ -284,21 +293,24 @@ void CombatSystem::think(Fighter& f, float dt) {
   }
 
 void CombatSystem::bufferCombo(Fighter& f) {
+  // the newest command only (the game keeps one)
   while(true) {
-    const Action queued = f.in.take(now(),tuning_.inputBuffer,[](Action a) { return isAttack(a); });
+    const Action queued = f.in.take(now(),tuning_.inputBuffer,[](Action a) { return isAttack(a) || a==Action::Dodge; });
     if(queued==Action::None) break;
-    if(f.comboInput.size()<size_t(2-f.combo)) f.comboInput.push_back(queued);
+    f.comboInput.clear();
+    f.comboInput.push_back(queued);
     }
   }
 
 void CombatSystem::advance(Fighter& f, float dt) {
   f.t += dt;
+  f.blowT += dt;
   const float keep = tuning_.inputBuffer;
   auto anyAction = [](Action a) { return isAttack(a) || a==Action::Dodge; };
   const bool inBlow = f.state==State::Windup || f.state==State::Strike || f.state==State::Recover;
   if(f.id==player_ && inBlow)
     bufferCombo(f);
-  if(f.id==player_ && inBlow && f.attackHeld && f.combo<2 && f.comboInput.empty() &&
+  if(f.id==player_ && inBlow && f.attackHeld && f.comboInput.empty() &&
      f.dur>0.f && f.t/f.dur>=0.5f)
     f.comboInput.push_back(Action::Attack);
   switch(f.state) {
@@ -310,13 +322,14 @@ void CombatSystem::advance(Fighter& f, float dt) {
         break;
         }
       const Action a = f.in.take(now(),keep,anyAction);
-      if(a!=Action::None) { f.combo = 0; startAction(f,a); }
+      if(a!=Action::None) startAction(f,a);
       break;
       }
     case State::Windup: {
       if(f.t>=f.dur) {
         const auto& b = f.moves.blow(f.action,f.combo);
         enter(f,State::Strike,&b.hit);
+        aimAt(f);
         if(f.body) {
           const float len = b.hit.moveLength>0 ? b.hit.moveLength : float(std::max(0,g3::rules::combatMoveLength(gameAction(f.action))));
           f.carryDir = forwardOf(f.body->yaw()); f.carryTotal = len;
@@ -328,31 +341,15 @@ void CombatSystem::advance(Fighter& f, float dt) {
       break;
       }
     case State::Recover: {
-      if(f.t>=f.dur*tuning_.recoverCancel) {
-        if(f.id==player_ && f.in.blockHeld()) {
-          f.combo = 0; f.comboInput.clear(); enter(f,State::Block,&f.moves.paradeBegin); break;
-          }
-        if(f.id==player_) {
-          const Action cancel = f.in.take(now(),keep,[](Action x) { return x==Action::Dodge; });
-          if(cancel==Action::Dodge) {
-            if(startAction(f,cancel)) {
-              f.combo = 0; f.comboInput.clear(); break;
-              }
-            }
-          }
+      // the Recover is not waited for (sAICombatMoveStartRecover lets go of it): the next command at once
+      {
         Action a = Action::None;
         if(f.id==player_ && !f.comboInput.empty()) { a = f.comboInput.front(); f.comboInput.pop_front(); }
-        else if(f.id!=player_) a = f.in.take(now(),keep,[](Action x) { return isAttack(x); });
-        if(a!=Action::None && (f.combo<2 || f.id!=player_)) {
-          const int prev = f.combo;
-          f.combo = f.combo<2 ? f.combo+1 : 0;
-          if(startAction(f,a)) break;
-          f.combo = prev;
-          f.comboInput.clear();
-          }
-        if(f.in.blockHeld()) { f.combo = 0; enter(f,State::Block,&f.moves.paradeBegin); break; }
-        }
-      if(f.t>=f.dur) { f.combo = 0; f.comboInput.clear(); f.action = Action::None; enter(f,State::Idle,nullptr); }
+        else a = f.in.take(now(),keep,anyAction);
+        if(a!=Action::None && startAction(f,a)) break;
+        if(f.in.blockHeld()) { f.comboInput.clear(); enter(f,State::Block,&f.moves.paradeBegin); break; }
+      }
+      if(f.t>=f.dur) { f.comboInput.clear(); f.action = Action::None; enter(f,State::Idle,nullptr); }
       break;
       }
     case State::Block: {
@@ -365,7 +362,7 @@ void CombatSystem::advance(Fighter& f, float dt) {
         }
       // a blow out of the parade (the game: Parade -> Attack)
       const Action a = f.in.take(now(),keep,[](Action x) { return isAttack(x); });
-      if(a!=Action::None) { f.combo = 0; startAction(f,a); }
+      if(a!=Action::None) startAction(f,a);
       break;
       }
     case State::Dodge:
@@ -375,6 +372,16 @@ void CombatSystem::advance(Fighter& f, float dt) {
     case State::KnockDown:
       if(f.knockDownPhase==0 && f.t>=f.dur) {
         f.knockDownTimer = std::max(0.f,f.unconscious ? f.data.unconsciousTime : tuning_.knockDownHold);
+        // ZS_SitKnockDown of a blow (0x10023530): down (its Begin), the sitting played once, then
+        // ZS_SitKnockDown_Loop (0x10023950) gets up at once - an NPC with GetUpParade when the blow was a
+        // PowerAttack, PierceAttack or HackAttack, else GetUpAttack; the player when his next command comes
+        // (attack: GetUpAttack, parade: GetUpParade), sitting till then
+        if(f.sitByBlow && !f.unconscious) {
+          f.knockDownTimer = f.id==player_ ? 1e9f : (f.moves.sitHold.valid ? f.moves.sitHold.time() : 0.f);
+          log("fight: " + f.data.name + " sits (ZS_SitKnockDown), " +
+              (f.id==player_ ? std::string("gets up on his next command") :
+               "gets up after " + std::to_string(int(f.knockDownTimer*1000.f)) + " ms (ZS_SitKnockDown_Loop)"));
+          }
         if(f.moves.sitHold.valid) {
           f.knockDownPhase = 1;
           enter(f,State::KnockDown,&f.moves.sitHold,true);
@@ -388,6 +395,13 @@ void CombatSystem::advance(Fighter& f, float dt) {
         }
       if(f.knockDownPhase==1) {
         f.knockDownTimer = std::max(0.f,f.knockDownTimer-dt);
+        if(f.sitByBlow && !f.unconscious && f.id==player_ &&
+           (!f.comboInput.empty() || f.in.blockHeld() || f.in.peekAttack(now(),tuning_.inputBuffer))) {
+          const bool parade = f.in.blockHeld();
+          f.comboInput.clear(); f.in.clear();
+          f.knockDownTimer = 0.f;
+          log(std::string("fight: the hero gets up (ZS_SitKnockDown_") + (parade ? "GetUpParade" : "GetUpAttack") + ")");
+          }
         if(f.unconscious) {
           // ZS_Unconscious_Loop: each whole second of lying +10 life, +10 stamina
           const int before = int(f.unconsciousT);
@@ -408,11 +422,13 @@ void CombatSystem::advance(Fighter& f, float dt) {
           }
         else if(f.knockDownTimer<=0.f) {
           f.knockDownPhase = 0;
+          f.sitByBlow = false;
           enter(f,State::Idle,nullptr);
           }
         }
       else if(f.knockDownPhase==2 && f.t>=f.dur) {
         f.knockDownPhase = 0;
+        f.sitByBlow = false;
         enter(f,State::Idle,nullptr);
         }
       break;
@@ -426,16 +442,19 @@ void CombatSystem::advance(Fighter& f, float dt) {
     }
   }
 
+// The Hit is over: the command ends (the weapon harmless again). PS_Melee_Loop takes the player's next command at
+// once; else the Recover of the engine plays (Hit -> Recover in the name, the pose of now), cut by any command
 void CombatSystem::finishStrike(Fighter& f) {
   Action a = Action::None;
-  if(f.combo<2 && (f.id!=player_ || !f.in.blockHeld())) {
+  if(f.id!=player_ || !f.in.blockHeld()) {
     if(f.id==player_ && !f.comboInput.empty()) { a = f.comboInput.front(); f.comboInput.pop_front(); }
-    else if(f.id!=player_) a = f.in.take(now(),tuning_.inputBuffer,[](Action x) { return isAttack(x); });
+    else if(f.id!=player_) a = f.in.take(now(),tuning_.inputBuffer,[](Action x) { return isAttack(x) || x==Action::Dodge; });
     }
-  if(a!=Action::None) { ++f.combo; if(startAction(f,a)) return; --f.combo; f.comboInput.clear(); }
+  if(a!=Action::None && startAction(f,a)) return;
+  f.comboInput.clear();
   const auto& b = f.moves.blow(f.action,f.combo);
   if(b.recover.valid) enter(f,State::Recover,&b.recover);
-  else { f.combo = 0; f.comboInput.clear(); f.action = Action::None; enter(f,State::Idle,nullptr); }
+  else { f.action = Action::None; enter(f,State::Idle,nullptr); }
   }
 
 void CombatSystem::carry(Fighter& f, float dt) {
@@ -525,15 +544,52 @@ bool CombatSystem::inCone(const Fighter& f, const Fighter& t) const {
   return ang<=tuning_.softLockArc*1.3f+std::atan2(t.data.radius,dist);
   }
 
-void CombatSystem::turn(Fighter& f, float dt) {
-  // while raising and in the first part of the hit it turns to its target - if that one is in its cone (a body
-  // behind is not swung round to)
-  if(!f.body || !(f.state==State::Windup || (f.state==State::Strike && f.dur>0 && f.t/f.dur<tuning_.turnUntil))) return;
+// sAICombatMoveStart (Game.dll 0x1016abb0) for an attack: the turning speed of the motion is the angle to the
+// target over the time of the motion (GetMaxTime / speed) - it faces the target when the motion ends
+void CombatSystem::aimAt(Fighter& f) {
+  f.turnSpeed = 0.f;
+  if(!f.body || f.dur<=0.f) return;
   const Fighter* t = find(f.target);
-  if(!t || t->state==State::Dead || !t->body || !inCone(f,*t)) return;
+  if(!t || t->state==State::Dead || !t->body) return;
+  const float want = yawTo(f.body->position(),t->body->position());
+  f.turnSpeed = std::fabs(std::remainder(want-f.body->yaw(),6.2831853f))/f.dur;
+  }
+
+void CombatSystem::turn(Fighter& f, float dt) {
+  if(!f.body || f.turnSpeed<=0.f || !(f.state==State::Windup || f.state==State::Strike)) return;
+  const Fighter* t = find(f.target);
+  if(!t || t->state==State::Dead || !t->body) return;
   const Vec3 p = f.body->position();
-  f.body->setYaw(turnTowards(f.body->yaw(),yawTo(p,t->body->position()),tuning_.turnRate*dt));
+  f.body->setYaw(turnTowards(f.body->yaw(),yawTo(p,t->body->position()),f.turnSpeed*dt));
   if(f.state==State::Strike && f.carryTotal>0.f) f.carryDir = forwardOf(f.body->yaw());
+  }
+
+// sAICombatMoveStart: the motion of an attack by where its target is - within 45 deg before it (cos >= 0.7071,
+// 0x10308538) Fwd, else Left or Right by the side (the cross of its facing and the way to the target); behind it
+// (more than 0.75 pi, 0x10308530) by the hit direction of its routine (0 Left, 1 Right). _AI_Attack (0x100381a0)
+// sets the hit direction by the pose: P0, P2 -> 1; P1, P3 -> 0 (the port stands in P0). _AI_QuickAttack at P0:
+// hit direction 0 -> QuickAttackR and 1, else QuickAttackL and 0
+int CombatSystem::sideOf(Fighter& f, Action a) {
+  if(a==Action::QuickAttack) {
+    const int side = f.hitDir==0 ? 0 : 1;
+    f.hitDir = f.hitDir==0 ? 1 : 0;
+    return side;
+    }
+  if(a==Action::Attack) f.hitDir = 1;
+  const Fighter* t = find(f.target);
+  if(!f.body || !t || !t->body || t->state==State::Dead) return 0;
+  const Vec3 d = normalize(flat(t->body->position()-f.body->position()));
+  if(length(d)<0.5f) return 0;
+  const Vec3 fwd = forwardOf(f.body->yaw());
+  const float c = dot(fwd,d);
+  if(c>=0.7071f) return 0;
+  if(std::acos(std::clamp(c,-1.f,1.f))>3.14159265f*0.75f) return f.hitDir==0 ? 1 : 2;
+  const float crossY = fwd.z*d.x-fwd.x*d.z;
+  return crossY>0.f ? 2 : 1;
+  }
+
+float CombatSystem::harmAfter(Action a) const {
+  return a==Action::QuickAttack ? tuning_.harmAfterQuick : a==Action::PowerAttack ? tuning_.harmAfterPower : tuning_.harmAfterAttack;
   }
 
 void CombatSystem::setTargetOf(Fighter& f, FighterId t) {
@@ -636,9 +692,8 @@ void CombatSystem::strikes(Fighter& f) {
       }
     return;
     }
-  const MoveData* m = f.move;
-  const float frac = f.dur>0 ? f.t/f.dur : 1.f;
-  const bool harmful = blade || (frac>=(m ? m->hitFrom : 0.f) && frac<=(m ? m->hitTo : 1.f));
+  // the weapon harms from OnAI_* on: the state of the blow (Raise included) has run harmAfter, and the Hit plays
+  const bool harmful = f.blowT>harmAfter(f.action);
   // the swept blade of this frame (hilt -> tip): the frame before to now, within one swing
   if(blade) {
     f.blade.radius = f.weapon.bladeRadius;
@@ -725,15 +780,13 @@ bool CombatSystem::boneContact(const Fighter& f, const Fighter& v, HitContactRes
   return true;
   }
 
-// The blade held on the parade (blocked, not parried: the parry staggers it): it bounces, the blow ends in its
-// recovering at once (GUESSED: the game lets the blow run on, ParadeStumble moves only the one holding the parade)
-void CombatSystem::bounce(Fighter& att) {
-  if(att.state!=State::Strike) return;
-  att.comboInput.clear();                            // no next blow of the combo from a blade thrown back
-  const auto& b = att.moves.blow(att.action,att.combo);
-  if(b.recover.valid) enter(att,State::Recover,&b.recover);
-  else { att.combo = 0; att.action = Action::None; enter(att,State::Idle,nullptr); }
-  log("fight: the blade of " + att.data.name + " bounces off the parade");
+// CanParadeMoveOf (Script_Game.dll 0x1000d640): fists parry only fists, both of them people or orcs (IsHumanoid);
+// a weapon is not parried with the fists; PierceAttack and HackAttack only with a shield (the port's fighters have
+// neither); a power attack is parried (with the option byte +0x1eb, two weapons in the hands, only with a shield)
+bool CombatSystem::paradeMoveOk(const Fighter& att, const Fighter& vic) const {
+  if(att.weapon.fist) return att.data.humanoid && vic.weapon.fist && vic.data.humanoid;
+  if(vic.weapon.fist) return false;
+  return true;
   }
 
 Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, bool bladeContact, const HitContactResult* contact) {
@@ -787,16 +840,8 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   if(vic.target==kNone) vic.target = att.id;
   if(att.target==kNone) att.target = vic.id;
 
-  // the jump back: nothing hits in its window
-  if(vic.state==State::Dodge) {
-    const float u = vic.dur>0 ? vic.t/vic.dur : 1.f;
-    if(u>=tuning_.dodgeFrom && u<=tuning_.dodgeTo) {
-      e.outcome = Outcome::Dodged;
-      events_.onDodged(e);
-      log("fight: " + vic.data.name + " jumps away from the blow of " + att.data.name);
-      return e.outcome;
-      }
-    }
+  // (the jump back has no time in which nothing hits: _AI_JumpBack only plays its motion - the blade misses when the
+  // motion has carried it out of reach)
 
   DamageInput di;
   di.attacker = &att.data; di.weapon = &att.weapon; di.victim = &vic.data; di.action = att.action;
@@ -810,8 +855,6 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   e.strength = blowStrength(di);
   e.fist     = att.weapon.fist;
   int dmg = blowDamage(di,tuning_.altBalance);
-  if(att.id==player_ && att.combo==2)
-    dmg = std::max(1,int(float(dmg)*tuning_.comboFinisherDamage+0.5f));
   // AssessHit (Script_Game.dll 0x1002b580): a blow that takes the last life kills only when IsDeadlyDamage
   // (0x1002db80) says so; else the one struck goes down unconscious and gets up again (ZS_Unconscious).
   // CanBeKilled false (0x1002cb89): at most 30 a blow, and a blow greater than the life left does nothing.
@@ -842,63 +885,55 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
       }
     return vic.res.damage(amount);
     };
-  bool broken = false;
-
-  // the parade (CanParade: the one striking in its field of view): in its first moment a parry, else the blow is
-  // held on the weapon for stamina; too little of it and the parade breaks
-  if(vic.state==State::Block && canParade(vic.data,vic.body->yaw(),pv,pa,tuning_.paradeArc)) {
-    // (the parry: the first moment of raising the parade; not out of being pushed back holding it)
-    if(vic.t<=tuning_.parryWindow && vic.move!=&vic.moves.paradeStumble) {
-      vic.res.spendUpTo(tuning_.costParry);
-      e.outcome = Outcome::Parried;
-      events_.onParried(e);
-      log("fight: " + vic.data.name + " parries " + att.data.name + " (" + std::to_string(int(vic.t*1000.f)) + " ms into its parade)" +
-          (e.guardContact ? (e.shield ? ", blade on its shield" : ", blade on its weapon") : ""));
-      vic.counterT = tuning_.counterWindow;
-      hitstop(att,vic,tuning_.hitstopParry);
-      // the blade bounces off: the attacker thrown back a little (its mass against a man's)
-      if(tuning_.hitImpulse && tuning_.livingHitImpulse)
-        push(att,e.dir*(-tuning_.parryRecoilSpeed*tuning_.impulseRefMass/std::max(10.f,att.data.phys.mass)),"parry recoil");
-      // thrown out of rhythm: reeling back (a stumble), the one parrying may counter at once (counterT)
-      stagger(att,tuning_.parryReel,e.dir*-1.f,0);
-      return e.outcome;
-      }
-    const float missing = vic.res.spendUpTo(tuning_.costBlockHit);
-    if(missing<=0.f) {
+  // the parade (AssessHit 0x1002c656): CanParade (0x1000d480) - the parade held (IsInParadeMode: raised
+  // paradeReady s ago), the move one that is parried (CanParadeMoveOf 0x1000d640), the one striking in its field of
+  // view. It costs stamina: half the blow before the protection (-(blow/2)); with a shield three quarters of that,
+  // the hero with Perk_Shield_2 half of it. What the stamina lacks is taken off the life (AddHitPoints of
+  // min(0, SP - cost)). Still alive: ZS_ParadeStumble (strength under 3, the parade held) or ZS_HeavyParadeStumble
+  // (3 and more, the parade let go). The one striking gets nothing: no parry, no counter in the scripts
+  const float readyAfter = tuning_.altParade ? tuning_.paradeReadyAlt : tuning_.paradeReady;
+  const bool paradeHeld = vic.state==State::Block && vic.paradeT>=readyAfter;
+  if(vic.state==State::Block && !paradeHeld)
+    log("fight: the parade of " + vic.data.name + " not held yet (" + std::to_string(int(vic.paradeT*1000.f)) + " of " +
+        std::to_string(int(readyAfter*1000.f)) + " ms, OnAI_Parade): the blow goes in");
+  if(paradeHeld && paradeMoveOk(att,vic) && canParade(vic.data,vic.body->yaw(),pv,pa,tuning_.paradeArc)) {
+    int cost = blowBeforeProtection(di)/2;
+    if(vic.data.shield) cost = vic.data.hero && vic.data.shieldPerk2 ? cost/2 : cost-cost/4;
+    const float sp = vic.res.sp();
+    const float lack = std::max(0.f,float(cost)-sp);
+    vic.res.spendUpTo(float(cost));
+    if(lack>0.f) takeDamage(lack);
+    if(vic.res.alive() && !unconsciousHit) {
       e.outcome = Outcome::Blocked;
-      e.damage  = int(takeDamage(float(dmg)*tuning_.blockDamageFactor)+0.5f);
+      e.damage  = int(lack+0.5f);
       pushVictim(Outcome::Blocked);
       events_.onBlocked(e);
       hitstop(att,vic,tuning_.hitstopBlock);
-      // pushed back holding the parade (ParadeStumble: its motion played, the steps back with it, as far as it
-      // carries). Before, only the carry: the one parrying slid back standing in its held pose.
-      const auto& ps = vic.moves.paradeStumble;
-      if(ps.valid) {
-        enter(vic,State::Block,&ps);
-        log("fight: " + vic.data.name + " steps back with ParadeStumble (" + std::to_string(int(ps.time()*1000.f)) + " ms)");
+      const bool heavy = e.strength>=3;
+      log("fight: " + vic.data.name + " holds the blow of " + att.data.name + " on its parade: stamina -" + std::to_string(cost) +
+          (vic.data.shield ? (vic.data.hero && vic.data.shieldPerk2 ? " (shield, Perk_Shield_2)" : " (shield)") : "") +
+          (lack>0.f ? ", " + std::to_string(int(lack)) + " of it from its life" : "") + " (sp " + std::to_string(int(vic.res.sp())) +
+          "), strength " + std::to_string(e.strength) + " -> " + (heavy ? "ZS_HeavyParadeStumble" : "ZS_ParadeStumble") +
+          (e.guardContact ? (e.shield ? ", blade on its shield" : ", blade on its weapon") : ""));
+      if(heavy) {
+        // HeavyParadeStumble (_AI_HeavyParadeStumble 0x10043490: gEAction 24, AniState 2 - out of the parade):
+        // its own motion is not read into the port, the stumble of the side of the blow plays
+        vic.paradeT = 0.f;
+        stagger(vic,Reel::Stumble,e.dir,att.move ? att.move->side : 0);
+        return e.outcome;
         }
+      // ParadeStumble (_AI_ParadeStumble 0x10046f80: gEAction 21, L or R by the blow's motion, AniState 4 - the
+      // parade held): its motion played, the steps back with it, as far as it carries
+      const auto& ps = vic.moves.paradeStumble;
+      if(ps.valid) enter(vic,State::Block,&ps);
       vic.carryDir = e.dir; vic.carryEase = true;
       const float carryScale = tuning_.reelCarryScale*(vic.data.species==5 ? tuning_.orcReelCarryScale : 1.f);
       vic.carryTotal = (ps.valid && ps.moveLength>0 ? ps.moveLength : 30.f)*carryScale;
       vic.carryDone = 0;
-      if(!ps.valid) vic.t = std::max(vic.t,tuning_.parryWindow+1e-3f);
       if(vic.dur<=0.f) vic.dur = ps.valid ? ps.time() : 0.4f;
-      if(unconsciousHit) {
-        knockOut(vic,att,e.dir,deadlyWhy);
-        e.knockedOut = true;
-        events_.onKnockedOut(e);
-        }
-      log("fight: " + vic.data.name + " holds the blow of " + att.data.name + " on its parade (sp " + std::to_string(int(vic.res.sp())) + ")" +
-          (e.guardContact ? (e.shield ? ", blade on its shield" : ", blade on its weapon") : ""));
-      if(e.guardContact) bounce(att);
-      if(!vic.res.alive()) die(vic,att.id);
       return e.outcome;
       }
-    broken = true;
-    vic.in.releaseBlock();
-    dmg = int(float(dmg)*tuning_.guardBrokenDamageFactor+0.5f);
-    events_.onGuardBroken(e);
-    log("fight: the parade of " + vic.data.name + " broken (no stamina left)");
+    log("fight: the parade of " + vic.data.name + " cost more stamina than it had: the rest of the blow from its life, it falls");
     }
 
   e.damage = int(takeDamage(float(dmg))+0.5f);
@@ -922,19 +957,17 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
     }
   Reel r = reelOfBlow(di);
   if(vic.data.noKnockdown && r==Reel::SitDown) r = Reel::Stumble;
-  if(att.id==player_ && att.combo==2 && (r==Reel::None || r==Reel::Quick))
-    r = Reel::Stumble;
-  if(broken && (r==Reel::None || r==Reel::Quick)) r = Reel::Stumble;
+
   // a blow interrupts a raising always (at least a quick stumble); one in its harmful part goes on through a light
   // hit (poise), a power attack breaks it anyway
   if(vic.state==State::Windup && r==Reel::None) r = Reel::Quick;
   bool kept = false;
-  if(tuning_.poiseInStrike && vic.state==State::Strike && r==Reel::Quick && att.action!=Action::PowerAttack && !broken) {
+  if(tuning_.poiseInStrike && vic.state==State::Strike && r==Reel::Quick && att.action!=Action::PowerAttack) {
     r = Reel::None; kept = true;
     }
   hitstop(att,vic,tuning_.hitstopHit);
   e.reel    = r;
-  e.outcome = broken ? Outcome::GuardBroken : Outcome::Hit;
+  e.outcome = Outcome::Hit;
   e.knockedOut = unconsciousHit;
   pushVictim(e.outcome);
   bend();
@@ -947,7 +980,10 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
       (unconsciousHit ? "last life, knocked out" : r==Reel::Quick ? "quick stumble" : r==Reel::SitDown ? "knocked to sitting" : kept ? "keeps its blow" :
        r==Reel::None ? "no reel" : "stumble") + ")");
   if(unconsciousHit) { knockOut(vic,att,e.dir,deadlyWhy); events_.onKnockedOut(e); }
-  else stagger(vic,r,e.dir,att.move ? att.move->side : 0);
+  else {
+    vic.sitByBlow = r==Reel::SitDown;
+    stagger(vic,r,e.dir,att.move ? att.move->side : 0);
+    }
   return e.outcome;
   }
 
@@ -985,6 +1021,7 @@ bool CombatSystem::deadlyDamage(const Fighter& att, const Fighter& vic, std::str
 void CombatSystem::knockOut(Fighter& vic, const Fighter& att, const Vec3& dir, const std::string& why) {
   vic.unconscious = true;
   vic.unconsciousT = 0;
+  vic.sitByBlow = false;
   if(vic.state==State::KnockDown) {
     if(vic.knockDownPhase==1) vic.knockDownTimer = std::max(vic.knockDownTimer,vic.data.unconsciousTime);
     }
@@ -1083,7 +1120,7 @@ void CombatSystem::update(float dt) {
     // stamina back: slower holding the parade, faster standing in the stance (the action stopped)
     if(f->state!=State::Dead) f->res.update(dt,tuning_,f->state==State::Block,f->state==State::Idle);
     f->sinceFought += dt;
-    f->counterT = std::max(0.f,f->counterT-dt);
+    f->paradeT = f->state==State::Block ? f->paradeT+dt : 0.f;
     if(f->res.takeDirty())
       events_.onResourcesChanged(f->id,f->res.hp(),f->res.hpMax(),f->res.sp(),f->res.spMax());
     }

@@ -6368,6 +6368,7 @@ void Viewer::fightTick(float dt) {
   hf.invulnerable = conGod;
   hf.armed  = world->heroArmed();
   hf.shield = !shield.empty();
+  hf.shieldPerk2 = itemCount("Perk_Shield_2")>0;
   for(auto& e:inventory)
     if(!weapon.empty() && e.tmpl.name==weapon) {
       // GetQualityBonus (0x1006af10) is added to the blow in AssessHit; here to the damage of the weapon (the game adds it

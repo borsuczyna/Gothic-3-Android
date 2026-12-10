@@ -288,6 +288,7 @@ class World {
       bool  bladeKnown = false;
       combat::Vec3 bladeFrom, bladeTo;
       bool  armed = false, shield = false, invulnerable = false;
+      bool  shieldPerk2 = false;         // Perk_Shield_2: the parade with a shield costs half (AssessHit 0x1002c67e)
       bool  weaponPoisoned = false;      // the weapon in hand has quality 0x4 (a poison potion put on it)
       };
     // one frame of the fight: the hero's feet and yaw in and out (a blow carries him, the focus turns him)

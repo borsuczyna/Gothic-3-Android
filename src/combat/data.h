@@ -76,6 +76,7 @@ struct FighterData {
   int   spMax      = 100;
   bool  canParade  = true;       // CanParade of the scripts: people, orcs, skeletons, zombies, minecrawlers
   bool  shield     = false;      // a shield (rules::hitStrength: -1)
+  bool  shieldPerk2 = false;     // the hero has Perk_Shield_2: his shield halves the stamina a parade costs
   bool  summoned   = false;      // gEPartyMemberType Summoned (rules::creatureBlowOnPerson: half, not a tenth)
   float radius     = 40.f;       // the capsule of its body (cm): the port's personRadius / the template's shape
   float height     = 180.f;
@@ -135,27 +136,34 @@ struct Tuning {
   // the alternative balancing; _AI_PowerAttack 0x10047c30 and _AI_HackAttack 0x10042ee0: -20; _AI_WhirlAttack
   // 0x1004dc20: -40. (costOf adds the 2 of the alternative balancing)
   float costAttack = 10.f, costPower = 20.f, costQuick = 10.f;
-  float costBlockHit = 10.f;          // a blow taken on the parade - GUESSED
-  float costParry = 4.f;              // a blow parried in its window - GUESSED
-  // the evasions (ZS_EvadeLeft/Right/Forward/Backward 0x100401d0..0x10040d10) call AddStaminaPoints with 0: free
-  float costDodge = 0.f;
+  // the jump back of the fight (PS_Melee_JumpBack 0x1007fc20 -> _AI_JumpBack 0x10046560: gEAction 51, its Hit
+  // phase, AddStaminaPoints -10). The acrobatic evasions of the hero (ZS_EvadeLeft/Right/Forward/Backward
+  // 0x100401d0..0x10040d10) are another thing (AddStaminaPoints 0) and not in the port
+  float costDodge = 10.f;
   float minStaminaToAct = 1.f;        // under it no blow, no jump back
   float regenPerSec = 18.f;           // as the port's hero now (viewer: 18/s standing and walking) - ours
   float regenDelay  = 0.8f;           // after spending, before it comes back - GUESSED
   float regenBlockFactor = 0.25f;     // holding the parade: a quarter of it - GUESSED
-  // the parade
-  float parryWindow = 0.20f;          // the first part of raising the parade parries (the attacker staggers) - GUESSED
+  // the parade. _AI_Parade (0x10046810) plays Parade_Begin; OnAI_Parade (0x10046d80) makes it hold (AniState 4,
+  // which IsInParadeMode 0x1000d870 asks) once the state has run 0.5 s (0x10107468; 0.3 s, 0x10107708, with the
+  // option byte +0x1eb of the engine setup). Before that a blow goes in as on anyone. No parry window, no counter:
+  // AssessHit (0x1002c48d) has none - the parade holds or it does not
+  float paradeReady    = 0.5f;
+  float paradeReadyAlt = 0.3f;
+  bool  altParade      = false;       // the option byte +0x1eb of the engine setup (not read from the port's settings)
   float paradeArc   = 1.5708f;        // CanParade: the one striking within its field of view (±90 deg) - the scripts
-  float blockDamageFactor = 0.f;      // a blow on the parade does nothing (the game: the parade stops it) - scripts
-  float guardBrokenDamageFactor = 1.f;   // too little stamina to hold the blow: it goes through whole - GUESSED
-  float counterWindow = 0.6f;         // after a parry: the next blow of the one parrying at once (no raise) - GUESSED
+  float blockDamageFactor = 0.f;      // a blow held on the parade takes no life (AssessHit 0x1002c656) - scripts
   // the jump back
-  float dodgeFrom = 0.05f, dodgeTo = 0.45f;   // fractions of its motion in which nothing hits - GUESSED
   float dodgeDistance = 150.f;        // cm when its motion carries none - GUESSED
   // the blows
-  float inputBuffer  = 0.35f;         // a tap kept this long for the end of the motion (touch) - ours
-  float recoverCancel = 0.40f;        // a recovery cut short past this part by the next blow - ours (the port)
-  float comboFinisherDamage = 1.25f;  // the third player blow hits harder - touch-combat tuning
+  float inputBuffer  = 0.35f;         // an NPC's action kept this long for the end of the motion - ours
+  // the weapon harms (collision group 7, the touch list cleared) once the state of the blow has run this long:
+  // OnAI_Attack (0x100385e0) 0.25 s (0x10107428), OnAI_QuickAttack (0x10048830) and OnAI_PowerAttack 0.1 s
+  // (0x10107430; the power attack's callback is set after its Raise, so from its Hit); harmless again when the
+  // command ends with its Hit (_AI_Attack: SetCollisionGroup 5). The Recover after it never harms
+  float harmAfterAttack = 0.25f;
+  float harmAfterQuick  = 0.1f;
+  float harmAfterPower  = 0.1f;
   float hitArc       = 1.3090f;       // a target within ±75 deg before him (the focus of the port, Fix 169) - ours
   float lungeStopGap = 10.f;          // the step of a blow ends this far from the body it goes for (cm) - ours
   float reelCarryScale = 1.f;         // the reeling carries as far as its motion says (CalcAniVelocity) - Game.dll
@@ -167,14 +175,10 @@ struct Tuning {
   float softLockArc   = 1.05f;        // ±60 deg
   float softLockRange = 450.f;        // to the surface of the body (cm)
   float softLockStick = 0.35f;        // used by other target selectors; player focus follows aim without stickiness
-  float turnRate      = 9.f;          // rad/s while raising and in the first part of the blow
-  float turnUntil     = 0.35f;        // of the hit: the turning stops (the blade goes where it goes)
   bool  cleave        = false;        // a blow of the player strikes others in its arc too (false: only his target
                                       // when it is in reach, else the first body met - and that one becomes his target)
   // the jump back needs the whole cost
   float regenIdleFactor = 1.6f;       // standing in the stance (no blow, no parade): stamina back faster
-  // the parade: a parry throws the attacker out of rhythm harder than a quick stumble
-  Reel  parryReel     = Reel::Stumble;
   // optional port approximation: a light hit does not interrupt an ongoing strike
   bool  poiseInStrike = false;
   // the tokens of attacking: how many go for one target at a time (the rest keep distance and circle)
@@ -183,7 +187,6 @@ struct Tuning {
   // hitstop: both stand still a moment when a blow lands (0: off)
   float hitstopHit    = 0.06f;
   float hitstopBlock  = 0.05f;
-  float hitstopParry  = 0.10f;
   float hitstopKill   = 0.12f;
   float separationMargin = 6.f;       // bodies kept this much apart beyond their radii (cm)
   float knockDownHold = 5.f;          // requested time lying on the ground before getting up
@@ -213,7 +216,6 @@ struct Tuning {
   float impulseSwingMix  = 0.3f;      // how much the swing of the blade bends it sideways
   float impulseMinSpeed  = 30.f, impulseMaxSpeed = 350.f;
   float impulseTau       = 0.11f;     // s: it dies out exp(-t/tau) (~ v*tau cm in all: 200 cm/s -> ~22 cm)
-  float parryRecoilSpeed = 180.f;     // the attacker thrown back by a parry (cm/s for 80 kg)
   float wallImpactSpeed  = 150.f;     // pushed into a wall at least this fast: the event and the log
   };
 

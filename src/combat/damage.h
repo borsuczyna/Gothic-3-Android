@@ -23,6 +23,9 @@ struct DamageInput {
 // weapon in its hand not counting; a creature on a man or an orc a tenth) - protection - by the move; at least 0
 int blowDamage(const DamageInput& in, bool alt);
 
+// the blow before the protection and the move (AssessHit: what the parade costs half of in stamina, 0x1002c656)
+int blowBeforeProtection(const DamageInput& in);
+
 // how the one struck reels (OnHit): rules::hitStrength of rules::hitForce and the fighting levels -> rules::reelOf
 Reel reelOfBlow(const DamageInput& in);
 // its strength (rules::hitStrength of rules::hitForce and the fighting levels)

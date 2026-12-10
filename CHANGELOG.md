@@ -13,6 +13,23 @@
 
 ## Historia
 
+- Fix 635: powalenie do siadu jak w `ZS_SitKnockDown_Loop` (0x10023950). NPC wstaje zaraz po upadku i jednym siedzeniu, a nie po 5 s. Gracz siedzi, aż wyda polecenie (atak albo parada).
+- Fix 634: odskok (`_AI_JumpBack`, 0x10046560) kosztuje 10 wytrzymałości (wcześniej 0, jak akrobatyczne uniki). Nie ma już czasu, w którym nic nie trafia (5–45% ruchu, zgadywane): chroni tylko droga odskoku.
+- Fix 633: parada jak w `AssessHit` i `OnAI_Parade`:
+  - trzyma dopiero po 0,5 s od podniesienia; wcześniejszy cios wchodzi;
+  - kosztuje połowę ciosu przed ochroną; tarcza ¾ tego, bohater z `Perk_Shield_2` połowę; czego zabraknie w wytrzymałości, idzie z życia;
+  - obrońca dostaje `ZS_ParadeStumble` (siła < 3, parada zostaje) albo `ZS_HeavyParadeStumble` (≥ 3, parada puszczona);
+  - pięści nie parują broni (`CanParadeMoveOf`).
+  Usunięte nasze dodatki: okno parowania z kontrą i odrzutem atakującego, stałe koszty 10/4, odbicie ostrza od parady.
+- Fix 632: gracz ma w kolejce jedno polecenie, najnowsze, jak lista poleceń gry (0x10007940). Pierwsze rusza od razu, kolejne po fazie `Hit`. Nowe stuknięcie zastępuje poprzednie.
+- Fix 631: obrót do celu jak w `sAICombatMoveStart` (`Game.dll` 0x1016abb0): kąt do celu dzielony przez czas ruchu, postać patrzy na cel na końcu ruchu. Wcześniej obrót był stały, 9 rad/s, w pierwszych 35% ciosu (zgadywane).
+- Fix 630: broń rani od 0,25 s ciosu (`OnAI_Attack`, 0x10107428), a przy szybkim i silnym od 0,1 s (0x10107430), do końca fazy `Hit`. `Recover` nie rani. Wcześniej raniło 15–85% ruchu (zgadywane).
+- Fix 629: przebieg ciosu jak w poleceniach `_AI_*` i `sAICombatMoveInstr` (tablica faz `Game.dll`: Raise, Hit, Aim, Recover, Begin, Loop, End, Full):
+  - zwykły i szybki cios grają tylko `Hit`, silny `Raise` i `Hit`;
+  - `Recover` przerywa każde następne polecenie;
+  - ruch `Fwd`/`Left`/`Right` wybierany według kąta do celu (±45°), a nie według kroku kombinacji;
+  - szybkie ciosy na przemian R i L (`HitDirection`).
+  Usunięte: kombinacja 1-2-3 z mocniejszym trzecim ciosem i przerwanie `Recover` dopiero od 40%. Log: `fight: X Attack Left (Hit), harms after 250 ms, turns N deg/s`.
 - Fix 628: `GetRoutineTime` (0x100a99d0) jako cała funkcja `World::routineTime` według `gESpecies` (stałe 4, 5, 6,
   20, 23 i tablica skoków 0x100a9bd8 z DLL): ludzie i orkowie jak dotąd. Gatunek postaci brany z jej szablonu.
   Tabela zwierząt jest gotowa, ale zwierzęta nie mają jeszcze rutyny dnia.

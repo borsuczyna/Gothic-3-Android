@@ -105,9 +105,14 @@ class CombatSystem {
       float            t = 0;              // in the state (s)
       float            dur = 0;            // of the motion of the state (s; 0: open, the parade)
       Action           action = Action::None;
-      int              combo = 0;
+      int              combo = 0;           // the side of the blow playing: 0 Fwd, 1 Left, 2 Right (QuickAttack 0 R, 1 L)
+      int              hitDir = 0;          // gEHitDirection of its routine (QuickAttack takes turns by it)
+      float            blowT = 0;           // since its blow began (the state time of OnAI_*), s
+      float            turnSpeed = 0;       // rad/s: turned to its target over the motion (sAICombatMoveStart)
+      float            paradeT = 0;         // since it raised the parade (OnAI_Parade: holds after 0.5 s)
+      bool             sitByBlow = false;   // ZS_SitKnockDown of a blow: gets up at once (the player on his input)
       bool             attackHeld = false;
-      std::deque<Action> comboInput;
+      std::deque<Action> comboInput;        // the player's one next command (the game keeps one: 0x10007940)
       const MoveData*  move = nullptr;     // the motion playing
       FighterId        target = kNone;
       std::unordered_set<FighterId> struck; // the bodies this blow met already
@@ -120,7 +125,6 @@ class CombatSystem {
       Vec3             carryDir;
       float            carryTotal = 0, carryDone = 0;
       bool             carryEase = false;
-      float            counterT = 0;       // after a parry: the next blow at once
       int              knockDownPhase = 0; // 0 down, 1 held on the ground, 2 getting up
       FighterId        lastAttacker = kNone;
       float            sinceFought = 99.f; // since it last struck or was struck (the HUD, the music)
@@ -148,7 +152,10 @@ class CombatSystem {
     void  finishStrike(Fighter& f);
     bool  startAction(Fighter& f, Action a);
     void  carry(Fighter& f, float dt);
-    void  turn(Fighter& f, float dt);              // the soft lock: turned to its target in the cone
+    void  turn(Fighter& f, float dt);              // turned to its target over the motion of the blow
+    int   sideOf(Fighter& f, Action a);            // sAICombatMoveStart: Fwd / Left / Right to its target
+    void  aimAt(Fighter& f);                       // the turning speed of the motion just begun
+    float harmAfter(Action a) const;
     void  softLock(Fighter& f);                    // the player: his target chosen
     void  setTargetOf(Fighter& f, FighterId t);
     bool  inCone(const Fighter& f, const Fighter& t) const;
@@ -162,7 +169,7 @@ class CombatSystem {
     Outcome resolve(Fighter& att, Fighter& vic, const Vec3& point, bool bladeContact, const HitContactResult* contact = nullptr);
     // the blade of f this frame against the bones (or the parade) of v: the contact, or none
     bool  boneContact(const Fighter& f, const Fighter& v, HitContactResult& c) const;
-    void  bounce(Fighter& att);                     // the blade held on the parade: its blow ends at once
+    bool  paradeMoveOk(const Fighter& att, const Fighter& vic) const;
     void  stagger(Fighter& f, Reel r, const Vec3& dir, char side, bool requiredKnockdown = false);
     void  die(Fighter& f, FighterId killer);
     int   attitude(const Fighter& self, const Fighter& other) const;

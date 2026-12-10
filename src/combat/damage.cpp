@@ -24,6 +24,17 @@ int combat::blowDamage(const DamageInput& in, bool alt) {
   return rules::blowByMove(dmg,gameAction(in.action),in.phase>=2);
   }
 
+int combat::blowBeforeProtection(const DamageInput& in) {
+  if(!in.attacker || !in.victim) return 0;
+  const FighterData& a = *in.attacker;
+  const FighterData& v = *in.victim;
+  const int wd = in.weapon && !in.weapon->fist ? in.weapon->damage : 0;
+  int dmg = a.hero ? rules::heroBlow(wd,1.f,a.strength,0,in.skillBonus) : a.strength;
+  if(!a.hero && !v.hero && !humanOrOrc(a) && humanOrOrc(v))
+    dmg = rules::creatureBlowOnPerson(dmg,a.summoned);
+  return std::max(0,dmg);
+  }
+
 int combat::blowStrength(const DamageInput& in) {
   if(!in.attacker || !in.victim) return 0;
   return rules::hitStrength(rules::hitForce(gameAction(in.action),in.phase),in.attacker->fightLevel,in.victim->fightLevel,

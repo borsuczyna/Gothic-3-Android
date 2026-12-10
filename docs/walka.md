@@ -2072,3 +2072,124 @@ inaczej `PrintGameMessage(GO_PartyDismiss / GO_MobDismiss, typ 7)`, przywódca N
   It_Gold 300`, `GiveXP 50`. Port robi to od Fix 618/620 – do sprawdzenia w grze.
 - **Sektory Ardei**: w rozmowie z Javierem (`Javier_HisDuties`) `SetSectorStatus G3_Myrtana_01_Ardea_NPC_02 true` i
   `…_NPC_01 false`.
+
+## Walka wręcz jak w `Script_Game.dll` i `Game.dll` (Fix 629–635)
+
+Odczytane z dekompilacji: `PS_Melee` (0x1007e280), `PS_Melee_Loop` (0x1007e750), `PS_Melee_Attack` (0x1007eee0),
+polecenia `_AI_Attack` (0x100381a0), `_AI_QuickAttack` (0x10048340), `_AI_PowerAttack` (0x10047c30),
+`_AI_Parade` (0x10046810), `_AI_JumpBack` (0x10046560), wywołania zwrotne `OnAI_Attack` (0x100385e0),
+`OnAI_QuickAttack` (0x10048830), `OnAI_PowerAttack`, `OnAI_Parade` (0x10046d80), stany zachwiania
+(`ZS_Stumble` 0x10022710, `ZS_QuickStumble` 0x10022cd0, `ZS_ParadeStumble` 0x10023210, `ZS_HeavyParadeStumble`
+0x100229b0, `ZS_SitKnockDown` 0x10023530 i `_Loop` 0x10023950), `AssessHit` (gałąź parady 0x1002c48d–0x1002c8bd),
+`CanParade` (0x1000d480), `CanParadeMoveOf` (0x1000d640), `IsInParadeMode` (0x1000d870). Z `Game.dll`:
+`gCScriptProcessingUnit::sAICombatMoveInstr` (0x101696e0), `sAICombatMoveStart` (0x1016abb0), `sAICombatMoveItlLoop`
+(0x1016dd00), `sAICombatMoveStartRecover` (0x1016e360).
+
+### Fazy ruchu walki
+
+Tablica `g_pstrPhaseString` (`Game.dll` 0x103f7808, wypełniana przy starcie, 0x10217b9c):
+0 `Raise`, 1 `Hit`, 2 `Aim`, 3 `Recover`, 4 `Begin`, 5 `Loop`, 6 `End`, 7 `Full`.
+
+Tablica `g_pstrPoseString` (0x103f7878): 0 `None`, 1 `P0`, 2 `P1`, 3 `P2`, 4 `P3`.
+
+Nazwa pliku ruchu: `<Aktor>_<AniState>_<UseType L>_<UseType R>_<poza startowa>_<akcja>_<faza>_N_<strona>_00_%_00_<poza końcowa>_<cm>[_L|_R].xmot`, np. `Hero_Stand_None_1H_P0_PowerAttack_Hit_N_Fwd_00_%_00_P1_125_R`.
+
+| Polecenie | Grane fazy | SP |
+|---|---|---|
+| `_AI_Attack`, `_AI_QuickAttack`, `_AI_SimpleWhirl`, `_AI_WhirlAttack` | `Hit` | −10 / −10 / −10 / −40 (Attack i Quick −12 w trybie alternatywnym) |
+| `_AI_PowerAttack` | `Raise`, potem `Hit` | −20 (po `Raise`) |
+| `_AI_PierceAttack`, `_AI_HackAttack`, `_AI_FinishingAttack` | `Raise`, `Hit`, `Recover` | −10 / −20 / 0 |
+| `_AI_Parade` | `Begin` | 0 |
+| `_AI_JumpBack` (akcja 51) | `Hit` | −10 |
+| zachwiania (`_AI_Stumble`, `_AI_QuickStumble`, `_AI_ParadeStumble`, `_AI_HeavyParadeStumble`) | `Hit` | 0 |
+
+- **Recover.** Po fazie `Hit` silnik sam uruchamia `Recover` (`sAICombatMoveStartRecover`: `_Hit_` → `_Recover_`, poza bieżąca) i ją puszcza (właściciel ruchu 6). Polecenie się kończy, a każde następne przerywa `Recover` od razu. Nie ma kombinacji 1-2-3 ani mocniejszego trzeciego ciosu.
+- **Strona ruchu (`sAICombatMoveStart`)** liczona jest przy każdej fazie:
+  - cel w zakresie ±45° (cos ≥ 0,7071, `Game.dll` 0x10308538) → `Fwd`;
+  - inaczej `Left` / `Right` według znaku iloczynu wektorowego kierunku patrzenia i kierunku do celu;
+  - cel za plecami (> 0,75π, 0x10308530) → według `HitDirection` rutyny (0 `Left`, 1 `Right`);
+  - brak pliku dla strony → `Fwd` (zamiana dziewiątego słowa nazwy).
+- **HitDirection:**
+  - `_AI_Attack` ustawia je według pozy: P0, P2 → 1; P1, P3 → 0.
+  - `_AI_QuickAttack` przy pozie P0: przy 0 gra `QuickAttackR` i ustawia 1, w przeciwnym razie gra `QuickAttackL` i ustawia 0. Szybkie ciosy idą więc na przemian R, L.
+- **Obrót do celu** (tylko akcje ataku): prędkość kątowa = kąt do celu / czas ruchu (`GetMaxTime` / szybkość). Postać patrzy na cel, gdy ruch się kończy.
+- **Krok:** długość z nazwy pliku (słowo 13) na czas ruchu.
+- **`_Begin_`:** po połowie długości (`0x10308048` = 0,5) faza się kończy, a `AniState` jest ustawiane z akcji.
+
+### Kiedy broń rani
+
+- `OnAI_Attack`: gdy czas stanu przekroczy 0,25 s (0x10107428), broń dostaje grupę kolizji 7 i czyszczoną listę trafionych.
+- `OnAI_QuickAttack` i `OnAI_PowerAttack`: po 0,1 s (0x10107430). Przy silnym ataku wywołanie zwrotne jest ustawiane dopiero po `Raise`, więc broń rani od początku `Hit`.
+- Koniec polecenia (koniec `Hit`): grupa 5, broń przestaje ranić. `Recover` nie rani.
+- `PowerAttack` z dwiema broniami: po 1 s `StatePosition` 2 (podwójne obrażenia).
+
+### Polecenia gracza
+
+- `PS_Melee_Loop` w każdym kroku bierze pierwsze polecenie z listy gracza (0x10118d54) i przechodzi do `PS_Melee_<akcja>`. Każdy cios dodaje stałą do `LastHitTimestamp`.
+- Lista ma jedno miejsce: nowe polecenie czyści ją i dopisuje siebie (0x10007940). Polecenie jest zdejmowane, gdy rusza (`FUN_100079a0` na początku `_AI_*`).
+- Cel gracza: obiekt z wejścia w zakresie 45° azymutu i elewacji (0x10107718), inaczej fokus, inaczej ostatni cel do 500 cm.
+- `_AI_Attack` i `_AI_JumpBack` liczą `GetStaminaPoints < 1`, ale wyniku nie używają: brak blokady przy zerowej wytrzymałości.
+
+### Parada (`AssessHit`)
+
+- **Kiedy trzyma.** `_AI_Parade` gra `Parade_Begin`. `OnAI_Parade` ustawia `AniState` 4 (parada trzyma, `IsInParadeMode`) dopiero po 0,5 s stanu (0x10107468; 0,3 s, 0x10107708, z bajtem opcji +0x1eb). Cios we wcześniejszą paradę wchodzi jak w każdego.
+- **Brak parowania.** Nie ma okna parowania, kontry ani odrzutu atakującego: atakujący nic nie dostaje.
+- **`CanParade`:** `CanParadeMoveOf`, `IsInParadeMode`, akcja ≠ `HackAttack`, przy opcji +0x1eb też ≠ Pierce/Whirl/Finishing/Sprint, atakujący w polu widzenia (`IsInFOV`).
+- **`CanParadeMoveOf`:**
+  - pięści parują tylko pięści, obaj człekokształtni;
+  - broni nie paruje się pięściami;
+  - `PierceAttack` i `HackAttack` tylko tarczą;
+  - `PowerAttack` tak (przy opcji +0x1eb dwie bronie tylko tarczą).
+- **Koszt w wytrzymałości:** `−(cios/2)`, gdzie cios to obrażenia przed ochroną i mnożnikiem ruchu.
+  - Z tarczą (`FUN_100040f0(9,2)`) koszt to `k − k/4`.
+  - Bohater z `Perk_Shield_2` płaci `k/2`.
+  - Czego zabraknie w SP, idzie z życia: `AddHitPoints(min(0, SP + koszt))`.
+- **Reakcja**, jeśli obrońca dalej żyje:
+  - siła ciosu < 3 → `ZS_ParadeStumble` (akcja 20/21, `ParadeStumbleL/R` według `_L.` ruchu ciosu, `AniState` 4, parada zostaje);
+  - siła ≥ 3 → `ZS_HeavyParadeStumble` (akcja 24, `AniState` 2, parada puszczona).
+  - Jeśli życie spadło do zera, dalej idzie zwykła gałąź trafienia.
+- **Wariant z opcją +0x1eb:** efekt `eff_col_wh_01_me_me` / `…metal_wood_01` i faza `Recover` reakcji.
+
+### Odskok i uniki
+
+- `PS_Melee_JumpBack` → `_AI_JumpBack`: akcja 51, faza `Hit`, −10 SP. Odskok nie ma czasu, w którym nic nie trafia: chroni tylko droga ruchu.
+- `ZS_EvadeLeft/Right/Forward/Backward` (0x100401d0…) to akrobatyczne uniki bohatera (`Hero_EvadeLeft___P0________P1_`, `…LeftSpin…` przy pozie P1/P3), bez kosztu. Łączą się, gdy z ruchu zostało mniej niż połowa (0x10107408). Port ich nie ma.
+
+### Powalenie do siadu (`ZS_SitKnockDown`)
+
+- Gra `SitKnockDown_Begin` (faza 4, akcja 29), raz pozę siedzenia (`sAIPlayAniInstr`, akcja 0x1d), potem `ZS_SitKnockDown_Loop`.
+- **NPC wstaje od razu:**
+  - `ZS_SitKnockDown_GetUpParade` (31), gdy cios był `PowerAttack`, `PierceAttack` albo `HackAttack`;
+  - inaczej `ZS_SitKnockDown_GetUpAttack` (30).
+- **Gracz:** wstaje według swojego polecenia (atak → `GetUpAttack`, parada → `GetUpParade`), do tego czasu siedzi.
+
+### W porcie
+
+- `CombatSystem::startAction`:
+  - fazy jak w tabeli: Attack i Quick od razu `Hit`, Power `Raise` + `Hit`;
+  - strona ruchu z `sideOf`, obrót z `aimAt` / `turn`;
+  - log `fight: X Attack Left (Hit), harms after 250 ms, turns N deg/s`.
+- `strikes`: rani od `harmAfter` (0,25 / 0,1 / 0,1 s czasu ciosu) do końca `Hit`.
+- **Kolejne polecenia:** `finishStrike` bierze następne polecenie po `Hit`, `Recover` przerywa każde polecenie. Gracz ma jedno polecenie w kolejce, najnowsze.
+- `resolve`, parada:
+  - działa po 0,5 s (`paradeReady`);
+  - koszt połowy ciosu z `blowBeforeProtection`, tarcza i `Perk_Shield_2`, brak SP z życia;
+  - `ParadeStumble` / `HeavyParadeStumble`;
+  - log `holds the blow … stamina -N … -> ZS_ParadeStumble` i `parade … not held yet (N of 500 ms, OnAI_Parade)`.
+- Odskok −10 SP, bez nietykalności.
+- Siad po ciosie: NPC wstaje po upadku i jednym siedzeniu, gracz na swoje polecenie (`gets up (ZS_SitKnockDown_GetUpAttack)`).
+- **Usunięte (nasze, sprzeczne z grą):**
+  - okno parowania 0,2 s z kontrą 0,6 s i odrzutem atakującego;
+  - koszty parady 10 / 4;
+  - kombinacja 1-2-3 z mnożnikiem 1,25 i wymuszonym zachwianiem po trzecim ciosie;
+  - przerwanie `Recover` dopiero od 40%;
+  - nietykalność odskoku 5–45%;
+  - obrót 9 rad/s;
+  - odbicie ostrza od parady (Fix 491).
+
+**Zostaje do przeniesienia:**
+- wybór ruchu NPC (`SelectCombatMove` / `FAI_Active` / `FAI_Passive`): czas trzymania parady przez NPC jest nasz;
+- osobne ruchy `HeavyParadeStumble`, `GetUpAttack` / `GetUpParade`;
+- `PierceAttack`, `HackAttack`, `SimpleWhirl`, `WhirlAttack`, `FinishingAttack`;
+- uniki akrobatyczne;
+- pozy P1–P3 (port stoi w P0).

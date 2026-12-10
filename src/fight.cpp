@@ -383,7 +383,9 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
                                                  (foe->state==State::Strike && foe->stateTime<0.15f));
       if(self.state==State::Block) {
         holdT += dt;
-        if(!coming && holdT>0.35f) { holdT = 0; wait = std::min(wait,0.15f); return Action::BlockRelease; }
+        // (let go only once it has held: OnAI_Parade makes it hold after 0.5 s - the 0.35 s after that is ours,
+        // the choice of ZS_Attack_Loop / FAI_Passive is not ported)
+        if(!coming && holdT>combat::Tuning{}.paradeReady+0.35f) { holdT = 0; wait = std::min(wait,0.15f); return Action::BlockRelease; }
         return Action::None;
         }
       if(self.state==State::Strike) {
@@ -1044,7 +1046,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   hd.humanoid = true;
   hd.canBeKilled = !(difficulty<=1 && hf.level<3);
   hd.unconsciousTime = 5.f;                                   // FUN_10007790: the player 5 s
-  hd.canParade = hf.armed; hd.shield = hf.shield; hd.radius = 40.f; hd.height = 180.f; hd.team = 0;
+  hd.canParade = hf.armed; hd.shield = hf.shield; hd.shieldPerk2 = hf.shieldPerk2; hd.radius = 40.f; hd.height = 180.f; hd.team = 0;
   if(F.heroMass<0.f) {
     std::string why;
     combat::FighterData t = hd;

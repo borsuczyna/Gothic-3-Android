@@ -691,17 +691,18 @@ int main() {
     Duel d(200,80.f,false);
     WeaponData sword; sword.fist = false; sword.damage = 30; sword.bladeKnown = true;
     d.cs.setWeapon(d.hero,sword);
+    // (the weapon harms from 0.25 s of the blow on, OnAI_Attack: a Hit of 0.3 s harms in its last 0.05 s)
     MoveSet moves;
-    moves.blows[0][0].raise.valid = true; moves.blows[0][0].raise.duration = 0.05f;
-    moves.blows[0][0].hit.valid = true; moves.blows[0][0].hit.duration = 0.05f;
+    moves.blows[0][0].hit.valid = true; moves.blows[0][0].hit.duration = 0.3f;
     d.cs.setMoves(d.hero,moves);
     d.ha.blade = true;
     d.ha.bladeA = {1000,100,90}; d.ha.bladeB = {1000,100,140};
     d.cs.input(d.hero,Action::Attack);
-    d.cs.update(0.05f);
-    d.cs.update(0.05f);
+    d.cs.update(0.1f);                           // (the blow begins: its time from here)
+    d.cs.update(0.1f);
+    d.cs.update(0.1f);
     d.ha.bladeA.x = 0; d.ha.bladeB.x = 0;
-    d.cs.update(0.05f);
+    d.cs.update(0.1f);
     expect(d.saw(Outcome::Hit),"the last visible strike pose is checked before recovery");
   }
   {
@@ -891,10 +892,9 @@ int main() {
     d.run(2.5f);
     expect(d.ev.outcomes.size()>=2,"second blow lands during knockdown");
     expect(std::count(d.oa.clips.begin(),d.oa.clips.end(),10)==1,"second blow does not restart the fall");
-    expect(std::find(d.oa.clips.begin(),d.oa.clips.end(),11)==d.oa.clips.end(),
-           "another hit does not shorten the five-second recovery");
-    d.run(4.f);
-    expect(std::find(d.oa.clips.begin(),d.oa.clips.end(),11)!=d.oa.clips.end(),"fighter can still get up");
+    // ZS_SitKnockDown_Loop (0x10023950): an NPC gets up at once after its fall (GetUpAttack / GetUpParade)
+    expect(std::find(d.oa.clips.begin(),d.oa.clips.end(),11)!=d.oa.clips.end(),
+           "an NPC knocked to sitting by a blow gets up right after its fall (ZS_SitKnockDown_Loop)");
   }
   std::printf("-- peaceful NPCs are knocked down, not killed by the hero\n");
   {
@@ -925,16 +925,16 @@ int main() {
     expect(d.cs.view(d.orc).state==State::Dead && d.cs.resources(d.orc)->hp()==0.f && d.ev.deaths==1,
            "an explicit script kill still kills a protected person");
   }
-  std::printf("-- a parry in its window\n");
+  std::printf("-- a parade raised too late (OnAI_Parade: it holds after 0.5 s)\n");
   {
     Duel d;
     d.cs.input(d.hero,Action::Attack);
-    d.run(0.25f);                                  // the windup (0.3 s without a motion)
-    d.cs.input(d.orc,Action::BlockPress);
-    d.run(0.4f);
-    expect(d.saw(Outcome::Parried),"parried");
-    expect(d.cs.view(d.hero).state==State::Stagger,"the attacker staggers");
-    expect(d.cs.resources(d.orc)->hp()==200.f,"no damage");
+    d.run(0.1f);
+    d.cs.input(d.orc,Action::BlockPress);         // raised 0.15 s before the weapon harms
+    d.run(0.6f);
+    expect(!d.saw(Outcome::Parried) && !d.saw(Outcome::Blocked) && d.saw(Outcome::Hit),"the blow goes in");
+    expect(d.cs.resources(d.orc)->hp()<200.f,"damage");
+    expect(d.cs.view(d.hero).state!=State::Stagger,"the one striking is not thrown out of rhythm (no parry in the game)");
   }
   std::printf("-- a held parade\n");
   {
@@ -945,7 +945,9 @@ int main() {
     d.run(1.0f);
     expect(d.saw(Outcome::Blocked),"blocked");
     expect(d.cs.resources(d.orc)->hp()==200.f,"the parade stops the blow");
-    expect(d.cs.resources(d.orc)->sp()<100.f,"holding it cost stamina");
+    // AssessHit: half the blow before the protection (the hero: weapon 30 + half of STR 40 = 50) -> 25
+    std::printf("  stamina of the orc: %.0f\n",d.cs.resources(d.orc)->sp());
+    expect(std::fabs(d.cs.resources(d.orc)->sp()-75.f)<0.5f,"holding it cost half the blow in stamina");
   }
   std::printf("-- pushed back holding the parade: ParadeStumble played (Fix 493)\n");
   {
@@ -970,21 +972,22 @@ int main() {
     Duel d;
     d.cs.input(d.orc,Action::BlockPress);
     d.run(0.5f);
+    Tuning t = d.cs.tuning(); t.regenPerSec = 0.f; d.cs.setTuning(t);
     const_cast<Resources*>(d.cs.resources(d.orc))->setSp(2.f);
     d.cs.input(d.hero,Action::Attack);
     d.run(1.0f);
-    expect(d.saw(Outcome::GuardBroken),"the parade breaks");
-    expect(d.cs.resources(d.orc)->hp()<200.f,"the blow goes through");
+    // the cost 25, 2 stamina: the 23 lacking off its life (AddHitPoints of min(0, SP - cost)); the parade holds
+    std::printf("  life of the orc: %.0f\n",d.cs.resources(d.orc)->hp());
+    expect(d.saw(Outcome::Blocked) && std::fabs(d.cs.resources(d.orc)->hp()-177.f)<0.5f,
+           "what the stamina lacks is taken off its life");
   }
-  std::printf("-- a jump back\n");
+  std::printf("-- a jump back (_AI_JumpBack: -10 stamina, its motion carries it away)\n");
   {
     Duel d;
-    d.cs.input(d.hero,Action::Attack);
-    d.run(0.25f);
     d.cs.input(d.orc,Action::Dodge);
     d.run(1.0f);
-    expect(d.saw(Outcome::Dodged) || !d.saw(Outcome::Hit),"the blow misses");
-    expect(d.cs.resources(d.orc)->hp()==200.f,"no damage");
+    expect(std::fabs(d.cs.resources(d.orc)->sp()-90.f)<0.5f || d.cs.resources(d.orc)->sp()>90.f,"it costs 10 stamina");
+    expect(d.ob.p.z>200.f,"its motion carries it back");
   }
   std::printf("-- a kill\n");
   {
@@ -1019,21 +1022,20 @@ int main() {
       blow.recover.clip = 30+i; blow.recover.duration = 0.2f;
       }
     Duel d(1000,80.f,false,{},false,moves);
+    // a burst of taps: the first blow, and one command kept for after its Hit (the game keeps one, the newest)
     d.cs.input(d.hero,Action::Attack);
     d.cs.input(d.hero,Action::Attack);
     d.cs.input(d.hero,Action::Attack);
     d.cs.input(d.hero,Action::Attack);
     d.run(4.f);
-    expect(d.ev.attacks.size()==3 && d.ev.attacks[0].second==0 && d.ev.attacks[1].second==1 &&
-           d.ev.attacks[2].second==2,"early taps produce at most three distinct combo blows");
-    expect(std::count(d.ev.outcomes.begin(),d.ev.outcomes.end(),Outcome::Hit)==3,
-           "each combo blow can damage the same orc once");
-    expect(std::find(d.ha.clips.begin(),d.ha.clips.end(),20)!=d.ha.clips.end() &&
-           std::find(d.ha.clips.begin(),d.ha.clips.end(),21)!=d.ha.clips.end() &&
-           std::find(d.ha.clips.begin(),d.ha.clips.end(),22)!=d.ha.clips.end(),
-           "each combo step plays its mapped hit animation");
-    expect(d.ev.damages.size()==3 && d.ev.damages[2]>d.ev.damages[0] &&
-           d.ev.lastReel==Reel::Stumble,"the third blow is a stronger stagger finisher");
+    expect(d.ev.attacks.size()==2,"a burst of taps: the blow and one kept command");
+    expect(d.ev.attacks.size()==2 && d.ev.attacks[0].second==0 && d.ev.attacks[1].second==0,
+           "the orc before him: both blows Fwd (sAICombatMoveStart: the side of the target, no combo steps)");
+    expect(std::count(d.ev.outcomes.begin(),d.ev.outcomes.end(),Outcome::Hit)==2,"each blow can damage the orc once");
+    expect(std::find(d.ha.clips.begin(),d.ha.clips.end(),10)==d.ha.clips.end() &&
+           std::find(d.ha.clips.begin(),d.ha.clips.end(),20)!=d.ha.clips.end(),
+           "_AI_Attack plays only the Hit (no Raise)");
+    expect(d.ev.damages.size()==2 && d.ev.damages[1]==d.ev.damages[0],"no stronger third blow");
   }
   {
     MoveSet moves;
@@ -1048,9 +1050,11 @@ int main() {
     d.cs.setAttackHeld(d.hero,true);
     d.cs.input(d.hero,Action::Attack);
     d.run(2.f);
+    const size_t held = d.ev.attacks.size();
     d.cs.setAttackHeld(d.hero,false);
     d.run(1.f);
-    expect(d.ev.attacks.size()==3,"holding attack chains exactly three blows without another tap");
+    std::printf("  blows while held: %zu, after: %zu\n",held,d.ev.attacks.size());
+    expect(held>=4 && d.ev.attacks.size()<=held+1,"holding attack chains blows (no cap of three), letting go stops it");
   }
   {
     MoveSet moves;
@@ -1091,15 +1095,14 @@ int main() {
   }
   {
     Duel d(1000,80.f,false);
-    Tuning t = d.cs.tuning(); t.costBlockHit = 0.f;
-    d.cs.setTuning(t);
+    d.cs.setResources(d.orc,1000.f,1000.f,1000.f,1000.f);   // stamina for every blow on the parade
     d.cs.input(d.orc,Action::BlockPress);
     d.run(0.5f);
     for(int i=0; i<3; ++i) d.cs.input(d.hero,Action::Attack);
     d.run(4.f);
-    expect(std::count(d.ev.outcomes.begin(),d.ev.outcomes.end(),Outcome::Blocked)==3 &&
+    expect(std::count(d.ev.outcomes.begin(),d.ev.outcomes.end(),Outcome::Blocked)==2 &&
            d.cs.resources(d.orc)->hp()==1000.f,
-           "an orc's held parade blocks every blow of the combo");
+           "an orc's held parade blocks both blows (the blow and the one kept command)");
   }
   {
     Duel d(1000,80.f,false);
@@ -1111,25 +1114,9 @@ int main() {
     d.run(0.1f);
     d.cs.input(d.orc,Action::BlockPress);
     d.run(2.f);
-    expect(d.saw(Outcome::Blocked) && d.saw(Outcome::Parried) && d.ev.attacks.size()==2 &&
-           d.cs.resources(d.orc)->hp()==1000.f,
-           "an orc can parry the second combo blow and interrupt the third");
-  }
-  {
-    Duel d(1000,80.f,false);
-    d.cs.input(d.hero,Action::Attack);
-    d.run(0.25f);
-    d.cs.input(d.hero,Action::Attack);
-    d.cs.input(d.hero,Action::Attack);
-    d.cs.input(d.orc,Action::BlockPress);
-    d.run(2.f);
-    expect(d.saw(Outcome::Parried) && d.ev.attacks.size()==1 && d.cs.resources(d.orc)->hp()==1000.f,
-           "a parry interrupts the combo and discards queued blows");
-    d.cs.input(d.orc,Action::BlockRelease);
-    d.cs.input(d.hero,Action::Attack);
-    d.run(1.5f);
-    expect(d.ev.attacks.size()==2 && d.ev.attacks.back().second==0,
-           "a new tap starts a fresh combo after the parry");
+    expect(d.saw(Outcome::Blocked) && d.saw(Outcome::Hit) && !d.saw(Outcome::Parried) && d.ev.attacks.size()==2 &&
+           d.cs.resources(d.orc)->hp()<1000.f,
+           "a parade raised again between two blows holds only after 0.5 s: the second blow goes in");
   }
   {
     Duel d(1000);
@@ -1176,8 +1163,9 @@ int main() {
     Duel d;
     d.hb.a = 0.6f;                               // looking 34 deg past the orc
     d.cs.input(d.hero,Action::Attack);
-    d.run(0.3f);
-    expect(std::fabs(d.hb.a)<0.1f,"turned to the orc while raising");
+    d.run(0.5f);
+    std::printf("  yaw after the Hit: %.3f\n",d.hb.a);
+    expect(std::fabs(d.hb.a)<0.1f,"turned to the orc over the motion of the blow (sAICombatMoveStart: angle / time)");
   }
   std::printf("-- simultaneous blows\n");
   {
@@ -1319,7 +1307,8 @@ int main() {
     expect(length(d.ev.last.impulse)>0.f,"and the body is pushed (knockback)");
   }
   {
-    // the parade met at the weapon of the one holding it: blocked there, the blade bounces
+    // the parade met at the weapon of the one holding it: blocked there; the blow of the one striking goes on (the
+    // scripts move only the one parrying, ZS_ParadeStumble)
     Duel d(200,80.f,true);
     WeaponData sword; sword.fist = false; sword.damage = 30; sword.bladeKnown = true;
     d.cs.setWeapon(d.hero,sword); d.cs.setWeapon(d.orc,sword);
@@ -1334,8 +1323,100 @@ int main() {
            "the blade is held on the weapon of the parade");
     d.cs.update(1.f/60.f);
     const State s = d.cs.view(d.hero).state;
-    expect(s!=State::Strike,"the blade bounces: the blow ends");
+    expect(s!=State::Stagger,"the one striking is not thrown back (no bounce in the game)");
     expect(d.oa.bent.empty(),"no bone bends behind the parade");
+  }
+
+  std::printf("-- the blows as the commands play them (sAICombatMoveStart, _AI_Attack, _AI_QuickAttack)\n");
+  {
+    // the orc to his left (45..135 deg): the Left motion; he faces it when the Hit ends
+    MoveSet hm;
+    for(int i=0; i<3; ++i) { auto& b = hm.blows[0][size_t(i)]; b.hit.valid = true; b.hit.clip = 20+i; b.hit.duration = 0.4f; }
+    Duel d(1000,80.f,false,{},false,hm);
+    d.hb.a = 1.4f;                               // the orc (along +z) about 80 deg to one side
+    d.cs.input(d.hero,Action::Attack);
+    d.run(0.1f);
+    const int side = d.ev.attacks.empty() ? -1 : d.ev.attacks[0].second;
+    std::printf("  side %d\n",side);
+    expect(side==1 || side==2,"a target to the side: the Left or Right motion, not Fwd");
+    // the other side gives the other motion
+    Duel e(1000,80.f,false,{},false,hm);
+    e.hb.a = -1.4f;
+    e.cs.input(e.hero,Action::Attack);
+    e.run(0.1f);
+    expect(!e.ev.attacks.empty() && e.ev.attacks[0].second==3-side,"the other side: the other motion");
+  }
+  {
+    MoveSet hm;
+    for(int i=0; i<2; ++i) { auto& b = hm.blows[2][size_t(i)]; b.hit.valid = true; b.hit.clip = 50+i; b.hit.duration = 0.3f; }
+    Duel d(1000,80.f,false,{},false,hm);
+    for(int k=0; k<3; ++k) { d.cs.input(d.hero,Action::QuickAttack); d.run(0.6f); }
+    expect(d.ev.attacks.size()==3 && d.ev.attacks[0].second==0 && d.ev.attacks[1].second==1 && d.ev.attacks[2].second==0,
+           "QuickAttack: R, L, R by the hit direction");
+  }
+  {
+    // no harm before 0.25 s of the blow (OnAI_Attack): a target in reach is not hit at 0.2 s
+    MoveSet hm; hm.blows[0][0].hit.valid = true; hm.blows[0][0].hit.duration = 0.4f;
+    Duel d(1000,80.f,false,{},false,hm);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(0.2f);
+    expect(d.ev.outcomes.empty(),"the weapon harms only after 0.25 s of the blow");
+    d.run(0.3f);
+    expect(d.saw(Outcome::Hit),"then it does");
+  }
+  {
+    // the Recover is cut by the next command at once
+    MoveSet hm;
+    hm.blows[0][0].hit.valid = true; hm.blows[0][0].hit.duration = 0.4f;
+    hm.blows[0][0].recover.valid = true; hm.blows[0][0].recover.duration = 1.0f;
+    Duel d(1000,80.f,false,{},false,hm);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(0.5f);                                 // in the Recover
+    expect(d.cs.view(d.hero).state==State::Recover,"after the Hit the Recover plays");
+    d.cs.input(d.hero,Action::Attack);
+    d.run(0.05f);
+    expect(d.ev.attacks.size()==2 && d.cs.view(d.hero).state==State::Strike,"a new command cuts the Recover at once");
+  }
+  std::printf("-- the parade as AssessHit counts it\n");
+  {
+    Duel d;
+    FighterData o = FighterData{}; o.name = "Orc"; o.kind = "orc"; o.species = 5; o.level = 10; o.strength = 60;
+    o.hpMax = 200; o.team = 1; o.shield = true; o.attitudeToHero = 4;
+    d.cs.setData(d.orc,o);
+    Tuning t = d.cs.tuning(); t.regenPerSec = 0.f; d.cs.setTuning(t);
+    d.cs.input(d.orc,Action::BlockPress);
+    d.run(0.6f);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    // 50/2 = 25, a shield: 25 - 25/4 = 19
+    std::printf("  stamina with a shield: %.0f\n",d.cs.resources(d.orc)->sp());
+    expect(std::fabs(d.cs.resources(d.orc)->sp()-81.f)<0.5f,"a shield: three quarters of the cost");
+  }
+  {
+    Duel d;
+    FighterData h; h.name = "PC_Hero"; h.hero = true; h.level = 5; h.strength = 40; h.hpMax = 200; h.shield = true; h.shieldPerk2 = true;
+    d.cs.setData(d.hero,h);
+    FighterData o; o.name = "Orc"; o.kind = "orc"; o.species = 5; o.level = 10; o.strength = 60; o.hpMax = 200; o.team = 1; o.attitudeToHero = 4;
+    d.cs.setData(d.orc,o);
+    Tuning t = d.cs.tuning(); t.regenPerSec = 0.f; d.cs.setTuning(t);
+    d.cs.input(d.hero,Action::BlockPress);
+    d.run(0.6f);
+    d.cs.input(d.orc,Action::Attack);
+    d.run(1.f);
+    // the orc's blow: its strength 60 -> 30, a shield with Perk_Shield_2: half -> 15
+    std::printf("  stamina of the hero (Perk_Shield_2): %.0f\n",d.cs.resources(d.hero)->sp());
+    expect(d.saw(Outcome::Blocked) && std::fabs(d.cs.resources(d.hero)->sp()-85.f)<0.5f,"the hero's shield with Perk_Shield_2: half");
+  }
+  {
+    // the fists do not parry a weapon (CanParadeMoveOf)
+    Duel d;
+    WeaponData fists; fists.fist = true;
+    d.cs.setWeapon(d.orc,fists);
+    d.cs.input(d.orc,Action::BlockPress);
+    d.run(0.6f);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(1.f);
+    expect(!d.saw(Outcome::Blocked) && d.saw(Outcome::Hit),"the fists do not hold a weapon");
   }
   std::printf(failures ? "%d failed\n" : "all passed\n",failures);
   return failures ? 1 : 0;

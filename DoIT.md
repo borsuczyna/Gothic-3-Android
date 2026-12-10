@@ -112,11 +112,16 @@ plik lub log od użytkownika.
 
 ## Walka – wartości zgadywane (`src/combat/data.h`, `Tuning`)
 
-- **[zgad]** Koszty wytrzymałości: cios na paradzie 10, parowanie 4; powrót wytrzymałości (opóźnienie 0,8 s,
-  ¼ przy paradzie); okno parowania 0,2 s; okno kontry 0,6 s; okno odskoku 5–45% ruchu, odległość 150 cm.
+- **[zgad]** Powrót wytrzymałości (opóźnienie 0,8 s, ¼ przy paradzie, ×1,6 w spoczynku); odległość odskoku 150 cm,
+  gdy ruch nie niesie (koszty parady i odskoku, okno parady 0,5 s – odczytane, Fix 633–634).
+- **[zgad]** NPC trzyma paradę 0,35 s ponad czas, po którym zaczyna ona trzymać (0,5 s), i podnosi ją, gdy widzi
+  nadchodzący cios – wybór ruchów `ZS_Attack_Loop` / `FAI_Passive` / `FAI_Active` nieprzeniesiony.
+- **[brak]** Własne ruchy `HeavyParadeStumble`, `ParadeStumbleR`, `SitKnockDown_GetUpAttack` / `_GetUpParade` (port
+  gra zachwianie z boku ciosu, `ParadeStumbleL` i zwykłe wstawanie); pozy P1–P3 (port stoi w P0, `HitDirection`
+  zwykłego ciosu zawsze 1); ciosy `PierceAttack`, `HackAttack`, `SimpleWhirl`, `WhirlAttack`, `FinishingAttack`;
+  akrobatyczne uniki `ZS_Evade*`; bajt opcji +0x1eb (parada po 0,3 s, efekty zderzenia, faza `Recover` reakcji).
 - **[zgad]** „Odczucie walki” (Fix 410): zatrzymania przy trafieniu, odrzut żywych (`livingHitImpulse`, oryginał
   tego nie ma – Fix 490 na życzenie gracza), wygięcie kości przy trafieniu (`bone_hits.h`), impuls do lalki.
-- **[zgad]** Okno szkody ciosu 15–85% ruchu (gra bierze dotyk broni `gCTouchDamage_PS` przez cały ruch `_Hit_`).
 - **[zgad]** Kształt tarczy (kula), długość ostrza z siatki (przybliżenie, nie kształt PhysX), masa ciała bez
   `TotalMass` z objętości kapsuły.
 - **[zgad]** Ruch odskoku wybierany po słowie w nazwie; prędkość chodu w paradzie bez ruchu 160 cm/s.
@@ -129,7 +134,8 @@ plik lub log od użytkownika.
   przedmiot ze slotu po jego rodzaju (pancerz, tarcza, broń), nie po numerze slotu.
 - **[brak]** Bazowe prędkości ruchów walki z `0x100042a0` (zwykły atak 1H 0,6, 2H 0,7, silny 1,5/1,0, wirowanie 1,3,
   parada 1,3/2,3, zachwiania 1,3–2,0; NPC: chory ×0,75, arena na trudnym ×1,25) – port gra ruchy z ich własną
-  szybkością; nie wiadomo, czy gra mnoży przez nią szybkość pliku ruchu (`sAICombatMoveInstr`). Kara za wytrzymałość
+  szybkością. `sAICombatMoveStart` (Game.dll 0x1016abb0) wpisuje tę liczbę do opisu ruchu (+0x13c) i dzieli przez nią
+  `GetMaxTime` przy liczeniu kroku i obrotu – wygląda na szybkość odtwarzania (do sprawdzenia nagraniem z PC). Kara za wytrzymałość
   (tryb alternatywny) liczona jako stosunek (baza+kara)/baza – nasze odczytanie. Silny atak: flaga bazy 1,5 nieodczytana.
 - **[zgad]** Odmowa założenia przedmiotu bez wymagań (Fix 539): komunikat `HUD_MissingAttrib` i „DoesntWork” jak w
   skryptach; czy silnik (`gCInventory_PS::CanEquip`) pokazuje ten sam – nieodczytane. `DamageHitMultiplier` z
