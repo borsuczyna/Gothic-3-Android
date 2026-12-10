@@ -2594,6 +2594,46 @@ const g3::UiImage* Viewer::uiImageOn(const std::string& sheet, float w, float h)
   return best;
   }
 
+const g3::ItemTemplate* Viewer::itemTemplateCached(const std::string& name) {
+  // findItemTemplate looks through all the templates when it does not know the name: once a name is enough
+  const std::string n = g3::lowerName(name);
+  if(itemTmplWorld!=world) { itemTmplCache.clear(); skillIcons.clear(); itemTmplWorld = world; }
+  if(auto it = itemTmplCache.find(n); it!=itemTmplCache.end())
+    return it->second;
+  const g3::ItemTemplate* t = world!=nullptr ? world->findItemTemplate(name) : nullptr;
+  itemTmplCache[n] = t;
+  return t;
+  }
+
+std::string Viewer::skillIconKey(const std::string& name) {
+  // the picture of a perk / spell: the Texture of its item It_<name> (IT_Perk_1H_1.tga) when g3.igl has it, else
+  // IT_<name> itself; why not, written to the log once for each
+  const std::string n = g3::lowerName(name);
+  if(auto it = skillIcons.find(n); it!=skillIcons.end())
+    return it->second;
+  const auto* tm = itemTemplateCached("It_"+name);
+  std::string key, why;
+  if(tm==nullptr) why = "no item template It_" + name;
+  else if(tm->icon.empty()) why = "its item has no Texture";
+  else {
+    key = g3::lowerName(tm->icon);
+    if(auto k = key.rfind('.'); k!=std::string::npos) key.resize(k);
+    if(uiImage(key)==nullptr) { why = "icon " + key + " not in g3.igl"; key.clear(); }
+    }
+  if(key.empty() && uiImage("it_"+n)!=nullptr) key = "it_"+n;
+  skillIcons[n] = key;
+  if(world!=nullptr && world->onLog && (!why.empty() || skillIcons.size()<=3)) {
+    std::string near;
+    if(!why.empty() && skillIconsMissLogged++<2) {
+      int c = 0;
+      for(auto& [m,e]:uiImgs) if(m.find("perk")!=std::string::npos || m.find("spell")!=std::string::npos) { if(c++<12) near += " " + m + "@" + e.tex; }
+      near = "; g3.igl has " + std::to_string(c) + " perk/spell pictures:" + near;
+      }
+    world->onLog("skill icon " + name + ": " + (key.empty() ? "none" : key) + (why.empty() ? "" : " (" + why + ")") + near);
+    }
+  return key;
+  }
+
 std::string Viewer::iconVariant(const std::string& key) {
   if(auto it = uiVariants.find(key); it!=uiVariants.end())
     return it->second;
@@ -2964,10 +3004,13 @@ void Viewer::paintInventory(Painter& p) {
       sprite(p,hud::frameGold,X(vx),Y(vy),vw*S,vh*S,Color(0.85f,0.72f,0.55f,1.f));
       }
     // a point of the layout on the page
-    auto PX = [&](float v) { return spells ? vx+v*vw : vx+v; };
-    auto PY = [&](float v) { return spells ? vy+v*vh : vy+v; };
-    const float slot  = spells ? 0.0536f*vw : 43.f, pitchX = spells ? 0.0614f*vw : 48.f, pitchY = spells ? 0.0925f*vh : 48.f;
-    const float slotH = spells ? 0.0797f*vh : 43.f;
+    // the book: the parts were measured on the book itself, which lies in its picture (with the red cloth around it)
+    // at 0.0924, 0.0944 of it, 0.8295 x 0.822 of its size (measured on a screenshot of the port)
+    const float bkx = 0.0924f, bky = 0.0944f, bkw = 0.8295f, bkh = 0.822f;
+    auto PX = [&](float v) { return spells ? vx+(bkx+v*bkw)*vw : vx+v; };
+    auto PY = [&](float v) { return spells ? vy+(bky+v*bkh)*vh : vy+v; };
+    const float slot  = spells ? 0.0536f*bkw*vw : 43.f, pitchX = spells ? 0.0614f*bkw*vw : 48.f, pitchY = spells ? 0.0925f*bkh*vh : 48.f;
+    const float slotH = spells ? 0.0797f*bkh*vh : 43.f;
     const Color ink(0.29f,0.15f,0.07f,1.f);
     // the entries: perks (Perk_*) or spells (Spell_*), one of each name; the book: the spells learned [zgad]
     std::vector<const g3::SkillTemplate*> all;
@@ -2992,10 +3035,8 @@ void Viewer::paintInventory(Painter& p) {
     auto iconOf = [&](const g3::SkillTemplate& t, bool on, HudSprite& out, bool& tint) {
       tint = false;
       if(world==nullptr) return false;
-      const auto* it = world->findItemTemplate("It_"+t.name);
-      if(it==nullptr || it->icon.empty()) return false;
-      std::string key = g3::lowerName(it->icon);
-      if(auto k = key.rfind('.'); k!=std::string::npos) key.resize(k);
+      std::string key = skillIconKey(t.name);
+      if(key.empty()) return false;
       if(on) {
         const std::string v = iconVariant(key);
         if(!v.empty()) key = v; else tint = true;
@@ -3016,12 +3057,13 @@ void Viewer::paintInventory(Painter& p) {
         const float x = PX(G.gx)+pitchX*float(k%6), y = PY(G.ry)+pitchY*float(k/6);
         if(k>=int(list.size())) {
           // an empty place of the grid
-          sprite(p,hud::stoneDark,X(x),Y(y),slot*S,slotH*S,spells ? Color(0.40f,0.33f,0.24f,0.55f) : Color(0.12f,0.10f,0.07f,0.55f));
-          sprite(p,hud::frameThin,X(x),Y(y),slot*S,slotH*S,Color(0.55f,0.46f,0.32f,0.8f));
+          sprite(p,hud::stoneDark,X(x),Y(y),slot*S,slotH*S,spells ? Color(0.36f,0.24f,0.15f,0.80f) : Color(0.12f,0.10f,0.07f,0.55f));
+          sprite(p,hud::frameThin,X(x),Y(y),slot*S,slotH*S,spells ? Color(0.80f,0.66f,0.42f,1.f) : Color(0.55f,0.46f,0.32f,0.8f));
           continue;
           }
         const auto& t = *list[size_t(k)];
         const bool has = learned(t), on = int(flat.size())==sel;
+        if(k==0) skillIconKey(t.name);
         HudSprite ic;
         bool tint = false;
         if(iconOf(t,!spells && has,ic,tint))
@@ -3049,7 +3091,7 @@ void Viewer::paintInventory(Painter& p) {
       const Color tc = spells ? ink : head, bc = spells ? ink : light;
       centred(fontTitle,spells ? 20 : 18,text("FO_It_"+t.name,t.name.c_str()),X(dx0),X(dx1),Y(dy),tc);
       std::string desc;
-      const auto* it = world->findItemTemplate("It_"+t.name);
+      const auto* it = itemTemplateCached("It_"+t.name);
       if(it!=nullptr) desc = world->itemDescription(*it);
       std::vector<std::pair<std::string,std::string>> rows;
       for(auto& [tag,val]:t.reqAttribs) rows.push_back({text("HUD_Req_"+upperTag(tag),tag.c_str()),std::to_string(val)});
@@ -3069,10 +3111,10 @@ void Viewer::paintInventory(Painter& p) {
       for(char ch:desc) { if(ch==' ' || ch=='\n') flush(); else word += ch; }
       flush();
       if(!line.empty()) lines.push_back(line);
-      const float lh = spells ? 0.0308f*vh : 17.f;
+      const float lh = spells ? 0.0308f*bkh*vh : 17.f;
       const size_t maxLines = spells ? 5 : 5;
       for(size_t k=0; k<lines.size() && k<maxLines; ++k) put(fontItem,px,lines[k],X(dx0),Y(dy+lh*float(k+1)+4),bc);
-      const float ry0 = spells ? PY(0.740f) : PY(590)-17.f*float(rows.size()-1), rstep = spells ? 0.0283f*vh : 17.f;
+      const float ry0 = spells ? PY(0.740f) : PY(590)-17.f*float(rows.size()-1), rstep = spells ? 0.0283f*bkh*vh : 17.f;
       for(size_t k=0; k<rows.size(); ++k) {
         put(fontItem,px,rows[k].first,X(dx0),Y(ry0+rstep*float(k)),bc);
         right(fontItem,px,rows[k].second,X(dx1),Y(ry0+rstep*float(k)),bc);
@@ -3214,33 +3256,64 @@ void Viewer::paintInventory(Painter& p) {
           }
         float bx = 29.7f, by = 84.5f, bw = 593.7f, bh = 500.8f;
         HudSprite ps;
-        if(imgSprite(pic,ps)) {
+        if(kind!=4 && imgSprite(pic,ps)) {
           const float k = std::min(1.f,std::min((vw-20)/ps.w,(vh-20)/ps.h));
           bw = ps.w*k; bh = ps.h*k;
           bx = vx+vw*0.5f-bw*0.5f; by = 335.f-bh*0.5f;
           if(kind==1 || kind==2) { bx = 29.7f; by = 84.5f; bw = std::min(bw,593.7f*1.05f); }
           sprite(p,ps,X(bx),Y(by),bw*S,bh*S);
           }
-        else
+        else if(kind!=4)
           sprite(p,hud::stoneDark,X(bx),Y(by),bw*S,bh*S,Color(0.80f,0.68f,0.48f,1.f));
-        // a map: its own picture (Bitmap) over the page when the game has it
+        // a map: its own picture (Bitmap: a picture of g3.igl, on the sheets g3_hud_maps_NN.dds) over the view, the
+        // hero on it by WorldTopLeft / WorldBottomRight of its gCMap_PS; the map of the world without a Bitmap found:
+        // g3_hud_maps_03.dds (the one of the journal)
         bool mapDrawn = false;
-        if(kind==4 && !t.docBitmap.empty()) {
-          std::string bm = t.docBitmap;
+        std::string mapFrom;
+        if(kind==4) {
+          HudSprite ms;
+          bool have = false;
+          std::string bm = g3::lowerName(t.docBitmap);
           if(auto d = bm.rfind('.'); d!=std::string::npos) bm.resize(d);
-          if(const Texture2d* tx = world->uiTexture(bm)) {
-            const float k = std::min((bw-40)/float(tx->w()),(bh-40)/float(tx->h()));
-            const float mw = float(tx->w())*k, mh = float(tx->h())*k;
-            p.setBrush(Brush(*tx,PaintDevice::Alpha,ClampMode::ClampToEdge));
-            p.drawRect(X(bx+bw*0.5f-mw*0.5f),Y(by+bh*0.5f-mh*0.5f),mw*S,mh*S,0.f,0.f,float(tx->w()),float(tx->h()));
+          if(!bm.empty() && imgSprite(uiImage(bm),ms)) { have = true; mapFrom = "g3.igl " + bm; }
+          if(!have && !bm.empty())
+            if(const Texture2d* tx = world->uiTexture(bm)) {
+              ms = HudSprite{nullptr,0,0,float(tx->w()),float(tx->h())};
+              const float k = std::min((vw-40)/ms.w,(vh-40)/ms.h);
+              const float mw = ms.w*k, mh = ms.h*k;
+              p.setBrush(Brush(*tx,PaintDevice::Alpha,ClampMode::ClampToEdge));
+              p.drawRect(X(vx+vw*0.5f-mw*0.5f),Y(vy+vh*0.5f-mh*0.5f),mw*S,mh*S,0.f,0.f,ms.w,ms.h);
+              mapDrawn = true; mapFrom = "texture " + bm;
+              bx = vx+vw*0.5f-mw*0.5f; by = vy+vh*0.5f-mh*0.5f; bw = mw; bh = mh;
+              }
+          if(!have && !mapDrawn) {
+            const std::string l = g3::lowerName(t.name) + " " + g3::lowerName(header);
+            if(l.find("world")!=std::string::npos || l.find("świat")!=std::string::npos || bm.empty()) {
+              ms = HudSprite{"g3_hud_maps_03.dds",1,1,510,510}; have = true; mapFrom = "g3_hud_maps_03.dds (the world)";
+              }
+            }
+          if(have) {
+            const float k = std::min((vw-40)/ms.w,(vh-40)/ms.h);
+            bw = ms.w*k; bh = ms.h*k; bx = vx+vw*0.5f-bw*0.5f; by = vy+vh*0.5f-bh*0.5f;
+            sprite(p,ms,X(bx),Y(by),bw*S,bh*S);
             mapDrawn = true;
+            }
+          if(mapDrawn && t.map && t.mapArea[2]!=t.mapArea[0] && t.mapArea[3]!=t.mapArea[1]) {
+            const float u = (heroPos.x-t.mapArea[0])/(t.mapArea[2]-t.mapArea[0]), v = (heroPos.z-t.mapArea[1])/(t.mapArea[3]-t.mapArea[1]);
+            if(u>0.f && u<1.f && v>0.f && v<1.f) {
+              const float cx = X(bx)+u*bw*S, cy = Y(by)+v*bh*S, r = 6.f*S;
+              p.setBrush(Brush(Color(0.f,0.f,0.f,0.8f)));
+              p.drawRect(int(cx-r),int(cy-r),int(2*r),int(2*r));
+              p.setBrush(Brush(Color(0.85f,0.12f,0.08f,1.f)));
+              p.drawRect(int(cx-r*0.6f),int(cy-r*0.6f),int(1.2f*r),int(1.2f*r));
+              }
             }
           }
         if(docLogged.insert(t.name).second && world->onLog)
           world->onLog("document " + t.name + ": kind " + std::to_string(kind) + " (1 book 2 letter 3 recipe 4 map), tab " +
                        tabKey[docTab] + ", picture " + (pic ? pic->name + " " + std::to_string(int(pic->w)) + "x" + std::to_string(int(pic->h)) : std::string("none")) +
                        ", Header '" + t.docHeader + "' LeftText '" + t.docLeft + "' RightText '" + t.docRight + "' Bitmap '" +
-                       t.docBitmap + "'" + (mapDrawn ? " (drawn)" : "") + (fromDesc ? " (no text of its own: its description shown)" : ""));
+                       t.docBitmap + "'" + (mapDrawn ? " (map drawn from " + mapFrom + ")" : kind==4 ? " (map picture not found)" : "") + (fromDesc ? " (no text of its own: its description shown)" : ""));
         if(!mapDrawn) {
           // the ink of the pages, without the dark shadow of the other texts
           const Color ink(0.30f,0.17f,0.08f,1.f), glow(1.f,0.93f,0.78f,0.30f);

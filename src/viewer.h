@@ -349,6 +349,12 @@ class Viewer final : public Tempest::Window {
     const g3::UiImage*       uiImageOn(const std::string& sheet, float w, float h);
     // another picture of an icon (IT_Perk_1H_1 -> IT_Perk_1H_1_<something>): empty when g3.igl has none
     std::string              iconVariant(const std::string& key);
+    std::unordered_map<std::string,const g3::ItemTemplate*> itemTmplCache;
+    std::unordered_map<std::string,std::string> skillIcons;
+    int                      skillIconsMissLogged = 0;
+    const void*              itemTmplWorld = nullptr;
+    const g3::ItemTemplate*  itemTemplateCached(const std::string& name);
+    std::string              skillIconKey(const std::string& name);
     int                      questTab = 0;           // 0 running, 1 succeeded, 2 failed
     int                      questSel = -1;
     float                    questScroll = 0, questLogScroll = 0;
