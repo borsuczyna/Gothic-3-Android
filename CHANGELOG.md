@@ -13,6 +13,18 @@
 
 ## Historia
 
+- Fix 657: czasy statusów liczone w sekundach zegara gry przeliczanych na rzeczywiste (12 : 1, zgadywane – skrypty mnożą
+  sekundy przez 12, a stała zegara z Game.dll nie jest odczytana). Trucizna z broni trwa teraz max(10, 60 − (poziom
+  maks. + poziom)/2) s zamiast dwunastokrotności.
+- Fix 656: płonięcie i zamrożenie od broni bohatera wręcz wg `CanBurn` (0x1002d530) i `CanFreeze` (0x1002d7b0): broń
+  ognista podpala, gdy życiu ofiary zostaje mniej niż 100 (−5 życia na sekundę, gaśnie po 121 s zegara gry albo
+  w głębokiej wodzie, efekt `eff_magic_firespell_target_01`); lodowa zamraża przy mniej niż 50 życia na max(5,
+  cios/20) × 12 s zegara gry (`ZS_Freeze`, efekty `eff_magic_icespell_target/burst`). Golemy, demony, trolle, smoki
+  i duże stworzenia odporne. Głębokość wody z DLL. Ślad w logu.
+- Fix 655: jakość przedmiotu z szablonu (`gCItem_PS.Quality`): miecze ognia i lodu oraz błogosławione bronie mają ją od
+  początku (premia +10 błogosławionych, odmowa ostrzenia i nakładania trucizny na broń magiczną), wcześniej tylko to,
+  co nałożono w grze.
+
 - Fix 654: trucizna z broni wg `CanBePoisoned` (Script_Game.dll 0x1002d180): nie działa na nieumarłych, a broń z jakością
   0x4 zatruwa tylko łukiem/kuszą, bronią o obrażeniach innych niż ostrze albo pchnięciem (PierceAttack) i rąbaniem
   (HackAttack); wcześniej każdy cios. Ślad w logu z powodem.

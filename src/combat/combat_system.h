@@ -68,6 +68,9 @@ class CombatSystem {
     void      setTarget(FighterId id, FighterId target);
     void      setData(FighterId id, const FighterData& d);      // its values changed (level, team...): resources kept
     void      setResources(FighterId id, float hp, float hpMax, float sp, float spMax);
+    // ZS_Freeze (Script_Game.dll 0x10058fd0): SetTimeScale(0) - the fighter and its animation stand still this long
+    // (0: let go now, as ZS_Freeze_Loop's SetTimeScale(1.0))
+    void      freezeFor(FighterId id, float seconds);
     bool      knockDown(FighterId id);                         // play down/hold/get-up when the fighter has the paired motions
     FighterId target(FighterId id) const;   // the one it fights (the HUD bar of the hero, a lunge)
     void      setTuning(const Tuning& t) { tuning_ = t; }

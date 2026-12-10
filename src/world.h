@@ -296,6 +296,10 @@ class World {
     // The fight (src/combat, Fix 403): what the viewer gives of the hero each frame and gets back (hp, stamina)
     bool heroWeaponPoisoned = false;   // from HeroFight: the blows of the hero poison (AssessHit -> CanBePoisoned)
     int  heroHandDamageType = 2, heroHandUseType = 0;     // of the weapon in his hand (CanBePoisoned 0x1002d180)
+    uint32_t heroHandQuality = 0;      // its gEItemQuality (template | applied): 0x8 burns (CanBurn), 0x10 freezes (CanFreeze)
+    // the burning ends in water deeper than this (0x100b0890: WaterY - FloorY > DAT_101073e0, read from the DLL by the
+    // viewer); <= 0: not read, no water check
+    float burnWaterDepth = 0;
     struct HeroFight {
       int   level = 1, strength = 10, fightLevel = 0;
       int   protection[3] = {0,0,0};     // blade, impact, missile (percent)
@@ -307,6 +311,7 @@ class World {
       bool  armed = false, shield = false, invulnerable = false;
       bool  shieldPerk2 = false;         // Perk_Shield_2: the parade with a shield costs half (AssessHit 0x1002c67e)
       bool  weaponPoisoned = false;      // the weapon in hand has quality 0x4 (a poison potion put on it)
+      uint32_t weaponQuality = 0;        // gEItemQuality of the weapon in hand (its template's Quality and what was put on it)
       };
     // one frame of the fight: the hero's feet and yaw in and out (a blow carries him, the focus turns him)
     void           fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf);
@@ -885,6 +890,10 @@ class World {
       int                                   levelMax = -1;      // LevelMax of its template (it grows up to it)
       float                                 hp = 0, hpMax = 0;
       float                                 poisonLeft = 0, poisonTick = 0;   // PSNpc status effect 4: seconds left, to the next -5 life
+      float                                 burnLeft = 0, burnTick = 0;       // status effect 1 (CanBurn): seconds left, to the next -5 life
+      float                                 freezeLeft = 0;                   // ZS_Freeze: seconds it stands frozen
+      int                                   freezeKind = 1;                   // eff_magic_icespell_*_0N of its size (ZS_Freeze)
+      std::vector<uint32_t>                 burnFx, freezeFx;                 // emitters of its runtime effects (stopped at the end)
       int                                   fight = 0;          // 1: fighting (src/combat)
       bool                                  down() const { return fight==5 || fight==6; }
       bool                                  weaponInHand() const { return hostile || fight==1 || !e.kind.empty(); }

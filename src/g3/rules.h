@@ -69,6 +69,42 @@ inline int protectionKind(int damageType) {
     }
   }
 
+// The status effects of a magic weapon (AssessHit 0x1002b580 after the blow is set). Species (gESpecies) that neither
+// burn (CanBurn 0x1002d530) nor freeze (CanFreeze 0x1002d7b0): 3 Golem, 4 Demon, 7 Troll, 48 FireGolem, 49 IceGolem,
+// 52 Dragon. CanFreeze also refuses the big ones (0x10057de0: 7, 21, 52).
+inline bool burnFreezeImmune(int species) {
+  return species==3 || species==4 || species==7 || species==48 || species==49 || species==52;
+  }
+inline bool isBig(int species) { return species==7 || species==21 || species==52; }
+// ZS_Freeze picks eff_magic_icespell_target_0N / _burst_0N: 1 for humanoids (0x10010f20: 0 human, 5 orc) and the
+// ambient creatures (0x10010140), else 3 for the large ones (0x10057ec0), else 2
+inline int freezeEffectKind(int species) {
+  switch(species) {
+    case 0: case 5:
+    case 24: case 25: case 26: case 27: case 28: case 30: case 31: case 32: case 35: case 36: case 37:
+    case 42: case 43: case 44: case 45: case 46: case 47:
+      return 1;
+    case 8: case 12: case 13: case 14: case 15: case 16: case 20:
+      return 3;
+    default:
+      return 2;
+    }
+  }
+// CanBurn / CanFreeze of a blow by a melee weapon: its quality has 0x8 (fire) / 0x10 (ice) and the victim's life
+// before the blow less the blow is below 100 / 50 (GetHitPoints 0x10035560 - DamageAmount)
+inline bool meleeBurns(uint32_t quality, int species, int lifeLeft)   { return (quality&0x8)!=0 && !burnFreezeImmune(species) && lifeLeft<100; }
+inline bool meleeFreezes(uint32_t quality, int species, int lifeLeft) {
+  return (quality&0x10)!=0 && !burnFreezeImmune(species) && !isBig(species) && lifeLeft<50;
+  }
+// How long: the scripts count the game clock (GetTimeStampInSeconds: game seconds). Burning ends at 121 of them
+// (0x100b0890); ZS_Freeze lasts max(5, blow/20) x 12 (AssessHit -> TaskPosition, ZS_Freeze_Loop 0x10059160); the poison
+// max(10, 60 - (LevelMax+Level)/2) x 12 (0x100b0930). The factor of the clock (gCClock_PS::SetFactor(DAT_102baea4),
+// Game.dll) is not read: GUESSED 12 game seconds to a real one - the x 12 the scripts put on the seconds they mean
+inline constexpr float kClockFactorGuess = 12.f;
+inline float gameSecondsToReal(float gameSeconds) { return gameSeconds/kClockFactorGuess; }
+inline int   freezeGameSeconds(int blow) { return std::max(5,blow/20)*12; }
+inline constexpr int kBurnGameSeconds = 0x79;
+
 // A blow of the hero (AssessHit, the hero hitting): the damage of the weapon x its hit multiplier (doubled at the
 // head), plus the bonus of the quality and of his skills, plus half his strength (half his dexterity with a bow).
 inline int heroBlow(int weaponDamage, float hitMultiplier, int strength, int qualityBonus = 0, int skillBonus = 0) {

@@ -628,7 +628,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     // when CanBePoisoned (0x1002d180) says so: never the undead (0x10010aa0), the hero with Perk_ImmuneToPoison, an
     // NPC by a weapon not the hero's; a weapon of quality 0x4 poisons when it is a bow or a crossbow (gEUseType 5, 6), its damage not
     // Blade (gEDamageType 2), or the blow a PierceAttack (11) or HackAttack (14). It lasts max(10, 60 -
-    // (LevelMax+Level)/2) x 12 seconds (0x100b0520).
+    // (LevelMax+Level)/2) x 12 game seconds (0x100b0520; real ones by the guessed clock factor, rules::gameSecondsToReal).
     if(e.attacker==hero && w.heroWeaponPoisoned && !e.fist && e.damage>0 && e.outcome!=combat::Outcome::Killed && !e.knockedOut)
       if(auto* s = slotOf(e.victim)) {
         auto& n = w.npcs[s->npc];
@@ -645,11 +645,62 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
           }
         else {
           const int lv = std::max(0,n.level), lm = std::max(lv,n.levelMax);
-          const float secs = float(std::max(10,60-(lm+lv)/2)*12);
+          const float secs = g3::rules::gameSecondsToReal(float(std::max(10,60-(lm+lv)/2)*12));
           if(n.poisonLeft<=0.f && w.onLog)
             w.onLog("fight: " + n.e.name + " poisoned by the hero's weapon for " + std::to_string(int(secs)) + " s (CanBePoisoned: " +
                     (ranged ? "ranged" : notBlade ? "damage type " + std::to_string(w.heroHandDamageType) : "gEAction " + std::to_string(act)) + ")");
           n.poisonLeft = secs;
+          }
+        }
+    // AssessHit (0x1002b580) after the blow is set: CanBurn (0x1002d530) for any blow - EnableStatusEffects(1) and the
+    // runtime effect eff_magic_firespell_target_01; then, when the victim lives on and reels (strength >= 1), not a
+    // PierceAttack on a humanoid (ZS_PierceStumble first), CanFreeze (0x1002d7b0) - ZS_Freeze for max(5, blow/20) x 12
+    // game seconds in place of the stumble. Only the hero's melee weapons here (the projectiles' fire and ice: not done)
+    if(e.attacker==hero && !e.fist && e.damage>0 && (w.heroHandQuality&0x18) && w.heroHandUseType!=5 && w.heroHandUseType!=6)
+      if(auto* s = slotOf(e.victim)) {
+        auto& n = w.npcs[s->npc];
+        const auto v = cs->view(e.victim);
+        const int lifeLeft = int(v.hp);        // GetHitPoints before the blow less the blow (the port has taken it)
+        const std::string who = n.e.name + " (species " + std::to_string(n.species) + ", life left " + std::to_string(lifeLeft) + ")";
+        if(w.heroHandQuality&0x8) {
+          if(g3::rules::meleeBurns(w.heroHandQuality,n.species,lifeLeft)) {
+            const bool fresh = n.burnLeft<=0.f;
+            n.burnLeft = g3::rules::gameSecondsToReal(float(g3::rules::kBurnGameSeconds));
+            if(fresh) {
+              n.burnTick = 0;
+              w.startEffect("eff_magic_firespell_target_01",fv(v.pos),"burning " + n.e.name,true,&n.burnFx);
+              }
+            if(w.onLog) w.onLog("fight: " + who + (fresh ? " set burning" : " burning again") + " by the hero's weapon for " +
+                                std::to_string(int(n.burnLeft)) + " s (CanBurn 0x1002d530: quality 0x8, life left < 100; 121 game s, clock x" +
+                                std::to_string(int(g3::rules::kClockFactorGuess)) + " guessed)");
+            }
+          else if(w.onLog)
+            w.onLog("fight: " + who + " not set burning (CanBurn 0x1002d530: " +
+                    (g3::rules::burnFreezeImmune(n.species) ? std::string("its species never burns)") : std::string("life left not below 100)")));
+          }
+        const int act = combat::gameAction(e.action);
+        const bool humanoid = n.species==0 || n.species==5;
+        if((w.heroHandQuality&0x10) && e.outcome!=combat::Outcome::Killed && !e.knockedOut && v.hp>0.f) {
+          if(e.strength<1 || (act==11 && humanoid)) {
+            if(w.onLog) w.onLog("fight: " + who + " not frozen: " + (e.strength<1 ? std::string("no reaction to the blow") :
+                                std::string("a PierceAttack on a humanoid stumbles it first (ZS_PierceStumble)")) + " (AssessHit)");
+            }
+          else if(g3::rules::meleeFreezes(w.heroHandQuality,n.species,lifeLeft)) {
+            const int game = g3::rules::freezeGameSeconds(int(e.damage));
+            n.freezeLeft = g3::rules::gameSecondsToReal(float(game));
+            n.freezeKind = g3::rules::freezeEffectKind(n.species);
+            cs->freezeFor(e.victim,n.freezeLeft);
+            for(uint32_t id:n.freezeFx) w.particles.stop(id);
+            n.freezeFx.clear();
+            w.startEffect("eff_magic_icespell_target_0" + std::to_string(n.freezeKind),fv(v.pos),"frozen " + n.e.name,true,&n.freezeFx);
+            if(w.onLog) w.onLog("fight: " + who + " frozen (CanFreeze 0x1002d7b0: quality 0x10, life left < 50) - ZS_Freeze 0x10058fd0 for " +
+                                std::to_string(game) + " game s = max(5, blow " + std::to_string(int(e.damage)) + "/20) x 12 -> " +
+                                std::to_string(n.freezeLeft) + " s (clock x" + std::to_string(int(g3::rules::kClockFactorGuess)) + " guessed)");
+            }
+          else if(w.onLog)
+            w.onLog("fight: " + who + " not frozen (CanFreeze 0x1002d7b0: " +
+                    (g3::rules::burnFreezeImmune(n.species) || g3::rules::isBig(n.species) ? std::string("its species never freezes)") :
+                     std::string("life left not below 50)")));
           }
         }
     // the hero struck someone who was not his enemy: it fights him now (AssessHit)
@@ -1049,7 +1100,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   auto& F  = *fightImpl;
   auto& cs = *F.cs;
   heroWeaponPoisoned = hf.weaponPoisoned;
-  heroHandDamageType = hf.damageType; heroHandUseType = hf.useType;
+  heroHandDamageType = hf.damageType; heroHandUseType = hf.useType; heroHandQuality = hf.weaponQuality;
   F.heroBody.pos = heroPos;
   F.heroBody.ang = heroYaw;
 
@@ -1496,6 +1547,11 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
         auto& n = npcs[F.slots[k].npc];
         cs.remove(id);
         n.fid = combat::kNone;
+        // out of the fight: its burning and frost end with it (their effects stopped)
+        for(uint32_t fxId:n.burnFx) particles.stop(fxId);
+        for(uint32_t fxId:n.freezeFx) particles.stop(fxId);
+        n.burnFx.clear(); n.freezeFx.clear();
+        n.burnLeft = n.freezeLeft = 0;
         F.slots.erase(F.slots.begin()+long(k));
         break;
         }
@@ -1513,6 +1569,51 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
       n.poisonTick -= 1.f;
       if(const auto* r = cs.resources(s.id); r && r->hp()>1.f)
         cs.setResources(s.id,std::max(1.f,r->hp()-5.f),r->hpMax(),r->sp(),r->spMax());
+      }
+    }
+  // burning (status effect 1): the regeneration of 0x100b0360 lowered by 5 as for the poison (ours: -5 life a second,
+  // never below 1); it ends (0x100b0890) after 121 game seconds or in water deeper than DAT_101073e0 (WaterY - FloorY):
+  // EnableStatusEffects(1, false), StopRuntimeEffect eff_magic_firespell_target_01. ZS_Freeze_Loop (0x10059160): the
+  // time up, the ice effect stopped, eff_magic_icespell_burst_0N, SetTimeScale(1.0). The effects follow the fighter
+  for(auto& s:F.slots) {
+    auto& n = npcs[s.npc];
+    if(n.burnLeft<=0.f && n.freezeLeft<=0.f) continue;
+    const auto v = cs.view(s.id);
+    const fx::V3 at{v.pos.x,v.pos.y,v.pos.z};
+    if(n.burnLeft>0.f) {
+      for(uint32_t id:n.burnFx) particles.moveTo(id,at);
+      n.burnLeft -= dt; n.burnTick += dt;
+      std::string end;
+      float wy = 0;
+      if(burnWaterDepth>0.f && waterHeight(v.pos.x,v.pos.z,v.pos.y+1000.f,wy) && wy-v.pos.y>burnWaterDepth)
+        end = "in water " + std::to_string(int(wy-v.pos.y)) + " cm deep (> " + std::to_string(int(burnWaterDepth)) + ")";
+      else if(n.burnLeft<=0.f) end = "its time is up (121 game s)";
+      else if(v.state==combat::State::Dead) end = "dead";
+      if(!end.empty()) {
+        n.burnLeft = 0; n.burnTick = 0;
+        for(uint32_t id:n.burnFx) particles.stop(id);
+        n.burnFx.clear();
+        if(onLog) onLog("fight: " + n.e.name + " no longer burning: " + end + " (0x100b0890)");
+        }
+      else if(n.burnTick>=1.f) {
+        n.burnTick -= 1.f;
+        if(const auto* r = cs.resources(s.id); r && r->hp()>1.f)
+          cs.setResources(s.id,std::max(1.f,r->hp()-5.f),r->hpMax(),r->sp(),r->spMax());
+        }
+      }
+    if(n.freezeLeft>0.f) {
+      for(uint32_t id:n.freezeFx) particles.moveTo(id,at);
+      n.freezeLeft -= dt;
+      if(n.freezeLeft<=0.f || v.state==combat::State::Dead) {
+        n.freezeLeft = 0;
+        for(uint32_t id:n.freezeFx) particles.stop(id);
+        n.freezeFx.clear();
+        cs.freezeFor(s.id,0);
+        if(v.state!=combat::State::Dead)
+          startEffect("eff_magic_icespell_burst_0" + std::to_string(n.freezeKind),Float3{v.pos.x,v.pos.y,v.pos.z},"thawed " + n.e.name);
+        if(onLog) onLog("fight: " + n.e.name + " thawed (ZS_Freeze_Loop 0x10059160: SetTimeScale 1.0, burst effect " +
+                        std::to_string(n.freezeKind) + ")");
+        }
       }
     }
   heroPos = F.heroBody.pos;

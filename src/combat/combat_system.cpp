@@ -644,6 +644,13 @@ bool CombatSystem::hasToken(FighterId id) const {
   return f && (!f->brain || tokens_.has(id));
   }
 
+void CombatSystem::freezeFor(FighterId id, float seconds) {
+  Fighter* f = find(id);
+  if(f==nullptr || f->state==State::Dead) return;
+  f->freeze = std::max(0.f,seconds);
+  if(f->anim) f->anim->hold(f->freeze);
+  }
+
 void CombatSystem::hitstop(Fighter& a, Fighter& b, float seconds) {
   if(seconds<=0.f) return;
   for(Fighter* f:{&a,&b}) {

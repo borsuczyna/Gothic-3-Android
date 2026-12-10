@@ -426,7 +426,7 @@ nie nasze przybliżenie. Log przy ciosie w ostatnie życie, raz dla pary i wynik
 `scriptdll: IsDeadlyDamage A -> B (damage type …, use …) = 0/1 (Script_Game.dll, used; ours 0/1: …) [DIFFERENT]`.
 W walce `fight: AssessHit: … IsDeadlyDamage false (Script_Game.dll IsDeadlyDamage false, ours …)`.
 
-## Ochrona, statusy i obrażenia (Fix 652–654)
+## Ochrona, statusy i obrażenia (Fix 652–657)
 
 **Ochrona bohatera – `GetProtection` (0x1002de50).** Rodzaj z `gEDamageType` broni zadającego (typ − 1):
 1 Impact → `GetProtectionImpact` (0x10034690), 2 Blade → `…Blade` (0x10034560), 3 Missile → `…Missile` (0x100347c0),
@@ -463,14 +463,44 @@ walk areny); pociski na trudnym poziomie – mnożnik nieodczytany (port nie ma 
 
 PierceAttack w człowieka/orka (0x10010f20) → `ZS_PierceStumble`. Statusy w procesie NPC: ogień gaśnie po 121 s zegara
 gry albo w wodzie (0x100b0890), trucizna po `max(10, 60 − (LevelMax+Level)/2) × 12` s (bohater 30 × 12; 0x100b0930);
-regeneracja życia −5 przy truciźnie i przy ogniu (0x100b0360). Sekundy to `gCClock_PS::GetTimeStampInSeconds` (zegar gry
-– jego tempo względem czasu rzeczywistego nieodczytane).
+regeneracja życia −5 przy truciźnie i przy ogniu (0x100b0360). Sekundy to `gCClock_PS::GetTimeStampInSeconds` (zegar gry).
+
+**Kolejność w `AssessHit`:** życie ofiary (`GetHitPoints` 0x10035560) czytane przed ustawieniem ciosu; `CanBurn` dla
+każdego ciosu (też zabójczego); dalej tylko gdy ofiara przeżyła: siła reakcji < 1 → koniec; trucizna; PierceAttack
+w humanoida → `ZS_PierceStumble`; choroba; `CanFreeze` → `ZS_Freeze` **zamiast** zachwiania (`ZS_QuickStumble`/`ZS_Stumble`/
+`ZS_SitKnockDown`).
+
+**Gatunki:** `IsBig` (0x10057de0) = 7, 21, 52 (nie zamarzają); `IsLarge` (0x10057ec0) = 8, 12–16, 20; `IsHumanoid`
+(0x10010f20) = 0, 5; `IsAmbientCreature` (0x10010140) = 24–28, 30–32, 35–37, 42–47.
+
+**`ZS_Freeze` (0x10058fd0):** `AIMode` 7, efekt `eff_magic_icespell_target_01` (humanoid albo stworzenie otoczenia),
+`_03` (duży), inaczej `_02`; `EnableFrozen`, `SetTimeScale(0)`. **`ZS_Freeze_Loop` (0x10059160):** gdy minie
+`TaskPosition` s od `TimeStampFrozen` – efekt zatrzymany, `eff_magic_icespell_burst_0N` (ten sam wybór),
+`SetTimeScale(1.0)`, stan `ZS_Smalltalk_Partner_Loop`.
+
+**Płonięcie (status 1):** `EnableStatusEffects(1)` + `StartRuntimeEffect eff_magic_firespell_target_01`; koniec
+(0x100b0890) po 0x79 = 121 s zegara gry albo gdy `WaterY − FloorY` > `DAT_101073e0` (double, port czyta go z DLL przy
+starcie) – `EnableStatusEffects(1,false)`, `StopRuntimeEffect`.
+
+**Choroba (status 8):** `CanBeDiseased` – bohater bez `Perk_ImmuneToDisease`; NPC tylko od rzeczy bohatera; nie
+nieumarły; jakość 0x2 broni albo nieodczytana właściwość zadającego (pole Entity +0x94). Skutki: regeneracja 0x100b0520
+1 zamiast 10, prędkość ruchu w walce × `DAT_101075e0`; leczy `EnableDiseased(false)`. Żaden szablon broni nie ma jakości
+0x2 (wartości `Quality` w grze: 0x40, 0x8, 0x4, 0x10) – port choroby nie ma.
+
+**Jakość przedmiotu:** `PSItem::GetQuality` – właściwość `gCItem_PS.Quality` (long) przedmiotu, przy stworzeniu z szablonu;
+w porcie: szablon | to, co nałożono (trucizna, błogosławieństwo, ostrzenie).
+
+**Zegar:** `gCClock_PS::SetFactor(&DAT_102baea4)` (Game.dll) – stała nieodczytana (brak pliku Game.dll do odczytu).
+Port przyjmuje 12 s zegara gry na sekundę (zgadywane: skrypty mnożą sekundy przez 12), więc ogień ≈ 10 s, zamrożenie
+max(5, cios/20) s, trucizna max(10, 60 − (LevelMax+Level)/2) s.
 
 Port: ochrona bohatera i karta (Fix 652), rodzaj ochrony i alternatywny balans (Fix 653), trucizna wg `CanBePoisoned`
-(Fix 654). Ogień, choroba, zamrożenie – nie (szablony broni nie przekazują jeszcze jakości 0x8/0x10 do ekwipunku).
-Ślad w logu: `hero protection (PROT total -> GetProtection 0x1002de50, …): blade N -> M% (HUD K), …`, przy ciosie
-`…, protection blade N% (damage type 2)`, przy truciźnie `fight: X poisoned … (CanBePoisoned: …)` albo
-`fight: X not poisoned: …`.
+(Fix 654), jakość z szablonu (Fix 655), płonięcie i zamrożenie od broni bohatera wręcz (Fix 656), czasy statusów przez
+zegar ×12 (Fix 657). Ślad w logu: `hero protection (PROT total -> GetProtection 0x1002de50, …): blade N -> M% (HUD K), …`,
+przy ciosie `…, protection blade N% (damage type 2)`, przy truciźnie `fight: X poisoned … (CanBePoisoned: …)` albo
+`fight: X not poisoned: …`, `fight: X (species S, life left L) set burning …` / `not set burning (…)`, `… frozen (CanFreeze …)`
+/ `not frozen …`, `fight: X no longer burning: …`, `fight: X thawed …`, przy starcie
+`scriptdll: burning ends in water deeper than N cm (0x101073e0 …)`.
 
 ## Kradzież: `SendPerceptionTakeItem` (`Script_Game.dll` 0x10032840, Fix 562)
 

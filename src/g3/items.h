@@ -42,6 +42,9 @@ struct ItemTemplate {
   int         damageType = -1;
   // gCInteraction_PS UseType (gEUseType: 8 Fist, 24 Torch ... - the order of the names in Game.dll); -1 none
   int         useType = -1;
+  // gCItem_PS Quality (gEItemQuality flags: 0x2 diseased, 0x4 poisoned, 0x8 burning, 0x10 frozen, 0x40 blessed...):
+  // the magic of a template weapon (fire and ice swords); the quality of a crafted or sharpened item is in InvItem
+  int         quality = 0;
   // gCDamage_PS DamageHitMultiplier of the damage block (AssessHit, Script_Game 0x1002b... : the blow is
   // DamageAmount x DamageHitMultiplier, made whole by the cast of the game); 0 when the template has none
   float       hitMultiplier = 0;

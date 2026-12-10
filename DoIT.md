@@ -310,13 +310,18 @@ plik lub log od użytkownika.
 - **[brak]** Skrypt przedmiotu (`gCItem_PS::ExecuteScript`, Game.dll 0x100b9df0: `SetGameEvent`, `RunQuest`,
   `AddQuestLog`, `ShowGameMessage`… przy użyciu przedmiotu) – port go nie czyta; listy mogą w grze ustawiać zdarzenia.
 
-## Ochrona i statusy (Fix 652–654)
+## Ochrona i statusy (Fix 652–657)
 
-- **[brak]** Ogień, choroba, zamrożenie od broni (`CanBurn` 0x1002d530, `CanBeDiseased` 0x1002d370, `CanFreeze`
-  0x1002d7b0): szablon broni ma `gCItem_PS.Quality` (0x8 ogień, 0x10 lód, 0x2 choroba), port go nie czyta do ekwipunku;
-  brak `ZS_Freeze` i płonięcia (status 1, `eff_magic_firespell_target_01`, gaśnie po 121 s zegara gry lub w wodzie).
-- **[brak]** Tempo zegara gry (`gCClock_PS`, `GetTimeStampInSeconds`) względem sekund – czasy trucizny i ognia w porcie
-  liczone jako sekundy rzeczywiste (`max(10, …) × 12` s), może być za długo.
+- **[zgad]** Tempo zegara gry (`gCClock_PS::SetFactor(&DAT_102baea4)`, Game.dll – stała nieodczytana): port przyjmuje
+  12 s zegara gry na sekundę (Fix 657) dla ognia, zamrożenia i trucizny. Do odczytu z Game.dll albo pomiaru na PC.
+- **[brak]** Ogień i lód z pocisków (strzały z jakością 0x8 i mnożnikiem ≥ `DAT_10107468`, czary Fire/Ice ze ścieżką 3)
+  oraz od broni NPC na bohatera (`Perk_ResistHeat`/`ResistCold`) – tylko broń wręcz bohatera na NPC (Fix 656).
+- **[brak]** Choroba (status 8): żadna broń nie ma jakości 0x2; drugi warunek `CanBeDiseased` (pole Entity +0x94
+  zadającego) nieodczytany; skutki (regeneracja 1 zamiast 10, prędkość × `DAT_101075e0`) nie zrobione.
+- **[zgad]** Płonięcie: −5 życia co sekundę jak trucizna (tempo procesu 0x100b0360 nieodczytane), nigdy poniżej 1;
+  efekty ognia i lodu stoją w miejscu stóp postaci (kości efektu nie śledzone), bez dźwięku efektu.
+- **[zgad]** Zamrożenie trzyma bieżącą pozę zachwiania (port zaczyna reakcję na cios przed `AssessHit`), gra zamiast
+  zachwiania od razu `ZS_Freeze`. Po rozmrożeniu NPC wraca do walki (gra: `ZS_Smalltalk_Partner_Loop`).
 - **[brak]** Alternatywny balans: połowa obrażeń w walce z powodem `Arena` (18) i mnożnik pocisków na trudnym poziomie –
   port nie ma powodu ataku Arena ani pocisków w walce.
 - **[zgad]** Losowanie 1–2 % ciosu przy pełnej ochronie (alternatywny balans) – generator portu zamiast
@@ -387,7 +392,13 @@ plik lub log od użytkownika.
   blade N -> M% (HUD K), …` – M ≈ 0,4 × N (najwyżej 80, z perkiem ×2 / +¼, najwyżej 90); karta postaci pokazuje K.
 - Fix 653: przy trafieniu `fight: A hits B for N (…), protection blade|impact|missile P% (damage type T)`.
 - Fix 654: zatruta broń: `fight: X poisoned by the hero's weapon for … s (CanBePoisoned: …)` tylko przy pchnięciu
-  (PierceAttack), rąbaniu (HackAttack), broni obuchowej albo łuku; zwykły cios mieczem `not poisoned: a blade blow …`.
+  (PierceAttack), rąbaniu (HackAttack), broni obuchowej albo łuku; zwykły cios mieczem `not poisoned: a blade blow …`;
+  czas trucizny teraz 10–60 s (Fix 657).
+- Fix 655–656: przy starcie `scriptdll: burning ends in water deeper than N cm (0x101073e0 …)` (N rozsądne, nie 0). Mieczem
+  ognistym/lodowym: `fight: X (species S, life left L) set burning … for 10 s` przy życiu < 100, potem `no longer burning:
+  its time is up` albo `in water …`; `… frozen (CanFreeze …) … for G game s … -> T s` przy życiu < 50, NPC stoi
+  zamrożony, potem `fight: X thawed`. Na golemach/trollach `not set burning (… species never burns)`. Efekty ognia i lodu
+  widać na postaci (`fx: effect eff_magic_firespell_target_01 …`).
 
 - Fix 650: przy wczytaniu komórek `bookstand <model> at x,y,z, UseType 64, ScriptUseFunc BS_Alchemy|BS_AncientWisdom|<empty>`
   (wcześniej zawsze `<absent>`); głazy orków `UseFunc OB_Heavy|OB_Medium|OB_Faring_Boulder` i progi siły w

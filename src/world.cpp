@@ -1895,6 +1895,7 @@ void World::loadItems() {
                       (t.damageType==1 ? "impact" : t.damageType==2 ? "blade" : t.damageType==3 ? "missile" : "type" + std::to_string(t.damageType));
       if(t.hitMultiplier>0) { char b[24]; std::snprintf(b,sizeof(b)," x%.2f",double(t.hitMultiplier)); w += b; }
       for(auto& [tag,v]:t.reqAttribs) w += " " + tag + ">=" + std::to_string(v);
+      if(t.quality!=0) w += " quality " + std::to_string(t.quality) + ((t.quality&0x8) ? " (burns)" : "") + ((t.quality&0x10) ? " (freezes)" : "");
       weaponLines.push_back(std::move(w));
       }
     const std::string key = g3::lowerName(t.mesh);

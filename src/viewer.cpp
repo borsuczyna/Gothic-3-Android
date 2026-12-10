@@ -6528,6 +6528,12 @@ void Viewer::scriptSelfTest() {
     z.far    = float(scriptDll->constant(0x101074c4,false,700));
     z.near   = float(scriptDll->constant(0x10107420,true,500));
     world->zoneTimes = z;
+    // Fix 656: the burning ends in water deeper than DAT_101073e0 (0x100b0890, compared as a float cast of a double)
+    const double wd = scriptDll->constant(0x101073e0,true,0);
+    const float  wf = float(scriptDll->constant(0x101073e0,false,0));
+    world->burnWaterDepth = wd>1.0 && wd<1000.0 ? float(wd) : wf>1.f && wf<1000.f ? wf : 0.f;
+    log("scriptdll: burning ends in water deeper than " + std::to_string(int(world->burnWaterDepth)) +
+        " cm (0x101073e0: double " + std::to_string(wd) + ", float " + std::to_string(wf) + (world->burnWaterDepth>0.f ? ")" : "; not sensible - no water check)"));
     char b[200];
     std::snprintf(b,sizeof(b),"scriptdll: zone reaction times: TaskTime %.2f s (0x101073ec), second warning %.2f s (0x10107534, as double %.2f), far %.0f cm (0x101074c4), near %.0f cm (0x10107420)",
                   double(z.task),double(z.second),d2,double(z.far),double(z.near));
@@ -6910,9 +6916,13 @@ void Viewer::fightTick(float dt) {
     if(!weapon.empty() && e.tmpl.name==weapon) {
       // GetQualityBonus (0x1006af10) is added to the blow in AssessHit; here to the damage of the weapon (the game adds it
       // to the blow after its multiplier - not read how that differs)
-      hf.weaponDamage = e.tmpl.damage+qualityBonus(e.quality,e.tmpl.damage); hf.damageType = e.tmpl.damageType>0 ? e.tmpl.damageType : 2;
+      // (PSItem::GetQuality: the item's Quality - its template's gCItem_PS Quality, fire and ice swords 8 / 0x10, blessed
+      // 0x40 -, with what was put on it since)
+      const uint32_t q = e.quality | uint32_t(e.tmpl.quality);
+      hf.weaponDamage = e.tmpl.damage+qualityBonus(q,e.tmpl.damage); hf.damageType = e.tmpl.damageType>0 ? e.tmpl.damageType : 2;
       hf.useType = std::max(0,e.tmpl.useType);
-      hf.weaponPoisoned = (e.quality&0x4)!=0;
+      hf.weaponPoisoned = (q&0x4)!=0;
+      hf.weaponQuality = q;
       hf.weaponMesh = e.tmpl.mesh; hf.bladeKnown = e.tmpl.blade;
       hf.bladeFrom = {e.tmpl.bladeFrom[0],e.tmpl.bladeFrom[1],e.tmpl.bladeFrom[2]};
       hf.bladeTo = {e.tmpl.bladeTo[0],e.tmpl.bladeTo[1],e.tmpl.bladeTo[2]};
@@ -10024,7 +10034,7 @@ bool Viewer::useOnWeapon(size_t at) {
   if(target>=inventory.size()) return deny("Nie masz broni","no weapon",false);
   InvItem* it=&inventory[target];
   if(it->count>1 && world->onLog) world->onLog("quality: "+it->tmpl.name+" is a stack of "+std::to_string(it->count)+" - the port gives the quality to all of them (the game: one copy)");
-  if(it->quality&0x18) return deny(text("HUD_AlreadyMagic","Ta broń jest już magiczna"),"quality 8/0x10",true);
+  if((it->quality|uint32_t(it->tmpl.quality))&0x18) return deny(text("HUD_AlreadyMagic","Ta broń jest już magiczna"),"quality 8/0x10",true);
   if(it->quality&flag)
     return deny(poison ? text("HUD_AlreadyPoisoned","Broń jest już zatruta") : text("HUD_AlreadyBlessed","Broń jest już pobłogosławiona"),
                 "already has it",true);
@@ -10036,7 +10046,7 @@ bool Viewer::useOnWeapon(size_t at) {
   world->startEffect(poison ? "eff_inv_poison_01" : "eff_inv_bless_01",heroPos,"weapon quality");
   toast=(poison ? "Zatruto: " : "Pobłogosławiono: ")+it->title; toastUntil=Application::tickCount()+3000;
   if(world->onLog) world->onLog("use on weapon: "+it->tmpl.name+" quality "+std::to_string(it->quality)+" by "+inventory[at].tmpl.name+
-                                (poison ? " (its blows poison)" : ", damage +"+std::to_string(qualityBonus(it->quality,it->tmpl.damage))));
+                                (poison ? " (its blows poison)" : ", damage +"+std::to_string(qualityBonus(it->quality|uint32_t(it->tmpl.quality),it->tmpl.damage))));
   if(!rune) {
     auto& used=inventory[at];
     if(--used.count<=0) {
@@ -10059,7 +10069,7 @@ void Viewer::sharpenWeapon() {
   if(target>=inventory.size()) { refuse("Nie masz broni","no weapon"); return; }
   InvItem* it=&inventory[target];
   if(it->count>1 && world->onLog) world->onLog("quality: "+it->tmpl.name+" is a stack of "+std::to_string(it->count)+" - the port gives the quality to all of them (the game: one copy)");
-  if(it->quality&0x28 || it->quality&0x10) { refuse(it->quality&0x20 ? text("HUD_AlreadySharp","Broń jest już naostrzona") : "Tej broni nie da się ulepszyć","quality"); return; }
+  if((it->quality|uint32_t(it->tmpl.quality))&0x38) { refuse(it->quality&0x20 ? text("HUD_AlreadySharp","Broń jest już naostrzona") : "Tej broni nie da się ulepszyć","quality"); return; }
   if(itemCount("Perk_SharpenBlade")<=0 && !talkState.known.count("G3A_Skill_perk_sharpenblade")) {
     refuse(text("HUD_MissingSkill","Brakuje umiejętności: $(name)"),"Perk_SharpenBlade missing");
     return;
@@ -10069,7 +10079,7 @@ void Viewer::sharpenWeapon() {
   playSfx("sfx_inv_sharpen_",heroPos);   // inventory/sfx_inv_sharpen_01..06 (which one the game plays is not read)
   toast="Naostrzono: "+it->title; toastUntil=Application::tickCount()+3000;
   if(world->onLog) world->onLog("grindstone: "+it->tmpl.name+" sharpened, quality "+std::to_string(it->quality)+", damage "+
-                                std::to_string(it->tmpl.damage)+" -> +"+std::to_string(qualityBonus(it->quality,it->tmpl.damage)));
+                                std::to_string(it->tmpl.damage)+" -> +"+std::to_string(qualityBonus(it->quality|uint32_t(it->tmpl.quality),it->tmpl.damage)));
   }
 
 void Viewer::craftSmithing() {
