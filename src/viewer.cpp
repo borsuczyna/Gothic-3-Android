@@ -343,6 +343,7 @@ void Viewer::updateWeather() {
     std::string zoneMusic;
     for(auto& [z,m]:zones) {
       float b = z->blendFactor(pos,m);
+      b *= z->fade;
       // the music location (eCWeatherAdmin::Process): a zone over 0.5 (DAT_104884d8) with its MusicLocation; a later
       // one (larger) overwrites it
       if(b>0.5f && !z->musicLocation.empty()) zoneMusic = z->musicLocation;
@@ -525,7 +526,7 @@ void Viewer::logGammaRamp() const {
 void Viewer::drawSky(Encoder<CommandBuffer>& enc, float aspect) {
   struct { float right[4], up[4], fwd[4], sun[4], horizon[4], zenith[4], sunColor[4], ramp[4]; } push = {};
   static_assert(sizeof(push)<=128, "push constants");
-  const float ty = std::tan(0.5f), tx = ty*aspect;   // vertical field of view: 1 radian (as in render)
+  const float ty = std::tan(0.5f*camFov), tx = ty*aspect;   // vertical field of view: 1 radian (as in render), the camera mode's in a ghost / dusk to dawn
   Float3 f = forward();
   Float3 r = normalize(cross(Float3{0,1,0},f));
   Float3 u = cross(f,r);
@@ -592,13 +593,28 @@ void Viewer::tick(float dt) {
     (void)overshoot;   // the stick past its edge does not sprint: the sprint button does
     // stamina: sprinting uses it (out of it: the sprint ends), standing and walking bring it back
     if(sprintOn && heroSpeed>30.f) {
-      stats.sta = std::max(0.f,stats.sta-12.f*dt);
+      // OnTick (0x100b0ef0, once a second) asks 0x100b0520 for the change of the stamina and AddStamina (0x10036900)
+      // applies it: sprinting -10 (-5 with Perk_Sprinter; -8 / -4 with the alternative balancing, setup byte +0x1ea);
+      // with PSInteraction UsedByPlayer set (MagicSpeedUp) only -1; none at all while GuardStatus is 0
+      // (MagicKeepStamina). Taken here as a steady drain per second (the tick is a second of real time: gCNPCAdmin
+      // +0x14 = 1.0 x 1000 ms, Game.dll 0x102baf94 / 0x10308038)
+      const bool sprinter = itemCount("Perk_Sprinter")>0;
+      const float perSecond = heroSpeedUp ? 1.f : settings.altBalance ? (sprinter ? 4.f : 8.f) : (sprinter ? 5.f : 10.f);
+      if(heroKeepStaminaT<=0.f)
+        stats.sta = std::max(0.f,stats.sta-perSecond*dt);
+      if(!sprintCostLogged || sprintCostLast!=perSecond) {
+        sprintCostLogged = true; sprintCostLast = perSecond;
+        if(world && world->onLog)
+          world->onLog("stamina: sprinting costs " + std::to_string(int(perSecond)) + " a second (0x100b0520: " +
+                       (heroSpeedUp ? "UsedByPlayer set by MagicSpeedUp" : sprinter ? "Perk_Sprinter" : "no perk") +
+                       (settings.altBalance ? ", alternative balancing" : "") + (heroKeepStaminaT>0.f ? "; MagicKeepStamina: no change at all" : "") + ")");
+        }
       if(stats.sta<=0.f)
         sprintOn = false;
       }
     // (standing and walking it comes back by the fight of src/combat: World::fightUpdate, 18/s after 0.8 s)
     stats.mana = std::min(stats.manaMax,stats.mana+0.5f*dt);
-    tickWalk(dt,mx,mz,sprintOn || keys[6]);
+    tickWalk(dt*(world!=nullptr ? world->heroTimeScale : 1.f),mx,mz,sprintOn || keys[6]);
     return;
     }
   if(sprintOn)
@@ -848,8 +864,19 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     // the water over his feet (swimming they hang under it)
     float wy = 0;
     const float swimDepth = heroMove.swimDepth;
-    const bool inWater = world->waterHeight(heroPos.x,heroPos.z,heroPos.y+swimDepth+50.f,wy) && wy>heroPos.y+1.f;
-    const bool hasGround = world->groundHeight(heroPos.x,heroPos.z,heroWater==2 && inWater ? wy+10.f : heroPos.y+kStepHeight,g);
+    const bool inWater0 = world->waterHeight(heroPos.x,heroPos.z,heroPos.y+swimDepth+50.f,wy) && wy>heroPos.y+1.f;
+    // a water animal (species 0x17, SetTreatWaterAsSolid): the surface is his floor, he does not swim (GUESSED reading of the flag)
+    const bool waterSolid = inWater0 && world->heroWaterSolid();
+    const bool inWater = inWater0 && !waterSolid;
+    bool hasGround = world->groundHeight(heroPos.x,heroPos.z,heroWater==2 && inWater ? wy+10.f : heroPos.y+kStepHeight,g);
+    if(waterSolid && (!hasGround || g<wy)) {
+      g = wy; hasGround = true;
+      static uint64_t lastSolidLog = 0;
+      if(world->onLog && Application::tickCount()-lastSolidLog>5000) {
+        lastSolidLog = Application::tickCount();
+        world->onLog("transform: SetTreatWaterAsSolid (species 0x17): the water surface carries the hero, no swimming");
+        }
+      }
     // CheckChangedMovementStates (Game.dll 0x100e5cd0): swimming (7) in water at least SwimDepth deep, and one who
     // swims goes on while it is SwimDepth - 10 (0x10308188 = 10); wading (10) from StepHeight on. (The depth here: of
     // the water over the floor under him; what the game measures, an entity of the water at +0x18c, a reading.)
@@ -908,7 +935,16 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       fallSpeed  = -kJumpSpeed;
       onGround   = false;
       heroJumped = true;
-      if(world->onLog) world->onLog("hero jump: takeoff, speed " + std::to_string(int(kJumpSpeed)) + " cm/s");
+      world->heroMagicEvent("jump");
+      // the ghost (PS_Ghost_Loop 0x10067900 sees the jump action 0x39): SetState PS_Ghost_Jump (0x10067a70) = _AI_Jump, then
+      // back to PS_Ghost_Loop; it is the same take-off as PS_Jump here
+      if(world->heroGhost() && world->onLog) world->onLog("PS_Ghost_Jump (0x10067a70): _AI_Jump of the ghost, back to PS_Ghost_Loop when it lands");
+      if(world->onLog) {
+        // with a weapon drawn the jump is a state of that weapon's mode: PS_Melee_Jump (0x100807b0) or PS_Ranged_Jump
+        // (0x10085eb0) - both only run _AI_Jump (0x10046220) and set no state after it
+        const char* st = world->heroRangedDrawn() ? "PS_Ranged_Jump (0x10085eb0) -> _AI_Jump" : world->heroArmed() ? "PS_Melee_Jump (0x100807b0) -> _AI_Jump" : "PS_Normal jump";
+        world->onLog(std::string("hero jump: ") + st + ", takeoff, speed " + std::to_string(int(kJumpSpeed)) + " cm/s");
+        }
       }
     jumpReq = false;
     // on the ground: follows steps up and slopes down - down a step of stairs too (up to 65 cm, after a jump 40):
@@ -991,8 +1027,40 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
   const float eyeFeet = heroWater==2 ? std::max(heroPos.y,heroWaterY+30.f-kEyeHeight) : heroPos.y;
   if(std::fabs(eyeFeet-camEyeY)>150.f || !placed) camEyeY = eyeFeet;
   else camEyeY += (eyeFeet-camEyeY)*std::min(1.f,dt*12.f);
-  const Float3 target = Float3{heroPos.x,camEyeY+kEyeHeight,heroPos.z};
-  const float dist = std::max(40.f,cameraClearance(*world,target,f*-1.f,kCamDistance));
+  // PSCamera::SetMode(2) of PS_Ghost (0x100673f0) and PS_DuskToDawn (0x10066fc0): the camera mode 2 = CamModeRanged of
+  // PC_Camera (Camera_PC_Camera.tple): the distance BestRange, the point looked at raised by TargetOffsetY and the field of
+  // view FOV, the two of those lerped from the range's place between MinRange and MaxRange. Eased in and out (our 3/s)
+  float wantDist = kCamDistance, wantUp = 0.f, wantFov = 1.0f;
+  {
+    World::CamMode cm;
+    const int mode = world->cameraModeNow();
+    if(mode>=0 && world->cameraMode(mode,cm)) {
+      const float t = cm.maxR>cm.minR ? std::clamp((cm.best-cm.minR)/(cm.maxR-cm.minR),0.f,1.f) : 0.f;
+      wantDist = cm.best;
+      wantUp   = cm.tgtYMin+(cm.tgtYMax-cm.tgtYMin)*t;
+      wantFov  = (cm.fovMin+(cm.fovMax-cm.fovMin)*t)*0.0174532925f;
+      if(camModeLogged!=mode && world->onLog) {
+        world->onLog("camera: mode " + std::to_string(mode) + " (" + cm.name + ") from " + cm.src + ": distance " + std::to_string(int(wantDist)) +
+                     " cm (BestRange, MinRange " + std::to_string(int(cm.minR)) + ", MaxRange " + std::to_string(int(cm.maxR)) + "), target +" +
+                     std::to_string(int(wantUp)) + " cm (TargetOffsetY), FOV " + std::to_string(int(wantFov/0.0174532925f)) +
+                     " degrees (read as the vertical angle - GUESSED); the port's own camera distance " + std::to_string(int(kCamDistance)) + " cm otherwise");
+        }
+      }
+    else if(camModeLogged>=0 && world->onLog)
+      world->onLog("camera: mode " + std::to_string(camModeLogged) + " ended, the port's camera again");
+    camModeLogged = mode>=0 && cm.ok ? mode : -1;
+  }
+  {
+    const float k = camDistWanted<0 ? 1.f : std::min(1.f,dt*3.f);
+    if(camDistWanted<0) { camDistWanted = wantDist; camUpS = wantUp; camFov = wantFov; }
+    else {
+      camDistWanted += (wantDist-camDistWanted)*k;
+      camUpS += (wantUp-camUpS)*k;
+      camFov += (wantFov-camFov)*k;
+      }
+  }
+  const Float3 target = Float3{heroPos.x,camEyeY+kEyeHeight+camUpS,heroPos.z};
+  const float dist = std::max(40.f,cameraClearance(*world,target,f*-1.f,camDistWanted));
   // in before a wall at once, out again slowly (on stairs the ray behind him touched the steps every other frame:
   // the camera jumped in and out)
   if(camDistS<0 || dist<camDistS) camDistS = dist;
@@ -1073,7 +1141,7 @@ void Viewer::render() {
     const uint64_t frameMs = lastTick!=0 && now>=lastTick ? now-lastTick : 0;
     // the fast-forward button: the whole game runs faster (movement, motions, the day; option "Przewijanie"),
     // sounds as they are
-    const float    dt  = std::clamp(float(now-lastTick)/1000.f,0.f,0.1f)*(fastTime && screen==Screen::Game ? fastFactor() : 1.f);
+    const float    dt  = std::clamp(float(now-lastTick)/1000.f,0.f,0.1f)*(fastTime && screen==Screen::Game ? fastFactor() : 1.f)*engineTimeScale;
     if(screen==Screen::Game && profilePreviousGame && lastTick!=0) {
       profileFrames.frame(frameMs);
       if(frameMs>5000 && world && world->onLog)
@@ -1128,7 +1196,9 @@ void Viewer::render() {
       talkUpdate(dt);
     updateBookSpeech(std::clamp(float(frameMs)/1000.f,0.f,0.1f));
     // one hour of the game per real minute (faster with the whole game when fast-forwarded)
-    const float rate = settings.day==0 ? 1.f/60.f : (settings.day==1 ? 1.f/120.f : 0.f);
+    // (PS_DuskToDawn: PSClock::SetFactor; with the time of day stopped in the settings it still runs for that spell)
+    const float baseRate = settings.day==0 ? 1.f/60.f : (settings.day==1 ? 1.f/120.f : (clockFactor>1.f ? 1.f/60.f : 0.f));
+    const float rate = baseRate*clockFactor;
     if(screen==Screen::Game || screen==Screen::Main || screen==Screen::Dialog) {
       const float nh = hour + dt*rate;
       if(nh>=24.f && screen!=Screen::Main)
@@ -1252,6 +1322,24 @@ void Viewer::render() {
         world->endHeroKneel(3);     // the talk with the statue over: he gets up     // the window of a body gone some other way (a loaded game): he gets up
       if(walk) storyUpdate();
       world->heroSwimming = heroWater==2;
+      world->heroSprinting = heroSprint && heroSpeed>1.f;
+      if(!world->npcSpellScript) {
+        // the effect scripts of the spells cast by a person (FuncOnTargetHit ...): self the caster, other the target
+        world->npcSpellScript = [this](const std::string& func, int caster, int target) {
+          if(!scriptDll || caster<0) return false;
+          const uint32_t ho = target==-1 ? ScriptDll::kHero : target>=0 ? ScriptDll::npcHandle(size_t(target)) : ScriptDll::kNone;
+          int r = 0;
+          scriptActs = true;
+          const bool ok = scriptDll->callFunction(func,ScriptDll::npcHandle(size_t(caster)),ho,0,r);
+          scriptActs = false;
+          std::string did;
+          for(auto& d:scriptDll->did) did += (did.empty() ? "" : ", ") + d;
+          if(world->onLog)
+            world->onLog("scriptdll: " + func + " (" + world->npcEntity(size_t(caster)) + " -> " + (target==-1 ? std::string("hero") : target>=0 ? world->npcEntity(size_t(target)) :
+                         std::string("none")) + ") = " + std::to_string(r) + (ok ? "" : ", stopped") + (did.empty() ? "" : "; did: " + did));
+          return ok;
+          };
+        }
       if(walk) { crimesUpdate(); guardsUpdate(); zonesUpdate(); arenaUpdate(); scriptSelfTest(); scriptTick(); }
       sleepUpdate();
       const bool worldRunning = started && (screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint);
@@ -1298,7 +1386,7 @@ void Viewer::render() {
     profSplit.logic += usSince(tPhase); tPhase = pclk::now();
     const float aspect = float(std::max(1,w()))/float(std::max(1,h()));
     Mat4 view = Mat4::lookTo(camPos,forward(),Float3{0,1,0});
-    Mat4 proj = Mat4::perspective(1.0f,aspect,20.f,drawDistance()*1.5f);
+    Mat4 proj = Mat4::perspective(camFov,aspect,20.f,drawDistance()*1.5f);
     Mat4 vp   = view*proj;
     lastVp    = vp;
 
@@ -1374,7 +1462,7 @@ void Viewer::screenshot(const std::string& file, int width, int height, const Fl
   auto depth  = device.zbuffer(TextureFormat::Depth32F,uint32_t(width),uint32_t(height));
   auto depthW = device.zbuffer(TextureFormat::Depth32F,uint32_t(width),uint32_t(height));
   const float aspect = float(width)/float(height);
-  Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(1.0f,aspect,20.f,drawDistance()*1.5f);
+  Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(camFov,aspect,20.f,drawDistance()*1.5f);
   CommandBuffer cmd;
   {
   auto enc = cmd.startEncoding(device);
@@ -1565,6 +1653,7 @@ void Viewer::drawControls(Encoder<CommandBuffer>& enc) {
 void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
   const size_t id = size_t(std::clamp(e.mouseID,0,int(touches.size())-1));
   auto& t = touches[id];
+  if(up && int(id)==castTouch) { castTouch = -1; if(world) world->heroCastHold(false); }
   if(screen==Screen::Video) {
     if(down) nextVideo();      // a tap: the next video (or what comes after them)
     return;
@@ -1688,7 +1777,11 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
     const Point o = quickOrigin();
     const float qs = quickSlot();
     if(float(e.y)>=float(o.y) && float(e.y)<=float(o.y)+qs && float(e.x)>=float(o.x) && float(e.x)<=float(o.x)+qs*10.f) {
+      // the finger stays on the slot: a cast of the spell is held (PowerCast after 0.7 s, OnMagicHandleInput 0x1007d360)
+      castTouch = int(id);
+      world->heroCastHold(true);
       useQuick(std::clamp(int((float(e.x)-float(o.x))/qs),0,9));
+      if(!world->heroCasting()) { castTouch = -1; world->heroCastHold(false); }
       return;
       }
     }
@@ -1717,6 +1810,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       if(!runToggle && !sneakOn) runToggle = true;
       else if(runToggle) { runToggle = false; sneakOn = true; }
       else sneakOn = false;
+      if(sneakOn && world) world->heroMagicEvent("sneak");
       if(world && world->onLog)
         world->onLog(std::string("hero gait: ") + (sneakOn ? "sneak (gEAniState 3)" : runToggle ? "walk" : "run") +
                      (sneakOn && !world->heroHasSneakMotions() ? " - no Hero_Sneak motions found: the walk is shown" : ""));
@@ -1727,6 +1821,10 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         // PS_Swim: the hands stay empty while he swims (HoldStacks(-1, -1) at its start; that the weapon cannot be
         // drawn again in the water is ours - the game's key handler in PS_Swim_Loop not read)
         if(world->onLog) world->onLog("weapon: not while swimming (PS_Swim)");
+        }
+      else if(walk && world!=nullptr && world->heroMagicActive()) {
+        // PS_Magic: the key of the weapon puts the rune away (HoldRight_End), PS_Normal (GUESSED key: the handler was not read)
+        world->heroMagicLeave("the weapon key",true);
         }
       else if(walk && world!=nullptr) {
         const bool armed = world->heroArmed();
@@ -1744,6 +1842,13 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       } else if(t.button==BtnTime) {
       fastTime = !fastTime;   // the game runs faster until tapped again (see render)
       } else if(t.button==BtnAction) {
+      // OnPlayerConfirm (0x10064340): a transformed hero returns to his body / his own shape with the Confirm key
+      // (ours: the action button with nothing in the focus)
+      if(world!=nullptr && world->heroTransformed() && !focus.valid) {
+        world->transformConfirm();
+        for(auto& tt:touches) tt = Touch{};
+        return;
+        }
       // PS_Interact (Script_Game.dll 0x1006da40): with enemies on him the use of a thing (a chest, a bookstand, an
       // anvil, a statue) is refused - HUD_NotDuringBattle and StartSayDoesntWork (0x1006f660: DoesntWork_00..02 at
       // random, voice Player)
@@ -2509,6 +2614,19 @@ void Viewer::menuAction(int a) {
       }
     else if(a>=1500 && a<1510) { skillGroup = a-1500; skillSel = -1; }
     else if(a>=1510 && a<1520) { spellGroup = a-1510; spellSel = -1; }
+    else if(a>=1600 && a<1800 && invPage==2 && spellSel==a-1600 && spellSel>=0 && !spellSelItem.empty() && world!=nullptr) {
+      // casting from the spell book: a second tap on the chosen spell casts it - the rune of the spell (It_<name>) from the
+      // bag, as the quick bar does (PS_Magic of the rune in the hand). OURS: the PC game casts from the quick slots only
+      bool done = false;
+      for(size_t k=0; k<inventory.size() && !done; ++k)
+        if(g3::lowerName(inventory[k].tmpl.name)==g3::lowerName(spellSelItem)) {
+          screen = Screen::Game;
+          done = useItem(k);
+          if(world->onLog) world->onLog("magic: spell book - " + spellSelItem + (done ? " cast from the book" : " could not be cast"));
+          }
+      if(!done && world->onLog) world->onLog("magic: spell book - no rune " + spellSelItem + " in the bag (not learned)");
+      if(!done) { toast = "Nie znasz tego zaklęcia"; toastUntil = Application::tickCount()+1500; }
+      }
     else if(a>=1600 && a<1800) { if(invPage==2) spellSel = a-1600; else skillSel = a-1600; }
     else if(a>=1800 && a<1960) docSel = a-1800;
     else if(a>=1960 && a<1965) { docTab = a-1960; docSel = -1; docScroll = 0; }
@@ -3245,6 +3363,7 @@ void Viewer::paintInventory(Painter& p) {
     // tag>, HUD_Req_Skill, HUD_Req_MP - the rows of the item view of Game.dll)
     if(sel>=0 && world!=nullptr) {
       const auto& t = *flat[size_t(sel)];
+      if(spells) spellSelItem = "It_"+t.name;
       const float dx0 = spells ? PX(0.552f) : PX(331), dx1 = spells ? PX(0.911f) : PX(590);
       const float dy  = spells ? PY(0.504f) : PY(470);
       const Color tc = spells ? ink : head, bc = spells ? ink : light;
@@ -3831,6 +3950,9 @@ bool Viewer::saveGame(int i) {
       if(world!=nullptr)
         for(auto& [town,st]:world->battleStates())
           out << "battle=" << st << " " << town << "\n";
+      if(world!=nullptr)
+        for(auto& l:world->magicSaveLines())     // summoned creatures, a hero form, the soul travel (src/transform.cpp)
+          out << l << "\n";
       out << "stats=" << stats.hp << " " << stats.hpMax << " " << stats.mana << " " << stats.manaMax << " "
           << stats.sta << " " << stats.staMax << "\n";
       for(auto& e:inventory)
@@ -3850,6 +3972,17 @@ bool Viewer::saveGame(int i) {
       if(world!=nullptr)
         for(auto id:world->takenItems())
           out << "taken=" << id << "\n";
+      // Fix 709: the chests a spell unlocked (PSLock Status set by MagicOpenLocks)
+      if(world!=nullptr)
+        for(auto id:world->spellUnlocked)
+          out << "spellunlock=" << id << "\n";
+      if(world!=nullptr)
+        for(auto& d:world->landedItems()) {
+          // DropHandItems (Fix 787): what fell from a hand and lies in the world: id, matrix, model
+          out << "dropped=" << d.id;
+          for(int k=0; k<16; ++k) out << " " << d.m[k];
+          out << " " << d.mesh << "\n";
+          }
       out << "end=1\n";
       if(!out)
         return false;
@@ -3874,14 +4007,16 @@ void Viewer::resetGame() {
   talkState = Dialogs::State{};
   crimeSeen.clear();
   gathered = false;
-  if(world!=nullptr) { world->resetSectors(); world->resetBattles(); world->reviveAll(); world->setChestStates({}); }
+  if(world!=nullptr) { world->resetSectors(); world->resetBattles(); world->reviveAll(); world->setChestStates({}); world->spellUnlocked.clear(); }
   inventory.clear();
   quick = {};
   invSel = -1;
   focus = takeWhat = World::Focus{};
   sprintOn = fastTime = false;
-  if(world!=nullptr && !world->takenItems().empty())
+  if(world!=nullptr && (!world->takenItems().empty() || !world->landedItems().empty())) {
+    world->setLandedItems({});
     world->setTakenItems({});
+    }
   weapon.clear();
   shield.clear();
   jewels = {};
@@ -4140,17 +4275,20 @@ bool Viewer::loadGame(int i) {
   std::vector<InvItem> inv;
   std::array<std::string,10> q;
   std::unordered_set<uint64_t> taken;
+  std::vector<World::LandedSave> landedSaved;
   std::vector<std::pair<std::string,bool>> secs;   // sectors switched by the story
   std::vector<size_t> dead, looted;                 // the fallen, the searched
   struct Body { size_t i; Float3 p; float yaw; };
   std::vector<Body> bodies;                         // where they lie
   std::vector<std::pair<size_t,std::vector<std::pair<std::string,int>>>> bodyLoot;   // what is still on them
   std::unordered_map<uint64_t,std::vector<std::pair<std::string,int>>> chestsSaved;   // chests opened
+  std::set<uint64_t> spellUnlockedSaved;             // chests unlocked by a spell (Fix 709)
   std::vector<std::tuple<int,Float3,std::string>> story;   // going with the hero, staying elsewhere
   std::string wpn, arm, shd;
   std::array<std::string,3> jw;      // worn jewellery (its attributes are in the saved ones already)
   std::vector<std::pair<std::string,int>> battlesSaved;
   std::vector<std::pair<std::string,std::string>> routinesSaved;   // person, routine
+  std::vector<std::pair<std::string,std::string>> magicSaved;      // summon, form, soul lines
   Stats st;
   while(std::getline(in,line)) {
     auto eq = line.find('=');
@@ -4184,6 +4322,7 @@ bool Viewer::loadGame(int i) {
       if(b!=std::string::npos)
         ts.log[v.substr(0,a)].emplace_back(v.substr(a+1,b-a-1),v.substr(b+1));
       }
+    if(k=="spellunlock") spellUnlockedSaved.insert(std::strtoull(v.c_str(),nullptr,10));
     if(k=="dead") dead.push_back(size_t(std::strtoull(v.c_str(),nullptr,10)));
     if(k=="looted") { dead.push_back(size_t(std::strtoull(v.c_str(),nullptr,10))); looted.push_back(dead.back()); }
     if(k=="body") {
@@ -4229,7 +4368,17 @@ bool Viewer::loadGame(int i) {
       std::string r, e;
       if(ss >> r >> e) routinesSaved.emplace_back(e,r);
       }
+    if(k=="summon" || k=="form" || k=="soul") magicSaved.emplace_back(k,v);
     if(k=="taken")  taken.insert(std::strtoull(v.c_str(),nullptr,10));
+    if(k=="dropped") {
+      std::istringstream ss(v);
+      World::LandedSave d;
+      if(ss >> d.id) {
+        for(int q=0; q<16; ++q) ss >> d.m[q];
+        ss >> d.mesh;
+        if(ss && !d.mesh.empty()) landedSaved.push_back(d);
+        }
+      }
     if(k=="end")    complete = true;
     if(k=="weapon") wpn = v;
     if(k=="armour") arm = v;
@@ -4290,6 +4439,9 @@ bool Viewer::loadGame(int i) {
   for(auto& [i,l]:bodyLoot)
     world->setNpcLoot(i,std::move(l));
   world->setChestStates(std::move(chestsSaved));
+  world->spellUnlocked = std::move(spellUnlockedSaved);
+  if(!world->spellUnlocked.empty() && world->onLog)
+    world->onLog("magic: " + std::to_string(world->spellUnlocked.size()) + " chest(s) unlocked by a spell restored from the saved game (PSLock Status)");
   world->resetRoutines();
   for(auto& [e,r]:routinesSaved)
     if(int i = world->npcByEntity(e); i>=0) { std::string why; world->setRoutine(size_t(i),r,why,true); }
@@ -4302,6 +4454,10 @@ bool Viewer::loadGame(int i) {
         }
       else       world->stayAt(size_t(i),p);
       }
+  for(auto& [k,v]:magicSaved)
+    world->magicRestore(k,v);        // the summoned creatures, a hero form, the soul travel
+  clockFactor = 1.f;
+  engineTimeScale = 1.f;
   storyAt = 0;
   stopBookSpeech(true);
   gathered = false;
@@ -4316,6 +4472,7 @@ bool Viewer::loadGame(int i) {
   sprintOn = fastTime = false;
   heroPos = pos; heroYaw = hy; yaw = cy; pitch = cp; hour = std::fmod(std::max(0.f,hr),24.f);
   placed = false; onGround = false; fallSpeed = 0; walk = true; started = true;
+  world->setLandedItems(landedSaved);
   world->setTakenItems(taken);
   equipWeapon(wpn);
   equipArmour(arm);
@@ -4354,6 +4511,7 @@ bool Viewer::canEquip(const g3::ItemTemplate& t) {
   }
 
 void Viewer::equipWeapon(const std::string& name) {
+  if(world!=nullptr && !name.empty()) world->heroMagicLeave("a weapon taken");
   // arrows and bolts (gEUseType 4, 7) are no weapon: taken into the slot of the right hand (the stack FUN_10002af0
   // uses first), the bow or crossbow stays
   for(auto& e:inventory)
@@ -4407,6 +4565,40 @@ void Viewer::equipWeapon(const std::string& name) {
     if(world->onLog && t!=nullptr) world->onLog("weapon of the hero: " + t->name + ", damage type " + std::to_string(t->damageType) +
                                                (t->damageType==1 ? " (Impact: people only unconscious)" : " (people die)"));
     }
+  }
+
+// DropHandItems (Script_Game.dll 0x10024d10) of the hero: the weapon in his right hand and the shield on his left arm
+// (while the weapon is drawn) fall out of the bag when they are of a kind that falls (FUN_10010970 - 1H, 2H, bow,
+// crossbow, shield, staff, torch ...). Called when he is killed (Kill 0x1001bc30), beaten (Defeat 0x10027510), put to
+// sleep (ZS_MagicSleep 0x10059350) and by _AI_UseInventoryItem (0x1004cdd0) after a failed It_Stollengrollen.
+void Viewer::dropHeroHandItems(const char* why) {
+  if(world==nullptr) return;
+  std::string dropped;
+  const bool shieldOut = !shield.empty() && world->heroItemInHand(true);
+  if(shieldOut) {
+    std::string mesh; int ut = -1;
+    for(auto& e:inventory) if(e.tmpl.name==shield) { mesh = e.tmpl.mesh; ut = e.tmpl.useType; }
+    // (a shield is gEUseType 9 in its template; the port knows it by its name when the template has no use type)
+    if(!mesh.empty() && (ut<0 || g3::rules::dropsFromHand(ut)) && world->dropHeroItem(mesh,true,why)) {
+      const std::string n = shield;
+      giveItem(n,-1);
+      equipShield("");
+      dropped += n + " (left hand) ";
+      }
+    }
+  if(!weapon.empty() && world->heroItemInHand(false)) {
+    std::string mesh; int ut = -1;
+    for(auto& e:inventory) if(e.tmpl.name==weapon) { mesh = e.tmpl.mesh; ut = e.tmpl.useType; }
+    if(!mesh.empty() && (ut<0 || g3::rules::dropsFromHand(ut)) && world->dropHeroItem(mesh,false,why)) {
+      const std::string n = weapon;
+      world->heroHolsterNow();
+      giveItem(n,-1);
+      equipWeapon("");
+      dropped += n + " (right hand) ";
+      }
+    }
+  if(world->onLog)
+    world->onLog(std::string("DropHandItems (0x10024d10): the hero (") + why + "): " + (dropped.empty() ? std::string("nothing in the hands that falls") : "dropped " + dropped));
   }
 
 // A shield (It_Shield_*: gEItemCategory 2 with a model and no body to put on; its PROT_* do not make it an
@@ -4542,6 +4734,12 @@ bool Viewer::useItem(size_t at) {
     const int focusNpc = focus.valid && focus.talk ? int(focus.npc) : -1;
     if(!world->heroManaNow) {
       world->heroManaNow = [this]() { return int(stats.mana); };
+      // hero forms, the soul travel, PS_DuskToDawn (src/transform.cpp)
+      world->setClockFactor = [this](float f) { clockFactor = f; };
+      world->setTimeScale   = [this](float f) { engineTimeScale = f; };
+      world->heroHourNow = [this]() { return hour; };
+      world->heroRestoreAll = [this]() { stats.hp = stats.hpMax; stats.sta = stats.staMax; stats.mana = stats.manaMax; };
+      world->heroTeleport = [this](const Float3& p, float y) { heroPos = p; heroYaw = y; fallSpeed = 0; };
       world->heroHasPerk = [this](const std::string& p) { return itemCount(p)>0; };
       world->heroIntelligence = [this]() { return attr.intel; };
       world->heroManaAdd = [this](int d) { stats.mana = std::clamp(stats.mana+float(d),0.f,stats.manaMax); };
@@ -4552,20 +4750,32 @@ bool Viewer::useItem(size_t at) {
       // the effect scripts of the spells (FuncOnTargetHit ...) in Script_Game.dll: self the hero, other the target
       world->spellScript = [this](const std::string& func, int target) {
         if(!scriptDll) return false;
-        const uint32_t ho = target==-1 ? ScriptDll::kHero : target>=0 ? ScriptDll::npcHandle(size_t(target)) : ScriptDll::kNone;
+        const uint32_t ho = target==-1 ? ScriptDll::kHero : target>=0 ? ScriptDll::npcHandle(size_t(target)) :
+                            target==-3 ? ScriptDll::kLock : target==-4 ? ScriptDll::kItem : ScriptDll::kNone;
+        // Fix 711: MagicTelekinesis: the item in focus is the "other" (its PSItem, PSRigidBody); SendPerceptionTakeItem,
+        // which the script calls, reads it as the item the hero takes (PSNpc::GetCurrentTarget)
+        if(target==-4) {
+          std::string nm; Float3 ip; int ut = 0;
+          if(world->castItemInfo(nm,ip,ut)) {
+            scriptDll->item = ScriptDll::ItemInfo{nm,{ip.x,ip.y,ip.z},ut,false};
+            scriptDll->heroTarget = ScriptDll::kItem;
+            }
+          }
         int r = 0;
         scriptActs = true;           // (SetTask of the script carried out: ZS_MagicSleep, ZS_Stunned, ZS_Flee ...)
         const bool ok = scriptDll->callFunction(func,ScriptDll::kHero,ho,0,r);
         scriptActs = false;
+        if(target==-4) scriptDll->heroTarget = ScriptDll::kNone;
         std::string did;
         for(auto& d:scriptDll->did) did += (did.empty() ? "" : ", ") + d;
         if(world->onLog)
           world->onLog("scriptdll: " + func + " (hero -> " + (target==-1 ? std::string("hero") : target>=0 ? world->npcEntity(size_t(target)) :
-                       std::string("none")) + ") = " + std::to_string(r) + (ok ? (scriptDll->missingInCall.empty() ? "" : ", missing " + scriptDll->missingInCall) :
+                       target==-3 ? std::string("the lock") : target==-4 ? std::string("the item in focus") : std::string("none")) + ") = " + std::to_string(r) + (ok ? (scriptDll->missingInCall.empty() ? "" : ", missing " + scriptDll->missingInCall) :
                        ", stopped") + (did.empty() ? "" : "; did: " + did));
         return ok;
         };
       }
+    world->setCastLock(focus);       // the chest in focus (MagicOpenLocks aims at its lock)
     if(!world->heroCastStart(e.tmpl.name,e.tmpl.spell,int(e.tmpl.category),e.tmpl.permanent,focusNpc,why)) {
       if(world->onLog) world->onLog("magic: " + e.tmpl.name + " not cast: " + why);
       toast = e.title + ": " + why;
@@ -4636,6 +4846,21 @@ bool Viewer::useItem(size_t at) {
     }
   toast      = title + (what.empty() ? std::string() : ": " + what);
   toastUntil = Application::tickCount()+2000;
+  // _AI_UseInventoryItem (0x1004cdd0), the player using It_Stollengrollen: with GetStaminaPointsMax (0x10036440) of 200
+  // or more the game events Ugolf_StollengrollenSuccess is set and Ugolf_StollengrollenRunning cleared; with less he
+  // loses his grip (DropHandItems 0x10024d10) and falls (AniState 2, "DOWN")
+  if(usedName=="It_Stollengrollen") {
+    if(stats.staMax>=200.f) {
+      talkState.known.insert("Ugolf_StollengrollenSuccess");
+      talkState.known.erase("Ugolf_StollengrollenRunning");
+      if(world && world->onLog) world->onLog("use It_Stollengrollen: max stamina " + std::to_string(int(stats.staMax)) + " >= 200: game event Ugolf_StollengrollenSuccess (0x1004cdd0)");
+      }
+    else if(world) {
+      if(world->onLog) world->onLog("use It_Stollengrollen: max stamina " + std::to_string(int(stats.staMax)) + " < 200: DropHandItems, DOWN (0x1004cdd0)");
+      dropHeroHandItems("_AI_UseInventoryItem");
+      world->knockHero();
+      }
+    }
   // the sound and the motion: drinking (potions, booze, milk...) or eating (meat, fruit, bread, a bowl, plants)
   const std::string ln = g3::lowerName(usedName);
   auto has = [&](std::initializer_list<const char*> w) { for(auto* x:w) if(ln.find(x)!=std::string::npos) return true; return false; };
@@ -6340,6 +6565,7 @@ void Viewer::scriptSelfTest() {
   host.npcType       = [this](size_t n) { return world->npcType(n); };
   host.npcAlignment  = [this](size_t n) { return world->npcAlignment(n); };
   host.npcSpecies    = [this](size_t n) { return world->npcSpecies(n); };
+  host.heroTransformed = [this]() { return world->heroTransformed(); };
   host.gameEvent     = [this](const std::string& e) { return talkState.known.count(e)>0; };
   host.questState    = [this](const std::string& q) { return talkState.quest(q); };
   host.playingTime   = [this]() { return float(gameDay-1)*24.f*60.f+hour*60.f; };   // (one hour of the game: a minute)
@@ -6423,14 +6649,15 @@ void Viewer::scriptSelfTest() {
   // the second set of engine functions (Fix 487)
   host.npcTown       = [this](size_t n) { return world->npcTown(n); };
   host.npcsNear      = [this]() {
-    // GetNPCs: the people the engine runs; here those alive within 40 m of the hero (the range of the engine's
-    // processing is not read: a guess), the nearest first, at most 64
+    // GetNPCs / GetEntitiesByDistance: the people the engine runs - within Entity.ROI of ge3.ini (4000 by default; the
+    // region of interest of the engine, UpdateEntityLists 0x10014490), alive, the nearest first, at most 64
     std::vector<std::pair<float,size_t>> near;
+    const float roi = world->processingRange();
     for(size_t i=0; i<world->npcCount(); ++i) {
       if(!world->npcAlive(i)) continue;
       const Float3 p = world->npcPos(i);
       const float dx = p.x-heroPos.x, dz = p.z-heroPos.z, d = dx*dx+dz*dz;
-      if(d<4000.f*4000.f) near.push_back({d,i});
+      if(d<roi*roi) near.push_back({d,i});
       }
     std::sort(near.begin(),near.end());
     std::vector<size_t> out;
@@ -6454,6 +6681,8 @@ void Viewer::scriptSelfTest() {
         case 2: return int(stats.sta);  case 3: return int(stats.staMax);
         case 4: return int(stats.mana); case 5: return int(stats.manaMax);
         case 6: return attr.level;
+        case 7: return attr.intel;             // GetIntelligence (Fix 704: CanControl, MagicCallAnimals ...)
+        case 8: return attr.level;             // PropertyLevelMax (the hero's level is his most)
         }
       return 0;
       }
@@ -6461,12 +6690,15 @@ void Viewer::scriptSelfTest() {
       if(which==0) return int(world->npcHp(n));
       if(which==1) return int(world->npcHpMax(n));
       if(which==6) return world->npcLevel(n);
+      if(which==8) return world->npcLevelMax(n);
       }
     return 0;
     };
   // (changes of the hero's points only; those of people stay with our fight)
   host.setStat       = [this](uint32_t h, int which, int v) {
-    if(h!=ScriptDll::kHero) return;
+    size_t n;
+    // a person: its life (MagicHealOther, MagicCure through PSDamageReceiver HitPoints - Fix 707)
+    if(h!=ScriptDll::kHero) { if(which==0 && ScriptDll::isNpc(h,n) && scriptActs) world->setNpcHitPoints(n,v); return; }
     if(which==0) stats.hp   = std::clamp(float(v),0.f,stats.hpMax);
     if(which==2) stats.sta  = std::clamp(float(v),0.f,stats.staMax);
     if(which==4) stats.mana = std::clamp(float(v),0.f,stats.manaMax);
@@ -6546,6 +6778,48 @@ void Viewer::scriptSelfTest() {
     if(!k.empty()) talkState.nums["comment."+k+"."+std::to_string(type)] = v;
     };
   host.gender = [this](size_t n) { return world->npcGender(n); };
+  // Fix 704-707: the spell scripts of Script_Game.dll (MagicAdanos / MagicBeliar / MagicInnos / MagicMisc.cpp)
+  host.npcClass    = [this](size_t n) { return world->npcClass(n); };
+  host.areaSpells  = [this,v3]() {
+    std::vector<std::pair<ScriptDll::V3,int>> out;
+    for(auto& a:world->areaSpellList()) out.push_back({v3(a.first),a.second});
+    return out;
+    };
+  host.decayArea   = [this](size_t i) { if(scriptActs) world->decayAreaSpell(i); };
+  host.partyType   = [this](size_t n) { return world->npcPartyType(n); };
+  host.partyAdd    = [this,log](size_t n) { log("scriptdll: PSParty::Add " + world->npcEntity(n) + " to the party of the hero"); };
+  host.setPartyType = [this](size_t n, int t) { if(scriptActs) world->setNpcPartyType(n,t); };
+  host.setWaiting  = [](size_t, bool) {};
+  host.spellActive = [this]() { return world!=nullptr && world->spellActive(); };
+  host.spellTargetEffect = [this]() { return world ? world->spellTargetEffect() : std::string(); };
+  // EffectSystem::StartEffect on a person (the EffectTargetCast of the spell: MagicHypnosis, MagicWordOfControl ...)
+  host.effectOn    = [this,log](const std::string& name, uint32_t h) {
+    size_t n;
+    if(!scriptActs) return;
+    if(h==ScriptDll::kHero) world->startEffect(name,heroPos,"spell effect on the hero",false);
+    else if(ScriptDll::isNpc(h,n) && n<world->npcCount()) world->startEffect(name,world->npcPos(n),"spell effect on " + world->npcEntity(n),false);
+    else log("scriptdll: StartEffect " + name + ": no place for the entity");
+    };
+  world->partyTypeOf = [this](const std::string& lo) { auto it = talkState.nums.find("partytype."+lo); return it==talkState.nums.end() ? 0 : it->second; };
+  host.processingRange = [this]() { return world ? world->processingRange() : 4000.f; };
+  host.canGoto     = [this](ScriptDll::V3 a, ScriptDll::V3 b) { return world && world->canGoto(Float3{a.x,a.y,a.z},Float3{b.x,b.y,b.z}); };
+  // MagicTelekinesis: the item the script lifts floats to the place it computed (Fix 711)
+  host.hoverItem   = [this](ScriptDll::V3 g, float sp) { if(scriptActs && world) world->hoverCastItem(Float3{g.x,g.y,g.z},sp); };
+  host.lockInfo    = [this](int& st, int& df, std::string& key) { return world && world->lockInfo(st,df,key); };
+  host.setLockStatus = [this](int v) { if(scriptActs && world) world->setLockStatus(v); };
+  // MagicSpeedUp 0x10058a30 / MagicKeepStamina 0x10058b70: the timers the OnTick of the engine (0x100b0ef0 -> 0x100b0dc0)
+  // ticks down each second; what they do: sprinting costs 1 instead of 10 (0x100b0520, UsedByPlayer), no change of the
+  // stamina while GuardStatus is 0 (AddStamina 0x10036900) - both read from the original Script_Game.dll (Fix 713)
+  host.setHeroTimer = [this,log](const std::string& what, float v) {
+    if(!scriptActs) return;
+    if(what=="transform") heroSpellTimer = v;
+    else if(what=="speedup") heroSpeedUp = v>0.f;
+    else if(what=="keepstamina") heroKeepStaminaT = v;
+    log("scriptdll: the hero's spell timer " + what + " = " + std::to_string(v) + " (PSPlayerMemory / PSInteraction / PSNpc property; ticks down each second by DAT_101074d8 = " +
+        std::to_string(heroTickDec) + " (OnTick 0x100b0ef0 -> 0x100b0dc0); effect: " +
+        (what=="keepstamina" ? "the hero's stamina does not change while GuardStatus is 0 (AddStamina 0x10036900)" :
+         what=="speedup" ? "sprinting costs 1 a second instead of 10 (0x100b0520)" : "the time left of the UsedByPlayer state") + ")");
+    };
   // Fix 563: AniState (the port has no sneaking, nobody sits in the fight's view: Stand 2 - GUESSED for the others),
   // AttackReason (as the scripts set it), the hero's focus, his things by their slots, the alternative balancing
   // Fix 644: the hero sneaking 3 (Sneak), holding the parade 4 (Parade); in water 27 Wade / 28 Swim (Game.dll
@@ -6555,6 +6829,9 @@ void Viewer::scriptSelfTest() {
     if(heroWater==2) return 28;
     if(heroWater==1) return 27;
     if(world->heroFightBlocking()) return 4;
+    // PS_Melee_Sneak (0x100809c0): a person of gESpecies 0 with a melee weapon drawn (FUN_10003240 == 1: the weapon pose
+    // 4, 1H / 2H) gets AniState 4, else 3 (Sneak); PS_Ranged_Sneak (0x100860c0) the same test (the bow and the crossbow: 3)
+    if(sneakOn && world->heroArmed() && !world->heroRangedDrawn() && (world->heroHandUseType==2 || world->heroHandUseType==3)) return 4;
     return sneakOn ? 3 : 2;
     };
   // Fix 643: the perception of AssessActivePerception
@@ -6607,6 +6884,21 @@ void Viewer::scriptSelfTest() {
       auto it = scriptDll->targetsSet.find(ScriptDll::npcHandle(n));
       if(it!=scriptDll->targetsSet.end() && it->second!=ScriptDll::kHero && it->second!=ScriptDll::kNone) {
         size_t t;
+        // Fix 706: MagicBloodlust (0x10055cb0) sends the victim against the nearest person: the fight takes that foe
+        if(task=="ZS_Attack" && world->spellActive() && ScriptDll::isNpc(it->second,t)) {
+          world->npcForceFoe(n,t);
+          const auto ar = attackReasons.find(n);
+          log("scriptdll: " + world->npcEntity(n) + " ZS_Attack towards " + world->npcEntity(t) + " (MagicBloodlust, AssessTarget: AttackReason " +
+              (ar!=attackReasons.end() ? std::to_string(ar->second) : std::string("?")) + ", the fight takes that foe)");
+          return;
+          }
+        // Fix 710: AssessTarget (0x10031470, run by the interpreter for MagicBloodlust) checks the attitudes of the two
+        // (GetAttitude 6, CanAttack): it ends in ZS_Attack with the reason it set (AttackReason 0x11) or in ZS_Flee
+        if(task=="ZS_Flee" && world->spellActive() && ScriptDll::isNpc(it->second,t) && t<world->npcCount()) {
+          world->npcFlee(n,int(t),false);
+          log("scriptdll: " + world->npcEntity(n) + " ZS_Flee from " + world->npcEntity(t) + " (AssessTarget of the spell: the attitude or CanAttack refused the fight)");
+          return;
+          }
         log("scriptdll: " + world->npcEntity(n) + " " + task + " towards " +
             (ScriptDll::isNpc(it->second,t) ? world->npcEntity(t) : std::string("a thing")) + ": left to the port's fight");
         return;
@@ -6619,6 +6911,16 @@ void Viewer::scriptSelfTest() {
       }
     else if(task=="ZS_MagicSleep" || task=="ZS_Stunned") {
       world->spellTaskOnNpc(n,task);
+      }
+    // Fix 705: MagicWordOfControl / MagicTameAnimal (0x10054c00, 0x10054e70): the one controlled follows the hero
+    // (ZS_FollowPlayer); the summoned ones are dismissed by 0x10054770 (ZS_RagDollDead: they fall dead)
+    else if(task=="ZS_FollowPlayer") {
+      world->npcCalm(n);
+      world->setFollow(n,1);
+      log("scriptdll: " + world->npcEntity(n) + " ZS_FollowPlayer: follows the hero (PartyMemberType " + std::to_string(world->npcPartyType(n)) + ")");
+      }
+    else if(task=="ZS_RagDollDead") {
+      world->dismissSummon(n);
       }
     else if(task=="ZS_Flee") {
       // RunRevolution when the town of the person rises (PSNpc::GetEnclave, PSEnclave Status 2)
@@ -6658,6 +6960,29 @@ void Viewer::scriptSelfTest() {
   // (Fix 645: and ZS_Threaten's 7 Angry, ZS_ReactToWeapon's 6 ReactToWeapon - the attack of AssessTarget)
   world->zoneAttack = [this](size_t n, int reason) { if(world->attackStarted) world->attackStarted(n,-1,reason); };
   world->zoneWarn   = [this](size_t n) { warnPerception(n); };
+  // Fix 744-753 (src/magic.cpp): the numbers of the spell states from the DLL, GetAttitude / IsEvil of a person, the
+  // hero's StartSayDoesntWork, PS_Magic_FlameSword's sword in the hand
+  world->itemMeshName = [this](const std::string& n) -> std::string { const auto* t = itemTemplateCached(n); return t ? t->mesh : std::string(); };
+  world->scriptConstant = [this](uint32_t addr, bool isDouble, double def) { return scriptDll ? scriptDll->constant(addr,isDouble,def) : def; };
+  world->npcAttitudeToHero = [this](size_t n) {
+    int r = 0;
+    if(!scriptDll || !scriptDll->callFunction("GetAttitude",ScriptDll::npcHandle(n),ScriptDll::kHero,0,r)) return -1;
+    return r;
+    };
+  world->npcIsEvil = [this](size_t n) {
+    int r = 0;
+    return scriptDll && scriptDll->callFunction("IsEvil",ScriptDll::npcHandle(n),ScriptDll::kNone,0,r) && r!=0;
+    };
+  world->heroSayDoesntWork = [this]() {
+    shoutPick = shoutPick*1664525u+1013904223u;
+    playShout("Player","doesntwork_0"+std::to_string((shoutPick>>8)%3),heroPos,-1);
+    };
+  world->heroWield = [this](const std::string& n) {
+    if(itemCount(n)<=0) giveItem(n,1);
+    if(itemCount(n)<=0) return false;
+    equipWeapon(n);
+    return weapon==n;
+    };
   // the fight of the port turns a person against someone: ZS_Attack's StartSayAttackReason with the reason the
   // scripts would have set (once per start: a crime judged just before said it already)
   world->npcAttackReason = [this](size_t n) { auto it = attackReasons.find(n); return it==attackReasons.end() ? 0 : it->second; };
@@ -6719,6 +7044,25 @@ void Viewer::scriptSelfTest() {
     scriptDll.reset();
     return;
     }
+  // Fix 704: the numbers the spell scripts compare against (the interpreter reads them itself from .rdata; written down
+  // here so docs/walka.md can name their values): square radii of MagicDispel (0x10107694), MagicCallAnimals
+  // (0x10107764), MagicBloodlust (0x10107680); the range of MagicHypnosis (0x10107480); Telekinesis (0x1010779c,
+  // 0x10107798, 0x10107560); the timers of MagicSpeedUp / MagicKeepStamina (0x101074f0) and their tick (0x101074d8);
+  // the soul-travel ghost (0x10107558, 0x10107554, 0x10107550)
+  {
+    std::string c;
+    for(uint32_t a:{0x10107694u,0x10107764u,0x10107680u,0x10107480u,0x1010779cu,0x10107798u,0x10107560u,0x101074f0u,0x101074d8u,
+                    0x10107558u,0x10107554u,0x10107550u}) {
+      char b[48];
+      std::snprintf(b,sizeof(b)," 0x%08x=%g",a,scriptDll->constant(a,false,0.0));
+      c += b;
+      }
+    log("scriptdll: constants of the spell scripts (floats):" + c);
+    heroTickDec = float(scriptDll->constant(0x101074d8,true,1.0));      // DAT_101074d8: what OnTick takes off the timers
+    log("scriptdll: constants of the spell scripts (doubles): 0x101074d8=" + std::to_string(scriptDll->constant(0x101074d8,true,0.0)) +
+        " 0x101074f0=" + std::to_string(scriptDll->constant(0x101074f0,true,0.0)) + " 0x10107560=" + std::to_string(scriptDll->constant(0x10107560,true,0.0)) +
+        " 0x10107680=" + std::to_string(scriptDll->constant(0x10107680,true,0.0)));
+  }
   // IsDeadlyDamage of the game for the fight: the damager is the weapon in the hand of the striker (its gCDamage_PS
   // DamageType, gCInteraction_PS UseType, its owner); used unless the script stopped or called an engine function we
   // do not have (then ours); each pair of names and answers once in the log
@@ -6756,6 +7100,7 @@ void Viewer::scriptSelfTest() {
   // Fix 689: gCQuest_PS::OnNPCDefeated (Game 0x10159490), types 5 and 12 running: the hero beaten by one of the
   // quest's fighters -> Lost; that fighter ZS_Attack_Arena_End (0x1001ae70: 700 ms, AttackReason 0, attacker None,
   // then ZS_Attack_End). A fighter beaten counts for the goal (the port's quest goals)
+  world->onHeroDropHands = [this](const char* why) { dropHeroHandItems(why); };
   world->onDefeat = [this](int a, int v) {
     if(v>=0 || a<0) return;
     for(auto& f:arenas) {
@@ -6843,6 +7188,80 @@ void Viewer::scriptSelfTest() {
       rc(0x10107638,rcst.xbowPerk2,0.5f,5.f,"Perk_Crossbow_2");
       rc(0x10107468,rcst.fireMin,0.01f,1.5f,"fireMin");
       log("scriptdll: PS_Ranged constants:" + rl);
+      // the special attacks of the fight (Fix 794): the delays of the OnAI_* callbacks
+      {
+        std::string sl;
+        float pd = rcst.powerScale, wd2 = 0.25f, fd = 1.2f;
+        std::swap(rl,sl);
+        rc(0x10107428,wd2,0.01f,3.f,"whirl/simple/attack harm delay");
+        rc(0x101077a0,fd,0.05f,5.f,"finishing kill delay");
+        world->pierceDelay = pd; world->whirlDelay = wd2; world->finishDelay = fd;
+        log("scriptdll: special attacks (PS_Melee) constants: pierce delay " + std::to_string(pd).substr(0,5) + " (0x10107508)," + rl);
+        std::swap(rl,sl);
+        }
+      // PS_Melee_Attack / _Parade (0x1007eee0, 0x1007f960) and FUN_100247f0: SetMovementConstraints(_DAT_101074cc); the port
+      // turns the hero to his foe its own way, the value is only read for the log
+      log("scriptdll: PS_Melee SetMovementConstraints constant 0x101074cc: double " + std::to_string(scriptDll->constant(0x101074cc,true,0)) +
+          ", float " + std::to_string(scriptDll->constant(0x101074cc,false,0)) + " (not used: the port aligns the hero itself)");
+    }
+    // Fix 725-735: the constants of GetTransformDuration (0x100582a0), MagicSoulTravel (0x10056440), PS_DuskToDawn
+    // (0x10066fc0 / 0x100671d0): each read as a double, else a float, else - nothing sensible at the address
+    // (another build of the DLL) - the value in World::TransformConst (some of them GUESSED there)
+    {
+      auto& tcst = world->transformConst;
+      std::string tl;
+      auto tc = [&](uint32_t addr, float& v, float lo, float hi, const char* what) {
+        const double d = scriptDll->constant(addr,true,0);
+        const double f = scriptDll->constant(addr,false,0);
+        char nb[24];
+        std::snprintf(nb,sizeof(nb),"0x%08x",unsigned(addr));
+        if(d>=lo && d<=hi)      { v = float(d); tl += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " double)"; }
+        else if(f>=lo && f<=hi) { v = float(f); tl += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " float)"; }
+        else                    { tl += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " not sensible: GUESSED/known value)"; }
+        };
+      tc(0x101074f0,tcst.durationBase,1.f,3600.f,"transform seconds base");
+      tc(0x10107408,tcst.halfLarge,0.1f,1.f,"large x");
+      tc(0x10107518,tcst.perkDruid,1.1f,10.f,"Perk_Druid x");
+      tc(0x101073e8,tcst.perkOne,0.5f,2.f,"no perk x");
+      tc(0x10107550,tcst.soulSeconds,-1.5f,3600.f,"soul travel seconds");
+      tc(0x10107558,tcst.ghostAlpha,0.02f,0.95f,"ghost alpha");
+      tc(0x10107554,tcst.ghostTimeScale,0.1f,1.f,"ghost time scale");
+      {
+        // the dusk-to-dawn clock factors are absolute in the DLL: only their ratio is used (normal clock = 1)
+        float up = 0, back = 0;
+        tc(0x10107530,up,1.5f,100000.f,"dusk to dawn clock factor");
+        tc(0x100fcef4,back,0.5f,1000.f,"clock factor after");
+        if(up>1.5f && back>=0.5f && up/back>1.5f) {
+          tcst.duskFactor = up/back;
+          tcst.duskBackFactor = 1.f;
+          }
+      }
+      log("scriptdll: transform constants:" + tl);
+    }
+    // ZS_Attack (docs/walka.md "Maszyna stanów ZS_Attack"): the same way; what this build does not show keeps the
+    // value of the port (GUESSED ones marked in g3::rules::AttackConst)
+    {
+      auto& ac = world->attackConst;
+      std::string al;
+      auto rc = [&](uint32_t addr, float& v, float lo, float hi, const char* what) {
+        const double d = scriptDll->constant(addr,true,0);
+        const double f = scriptDll->constant(addr,false,0);
+        char nb[24];
+        std::snprintf(nb,sizeof(nb),"0x%08x",unsigned(addr));
+        if(d>=lo && d<=hi)      { v = float(d); al += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " double)"; }
+        else if(f>=lo && f<=hi) { v = float(f); al += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " float)"; }
+        else                    { al += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " not sensible: the port's value)"; }
+        };
+      rc(0x10107420,ac.nearRange,100.f,2000.f,"nearRange");
+      rc(0x10107450,ac.goBackCheck,0.05f,5.f,"goBackCheck");
+      rc(0x10107488,ac.moveTime,0.1f,10.f,"moveTime");
+      rc(0x1010746c,ac.farRange,100.f,3000.f,"farRange");
+      rc(0x10107588,ac.shoreRange,200.f,5000.f,"shoreRange");
+      rc(0x10107480,ac.fleeRange,500.f,10000.f,"fleeRange");
+      rc(0x10107468,ac.fleeCheck,0.1f,2.f,"fleeCheck");
+      rc(0x101076b0,ac.rangeMargin,0.f,500.f,"rangeMargin");
+      rc(0x101073e0,ac.phaseMargin,0.f,500.f,"phaseMargin");
+      log("scriptdll: ZS_Attack constants:" + al);
     }
     char b[200];
     std::snprintf(b,sizeof(b),"scriptdll: zone reaction times: TaskTime %.2f s (0x101073ec), second warning %.2f s (0x10107534, as double %.2f), far %.0f cm (0x101074c4), near %.0f cm (0x10107420)",
@@ -7229,6 +7648,7 @@ void Viewer::fightTick(float dt) {
   hf.armed  = world->heroArmed();
   hf.shield = !shield.empty();
   hf.shieldPerk2 = itemCount("Perk_Shield_2")>0;
+  // HasStaffMagicParade (0x1000dc20): the player needs Perk_StaffMagic and a staff (gEUseType 0xc) in the hand
   for(auto& e:inventory)
     if(!weapon.empty() && e.tmpl.name==weapon) {
       // GetQualityBonus (0x1006af10) is added to the blow in AssessHit; here to the damage of the weapon (the game adds it
@@ -7244,6 +7664,7 @@ void Viewer::fightTick(float dt) {
       hf.bladeFrom = {e.tmpl.bladeFrom[0],e.tmpl.bladeFrom[1],e.tmpl.bladeFrom[2]};
       hf.bladeTo = {e.tmpl.bladeTo[0],e.tmpl.bladeTo[1],e.tmpl.bladeTo[2]};
       }
+  hf.staffParade = itemCount("Perk_StaffMagic")>0 && hf.useType==0xc && hf.armed;
   world->fightUpdate(dt,heroPos,heroYaw,hf);
   // PS_Ranged (src/ranged.cpp): aiming at the middle of the screen, the draw, the shot, the projectiles in flight
   {
@@ -7251,11 +7672,26 @@ void Viewer::fightTick(float dt) {
     rt.camPos = camPos; rt.camDir = forward(); rt.camYaw = yaw;
     rt.perk2 = itemCount("Perk_Crossbow_2")>0; rt.perk3 = itemCount("Perk_Crossbow_3")>0;
     world->magicUpdate(dt,heroPos,heroYaw);      // the hero's cast (src/magic.cpp), before the projectiles fly
+    // the timers MagicSpeedUp / MagicKeepStamina set: OnTick (0x100b0ef0) of the hero, once a second (gCNPCAdmin::TickNPCs
+    // 0x10142ab0: 1.0 x 1000 ms), runs 0x100b0dc0: while UsedByPlayer is set SecondsTransformRemain falls by DAT_101074d8
+    // (to 0, then UsedByPlayer false); while GuardStatus is 0 LastDistToGuardPoint falls the same (then GuardStatus 3)
+    heroTickT += dt;
+    while(heroTickT>=1.f) {
+      heroTickT -= 1.f;
+      if(heroSpeedUp) {
+        heroSpellTimer = std::max(0.f,heroSpellTimer-heroTickDec);
+        if(heroSpellTimer<=0.f) { heroSpeedUp = false; if(world->onLog) world->onLog("magic: the hero's SecondsTransformRemain ran out: UsedByPlayer false (0x100b0dc0)"); }
+        }
+      if(heroKeepStaminaT>0.f) {
+        heroKeepStaminaT = std::max(0.f,heroKeepStaminaT-heroTickDec);
+        if(heroKeepStaminaT<=0.f && world->onLog) world->onLog("magic: the hero's LastDistToGuardPoint ran out: GuardStatus 3 (0x100b0dc0)");
+        }
+      }
     world->rangedUpdate(dt,rt,heroYaw);
   }
   world->setHero(true,heroPos,heroYaw);
   stats.hp  = hf.hp;
-  stats.sta = hf.sp;
+  if(heroKeepStaminaT<=0.f) stats.sta = hf.sp;   // (MagicKeepStamina: AddStamina changes nothing while GuardStatus is 0)
   for(auto& fs:world->takeFightSounds())
     playSfx(fs.name,fs.pos);
   if(const int xp = world->takeKillXp(); xp>0)
@@ -7266,6 +7702,7 @@ void Viewer::fightTick(float dt) {
   if(world->heroFightDead()) {
     if(heroDiedAt==0) {
       heroDiedAt = Application::tickCount();
+      dropHeroHandItems("Kill");
       if(!musicSeq) {
         playDeathMusic();          // (the situation "dead" of HandleMusicSituation; with the sequencer: its own)
         if(ambience) ambience->silence(20.f);
@@ -8757,7 +9194,7 @@ void Viewer::saveThumbnail(int i) {
     auto depth  = device.zbuffer(TextureFormat::Depth32F,tw,th);
     auto depthW = device.zbuffer(TextureFormat::Depth32F,tw,th);
     const float aspect = float(tw)/float(th);
-    Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(1.0f,aspect,20.f,drawDistance()*1.5f);
+    Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(camFov,aspect,20.f,drawDistance()*1.5f);
     CommandBuffer cmd;
     {
     auto enc = cmd.startEncoding(device);

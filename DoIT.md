@@ -17,24 +17,78 @@ są w `docs/prompty/` (00 – jak używać i kolejność). Część z nich port 
 praca NPC przez `planDay`, sterowanie bohaterem bez `OnPlayerGameKeyPressed`), więc lista niżej to systemy, których
 nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych systemów – w sekcjach dalej.
 
-- **[brak] Magia – dalsze części (Fix 691–699 dały rzucanie z paska, pociski, MagicInstant w interpreterze,
-  przywołania i czary obszarowe).** Brak: `ZS_Mist` / `ZS_Misted`, `ZS_Light`, `ZS_Timebubble`, pogody `Wth_Hailstorm`,
-  przemian (`MagicTransform`, `MagicAnimalForm`), wędrówki duszy, `PS_Magic` z dobyciem runy, PowerCast przez
-  przytrzymanie (0,7 s), rzucania z księgi zaklęć, `PS_Magic_Reload`, czarów NPC (`ZS_Attack_Cast`, `FAI_Magic`),
-  `GetTransformDuration` liczbowo, ruchu snu (akcja 0x7a) i ogłuszenia.
-  **[zgad]**: `ShootVelocity` x100 cm/s (bez niej 2000), wymóg many >= MinManaCost, ruch rzucania po nazwie;
-  `FindSpawnPose` (miejsce przywołania: 2 m od bohatera, kilku w kole); stan `ZS_*` encji czaru szukany wśród napisów
-  jej szablonu; ciało przywołańca z postaci świata o tej nazwie albo `G3_<Słowo>_Body_01`.
-- **[brak] Przywołańce i przemiana:** przywołańce (Fix 698) idą za bohaterem i walczą jak drużyna, ale bez własnych
-  stanów `ZS_Summoned` (37 funkcji), bez zapisu w stanie gry (po wczytaniu ich nie ma) i bez `GO_ControlDismiss`
-  (sterowane, typ 4). `MagicTransform` / `MagicAnimalForm` / `TransformBack`, wędrówka duszy (`PS_Ghost`,
-  `PS_GhostSummoner`, `MagicSoulTravel`, `ReturnToBody`), `PS_DuskToDawn` – brak.
-- **[brak] Walka NPC (`ZS_Attack`: z 38 funkcji przeniesionych 5).** Port ma własną walkę (`src/combat/`), bez:
-  krążenia (`ZS_Attack_StrafeLeft/Right`, `TurnLeft/Right`, `ChangePosition`), doskoku (`Sprint`, `Goto`), wycofania
-  (`GoBack`, `JumpBack`), specjalnych ciosów (`PowerAttack`, `QuickAttack`, `SimpleWhirl`, `WhirlAttack`,
-  `PierceAttack`, `HackAttack`, `FinishingAttack`), czekania (`Wait`, `WaitForDialog`, `WaitOnShore`, `WaitForFlee`),
-  picia mikstur (`ZS_Attack_DrinkPotion`), strzelania i czarów (`ZS_Attack_Shoot`, `ZS_Attack_Cast`, `FAI_Ranged`,
-  `FAI_Magic`, `FAI_Misted`). Wybór ruchu `FAI_Active` nieprzeniesiony.
+- **[brak] Magia – dalsze części (Fix 691–699 dały rzucanie z paska, pociski, `MagicInstant`, przywołania i czary obszarowe;
+  Fix 744–757 `CanCast` (z `Spl_AnimalForm` i `Spl_DuskToDawn`), PowerCast przez przytrzymanie, `PS_Magic_Reload`, `FlameSword`, mgłę, światło,
+  bańkę czasu (także dla bohatera), sen i ogłuszenie z potknięciem, pogodę `Wth_Hailstorm`, stan `PS_Magic` / `_Jump` / `_Sneak`,
+  `PS_Magic_Summon_Abort`, rzucanie z księgi zaklęć).** Brak: parada kosturem (`PS_Magic_StaffParade`, `CanParadeMagic`, `HasStaffMagicParade` – bohater od
+  Fix 790, NPC nie), `ZS_Misted` nie odgrywa `_AI_StandUp` i obrotu ku rzucającemu, `FAI_Misted` tylko jako „nie podchodzi,
+  bije w zasięgu” (bez Cast / Shoot w 700 cm), `ZS_FetchWeapon` po śnie tylko jako wpis w logu, przywoływanie stworzeń
+  przez NPC (`MagicSummonDemon` …). Przemiany i wędrówka duszy: Fix 724–743, czary NPC: Fix 776, 781.
+  **[zgad]**: `ShootVelocity` x100 cm/s (bez niej 2000); `FindSpawnPose` (miejsce przywołania: 2 m od bohatera, kilku w kole);
+  stan `ZS_*` encji czaru szukany wśród napisów jej szablonu; ciało przywołańca z postaci świata o tej nazwie albo
+  `G3_<Słowo>_Body_01`; promień mgły (1000 cm, gdy DLL nie podaje `DAT_10107680`); tor światła (50 cm, 220 cm nad bohaterem);
+  bańka czasu: działa na postacie (nie na bohatera), skala liniowo od `MinDistance` do `MaxDistance`, w walce i w planie
+  dnia, nie w ruchach z innych systemów; „może odebrać percepcję” w `AssessMist` = żywa postać bez snu; przytrzymanie
+  PowerCast tylko palcem na slocie paska (nie z inwentarza ani klawiszem).
+- **[brak] Efekty czarów (Fix 704–713, `docs/walka.md`):** skrypty `MagicPoison`, `MagicDisease`, `MagicFear`, `MagicCharm`,
+  `MagicBloodlust`, `MagicWordOfControl`, `MagicTameAnimal`, `MagicHealOther`, `MagicOpenLocks`, `MagicRefresh`, `MagicDispel`,
+  `MagicCallAnimals`, `MagicHypnosis`, `MagicTelekinesis` (przedmiot) i `MagicSpeedUp` / `MagicKeepStamina` biegną w
+  interpreterze (sprawdzone na oryginalnym `Script_Game.dll` w `x86check`) – w grze nie sprawdzone. Braki: telekineza na
+  mechanizm (`PSMover::Toggle`: port nie ma ruchomych mechanizmów); telekineza celuje tylko w przedmiot w ognisku (do
+  2,3 m), nie w dowolny przedmiot w polu widzenia; `MagicHypnosis`, `MagicSummonArmyOfCuteness`, `MagicSpeedUp`,
+  `MagicKeepStamina` nie mają szablonu czaru w grze (woła je inny skrypt lub przedmiot) – port wywoła je tylko natywnie
+  (króliki) albo gdy któryś przedmiot ich zażąda.
+  **[zgad]**: jednostka prędkości `PSRigidBody::HoverTo` (przyjęte cm/s); koszt sprintu liczony jako ciągły na sekundę,
+  a gra odejmuje go raz na sekundę (`OnTick`); `PartyMemberType` 1 dla członka drużyny bez zapisu ze skryptów fabuły;
+  `CanGoto` to własne `findPath` (nie `gCNavigationMap`).
+- **[zgad]** `Entity::FindSpawnPose` (Fix 724, 730, 736): pętla, tabela dziewięciu kandydatów, trzy przebiegi (podniesienie
+  1, 101, 201 cm), stałe 150 / ×1,5 / 100 odczytane z oryginalnego `Script.dll`. Nadal zgadywane: który z dwóch poziomych
+  kierunków macierzy jest „przed”, a który „w bok” (przyjęte: A przed, B w prawo), podniesienie 1 / +100 (wartości z wydania
+  CP), promień ciała z `personRadius` portu zamiast pudełka encji, test „wolnego miejsca” (podłoga + czysta linia + brak
+  osoby, nie `HasEntityFreePlace` fizyki).
+- **[zgad]** Przemiana (Fix 725–726, 731, 736): `DAT_101074f0` = 60 s (oryginał: odczytane); czas liczony co klatkę
+  (gra: co sekundę, 0x100b0a10); Confirm = przycisk akcji bez fokusu. Walka zwierzęcia (Fix 730): osobny bojownik z ruchami
+  i bronią zwierzęcia, życie w proporcji `StartTransform` / `EndTransform` (Fix 736: obrażenia liczone od maksimum zwierzęcia;
+  gdy szablon nie podaje maksimum, bierzemy je z poziomu jak dla każdego stwora), poziom bohatera, doświadczenie z zabójstw
+  trafia do bohatera. Ochrona początkującego wyłączona przez `IsTransformed` (Fix 736, `CanBeKilled` 0x1002da00, wiązanie
+  `PSNpc::IsTransformed`). Gatunek 0x17 (`SetTreatWaterAsSolid`, Fix 736): powierzchnia wody jest podłogą, bohater nie pływa –
+  **[zgad]** odczyt flagi; gałąź `TransformBack` z tą flagą w dekompilacji jest przesłonięta (zerowana przed użyciem), nie
+  przeniesiona. Kamera przy dużych gatunkach (Fix 742): gra nie ma osobnej reguły – skrypty (`Script_Game.dll`) wołają tylko `PSCamera::SetMode`, a tryby mają stałe parametry z `Camera_PC_Camera.tple`; rozmiar ciała wpływa tylko na pozycję głowy w kamerze pierwszej osoby (`GetHeadMat`), której port nie ma. `SendPerceptionTransform` (Fix 736): bohater i zwierzę są jednym ciałem,
+  cele wrogów nie wymagają przepięcia (liczone w logu).
+  Oswajanie: `World::canTameAnimal` (`CanTameAnimal` 0x1005e800) sprawdza gatunek dla `MagicTameAnimal`
+  (czar: Fix 705).
+- **Wędrówka duszy (Fix 727, 732, 736):** czas −1 (do Confirm), przezroczystość 0,2 i `SetTimeScale` 0,55 – wartości z
+  oryginalnego `Script_Game.dll` (0x10107550/54/58). Duch półprzezroczysty (rastrowanie), animacja 0,55×, nie jest
+  odpychany przez ludzi (grupa 0x10). Ciało (status 0x200) jest celem dla wrogów, cios w nie = `ReturnToBody`
+  (0x100b4f50). `PS_Ghost_Jump` jako stan: skok ducha to ten sam wzlot co zwykły (log). Kamera tryb 2 (Fix 742): z
+  `Camera_PC_Camera.tple`, tryb `CamModeRanged` – odległość 300, punkt celu +50…120, FOV 60…65 (wartości pliku); **[zgad]** FOV jako kąt pionowy, odległość bezwzględna.
+- **Świt do zmierzchu (Fix 728, 733):** współczynnik zegara 3840 / 12 = 320 (oryginał potwierdzony), `timer.fTimeScale=0,3`
+  mnoży czas klatki. `SetMovementConstraints(_DAT_101074cc)` zapisuje 360, nie zatrzymuje – stanie bohatera (`heroBusy`) jest
+  naszym dodatkiem. Kamera tryb 2 jak u ducha (Fix 742).
+- **[brak] Przywołańcy:** zapis niesie pozycję, szablon, życie (Fix 736) i listę przedmiotów `e.inventory` (Fix 743; port nie daje przywołańcom własnych przedmiotów, broń bierze z zestawów skarbu szablonu przy walce, więc lista jest dziś pusta). Odwołanie (Fix 734,
+  0x10054770): `ZS_RagDollDead` (upadek), poza zasięgiem `AIMode 9`, sterowani (typ 4, pole `Npc::controlled` – ustawia
+  `MagicWordOfControl` / `MagicTameAnimal`, Fix 705) – `GO_ControlDismiss`. Stany `ZS_Summoned` (37 funkcji) dotyczą encji czarów
+  obszarowych (Fix 699); przywołańcy-ludzie używają zwykłych stanów drużyny.
+- **[częściowo] Walka NPC (`ZS_Attack`, Fix 764–783).** Przeniesione: maszyna stanów ruchu (`Goto`, `Sprint`, `GoBack`,
+  `StrafeLeft/Right`, `TurnLeft/Right`, `Wait`, `WaitForFlee`, `WaitOnShore`, `WaitForDialog`, `ChangePosition`), wywołania
+  zwrotne `OnAttack_*`, `GetCombatWalkMode`, porzucenie pościgu, parada, `CanHit`, gałąź zwierząt (51 / 70 / 40), tryb +0x48,
+  `ZS_Attack_DrinkPotion` (minimalny ekwipunek), wstawanie z ciosem / paradą (cios z `getUpBlow`), łucznicy (`FAI_Ranged`,
+  `ZS_Attack_Shoot`, `_AI_Shoot`, liczenie strzał: `AssureItems` 10–19 przy każdym wejściu, jedna strzała na strzał, `_AI_Reload`
+  = `_AI_HoldItems`), magowie (`FAI_Magic`, `ZS_Attack_Cast`, `_AI_Cast`: pociski, `MagicInstant` przez interpreter skryptów,
+  `MagicSummon` stanów obszarowych fali / deszczu / mgły; wybór mocy `FUN_10052a10`; mana NPC = 1000 bez ubytku),
+  `FAI_Misted` (status 0x40 ustawia mgła `ZS_Mist` w `magic.cpp`), klasyczna gałąź `FAI_Active` (`FUN_1004e940`,
+  `FUN_10007030`, `FUN_10006e60`, `FUN_100071b0`), łuk NPC trzymany w `Slot_LeftHand_Weapon`. Wybór ruchów `PierceAttack` /
+  `HackAttack` / `SimpleWhirl` / `WhirlAttack` / `FinishingAttack` jest (silnik: Fix 794–798;
+  rodzaj wybiera cios tylko z własnym ruchem, `HackAttack` na ruchu `PowerAttack` – zgadywane). **Brak:** `ZS_Evade*` (w archiwach nie ma ruchów `Hero_Evade*`), przywoływanie stworzeń przez
+  NPC (`MagicSummonDemon` …, tylko log), nakładki animacji łuku NPC jako górna część ciała (grane jako cały ruch), strzała
+  na cięciwie NPC, uniki celu przed strzałą, stan animacji 15 (`FAI_Active` 0x1004ee00), `ZS_Attack_Cast` czeka na zatrzymanie
+  celu. **Zgadywane:** test `CanEvade` (promień 100 cm zamiast siatki nawigacji), tempo wywołań (0,1 s), prędkość kroków wstecz
+  i na boki bez ruchu w nazwie (150), HitMultiplier strzału NPC (1), lot strzały NPC (jak bohatera), mnożnik sprintu 1,4 gdy
+  szablon nie podaje, początek zegara gry, 10 s przerwy po porzuceniu celu, cios wstawania (`getUpBlow`: zwykły `Attack`
+  na początku drugiego ruchu wstawania, jeśli cel w zasięgu i łuku; test silnika `_AI_GetUpAttack` w `Game.dll` nieczytany),
+  promień i czas mgły dla NPC (1000 cm, 20 s bez bonusu `FUN_100580c0`), cel czaru obszarowego NPC (pozycja celu), czy łuk
+  NPC ma te same przesunięcia chwytu co bohatera.
+  **Do sprawdzenia w grze:** zwierzęta po pierwszym ciosie zawsze szarżują (`SprintAttack` → `PowerAttack`) – dosłownie z `FAI_Active`.
 - **[brak] Reakcje NPC:** `ZS_ReactToDamage` (6 funkcji), `ZS_WatchFight` z kibicowaniem (`CheerFight`, 12 funkcji),
   `ZS_Listen`, `StartSayAttackEnd` / `StartSayDefeatComment`, `IsUpset` / `IsTemporaryFriendlyToPlayer` /
   `SetLastFightTimestamp`, `SendPerceptionFightSound` / `Defeat` / `CmdAttack` / `CmdFollow` / `Preach` / `EnterZone`.
@@ -55,7 +109,11 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 - **[brak] Interakcje bohatera:** drzwi (`PS_Interact_Door`; port nie otwiera drzwi), siedziska (`SitThrone`,
   `SitStool`, `SitBench`), fajka wodna, ognisko (`PS_Interact_Campfire`, `OnPlayerFryStack`, `PlayerOpenFry`),
   noszenie kamieni (`PS_Interact_CarryStone`), skarb pirata, kosze (`IsBasket`). Pochodni w ręce port nie ma.
-  Upuszczania i rzucania przedmiotów (`DropHandItems`, `OnItemTouchesLevel` / `Character` / `Item`) też nie ma.
+  Rzucania przedmiotów (`OnItemTouchesLevel` / `Character` / `Item`) nie ma. `DropHandItems` (Fix 784, 787, 788) działa dla zabitego,
+  pokonanego (`Defeat`) i uśpionego (`ZS_MagicSleep`) NPC oraz bohatera (śmierć, `Defeat`, nieudany `It_Stollengrollen`): broń z
+  prawej ręki i tarcza z lewej spadają, leżą jako przedmioty do podniesienia i są w zapisie. **[zgad]** kształt upadku (nie PhysX).
+  Brak: drugiej broni w lewej ręce NPC (port zna tylko prawą), upuszczania przy `_AI_UseInventoryItem` innych przedmiotów NPC,
+  `FUN_100247f0` / `FUN_10024c20` są osobnymi funkcjami (Fix 799), ale zerują tylko to, co port ma (stan zamrożenia, narzędzie pracy).
 - **[brak] Ekwipunek i HUD (`PS_HUD`: z 36 funkcji wołanych 8):** port ma własne okna, bez `OnPlayerGetEquipBonus`,
   `OnPlayerAssignStackKey`, `OnPlayerTransformStack`, `OnPlayerGetDamage`, `OnToggleQuickSlots`, `HasRecipes`.
   Mapy świata na stronie zadań brak.
@@ -72,9 +130,26 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 
 - **[zgad]** Prędkość skradania 160 cm/s tylko awaryjnie, gdy brak plików ruchu. Z plikami: 150 cm/s z nazwy
   `Hero_Sneak_None_None_P0_Move_Walk_N_*_150` (nazwy potwierdzone listą `lista_SNEAK`).
-- **[brak]** Skradanie z pochodnią, kosturem, łukiem, kuszą i zaklęciem. Gra ma zestawy `Hero_Sneak_Torch_None`,
-  `Staff_None/Cast`, `Bow_None/Arrow`, `CrossBow_None/Bolt` i `None_Cast`, port skrada się tylko bez broni. Zestawów
-  1H/2H gra nie ma. Czy w oryginale można się skradać z wyciągniętym mieczem, nie odczytano.
+- **[brak]** Skradanie z zaklęciem w ręce (`Hero_Sneak_None_Cast`, `Staff_Cast`): port nie ma `PS_Magic` z dobyciem runy. Pochodni
+  i kostura bohater nie nosi z własnymi ruchami (kostur gra jako broń 1H); zestawy skradania są podpięte (Fix 792).
+- **[zgad]** Skradanie z wyciągniętym mieczem (`PS_Melee_Sneak` 0x100809c0, AniState 4): zestawu `Hero_Sneak` 1H/2H gra nie ma,
+  port gra chód wyciągniętej broni z prędkością skradania. Tabela póz broni `DAT_10118ac0` jest wypełniana w czasie działania, w
+  dekompilacji nie ma zapisu do niej (Fix 800: nieodtworzona; poza po `gEUseType` rozpoznaje port). Stała `_DAT_101074cc` tylko w logu.
+- **[brak]** Parada magii kosturem u NPC (`gEClass` 1; port nie zna klasy NPC ani nie rzuca czarów NPC), opcja +0x1ea
+  (przeliczenie kosztu przez `FUN_10033720`).
+- **[nasze/zgad] Ciosy specjalne `PS_Melee` (Fix 794-798):** silnik ma `PierceAttack`, `HackAttack`, `SimpleWhirl`, `WhirlAttack`,
+  `FinishingAttack` (koszty, opóźnienia `OnAI_*`, parady). Dotyk: przycisk ataku przytrzymany z parowaniem (> 100 ms) to
+  Pierce (1H) / Hack / Finishing, krótkie dotknięcie to zwykły cios; Hack puszczony w 0,2 s to Whirl - **mapowanie jest nasze**
+  (w grze to klawisze). **[zgad]** gra nie ma plików `HackAttack` - używamy ruchu `PowerAttack`; fazy `WhirlAttack` (Raise + Hit)
+  i `SimpleWhirl` (Hit) czytane z nazw plików, nie z ciała `_AI_WhirlAttack`; `SimpleWhirl` z `PowerAttack` (dwie bronie 1H)
+  nie jest wysyłany (port nie ma drugiej broni 1H); `ZS_PierceStumble` (reakcja na Pierce) i `ResetOnUntouch` wirowania
+  nie są przeniesione. Wybór ciosów przez NPC (`SelectCombatMove`): Fix 769.
+- **[nasze]** `kindParades` (fight.cpp): kto w ogóle trzyma parade – lista rodzajów. W grze rozstrzyga `IsInParadeMode`
+  (AniState 4 + poza `IsInParadePose`) i `IsInFistMode`; poza główna (`GetPrimaryPose`) nie jest w porcie liczona z rąk.
+- **[zgad]** `ZS_FetchWeapon` (Fix 801): NPC idzie po broń zwykłym krokiem (nie walczący; limit 40 s jest nasz). Czas `Entity::Decay`
+  broni Demona: w `Engine.dll` zanik jest bez licznika czasu (zbiór właściwości od razu oznaczony jako zanikający), więc znika
+  od razu (Fix 802). Efekt `eff_creature_<szkielet>` z `PipiStumble`
+  (nazwa po rodzaju; nie znaleziono pliku). `ZS_MagicHypnosis` nie istnieje w porcie.
 - **[brak]** `Hero_Sneak_*_Ambient_Loop` nieużywany (port stoi w `Move_Stand`).
 - **[zgad]** Gest „warn” w `ZS_Threaten` to nazwa animacji zadania. Gra woła `gEAction` 121 Warn, nazwa ruchu
   nieodczytana.
@@ -207,7 +282,6 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 - **[zgad]** Boss = `gENPCType` 2 + miasto postaci (zamiast enklawy).
 - **[zgad]** Nieprzytomny ma 1 punkt życia (w porcie 0 = martwy; w grze 0).
 - **[zgad]** Po śmierci bohatera po 6 s otwiera się wybór zapisu – jak robi to oryginał, nie odczytano.
-- **[brak]** Przemiana bohatera (`IsTransformed`) – wyłącza ochronę początkującego.
 - **[nasze]** Ochrona towarzyszy i pokojowych ludzi przed orkami (Fix 450) – ostatni cios orka ich tylko ogłusza.
 - **[nasze]** Pierwsze trafienie pokojowego człowieka przez bohatera zgłasza `Attack` bez sprawdzania zasłonięcia.
 
@@ -215,11 +289,11 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 
 - **[zgad]** Powrót wytrzymałości (opóźnienie 0,8 s, ¼ przy paradzie, ×1,6 w spoczynku); odległość odskoku 150 cm,
   gdy ruch nie niesie (koszty parady i odskoku, okno parady 0,5 s – odczytane, Fix 633–634).
-- **[zgad]** NPC trzyma paradę 0,35 s ponad czas, po którym zaczyna ona trzymać (0,5 s), i podnosi ją, gdy widzi
-  nadchodzący cios – wybór ruchów `ZS_Attack_Loop` / `FAI_Passive` / `FAI_Active` nieprzeniesiony.
+- **[zgad]** Klasyczna SI (`AIMode` wyłączone): NPC trzyma paradę 0,35 s ponad czas, po którym zaczyna ona trzymać (0,5 s), i
+  podnosi ją, gdy widzi nadchodzący cios. Rozszerzona SI trzyma paradę jak `ZS_Attack_Parade` (Fix 767).
 - **[brak]** Własne ruchy `HeavyParadeStumble`, `ParadeStumbleR`, `SitKnockDown_GetUpAttack` / `_GetUpParade` (port
   gra zachwianie z boku ciosu, `ParadeStumbleL` i zwykłe wstawanie); pozy P1–P3 (port stoi w P0, `HitDirection`
-  zwykłego ciosu zawsze 1); ciosy `PierceAttack`, `HackAttack`, `SimpleWhirl`, `WhirlAttack`, `FinishingAttack`;
+  zwykłego ciosu zawsze 1);
   akrobatyczne uniki `ZS_Evade*`; bajt opcji +0x1eb (parada po 0,3 s, efekty zderzenia, faza `Recover` reakcji).
 - **[zgad]** „Odczucie walki” (Fix 410): zatrzymania przy trafieniu, odrzut żywych (`livingHitImpulse`, oryginał
   tego nie ma – Fix 490 na życzenie gracza), wygięcie kości przy trafieniu (`bone_hits.h`), impuls do lalki.
@@ -228,9 +302,6 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 - **[zgad]** Ruch odskoku wybierany po słowie w nazwie; prędkość chodu w paradzie bez ruchu 160 cm/s.
 - **[zgad]** Bieg w walce 450 cm/s (ludzie, orkowie), 500 (zwierzęta); kolejka atakujących (nasze, dla czytelności –
   w grze biją wszyscy).
-- **[brak]** NPC grają każdy cios jako zwykły atak. Obrażenia według rodzaju ciosu (`rules::blowByMove`) są już
-  liczone (`combat/damage.cpp`), ale wyboru ciosów `ZS_Attack_PowerAttack` / `QuickAttack` / `PierceAttack` …
-  port nie ma.
 - **[zgad]** Bez wytrzymałości (poniżej 1) brak ciosu (`minStaminaToAct`) – `_AI_Attack` tego nie sprawdza; czy
   sprawdza to sterowanie gracza w silniku, nie odczytano.
 - **[brak]** Numery slotów `gESlot` przyjęte po kolejności nazw w Game.dll (1 RightHand … 9 Armor); port zakłada
@@ -295,7 +366,6 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 - **[brak]** Kradzież kieszonkowa: przy zrównoważeniu alternatywnym `GiveXP` po udanej kradzieży (ilość
   nieodczytana); `AddEnclaveTheftCount` przy przekazaniu przedmiotu tylko w opisie; komunikat `PSInfoManager::Give`
   – port daje przedmiot przez `giveItem`. Postać przemieniona (`IsTransformed`) – inna gałąź `GetTheft` pominięta.
-- **[brak]** `MagicTelekinesis` (0x10056170) też woła `SendPerceptionTakeItem` – port nie ma tego czaru.
 - **[brak]** `PS_Normal_Loop`: skrzynia nie otwiera się w walce (`HUD_NotDuringBattle`; warunek liczby wrogów
   nieodczytany).
 - **[zgad]** `gCSVMManager::GetStringID` zwraca sam klucz (używa go tylko `_AI_Say`); `FormatSampleName` składa
@@ -640,8 +710,8 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
   robią, a co robi silnik z członkami daleko – nieodczytane. Od Fix 686 nie dzieje się to w zasięgu wzroku.
 - **[zgad]** Członkowie drużyny dołączeni przez historię portu (bez `partytype`) są traktowani jak typ 1 Party
   (limit jednego w `CanJoinPlayerParty`, czekanie po teleporcie).
-- **[brak]** Przywołańce (typ 5 Summoned): `DismissPlayerParty` → `ZS_RagDollDead`; kontrolowani (typ 4,
-  `HandleControlledReturnHome` 0x10042bc0: u celu typ 0) – port nie ma czarów przywołania ani kontroli.
+- **[brak]** `DismissPlayerParty` przywołańców i `HandleControlledReturnHome` (0x10042bc0: u celu typ 0) – kontrolowani (typ 4,
+  Fix 705) i przywołani (5) mają typ w `World::npcPartyType`, ale kontrolowany nie wraca sam do domu, gdy odejdzie daleko.
 - **[brak]** `ZS_FollowNPC` (postać idzie za inną postacią) i `ZS_TravelToDestination` (`AIMode` 0, `_AI_Goto_Ext` do
   celu) – port ich nie woła.
 - **[zgad]** Wiadomość `WaitPlayerParty` to `GO_SlaveDismiss` – taki klucz podaje DLL, choć nazwa sugeruje niewolnika.

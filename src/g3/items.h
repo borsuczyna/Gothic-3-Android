@@ -76,6 +76,7 @@ struct SpellTemplate {
   int  deity = 3;                       // gESpellDeity: 0 Adanos, 1 Beliar, 2 Innos, 3 None
   std::string funcOnCast, funcOnTargetHit, animActionCast;
   float reloadDelay = 0.2f;             // ReloadDelaySeconds
+  bool  autoReload = false;             // AutoReload (PS_Magic_Reload 0x1007ca40: not set -> PS_Normal, the rune put away)
   // the effects of the phases (eff_* of the effect map): the caster, the item in the hand, the target
   std::string casterLoad, casterHold, casterCast, casterPower;
   std::string itemLoad, itemHold, itemCast, itemPower;
@@ -112,6 +113,8 @@ int templateLong(const std::vector<uint8_t>& data, const char* name);
 int templateBool(const std::vector<uint8_t>& data, const char* name);
 // a float of a template (eCRigidBody_PS TotalMass...); false when it has none
 bool templateFloat(const std::vector<uint8_t>& data, const char* name, float& out);
+// a bool property of a template (a byte); false: absent
+bool templateBool(const std::vector<uint8_t>& data, const char* name, bool& out);
 // an enum of gCNPC_PS (PoliticalAlignment, Species, AttitudeToPlayer2...): its value, -1 if not there. The orders
 // of the enums (from the names in Game.dll): docs/formats.md, "Postacie"
 int npcTemplateEnum(const std::vector<uint8_t>& data, const char* name, const char* enumType = nullptr);

@@ -140,12 +140,48 @@ void CombatSystem::input(FighterId id, Action a) {
     f->comboInput.push_back(a);
     return;
     }
+  // the hero's attack key with the parade held (OnPlayerAction 0x10062480): decided by how long it stays down -
+  // see advance(): > 100 ms a Pierce / Hack / Finishing attack, a short tap the plain Attack
+  if(id==player_ && a==Action::Attack && f->state==State::Block && f->pendingSpecialT<0.f) {
+    f->pendingSpecialT = clock_;
+    return;
+    }
   f->in.push(a,clock_);
   }
 
 void CombatSystem::setAttackHeld(FighterId id, bool held) {
-  if(auto* f=find(id); f && id==player_)
-    f->attackHeld = held;
+  auto* f = find(id);
+  if(!f || id!=player_) return;
+  if(!held && f->attackHeld) {
+    if(f->pendingSpecialT>=0.f) {
+      // let go before the special attack began: a tap shorter than 201 ms is the plain Attack (0x10062480)
+      f->pendingSpecialT = -1.f;
+      f->in.push(Action::Attack,clock_);
+      }
+    else if(f->action==Action::HackAttack && f->blowT<=tuning_.whirlTap &&
+            (f->state==State::Windup || f->state==State::Strike)) {
+      // PS_Melee_HackAttack let go within _DAT_101076c8 (0.2 s): FullStop, PS_Melee_WhirlAttack
+      log("fight: " + f->data.name + " attack key let go " + std::to_string(int(f->blowT*1000.f)) + " ms into HackAttack -> WhirlAttack (OnPlayerAction 0x10062480)");
+      f->comboInput.clear();
+      startAction(*f,Action::WhirlAttack);
+      }
+    }
+  f->attackHeld = held;
+  }
+
+CombatSystem::Fighter* CombatSystem::downedFoe(const Fighter& f) {
+  if(!f.body) return nullptr;
+  Fighter* best = nullptr;
+  float bestScore = 1e9f;
+  for(auto& vp:fighters_) {
+    Fighter& v = *vp;
+    if(&v==&f || !v.body || v.state==State::Dead || !(v.state==State::KnockDown || v.unconscious)) continue;
+    const float dist = length(flat(v.body->position()-f.body->position()))-v.data.radius;
+    if(dist>tuning_.finishReach) continue;
+    const float score = dist - (v.id==f.target ? 1000.f : 0.f);
+    if(score<bestScore) { bestScore = score; best = &v; }
+    }
+  return best;
   }
 
 void CombatSystem::clearInput(FighterId id) {
@@ -178,6 +214,11 @@ float CombatSystem::costOf(Action a) const {
     case Action::PowerAttack: return tuning_.costPower;
     case Action::QuickAttack: return tuning_.costQuick + (tuning_.altBalance ? 2.f : 0.f);
     case Action::Dodge:       return tuning_.costDodge;
+    case Action::PierceAttack:    return tuning_.costPierce + (tuning_.altBalance ? 2.f : 0.f);
+    case Action::HackAttack:      return tuning_.costHack;
+    case Action::SimpleWhirl:     return tuning_.costSimpleWhirl + (tuning_.altBalance ? 2.f : 0.f);
+    case Action::WhirlAttack:     return tuning_.costWhirl;
+    case Action::FinishingAttack: return tuning_.costFinishing;
     default:                  return 0.f;
     }
   }
@@ -268,7 +309,9 @@ bool CombatSystem::startAction(Fighter& f, Action a) {
     // the phases the command plays (the phase table g_pstrPhaseString of Game.dll: 0 Raise, 1 Hit, 3 Recover):
     // _AI_Attack, _AI_QuickAttack only the Hit; _AI_PowerAttack the Raise, then the Hit. The Recover after a Hit
     // the engine starts itself (sAICombatMoveStartRecover) and lets go of: any next command cuts it
-    const bool raise = a==Action::PowerAttack && b.raise.valid;
+    // the special attacks: Pierce, Whirl and Finishing play their Raise first (the files have one), SimpleWhirl and
+    // Hack only the Hit (_AI_WhirlAttack's phases are read as Raise + Hit - GUESSED, its body is not read)
+    const bool raise = (a==Action::PowerAttack || a==Action::PierceAttack || a==Action::WhirlAttack || a==Action::FinishingAttack) && b.raise.valid;
     if(raise) enter(f,State::Windup,&b.raise);
     else      enter(f,State::Strike,&b.hit);
     f.rate = rateNow;
@@ -280,7 +323,9 @@ bool CombatSystem::startAction(Fighter& f, Action a) {
       }
     f.sinceFought = 0;
     static const char* sideNames[3] = {"Fwd","Left","Right"};
-    log("fight: " + f.data.name + " " + (a==Action::PowerAttack ? "PowerAttack" : a==Action::QuickAttack ? "QuickAttack" : "Attack") +
+    static const char* specialNames[5] = {"PierceAttack","HackAttack","SimpleWhirl","WhirlAttack","FinishingAttack"};
+    log("fight: " + f.data.name + " " + (isSpecial(a) ? specialNames[int(a)-int(Action::PierceAttack)] : a==Action::PowerAttack ? "PowerAttack" : a==Action::QuickAttack ? "QuickAttack" : "Attack") +
+        (isSpecial(a) ? " (gEAction " + std::to_string(gameAction(a)) + ", stamina -" + std::to_string(int(cost)) + (b.hit.valid ? "" : ", no motion") + ")" : std::string()) +
         " P" + std::to_string(f.blowPose-1) + ">" + (b.hit.endPoseName.empty() ? "P"+std::to_string(b.hit.endPose-1) : b.hit.endPoseName) + " " + (a==Action::QuickAttack ? (f.combo==0 ? "R" : "L") : sideNames[std::clamp(f.combo,0,2)]) +
         (raise ? " (Raise, Hit)" : " (Hit)") + ", speed x" + std::to_string(f.rate).substr(0,4) + " (0x100042a0, " +
         std::to_string(int(f.dur*1000.f)) + " ms)" + ", harms after " + std::to_string(int(harmAfter(a)*1000.f)) + " ms" +
@@ -385,7 +430,18 @@ void CombatSystem::advance(Fighter& f, float dt) {
       break;
       }
     case State::Block: {
-      if(!f.in.blockHeld()) { enter(f,State::Idle,nullptr); break; }
+      if(!f.in.blockHeld()) { f.pendingSpecialT = -1.f; enter(f,State::Idle,nullptr); break; }
+      // the attack key held with the parade (OnPlayerAction 0x10062480): after 100 ms FinishingAttack (a foe lying
+      // down in reach), else PierceAttack with a one-hander (FUN_10004260: UseType 2 in slot 1), HackAttack with others
+      if(f.pendingSpecialT>=0.f && f.attackHeld && clock_-f.pendingSpecialT>tuning_.specialHold) {
+        f.pendingSpecialT = -1.f;
+        const bool oneHand = !f.weapon.fist && f.weapon.useType==2;
+        const Action sp = downedFoe(f) ? Action::FinishingAttack : oneHand ? Action::PierceAttack : Action::HackAttack;
+        log("fight: " + f.data.name + " attack key held with the parade -> " + (sp==Action::FinishingAttack ? "FinishingAttack" : oneHand ? "PierceAttack" : "HackAttack") +
+            " (OnPlayerAction 0x10062480; touch mapping is ours)");
+        startAction(f,sp);
+        break;
+        }
       // raised: held (the pose of holding the parade, looped)
       if((f.move==&f.moves.paradeBegin || f.move==&f.moves.paradeStumble) && f.t>=f.dur && f.anim &&
          f.moves.paradeHold.valid) {
@@ -449,6 +505,26 @@ void CombatSystem::advance(Fighter& f, float dt) {
                 std::to_string(int(f.res.hp())) + "/" + std::to_string(int(f.res.hpMax())) + ")");
             }
           }
+        if(f.knockDownTimer<=0.f && f.sitByBlow && !f.unconscious && f.id!=player_ && f.data.kind.empty()) {
+          // ZS_SitKnockDown_GetUpAttack / _GetUpParade (0x10023af0, 0x10023e50): getting up with a blow (_AI_GetUpAttack
+          // 0x10041bd0, action 0x1e) or a parade (_AI_GetUpParade 0x100420e0); the parade after a Power, Pierce or Hack blow.
+          // Ours: the motions play, the Hit motion strikes once (getUpBlow, GUESSED)
+          const bool parade = f.sitBlow==Action::PowerAttack || f.sitBlow==Action::PierceAttack || f.sitBlow==Action::HackAttack;
+          f.getUpLen = 0;
+          if(parade) {
+            if(f.moves.getUpParade[0].valid && f.moves.getUpParade[1].valid) { f.getUpSeq[0] = &f.moves.getUpParade[0]; f.getUpSeq[1] = &f.moves.getUpParade[1]; f.getUpLen = 2; }
+            }
+          else if(f.moves.getUpAttack[0].valid && f.moves.getUpAttack[1].valid && f.moves.getUpAttack[2].valid) {
+            for(int i=0; i<3; ++i) f.getUpSeq[i] = &f.moves.getUpAttack[i];
+            f.getUpLen = 3;
+            }
+          if(f.getUpLen>0) {
+            f.knockDownPhase = 3; f.getUpIdx = 0;
+            log("fight: " + f.data.name + " gets up with " + (parade ? "ZS_SitKnockDown_GetUpParade" : "ZS_SitKnockDown_GetUpAttack") + " (" + std::to_string(f.getUpLen) + " motions)");
+            enter(f,State::KnockDown,f.getUpSeq[0]);
+            break;
+            }
+          }
         if(f.knockDownTimer<=0.f && f.moves.sitUp.valid) {
           f.knockDownPhase = 2;
           enter(f,State::KnockDown,&f.moves.sitUp);
@@ -458,6 +534,13 @@ void CombatSystem::advance(Fighter& f, float dt) {
           f.sitByBlow = false;
           enter(f,State::Idle,nullptr);
           }
+        }
+      else if(f.knockDownPhase==3 && f.t>=f.dur) {
+        if(++f.getUpIdx<f.getUpLen) {
+          enter(f,State::KnockDown,f.getUpSeq[f.getUpIdx]);
+          if(f.getUpIdx==1 && f.getUpSeq[1]==&f.moves.getUpAttack[1]) getUpBlow(f);
+          }
+        else { f.knockDownPhase = 0; f.sitByBlow = false; enter(f,State::Idle,nullptr); }
         }
       else if(f.knockDownPhase==2 && f.t>=f.dur) {
         f.knockDownPhase = 0;
@@ -488,7 +571,8 @@ void CombatSystem::finishStrike(Fighter& f) {
   // the Recover from the pose of now (sAICombatMoveStartRecover: the pose GetPrimaryPoseExt gives for the phase
   // Recover - the end pose of the Hit), else the one of the blow played
   const auto& played = f.moves.blow(f.action,f.combo,f.blowPose);
-  const MoveData* rec = f.moves.recovers.empty() ? (played.recover.valid ? &played.recover : nullptr)
+  const MoveData* rec = isSpecial(f.action) ? (played.recover.valid ? &played.recover : nullptr) :
+                        f.moves.recovers.empty() ? (played.recover.valid ? &played.recover : nullptr)
                                                  : f.moves.recoverAfter(f.action,f.combo,played.hit);
   if(rec) enter(f,State::Recover,rec);
   else {
@@ -611,6 +695,7 @@ void CombatSystem::turn(Fighter& f, float dt) {
 // sets the hit direction by the pose: P0, P2 -> 1; P1, P3 -> 0 (the port stands in P0). _AI_QuickAttack at P0:
 // hit direction 0 -> QuickAttackR and 1, else QuickAttackL and 0
 int CombatSystem::sideOf(Fighter& f, Action a) {
+  if(isSpecial(a)) return 0;      // the special attacks have one motion (_Fwd_) each
   if(a==Action::QuickAttack) {
     // _AI_QuickAttack (0x10048340) by the pose: P0 - by turns (hit direction 0: R and 1, else L and 0); P1 - L
     // (with a second 1H or a torch in the left hand as P0); P2 - R and 1; P3 - L and 0
@@ -641,6 +726,14 @@ float CombatSystem::speedOf(const Fighter& f, Action a, bool powerHit) const {
   }
 
 float CombatSystem::harmAfter(Action a) const {
+  switch(a) {
+    case Action::PierceAttack:    return tuning_.harmAfterPierce;
+    case Action::HackAttack:
+    case Action::FinishingAttack: return 0.f;
+    case Action::SimpleWhirl:
+    case Action::WhirlAttack:     return tuning_.harmAfterWhirl;
+    default: break;
+    }
   return a==Action::QuickAttack ? tuning_.harmAfterQuick : a==Action::PowerAttack ? tuning_.harmAfterPower : tuning_.harmAfterAttack;
   }
 
@@ -714,6 +807,24 @@ void CombatSystem::freezeFor(FighterId id, float seconds) {
   if(f->anim) f->anim->hold(f->freeze);
   }
 
+void CombatSystem::idleFor(FighterId id, float seconds) {
+  Fighter* f = find(id);
+  if(f==nullptr || f->state==State::Dead) return;
+  f->freeze = std::max(0.f,seconds);
+  }
+
+bool CombatSystem::stumble(FighterId id) {
+  Fighter* f = find(id);
+  if(f==nullptr || f->state==State::Dead || f->state==State::KnockDown) return false;
+  stagger(*f,Reel::Stumble,{},'L');
+  return f->state==State::Stagger;
+  }
+
+void CombatSystem::setTimeScale(FighterId id, float scale) {
+  Fighter* f = find(id);
+  if(f!=nullptr) f->timeScale = std::clamp(scale,0.05f,1.f);
+  }
+
 void CombatSystem::hitstop(Fighter& a, Fighter& b, float seconds) {
   if(seconds<=0.f) return;
   for(Fighter* f:{&a,&b}) {
@@ -764,6 +875,23 @@ void CombatSystem::strikes(Fighter& f) {
     }
   // the weapon harms from OnAI_* on: the state of the blow (Raise included) has run harmAfter, and the Hit plays
   const bool harmful = f.blowT>harmAfter(f.action);
+  // FinishingAttack (OnAI_FinishingAttack 0x10041900): once the Hit has run _DAT_101077a0 the foe lying down (AIMode 8)
+  // is finished off (FUN_10032720 - read as the kill); a foe on his feet is not touched by it. The target: the
+  // fighter's own, else the nearest downed one in reach before it
+  if(f.action==Action::FinishingAttack) {
+    if((f.blowT>tuning_.finishKillAfter || f.t>=f.dur*0.9f) && f.body && f.struck.empty()) {
+      Fighter* victim = downedFoe(f);
+      f.struck.insert(victim ? victim->id : kNone);
+      if(victim) {
+        log("fight: " + f.data.name + " FinishingAttack kills " + victim->data.name + " lying down (OnAI_FinishingAttack 0x10041900, FUN_10032720)");
+        victim->res.setHp(0);
+        die(*victim,f.id);
+        f.target = kNone;
+        }
+      else log("fight: " + f.data.name + " FinishingAttack: no foe lying down in reach");
+      }
+    return;
+    }
   // the swept blade of this frame (hilt -> tip): the frame before to now, within one swing
   if(blade) {
     f.blade.radius = f.weapon.bladeRadius;
@@ -775,13 +903,16 @@ void CombatSystem::strikes(Fighter& f) {
     const Vec3 pos = f.body->position();
     const float yaw = f.body->yaw(), r = reach(f);
     // Prefer the player's target only when the blade actually meets it; otherwise hit the first eligible body.
-    const bool single = f.id==player_ && !tuning_.cleave;
+    // WhirlAttack and SimpleWhirl swing round the body: all in reach, from every side (OnAI_WhirlAttack: ResetOnUntouch)
+    const bool whirl = f.action==Action::WhirlAttack || f.action==Action::SimpleWhirl;
+    const float arcNow = whirl ? 3.14159265f : tuning_.hitArc;
+    const bool single = f.id==player_ && !tuning_.cleave && !whirl;
     bool targetInReach = false;
     if(single)
       if(const Fighter* t = find(f.target); t && t->body && t->state!=State::Dead && !t->unconscious &&
          !protectedFromHero(t->data) && !f.struck.count(t->id)) {
         const Capsule cap{t->body->position(),t->data.radius,t->data.height};
-        targetInReach = inReachAndArc(pos,yaw,r+f.data.radius,tuning_.hitArc,cap);
+        targetInReach = inReachAndArc(pos,yaw,r+f.data.radius,arcNow,cap);
         if(targetInReach && !blade) targetInReach = bodiesOverlapVertically(pos,f.data.height,cap);
         Vec3 met;
         HitContactResult c;
@@ -808,7 +939,7 @@ void CombatSystem::strikes(Fighter& f) {
       if(single && targetInReach && v.id!=f.target) continue;
       if(!tuning_.cleave && !f.struck.empty()) break;
       const Capsule cap{v.body->position(),v.data.radius,v.data.height};
-      if(!inReachAndArc(pos,yaw,r+f.data.radius,tuning_.hitArc,cap)) continue;
+      if(!inReachAndArc(pos,yaw,r+f.data.radius,arcNow,cap)) continue;
       if(!blade && !bodiesOverlapVertically(pos,f.data.height,cap)) continue;
       Vec3 point = cap.feet+Vec3{0,cap.height*0.6f,0};
       bool met = true;
@@ -830,6 +961,24 @@ void CombatSystem::strikes(Fighter& f) {
     }
   f.bladePrev = blade;
   if(blade) { f.bladeA = a; f.bladeB = b; }
+  }
+
+// The blow of ZS_SitKnockDown_GetUpAttack (_AI_GetUpAttack 0x10041bd0, action 0x1e): the second motion of the get-up (the Hit)
+// strikes the one in front once. GUESSED: the engine's own test of this blow (Game.dll) is not read - here the ordinary blow of
+// the weapon in the hand (Action::Attack, the same damage and reactions) on the target when it is in reach and arc
+void CombatSystem::getUpBlow(Fighter& f) {
+  Fighter* v = find(f.target);
+  if(v==nullptr || !f.body || !v->body || v->state==State::Dead || v->unconscious) { log("fight: " + f.data.name + " get-up blow: no target in front"); return; }
+  const Capsule cap{v->body->position(),v->data.radius,v->data.height};
+  if(!inReachAndArc(f.body->position(),f.body->yaw(),reach(f)+f.data.radius,tuning_.hitArc,cap)) {
+    log("fight: " + f.data.name + " get-up blow (GetUpAttack 0x1e) misses: " + v->data.name + " out of reach");
+    return;
+    }
+  const Action keep = f.action;
+  f.action = Action::Attack;
+  log("fight: " + f.data.name + " get-up blow (GetUpAttack 0x1e, GUESSED as an Attack) hits " + v->data.name);
+  resolve(f,*v,cap.feet+Vec3{0,cap.height*0.6f,0},!f.weapon.fist,nullptr);
+  if(Fighter* back = find(f.id)) back->action = keep;
   }
 
 // The blade of f against v: the parade first (v holding it, CanParade: the weapon or shield of v met earlier in the
@@ -859,6 +1008,10 @@ bool CombatSystem::boneContact(const Fighter& f, const Fighter& v, HitContactRes
 // a weapon is not parried with the fists; PierceAttack and HackAttack only with a shield (the port's fighters have
 // neither); a power attack is parried (with the option byte +0x1eb, two weapons in the hands, only with a shield)
 bool CombatSystem::paradeMoveOk(const Fighter& att, const Fighter& vic) const {
+  // CanParadeMoveOf: Pierce and Hack only with a shield (FUN_100040f0(9,2)); CanParade 0x1000d480: with the option
+  // byte +0x1eb the Pierce, Whirl and Finishing attacks are not parried at all
+  if(att.action==Action::PierceAttack || att.action==Action::HackAttack) { if(!vic.data.shield) return false; }
+  if(tuning_.altParade && (att.action==Action::PierceAttack || att.action==Action::WhirlAttack || att.action==Action::FinishingAttack)) return false;
   if(att.weapon.fist) return att.data.humanoid && vic.weapon.fist && vic.data.humanoid;
   if(vic.weapon.fist) return false;
   return true;
@@ -1018,14 +1171,18 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   // A projectile (AssessHit 0x1002c656 with a missile): parried only with a shield (FUN_100040f0(9,2)), the parade
   // held (FUN_1000d870), the shooter in the field of view (FUN_1000de80); it costs the whole blow in stamina, half of
   // it with Perk_Shield_2, then ZS_ParadeStumble as a blow
-  const bool paradeOk = missile_ ? vic.data.shield && paradeHeld && canParade(vic.data,vic.body->yaw(),pv,pa,tuning_.paradeArc) :
+  // A spell (AssessHit 0x1002c4xx, CanParadeMagic 0x1000dd70): only a staff held up stops it - HasStaffMagicParade
+  // (0x1000dc20), the parade held and the caster in the field of view; it costs the whole blow in stamina (no half
+  // for a shield), then ZS_ParadeStumble
+  const bool paradeOk = missile_ && missile_->spell ? vic.data.staffParade && paradeHeld && canParade(vic.data,vic.body->yaw(),pv,pa,tuning_.paradeArc) :
+                        missile_ ? vic.data.shield && paradeHeld && canParade(vic.data,vic.body->yaw(),pv,pa,tuning_.paradeArc) :
                                    paradeHeld && paradeMoveOk(att,vic) && canParade(vic.data,vic.body->yaw(),pv,pa,tuning_.paradeArc);
   if(paradeOk) {
     int cost = blowBeforeProtection(di)/2;
     if(vic.data.shield) cost = vic.data.hero && vic.data.shieldPerk2 ? cost/2 : cost-cost/4;
     if(missile_) {
       cost = blowBeforeProtection(di);
-      if(vic.data.hero && vic.data.shieldPerk2) cost /= 2;
+      if(vic.data.hero && vic.data.shieldPerk2 && vic.data.shield) cost /= 2;
       }
     const float sp = vic.res.sp();
     const float lack = std::max(0.f,float(cost)-sp);
@@ -1039,7 +1196,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
       if(!missile_) hitstop(att,vic,tuning_.hitstopBlock);
       const bool heavy = e.strength>=3;
       log("fight: " + vic.data.name + " holds the blow of " + att.data.name + " on its parade: stamina -" + std::to_string(cost) +
-          (vic.data.shield ? (vic.data.hero && vic.data.shieldPerk2 ? " (shield, Perk_Shield_2)" : " (shield)") : "") +
+          (missile_ && missile_->spell ? " (CanParadeMagic: a staff held up)" : vic.data.shield ? (vic.data.hero && vic.data.shieldPerk2 ? " (shield, Perk_Shield_2)" : " (shield)") : "") +
           (lack>0.f ? ", " + std::to_string(int(lack)) + " of it from its life" : "") + " (sp " + std::to_string(int(vic.res.sp())) +
           "), strength " + std::to_string(e.strength) + " -> " + (heavy ? "ZS_HeavyParadeStumble" : "ZS_ParadeStumble") +
           (e.guardContact ? (e.shield ? ", blade on its shield" : ", blade on its weapon") : ""));
@@ -1114,6 +1271,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   if(unconsciousHit) { knockOut(vic,att,e.dir,deadlyWhy); events_.onKnockedOut(e); }
   else {
     vic.sitByBlow = r==Reel::SitDown;
+    vic.sitBlow = att.action;
     stagger(vic,r,e.dir,att.move ? att.move->side : 0);
     }
   return e.outcome;
@@ -1234,10 +1392,12 @@ void CombatSystem::update(float dt) {
     // hitstop: it stands still (its taps wait in the buffer)
     if(f->freeze>0.f) { f->freeze = std::max(0.f,f->freeze-dt); continue; }
     if(f->id==player_ && autoTarget_) softLock(*f);
-    think(*f,dt);
-    advance(*f,dt);
-    turn(*f,dt);
-    carry(*f,dt);
+    // a time bubble over it: its own time runs slower (ZS_Timebubble: gCTimeZone_PS TimeScale)
+    const float fdt = f->timeScale<1.f ? dt*f->timeScale : dt;
+    think(*f,fdt);
+    advance(*f,fdt);
+    turn(*f,fdt);
+    carry(*f,fdt);
     }
   // the bodies at a fixed step (the pushes die out the same at any frame rate); at most 5 steps a frame
   physAcc_ = std::min(physAcc_+dt,tuning_.fixedStep*5.f);

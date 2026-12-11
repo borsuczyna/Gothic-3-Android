@@ -89,6 +89,8 @@ class Viewer final : public Tempest::Window {
     std::array<Tempest::UniformBuffer<SceneUbo>,MaxFramesInFlight> sceneUbo;
     float                    clock = 0;   // seconds, for the waves
     float                    hour  = 9.f; // time of day (0..24): one hour of the game per minute
+    float                    engineTimeScale = 1.f;   // timer.fTimeScale (PS_DuskToDawn sets 0.3)
+    float                    clockFactor = 1.f;   // PSClock::SetFactor: PS_DuskToDawn runs the clock fast
     int                      gameDay = 1; // the day of the game (saved games: "6. dzień")
     // the profile log: where the time of a frame goes (sums over the window of profileFrames, microseconds): the wait
     // for the GPU (fence: the GPU is behind), the people and the game (updateNpcs, fight...), the recording of the
@@ -170,6 +172,7 @@ class Viewer final : public Tempest::Window {
     static bool              isShield(const g3::ItemTemplate& t);
     bool                     canEquip(const g3::ItemTemplate& t);   // ReqAttrib met; else refused with a message
     void                     equipShield(const std::string& name);
+    void                     dropHeroHandItems(const char* why);
     std::array<std::string,3> jewels;              // worn: the amulet, two rings (their ModAttrib while worn)
     static bool              isJewel(const g3::ItemTemplate& t);
     void                     wearJewel(const std::string& name);
@@ -370,6 +373,12 @@ class Viewer final : public Tempest::Window {
     std::map<size_t,int>     attackReasons;      // PSNpc AttackReason the scripts set (gEAttackReason)
     std::set<std::string>    crimeLogged;        // GetPlayerCrime of the script: the answers already in the log
     bool                     scriptActs = false;
+    // Fix 708: the timers MagicSpeedUp / MagicKeepStamina set on the hero (seconds; ticked down by the frame)
+    float                    heroSpellTimer = 0.f, heroKeepStaminaT = 0.f;
+    bool                     heroSpeedUp = false;      // PSInteraction UsedByPlayer of the hero (MagicSpeedUp)
+    float                    heroTickT = 0.f, heroTickDec = 1.f;   // OnTick of the hero: seconds since the last, DAT_101074d8
+    bool                     sprintCostLogged = false;
+    float                    sprintCostLast = 0.f;
     std::set<std::string>    deadlyLogged;       // IsDeadlyDamage of the script: the pairs already in the log
     uint64_t                 chestPending = 0;  // a chest opened: when (its window waits for the kneeling and the lid)
     std::map<std::string,uint64_t> guardTalkAt;   // guard/info: when it last began the talk itself (20 s apart)
@@ -408,6 +417,7 @@ class Viewer final : public Tempest::Window {
     int                      lastFightLevelKey = -1;   // fighting level and weapon use type last written to the log
     // the skills page (its 7 groups HL_Skills_STR..Misc), the spell book (HL_Innos, HL_Beliar, HL_Adanos), the
     // documents: the group shown, the entry selected
+    std::string              spellSelItem;     // It_<spell> of the entry chosen in the spell book (a second tap casts it)
     int                      skillGroup = 0, skillSel = -1, spellGroup = 0, spellSel = -1, docSel = -1;
     int                      docTab = 3;   // the tab of the documents: HL_Books
     float                    docScroll = 0;
@@ -757,6 +767,10 @@ class Viewer final : public Tempest::Window {
     float    fallSpeed = 0;       // > 0: down
     bool     onGround  = false;
     float    camEyeY   = 0;       // the height the camera follows (smoothed: steps of stairs do not jolt it)
+    float    camDistWanted = -1;  // the distance the camera mode asks for (eased)
+    float    camUpS = 0.f;        // the raise of the point looked at (TargetOffsetY of the camera mode), eased
+    float    camFov = 1.0f;       // vertical field of view, radians (the port's 1.0; the camera mode's in a ghost / dusk to dawn)
+    int      camModeLogged = -2;
     float    camDistS  = -1;      // the distance of the camera (smoothed: it comes back slowly after a wall)
     bool     runToggle = false;   // the run button
     // sneaking (Fix 644, gEAniState 3 Sneak): the walk button goes walking -> sneaking -> off; the scripts see the
@@ -773,5 +787,6 @@ class Viewer final : public Tempest::Window {
       int   x0 = 0, y0 = 0, x = 0, y = 0;
       };
     std::array<Touch,10> touches;
+    int castTouch = -1;      // the finger on the quick bar slot of a cast: held 0.7 s it is a PowerCast (OnMagicHandleInput)
     bool keys[9] = {};       // W S A D Q E Shift F Space
   };

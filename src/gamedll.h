@@ -32,6 +32,11 @@ class ScriptDll {
     static uint32_t weaponHandle(size_t npc)      { return 0xB0000000u | uint32_t(npc+1); }
     static constexpr uint32_t kHeroWeapon = 0xB0FFFFFFu, kItem = 0xA0000001u;
     static uint32_t zoneHandle(size_t z)          { return 0x90000000u | uint32_t(z+1); }
+    // Fix 704: an area spell standing in the world (its spawned entity: a PSDamage with its DamageType, which
+    // MagicDispel looks for), the spell that is being cast (its PSMagic: EffectTargetCast ...) and the lock the spell
+    // aims at (MagicOpenLocks: PSLock Status / Difficulty / GetKey)
+    static uint32_t areaHandle(size_t i)          { return 0x84000000u | uint32_t(i+1); }
+    static constexpr uint32_t kSpell = 0x88000001u, kLock = 0x86000001u;
     static uint32_t weaponOwner(uint32_t w) {
       if(w==kHeroWeapon) return kHero;
       return (w&0xFF000000u)==0xB0000000u && (w&0x00FFFFFFu)!=0 ? (0xE0000000u | (w&0x00FFFFFFu)) : kNone;
@@ -78,6 +83,7 @@ class ScriptDll {
       std::function<bool(size_t)>             followsHero;     // in the party of the hero
       std::function<int(size_t)>              npcType;         // gENPCType
       std::function<int(size_t)>              npcAlignment;    // gEPoliticalAlignment (-1 not known)
+      std::function<bool()>                   heroTransformed; // PSNpc::IsTransformed of the hero (an animal form or the ghost)
       std::function<int(size_t)>              npcSpecies;      // gESpecies (-1 not known)
       std::function<bool(const std::string&)> gameEvent;       // SetGameEvent of the infos (the known events)
       // towns (PSEnclave): where, gEEnclaveStatus (0 Routine, 1 Attack, 2 Flee), gEPoliticalAlignment, Switched
@@ -170,6 +176,34 @@ class ScriptDll {
       std::function<std::string(uint32_t)>    currentState;
       // Entity::StartSaySVM / StartSay: the speaker says a key of the SVM (the voice of the speaker), to a listener
       std::function<void(uint32_t, uint32_t, const std::string&)> say;
+      // Fix 704 (the spell scripts of MagicAdanos / MagicBeliar / MagicInnos / MagicMisc.cpp): gEClass of a person (1
+      // Mage; -1 not known), the damage types of the area spells standing in the world (handle areaHandle(i)), the
+      // area spell ended (Entity::Decay), PSParty of the hero: the type of a member (gEPartyMemberType 0..5), a person
+      // added to his party (PSParty::Add), its type and Waiting set, a runtime effect started on an entity
+      // (EffectSystem::StartEffect), the EffectTargetCast of the spell being cast, the lock the spell aims at
+      // (status gELockStatus 0 Locked, difficulty, the key's template; false: none) and its status set
+      std::function<int(size_t)>              npcClass;
+      std::function<std::vector<std::pair<V3,int>>()> areaSpells;   // (place, DamageType) of each
+      std::function<void(size_t)>             decayArea;
+      std::function<int(size_t)>              partyType;
+      std::function<void(size_t)>             partyAdd;
+      std::function<void(size_t, int)>        setPartyType;
+      std::function<void(size_t, bool)>       setWaiting;
+      std::function<void(const std::string&, uint32_t)> effectOn;
+      std::function<bool()>                   spellActive;
+      std::function<std::string()>            spellTargetEffect;
+      std::function<bool(int&, int&, std::string&)> lockInfo;
+      std::function<void(int)>                setLockStatus;
+      // PSPlayerMemory SecondsTransformRemain (the timer MagicSpeedUp sets), PSInteraction UsedByPlayer, PSNpc
+      // GuardStatus / LastDistToGuardPoint (the timer MagicKeepStamina sets) of the hero: set by the scripts
+      std::function<void(const std::string&, float)> setHeroTimer;
+      // the spell cast now calls for these: the hero's "other" is an item or a mover (MagicTelekinesis)
+      std::function<void(uint32_t, uint32_t)> telekinesis;
+      // Fix 711: PSRigidBody::HoverTo of the item MagicTelekinesis lifts (goal, speed); Fix 712: Entity::CanGoto
+      // between two places (a way on the navigation map); the processing range (Entity.ROI) in cm
+      std::function<void(V3, float)>          hoverItem;
+      std::function<bool(V3, V3)>             canGoto;
+      std::function<float()>                  processingRange;
       };
 
     // Script_Game.dll: false when it cannot be loaded (the log says why)

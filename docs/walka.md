@@ -2453,6 +2453,88 @@ Nazwa pliku ruchu: `<Aktor>_<AniState>_<UseType L>_<UseType R>_<poza startowa>_<
 - uniki akrobatyczne;
 - pozy P1–P3 (port stoi w P0).
 
+## Maszyna stanów ZS_Attack (Fix 764–768)
+
+Odczytane ze `Script_Game.dll` (dekompilacja Ghidry, wersja oryginalna): `ZS_Attack` (0x10014480), `OnAttack` (0x100147c0),
+`ZS_Attack_Loop` (0x10014d70), stany 0x100154e0–0x1001a380, `GetCombatWalkMode` (0x1001b060), `FUN_10010240`
+(czas pościgu), `SelectCombatMove` (0x1004ec30) i `FAI_Active` (0x1004ee00). Z `Game.dll`: `sAIGotoStart` (0x10169b30).
+Implementacja: `FightImpl::Brain` w `src/fight.cpp` (`select`, `act`, `loopStep`), pomocnicze wzory w `g3::rules`
+(`combatWalkMode`, `chaseGiveUp`, `canHit`, `AttackMove`, `AttackConst`).
+
+### Ruchy `SelectCombatMove` i stany, do których prowadzą (`ZS_Attack_Loop`)
+
+| Ruch (`gEAction`) | Stan | Co robi |
+|---|---|---|
+| 1, 2, 3 | `_Attack`, `_PowerAttack`, `_QuickAttack` | `_AI_Attack` / `_AI_PowerAttack` / `_AI_QuickAttack`, potem `SetLastHit` i `Loop` |
+| 6, 10, 11, 14 | `_SimpleWhirl`, `_WhirlAttack`, `_PierceAttack`, `_HackAttack` | te trzy ostatnie najpierw `_AI_Parade`; **nie ma ich w porcie** (brak ruchów w `CombatSystem`) |
+| 9 | `_Sprint` albo `_PowerAttack` | ustawia akcję 9; `GetAttackRange(9)` mniejsze od odległości → `Sprint`, inaczej `PowerAttack` |
+| 16 | `_Parade` | `_AI_Parade`; gdy akcja celu to cios (1–6, 9–11, 14) – `sAIWaitInstr` 2000 ms (parada trzyma co najmniej tyle) |
+| 41 (0x29), 44 (0x2c), 49 (0x31) | `_Shoot`, `_Cast`, `_DrinkPotion` | **nie ma ich w porcie** |
+| 50 (0x32) | `_Wait` | `sAIWaitInstr` 100 ms, `Loop` |
+| 51 (0x33) | `_JumpBack` | `_AI_JumpBack` (odskok, w porcie `Action::Dodge`) |
+| 52 (0x34) | `_Goto` | `sAIGotoInstr` typ 1 (do celu), tryb z `GetCombatWalkMode`; wywołanie `OnAttack_Goto` |
+| 53 (0x35) | `_GoBack` | typ 2 (od celu), tryb 2; tylko gdy `CanEvade(cel, 2)`; wywołanie `OnAttack_GoBack` |
+| 54, 55 (0x36, 0x37) | `_StrafeLeft`, `_StrafeRight` | typ 7 / 8, tryb 2; `OnAttack_Strafe` |
+| 7, 8 | `_TurnLeft`, `_TurnRight` | typ 3 / 4 (wokół celu), tryb 2; `OnAttack_Turn` |
+| 56 (0x38) | `_Sprint` | typ 1, tryb 3, zeruje `TaskTime` |
+
+`sAIGotoInstr` (struktura: encja celu, tryb, typ): typ 1 – cel to encja (idzie do niej), 2 – od niej (odwrócony kierunek),
+3 i 4 – punkt z boku (iloczyn wektorowy kierunku do celu i pionu), 5–8 – boczne punkty względem celu i postaci. Tryb:
+0, 1, 2, 3 → tryb ruchu postaci 2, 3, 4, 5 (`SetMovementMode`; z `GetCombatWalkMode`: 1 chód, 2 bieg, 3 sprint).
+`ZS_Attack_ChangePosition` (typ 1, tryb 2, wywołanie `OnAttack_Positioning`: dalej niż 500 cm (`0x10107420`) trwa
+najwyżej 1 s, bliżej – `TurnLeft` / `TurnRight`, gdy `CanEvade(3 / 4)` i ruch 7 / 8 dostępny) **nie jest przeniesiony**: nie
+woła go żaden ruch z `SelectCombatMove`, tylko inne funkcje (0x100b47b0).
+
+### Wywołania zwrotne
+
+- `OnAttack_Goto` (0x100158c0): najpierw `OnAttack`; potem, gdy powód ataku ≠ 11 (Intruder) i `GetTaskTime` > `FUN_10010240` →
+  `ZS_Attack_WaitForFlee`; inaczej `SelectCombatMove` i przejście według tabeli wyżej (ruchy 0, 52–55 nic nie zmieniają, 56
+  zostaje w `Sprint`, 50 wraca do `Loop`).
+- `OnAttack_GoBack` (0x100165b0): po `StateTime` > `0x10107450` pyta `SelectCombatMove`; wynik 53 zeruje czas stanu, inaczej `Loop`.
+- `OnAttack_Strafe` (0x10016a10), `OnAttack_Turn` (0x10016e50): po `StateTime` > `0x10107488` `Loop`; do tego czasu bez nowego wyboru.
+- `OnAttack` (0x100147c0): cel w trybie 9 / 8 albo brak celu – `ZS_Attack_End`; `AIMode` 6 (rozmowa) – `ZS_Attack_WaitForDialog`
+  (stoi, dopóki trwa rozmowa); cel pływa albo nurkuje – `ZS_Attack_WaitOnShore`; powód 15 (Prey) – `ZS_EatBody` przy celu
+  dalej niż `0x101075b0`; atak na kogoś trzeciego (`FUN_1000e3b0`, `FUN_1000a070`) – nowy cel i `StartSayAttackReason`.
+
+### Porzucenie pościgu (`ZS_Attack_WaitForFlee`, 0x1001a230 i `_Loop` 0x1001a380)
+
+- `FUN_10010240` (czas, który wolno gonić): wilk (gatunek 10) 20 s (15 s, gdy gracz sprintuje), przy rozszerzonej SI
+  (bajt opcji +0x1eb, `AIMode`) każdy, kto nie jest człowiekiem ani orkiem, 9 s, reszta 5 s. Powód ataku 11 nigdy nie
+  porzuca. `TaskTime` liczy od początku `Goto` / `Sprint`.
+- Stan: zeruje `LastDistToTarget`, człowiek i ork mówią `StandStill` (z powodem 11 `YesGetLost`), potem co `0x10107468` (0,5 s):
+  cel w zasięgu `0x10107480` i dalej niż poprzednio → patrzy dalej; w zasięgu, ale nie oddala się → `ZS_Attack_Loop` (walka trwa);
+  poza zasięgiem → `FUN_1001a4d0` (koniec ataku: `AIMode` 1, walka z graczem Cancel 3, `ContinueRoutine`).
+- `ZS_Attack_WaitOnShore` (0x1001a0f0): co sekundę – cel dalej w wodzie i w zasięgu `0x10107588` (1000 cm) → czeka dalej; dalej →
+  `FUN_1001a4d0`; cel wyszedł z wody → `Loop`.
+
+### `FAI_Active` (0x1004ee00), rozszerzona SI – co przeniesione
+
+- Gatunki 0, 1, 2, 4, 5, 8, 41, 50, 51: pełny zestaw punktowany (0x100067c0, wcześniej Fix 438–440), gdy nic – `Wait` (50).
+  Teraz dla **każdego** celu (dotąd tylko dla bohatera z bliska) i z ruchami: `Goto` (52) przy braku zasięgu, obroty (7, 8) +65 przy
+  nadchodzącym ciosie (rozdział „Punktowany wybór ruchu”), krok w tył (53) tylko gdy `CanEvade`.
+- Cel to gracz, a postać nie jest z gatunków punktowanych: ruch 9 (`SprintAttack`), gdy jej bieżąca akcja to 9 albo
+  `GetLastHitTimestamp` > 0x77 (to **znacznik czasu zegara gry w sekundach**, nie czas od trafienia: warunek jest spełniony
+  po drugiej minucie gry, jeśli postać kiedykolwiek trafiła) i tryb walki (+0x48) ≠ 1. Dalej niż zasięg akcji 9 – `Sprint`, w
+  zasięgu – `PowerAttack`.
+- `CanHit` (`Script.dll` 0x1000bd00): zegar gry (sekundy) ≥ znacznik ostatniego trafienia + argument; argument to `MinHitDuration`
+  z `ge3.ini` (6) albo 30 w punktacji (−35 do ataków). Zegar gry biegnie 12× szybciej od rzeczywistego (`kClockFactor`), więc
+  6 → 0,5 s, 30 → 2,5 s. Zawsze prawda przy powodzie ataku 18 (Arena) i bez rozszerzonej SI. `SetLastHit` woła koniec każdego
+  stanu ciosu.
+- `FAI_Ranged` (0x10050370): cel w zasięgu `0x10107480` z wolną linią wzroku → ruch 41 (`Shoot`); bez linii wzroku – inny cel
+  (`FUN_1000a070`); poza zasięgiem – 52. **Nieprzeniesione** (łucznicy NPC).
+
+### Co w porcie jest zgadywane (Fix 764–768)
+
+- Stałe wywołań zwrotnych `0x10107450` (0,5 s), `0x10107488` (1 s), `0x10107480` (2000 cm) – wartości w wersji Community Patch
+  nie zostały znalezione (tamta wersja ma inny układ stanów); port czyta je z DLL gracza przy starcie (log
+  `scriptdll: ZS_Attack constants`) i zostawia swoje, gdy odczyt jest niesensowny. `0x10107420` (500), `0x10107468` (0,5),
+  `0x10107588` (1000) – wartości z innych funkcji, tej samej stałej.
+- Tempo wywołań zwrotnych (co 0,1 s), prędkości ruchu: chód = krok ruchu `Move_Walk_N_Fwd` (nazwa pliku), wstecz i na boki =
+  krok `Move_Walk_N_Back/Left/Right` postawy (150 cm/s, gdy nazwa nie podaje), bieg 450 / 500 cm/s, sprint 1,4 × bieg.
+- `Entity::CanEvade` (nawigacja) – czysta droga 2 m promieniem na wysokości kolan; „tryb walki” (+0x48) – cel nie walczy z postacią
+  (jego `target` to nie ona); zegar gry zaczyna od 0 przy starcie sesji; sprint gracza nieśledzony (zawsze 20 s dla wilka).
+- Po `FUN_1001a4d0` postać przez 10 s nie bierze tego celu na nowo (nasze: w grze wróci ją percepcja i `AssessTarget`).
+
 ## Percepcja NPC, skradanie i reakcje (Fix 643–648)
 
 Odczytane ze `Script_Game.dll` (dekompilacja Ghidry), wartości wyliczeń z rejestracji w `Game.dll`.
@@ -2851,7 +2933,7 @@ miasta liczy się w `GetRevolutionAttitude`, gdzie postać jest porównywana ze 
   - pocisk Fire 4 / Ice 5 z `PathStyle` 3, czyli tylko PowerCast;
   - obrażenia nie-pocisku Fire / Ice;
   - odporne gatunki 3, 4, 7, 48, 49, 52; bohater z `Perk_ResistHeat` / `Perk_ResistCold`.
-- **`GetPlayerSpellDurationBonus` (0x100580c0):** tylko dla gracza: z perkiem bóstwa czaru zwraca `czas × 0,5` (0x10107408), który dolicza się do czasu (deszcz ognia, grad). **`GetTransformDuration` (0x100582a0):** `Perk_Druid`, `Perk_Watermage` – jeszcze nie odczytano liczbowo.
+- **`GetPlayerSpellDurationBonus` (0x100580c0):** tylko dla gracza: z perkiem bóstwa czaru zwraca `czas × 0,5` (0x10107408), który dolicza się do czasu (deszcz ognia, grad). **`GetTransformDuration` (0x100582a0):** wzór niżej w „Przemiany, wędrówka duszy, Świt do zmierzchu”.
 
 ### Stany ofiar
 
@@ -2913,7 +2995,7 @@ promień, obrażenia w środku, na brzegu}`:
 | `ZS_Firerain` (0x1005af30) | 0x10117078 | 4 Fire | deszcz | 50 + los(50), 33% | co 400 ms przez `TaskPosition` = 8 + los(4) s (+50% z perkiem) |
 | `ZS_Hailstorm` (0x1005a640) | 0x1011709c | 6 Lightning | deszcz | 50 + los(50), 33% | `Wth_Hailstorm`, 3 s narastania, 8 + los(4) s (+50%) co 400 ms w pozie gracza, 3 s wygasania |
 
-`ZS_Mist`, `ZS_Light`, `ZS_Timebubble` – jeszcze nieprzeniesione.
+`ZS_Mist`, `ZS_Light`, `ZS_Timebubble` – Fix 744–753, sekcja „Stany czarów i PS_Magic” niżej.
 
 **W porcie (`src/magic.cpp`):** `World::magicSummon`, `magicSummonFunc`, `dismissSummons`, `spawnCreature`,
 `areaSpellFromState`, `areaSpellStep`; obrażenia przez `World::areaHit` (`fight.cpp`) → `CombatSystem::missileHit`
@@ -2928,7 +3010,7 @@ o nazwie szablonu (albo `<nazwa>_NN`), inaczej `G3_<Słowo>_Body_01`.
 - `FuncOnTargetHit` i inne funkcje efektu uruchamiane w interpreterze `Script_Game.dll` (`World::spellScript`). Nowe funkcje silnika: `PSNpc::Enable/Is{Burning,Frozen,Poisoned,Diseased}`, `EnableStatusEffects`; `SetTask` `ZS_MagicSleep` / `ZS_Stunned`.
 - **Zgadywane:**
   - `ShootVelocity` × 100 cm/s jak przy strzałach, bez niej 2000 cm/s;
-  - wymóg many ≥ `MinManaCost`, bo skrypty tego nie sprawdzają;
+  - (wymóg many ≥ `MinManaCost` nie jest zgadywany: sprawdza go `CanCast` 0x100798d0, Fix 744);
   - ruch rzucania wybierany po nazwie;
   - sen jako powalenie, ogłuszenie jako bezruch;
   - stuknięcie zawsze daje Cast (brak przytrzymania na PowerCast).
@@ -3037,3 +3119,622 @@ Log: `creature <rodzaj> (gESpecies N, …): GetSpeciesAttitude to the hero …`,
 `… ZS_Ambient_Loop _AI_Action 117 EatGround for N s …`, `… ZS_Ambient_Sleep …`, `creature: … ZS_EatBody …`,
 `perception: <stworzenie> AssessActivePerception = … [ZS_Threaten …]`.
 
+  - (sen i ogłuszenie, PowerCast przez przytrzymanie: od Fix 744–753 jak niżej);
+
+### Stany czarów i PS_Magic (Fix 744–753)
+
+**Stany bohatera `PS_Magic_*` (`PS_Magic.cpp`):**
+
+| Stan | Adres | Co robi (odczytane) | W porcie |
+|---|---|---|---|
+| `PS_Magic_QuickCast` / `_Cast` / `_PowerCast` / `_Summon` | 0x1007ad30 / 0x1007b0a0 / 0x1007b410 / 0x1007bee0 | stos 1 (ręka) → czar przedmiotu → `CanCast` (0x100798d0); nie → `PS_Magic_Loop`; poza widokiem z pierwszej osoby `SetAlignmentTarget` na cel (Summon: bez celu), `SetMovementConstraints` (0x101074cc), `StopMovement`, `_AI_Cast` z `AnimActionCast` / `AnimActionPowerCast`, potem `PS_Magic_Reload`; Summon: po `Spl_SoulTravel` / `Spl_DuskToDawn` osobne ścieżki | `World::heroCastStart` / `heroCastFire` |
+| `CanCast` | 0x100798d0 | gracz (nie w trybie boga): mana < `MinManaCost` → efekt `eff_magic_fizzle_01` i koniec; `SpellTarget` 1 bez celu i `CastType` ≠ 1 → `StartSayDoesntWork` + fizzle; `Spl_DestroyEvil` tylko na celu z `IsEvil`; `Spl_AnimalForm` (gatunki 8–0x14, 0x16, 0x17, 0x1a, 0x27 odpadają) i `Spl_DuskToDawn` (godzina między 0x101073fc a 0x101073f8) mają własne warunki | mana, brak celu, `DestroyEvil`; `AnimalForm` i `DuskToDawn` – Fix 724–743 |
+| `PS_Magic_PowerCast` | 0x1007b410 | jak Cast z akcją 45 i `AnimActionPowerCast`; `OnMagicHandleInput` (0x1007d360): puszczenie przed 0,7 s (0x101076d8) zamienia ją w `PS_Magic_Cast` | palec na slocie paska = klawisz; log `PowerCast … held` / `let go` |
+| faza 4 Power | 0x10039760 | `ManaUsed` = `MaxManaCost`, dopłata `Max − Min`, efekty *Power* | `heroCastFire` przy akcji 45 |
+| `PS_Magic_FlameSword` | 0x1007b780 | akcja 0x48 (72), `AniState` 2, `_AI_StartCastPhase(2)`, ruch, `AssureItems(It_1H_MagicFlameSword_01)`, `HoldStacks` (miecz w ręce), `SetSpell(None)`, `ManaUsed` 0; fazy 5 nie ma, więc nie wywołuje `FuncOnCast` ani nie zużywa stosu | `heroWield` (viewer: `giveItem` + `equipWeapon`) |
+| `PS_Magic_Summon_Abort` | 0x1007c2f0 | `_AI_StartCastPhase(3)` (mana wraca), ruch akcji 0x30 odtworzony (`StartPlayAni`), `PS_Magic_Reload` | brak: port nie ma puszczania klawisza przywołania w trakcie ruchu |
+| `PS_Magic_StaffParade` (+ `_Loop`) | 0x1007c630 / 0x1007c8c0 | `_AI_Parade`; pętla czyta pierwszą akcję kolejki: 0x2c → `PS_Magic_Cast`, 0x2d → `PowerCast`, 0x30 → `Summon`, 0x39 → `Jump`, 0x48 → `FlameSword`, inaczej (gdy nic nie wciśnięte) `PS_Magic_Loop` | brak: port nie ma stanu z runą w ręce ani parady kosturem |
+| `PS_Magic_Reload` | 0x1007ca40 | `_AI_StartCastPhase(0)`; `IsAutoReload` fałsz → `PS_Normal` (runa schowana); `HoldStacks`, faza 1 (efekty *Hold*), czeka `GetReloadDelay` (`ReloadDelaySeconds`), `PS_Magic_Loop` | `heroCastReloadLeft`: kolejny czar dopiero po `ReloadDelaySeconds` (we wszystkich szablonach 0,2 s i `AutoReload` prawda) |
+| `PS_Magic_Jump` | 0x1007cf80 | `_AI_Jump` w trybie magii | brak (skok bohatera z runą w ręce) |
+| `PS_Magic_Sneak` | 0x1007d190 | `AniState` 4 (humanoid i `FUN_10003240` = 1) albo 3, `SetMovementMode(3)`, `PS_Magic_Loop` | brak |
+| `_AI_Cast` / `_Begin` / `_Execute` | 0x10038710 / 0x10038ae0 / 0x10039180 | fazy 0 → 2 → ruch fazy → 4 → 5; czar zmieniony w trakcie → faza 0 | odpowiednik w `magicUpdate` |
+
+**Stany encji czarów (`ZS_Summoned.cpp`).** Czas `TaskPosition` jest w sekundach; porównanie `TaskPosition < TaskTime` kończy stan
+(`ZS_Decay`). `GetPlayerSpellDurationBonus` (0x100580c0): z perkiem bóstwa czasu przybywa o połowę.
+
+| Stan | Adres (`_Loop`) | Działanie | Czas |
+|---|---|---|---|
+| `ZS_Mist` | 0x1005ca10 (0x1005cc50) | najpierw inne encje `ZS_Mist` / `ZS_Mist_NoAggro` → `ZS_Decay`; pętla: `MagicMistTick` (0x1005c820) co 1000 ms | 0x14 = 20 s (+50% z perkiem) |
+| `MagicMistTick` | 0x1005c820 | każda postać (`GetNPCs`): kwadrat odległości od mgły > `DAT_10107680` (double) i ma status 0x40 → status zdjęty; w środku i bez statusu → status 0x40 włączony po `AssessMist` | |
+| `AssessMist` | 0x1005d040 | `CanReceivePerceptionFrom` (0x10031c80) prawda i `AIMode` ≠ 4, ≠ 7; `AIMode` 3 → tylko `FullStop`; `GetAttitude` = 1 (Friendly) wobec rzucającego → `FullStop`, `SetCurrentTarget` = rzucający, `ZS_Misted`; inaczej `FullStop` i `AssessTarget(…, 9)` (ReactToDamage) | |
+| `ZS_Misted` / `_Loop` | 0x1005d1e0 / 0x1005d410 | `AIMode` 1, `_AI_StandUp`, `IsOnDestination` fałsz, `SetAlignmentTarget` = rzucający; pętla: status 0x40 zdjęty → `ContinueRoutine` | |
+| `FAI_Misted` | 0x10050a20 | wybór ruchu postaci ze statusem: magiczna broń (typ 3) w zasięgu 700 (0x101074c4) → akcja 44 Cast; dystansowa (2) → 41 Shoot; walka wręcz tylko w zasięgu ciosu (`FUN_1004e940`), inaczej 50 Wait | |
+| `ZS_Mist_End` | 0x1005cf40 | status 0x40 zdjęty u wszystkich postaci, `ZS_Decay` | |
+| `ZS_Mist_NoAggro` (+ `MagicMistTickNoAggro` 0x1005d4d0, `AssessMistNoAggro` 0x1005dbf0) | 0x1005d6c0 (0x1005d900) | to samo bez gałęzi `AssessTarget` (zostaje tylko `ZS_Misted` dla przyjaznych) | jak Mist |
+| `ZS_Light` | 0x1005c020 (0x1005c190) | pętla co klatkę: czas minął → `ZS_Decay`; inaczej `MoveTo` punktu przy pozie właściciela (sinus i cosinus `TaskTime`, pod sufitem – 0x10107548), przesunięcie o 2 × czas klatki drogi do niego | (8 + los(4)) × 10 s (+50% z perkiem) |
+| `ZS_Timebubble` | 0x1005c4e0 (0x1005c690) | skrypt tylko odlicza (co 1000 ms) i kończy `ZS_Decay`; bańką jest właściwość `gCTimeZone_PS` szablonu `Smn_Timebubble` (`TimeScale` 0,2, `MinDistance` 400, `MaxDistance` 1400) | jak Light |
+| `MagicTimeBubble` | 0x100566b0 | tylko odczyt nazw, zwraca 1 (nic nie robi) | |
+| `ZS_WaitForMeteor` | 0x1005a000 | pusty (zwraca 1) | |
+| `ZS_Hailstorm_FadeIn` | 0x1005a700 | pozycja gracza, szablon `Wth_Hailstorm` (`eCWeatherZone_PS`: nadpisuje światło, mgłę, niebo) z `Entity::Spawn`, `SetUser`, `ZS_Hailstorm_FadeIn_Loop` | |
+| `ZS_Stunned_Loop` | 0x1005e300 | akcja 0x7a (Ambient) w pętli; `TaskTime` > 0x10107534 → `ZS_Stunned_End` | 8 s |
+| `ZS_MagicSleep_Loop` | 0x10059720 | akcja 0x7a (Ambient) pozy SleepGround (`AniState` 0x54); co sekundę stanu: gracz po `TaskTime` > 5 s (0x101073f4) `ContinueRoutine`, NPC po > 0x10107688 (30 s) `WhatWasThat` + `ZS_FetchWeapon` | 30 s |
+| `ZS_MagicHypnosis` / `_Loop` | 0x100599d0 / 0x10059da0 | jak sen (AIMode 7, kolizja 0xd, `_AI_AniStateAction` 0x54), czas 0x101074f0; nikt w `Script_Game.dll` nie ustawia tego stanu (`MagicHypnosis` 0x100543b0 daje `ZS_MagicSleep` każdemu w 2000 cm poza drużyną i postaciami w `AIMode` 2, 3, 6, 8, 9, 0xb) | |
+
+**W porcie (Fix 744–753):**
+- `World::heroCastStart` (`CanCast`, `GetCastAction`, faza 2), `heroCastFire` (faza 4 i 5, `FlameSword`), `magicUpdate` (przytrzymanie 0,7 s, `PS_Magic_Reload`);
+  viewer: palec na slocie paska = klawisz rzucania (`castTouch`, `World::heroCastHold`).
+- `World::spellEntityStep` / `mistTick` (`src/magic.cpp`): stany `ZS_Mist`, `ZS_Light`, `ZS_Timebubble` jako encje czaru (`AreaSpell::kind`).
+  Mgła: status `Npc::misted` – postać stoi (planDay wstrzymany) albo, w walce, nie rusza do wroga (`fight.cpp`: brak podejścia, atakuje w zasięgu);
+  nieprzyjazny wobec bohatera bez walki dostaje `npcAttackHero` i `attackStarted(9)`. Bańka: `Npc::timeScale` (czas postaci w `updateNpcs`)
+  i `CombatSystem::setTimeScale` (myślenie, ciosy i kroki walki).
+- `World::spellTaskOnNpc` (`fight.cpp`): sen = leżenie w pozie `sleepground` (`Npc::spellClip`, pętla ruchu Ambient) przez 30 s, ogłuszenie = bezczynność z animacją
+  Ambient przez 8 s (`CombatSystem::idleFor`); czasy z `DAT_` w DLL, gdy da się je odczytać.
+- Log: `magic: CanCast 0x100798d0 says no …`, `magic: PowerCast … held`, `magic: phase 4 Power …`, `magic: PS_Magic_Reload …`,
+  `magic: PS_Magic_FlameSword …`, `magic: … (ZS_Mist_Loop …)`, `magic: MagicMistTick: … in the mist`, `fight: … is misted (FAI_Misted …)`,
+  `magic: ZS_Timebubble: N people in the time zone`, `magic: … lies asleep … motion N`, `magic: … is out of ZS_MagicSleep_Loop`.
+
+**Dalsze części (Fix 751–757):**
+- `Wth_Hailstorm` (szablon `eCWeatherZone_PS`: koło 200..400 cm, środowisko Myrtana, `LightIntensity` i `AmbientIntensity` tryb 2 x0,4, nadpisane Fog / Sky / Haze / Cloud, `CloudThickness` 3):
+  `ZS_Hailstorm_FadeIn` (0x1005a700) tworzy go w pozycji gracza, `FadeIn_Loop` (0x1005a860) przesuwa go za graczem. Port: `World::dynZones`
+  (`loadWeatherZoneTemplate` w `items.cpp`), `WeatherZone::fade` (0..1: 3 s wejścia, 3 s wyjścia) mnoży współczynnik mieszania w `viewer.cpp`.
+- `PS_Magic` (0x10079e20): AIMode 6, kamera 2, ostrość wyczyszczona, `LastWeaponConfig` 2, `_AI_StandUp`, AIMode 3, `PS_Magic_Reload` → `PS_Magic_Loop`
+  (0x1007a590). `PS_Magic_Jump` (0x1007cf80: `_AI_Jump`, z powrotem do pętli), `PS_Magic_Sneak` (0x1007d190: AniState 3, a dla humanoida 4, `SetMovementMode(3)`).
+  Port: `World::heroMagicEnter` przy pierwszym rzucie, `heroMagicEvent("jump" / "sneak")` z viewera, `heroMagicLeave` przy dobyciu broni.
+  Same stany i log – port nie rysuje runy w dłoni.
+- `PS_Magic_Summon_Abort` (0x1007c2f0): `_AI_StartCastPhase(3)` (0x10039760, case 3: oddaje `ManaUsed`, zdejmuje czar i cel, zatrzymuje efekty Hold / Load),
+  potem `PS_Magic_Reload`. Port: `World::heroCastAbort`.
+- `CanCast` (0x100798d0): `Spl_AnimalForm` – gatunek celu (`PSNpc::PropertySpecies`) 8..0x14, 0x16, 0x17, 0x1a, 0x27 przechodzi, inny: `StartSayDoesntWork` bez efektu
+  fizzle; `Spl_DuskToDawn` – nie, gdy `Entity::GetWorldTime` leży ściśle między `DAT_101073fc` a `DAT_101073f8` (dzień). Same warunki; czary: Fix 724–743 (`src/transform.cpp`).
+- `ZS_Stunned` (0x1005dd70): humanoid `_AI_Stumble` (0x1004aaf0, akcja 0x1a, AniState 2, ruch StumbleL/R), inny: akcja 0x1d; `ZS_Stunned_End` (0x1005e4d0):
+  `_AI_StandUp`, potem `ZS_Attack` na obecnego napastnika, gdy żyje, inaczej wraca rutyna. Sen: `WhatWasThat` i `ZS_FetchWeapon` (0x1001fe70).
+  Port: `CombatSystem::stumble`, `npcAttackHero` po ogłuszeniu, linia logu po śnie.
+- Bańka czasu a bohater: `Smn_Timebubble` ma `IsEnabled` 1, `RecognizesPlayers` 1, `RecognizesNPCs` 1 (czytane przez `templateBool`), więc czas bohatera
+  też płynie wolniej (`World::heroTimeScale`, `tickWalk(dt*...)`).
+- Promień mgły: `MagicMistTick` w wersji Community Patch czyta kwadrat 1000,0 (adres CP 0x10208bcc) – 1000 cm potwierdzone.
+- Przypisane promptowi 05 (nie ruszane tutaj): `CanParadeMagic`, `HasStaffMagicParade`, `PS_Magic_StaffParade`.
+- Log: `magic: PS_Magic 0x10079e20`, `PS_Magic_Jump`, `PS_Magic_Sneak`, `PS_Magic_Summon_Abort`, `magic: spell book - …`, `magic: Spl_DuskToDawn …`,
+  `magic: CanCast … Spl_AnimalForm`, `magic: … ZS_Stunned_End`, `magic: … WhatWasThat + ZS_FetchWeapon`, `Smn_Timebubble time zone: IsEnabled …`.
+
+**Fix 758–762:**
+- Runa w dłoni: pierwszy rzut w `PS_Magic` gra `hero_stand_none_cast_p0_holdright_begin` (dobycie runy do prawej ręki, siatka z szablonu przedmiotu `It_*`
+  w slocie `Slot_RightHand_Weapon`, jak strzała), potem ruchy czaru (`cast`, `powercast`, `quickcast`, `summon`, `heal`, `manipulate`, `transform`, `flamesword`
+  tego samego zestawu `hero_stand_none_cast`); klawisz broni chowa runę ruchem `holdright_end`. Nazwy ruchów z listy plików gry.
+- `Entity::GetWorldTime` (Game.dll 0x1016faa0): zegar encji `World_MCP`: godziny + minuty x 0,01 + 0,0001 (zegar „gg.mm”: 13:30 to 13,30). Progi `Spl_DuskToDawn`
+  w oryginalnej `Script_Game.dll`: float 6,0 (0x101073fc) i 20,0 (0x101073f8): nie rzuci się od 6:00 do 20:00.
+- Stałe 0x10107548 / 0x10107540 = double 20,0 / 5,0 (współdzielone literały, używane też gdzie indziej, np. 20 cm głębokości wody).
+
+**ZGADYWANE (Fix 744–762):**
+- światło `ZS_Light_Loop`: odczytane z oryginalnej DLL: przesunięcie (A sin t, B sin 2t, A sin t), A = 20,0 (0x10107548), B = 5,0 (0x10107540), `FUN_100c9880` to `sin` (w kodzie jest `fsin`), cel dogania z prędkością 2 x czas klatki, wysokość trzymana 20 pod sufitem (`GetCeilingY`, w porcie nie ma). Zgadywane: która składowa jest wysokością (przyjęta środkowa) i wysokość bazowa nad bohaterem (220 cm; DLL skaluje (0,1,0) wartością nieodczytaną);
+- skala bańki rośnie liniowo od `MinDistance` do `MaxDistance` (`MaxDistType` nieodczytane);
+- `CanReceivePerceptionFrom` w `MagicMistTick` = żywa postać bez snu i ogłuszenia; `AIMode` 3 / 4 / 7 z nazw stanów (4 = walka);
+- czas hipnozy 0x101074f0 i czasy snu / ogłuszenia z .rdata, gdy DLL jej nie podaje: 30 s i 8 s z dokumentacji;
+- pozycja przywołania mgły i światła: jak inne przywołania (`FindSpawnPose` zgadywany);
+- `PS_Magic_Summon_Abort`: nic go nie wywołuje – w `Script_Game.dll` jest tylko wpis w tablicy stanów (0x100dcd90), nazwy nie ma w żadnym przejściu ani w `Game.dll` / `Engine.dll`; `PS_Magic_Summon` kończy się na `PS_Magic_Loop`, `PS_GhostSummoner`, `PS_DuskToDawn` albo `PS_Magic_Reload`. Port przerywa ładowanie czaru, gdy bohater oberwie, upadnie lub zginie (nasz dodatek);
+- `PS_Magic`: stan trwa od pierwszego rzutu do klawisza broni (chowa runę) albo dobycia broni; to, co kończy go w oryginale, nie odczytane; ułożenie runy w dłoni to pozycja slotu `Slot_RightHand_Weapon` bez własnego przesunięcia; rzucanie z księgi zaklęć (drugie dotknięcie wybranego) to nasz dodatek;
+- `_AI_Stumble` w ogłuszeniu gra tylko u humanoidów z ruchami StumbleL/R (reszta bez ruchu).
+## Magia: skrypty efektów czarów (Fix 704–708)
+
+Skrypty z `MagicAdanos.cpp`, `MagicBeliar.cpp`, `MagicInnos.cpp` i `MagicMisc.cpp` (`Script_Game.dll`) biegną w
+interpreterze (`World::spellScript`: `self` = bohater, `other` = cel: osoba, bohater, zamek `ScriptDll::kLock` albo
+nic). Port nie przepisuje ich logiki, tylko odpowiada na to, o co pytają silnik: `src/gamedll.cpp` (bindowania)
+i `Viewer` (host). Liczby (promienie, progi) interpreter czyta sam z `.rdata`; port zapisuje je w logu
+(`scriptdll: constants of the spell scripts`), żeby można je było wpisać tutaj po pierwszym teście.
+
+### Silnik dla skryptów czarów (Fix 704)
+
+- `IsValid` zestawów `PSPlayerMemory`, `PSDamageReceiver`, `PSNavigation`, `PSItem`, `PSMover`, `PSMagic`, `PSLock`,
+  `PSDamage`, `PSEnclave`: prawda, gdy opakowanie w `Entity` trzyma uchwyt (osoba, bohater, miasto, zamek – nie przedmiot).
+- `PSPlayerMemory::GetIntelligence` (INT bohatera), `PSNpc::PropertyLevelMax`, `PSNpc::PropertyClass`
+  (`gEClass`, 1 = mag; z szablonu postaci), `PSDamageReceiver::PropertyHitPoints` (odczyt i zapis), `AddManaPoints`.
+- `Entity::GetEntitiesByDistance` (osoby w pobliżu, bohater i stojące czary obszarowe, od najbliższego),
+  `GetSquareDistanceTo`, `CanGoto` (**ZGADYWANE**: prawda, gdy oba miejsca znane – drogi silnika nie odczytano),
+  `Entity::Decay` (czar obszarowy kończy się: `World::decayAreaSpell`).
+- `PSInteraction::GetSpell` bohatera podczas rzutu daje encję czaru (`kSpell`: zestawy Interaction i Magic),
+  `PSMagic::PropertyEffectTargetCast` – efekt celu z szablonu czaru; `EffectSystem::StartEffect` (po nazwie albo
+  z pozą) uruchamia go na osobie.
+- Zapisy właściwości, których port nie trzyma (`PSNpc` Class, Level, Type, PoliticalAlignment, DefeatedByPlayer,
+  LastFightComment; `PSDialog` PartyEnabled; XP i inne): zapisywane tylko w `did` wywołania.
+- Pobieracze nazw klas (`FUN_10001280` i około stu trzydziestu takich samych, jeden na klasę, każdy woła
+  `bCClassNameBase::UnMangle`) są zastępowane tak samo, na każdej wersji DLL (`type_info::name` z biblioteki
+  C potrzebuje pamięci wątku Windows). Log: `scriptdll: N more getters of class names replaced`.
+
+### Funkcje (adres w `Script_Game.dll` z `src/gamescript_index.inc`)
+
+| Funkcja | Adres | Co robi (z dekompilacji) |
+|---|---|---|
+| `MagicDispel` | 0x10053460 | parametr 4 / 5 / 6: encje w promieniu (kwadrat `DAT_10107694`) z `PSDamage` o `DamageType` 5 / 4 / 6 kończą się (`Decay`); zamrożona osoba (4) i płonąca (5) tracą stan |
+| `MagicCure` | 0x10053870 | życie do maksimum (`FUN_10035560` / `FUN_10035660` / `FUN_10035b50`) |
+| `MagicCureDisease` | 0x10053a90 | `IsDiseased` → `EnableDiseased(false)` |
+| `MagicCallAnimals` | 0x10054160 | liczba zwierząt z INT: ≤ 200 → 1, 201–300 → 2, ≥ 301 → 3; z osób od najbliższej: nie cel, nie rzucający, `AttackReason` ≠ 0x10, widziana (`FUN_10031c80`), w promieniu (`DAT_10107764`), `IsAnimal` i `CanAttack`, `CanGoto(cel)` → `FUN_10031470(…, 0x10)` – atakuje cel |
+| `MagicHypnosis` | 0x100543b0 | osoby od najbliższej (`GetNPCs`), `AIMode` poza 2, 3, 6, 8, 9, 11, w 2000 cm (`DAT_10107480`) i poza drużyną rzucającego, `FUN_1000e060`: efekt celu, `FullStop`, `ZS_MagicSleep` |
+| `CanControl` | 0x100549a0 | tylko bohater; `AIMode` 0, 1 lub 7; `FUN_10010bd0` prawda albo klasa = mag → `Impossible`; `FUN_10010e20` prawda i INT bohatera < 200 → `TooHard`; gatunek 5 (ork) też wymaga INT ≥ 200; dozwolone gatunki 0, 5, 6, inne `Impossible` (odzywa się bohater) |
+| `MagicWordOfControl` | 0x10054c00 | `CanControl`; `FUN_100518f0` (okrzyk `CmdFollow_02`); odprawia poprzednich (0x10054770); komunikat `GO_ControlJoin` (8); `PSParty::Add`, `Waiting` fałsz, `PartyMemberType` 4 (Controlled), `FullStop`, `ZS_FollowPlayer` |
+| `MagicTameAnimal` | 0x10054e70 | jak wyżej, z `FUN_1005e800` (`CanTameAnimal`) zamiast `CanControl`; reszta drużyny zostaje pod pierwszym jej członkiem |
+| odprawa | 0x10054770 | członek typu 4: komunikat `GO_ControlDismiss` (13), `SetPartyLeader(None)`, `ContinueRoutine` w zasięgu; typ 5: `FullStop`, `ZS_RagDollDead`, poza zasięgiem `AIMode` 9 |
+| `MagicBloodlust` | 0x10055cb0 | cel nie może być magiem ani wskazanym przez `FUN_10010bd0`; z osób wokół celu pierwsza z `PSNavigation`, w promieniu (`DAT_10107680`), niewskazana przez `FUN_10010140`: cel `FullStop` i `ZS_Attack` przeciw niej (`AttackReason` 0x11) |
+| `MagicFear` | 0x10056010 | `FUN_10055eb0`: nie `IsBig`, nie `IsEvil`, nie `IsBoss`, klasa ≠ mag → `FullStop`, `ZS_Flee`; inaczej `AttackReason` 9 i atak na rzucającego |
+| `MagicCharm` | 0x10056770 | cel w walce (`AIMode` 3), niewskazany przez `FUN_10010bd0`: `AttitudeToPlayer2`, `LastPlayerAR`, `AttackReason`, `LastFightAgainstPlayer`, `LastPlayerCrime`, `LastFightTimestamp` = 0, `LastFightComment` fałsz, okrzyk `WhatWasThat`; inaczej atak (9) |
+| `MagicSummonArmyOfCuteness` | 0x10056950 | odprawa, potem króliki (`Rabbit`): INT < 250 → 6, 250–299 → 7, ≥ 300 → 8, bez efektu (natywnie w `magicSummonFunc`) |
+| `MagicHealOther` | 0x10056b20 | cel z `PSNavigation`: zdejmuje truciznę, chorobę, ogień, lód (`EnableStatusEffects` 4, 8, 1, 2) i leczy do maksimum; inaczej 0 |
+| `MagicOpenLocks` | 0x10056c40 | zamek zamknięty (`Status` 0): trudność < 1 – klucz w szablonie (`GetKey`) blokuje; trudność < 5 bez klucza → `Status` 1, inaczej `Impossible`; brak zamka: `DoesntWork_02` |
+| `MagicPoison` / `MagicDisease` | 0x10057000 / 0x10057160 | `FUN_1002d180` / `FUN_1002d370` (odporność: perk `Perk_ImmuneToPoison` / `Perk_ImmuneToDisease` bohatera) – bez niej `EnableStatusEffects` 4 / 8 (choroba odbiera też wytrzymałość: `FUN_10036680`); w obu cel atakuje rzucającego (`AttackReason` 9) |
+| `MagicRefresh` | 0x100572d0 | mana do maksimum (`FUN_10035d40`, `FUN_10035e10`, `FUN_10036140`) |
+| `IsAnimal` | 0x10057bd0 | gatunki 8–20, 22, 23, 29, 33, 34, 39 (`gESpecies`) |
+| `CanAttack` | 0x10057ce0 | nie `FUN_10010140` i gatunek poza 29, 33, 34 |
+| `IsBig` / `IsLarge` / `IsGame` | 0x10057de0 / 0x10057ec0 / 0x10057fc0 | gatunki 7, 21, 52 / 8, 12–16, 20 / 11, 14, 15, 29 |
+| `MagicSpeedUp` | 0x10058a30 | tylko bohater: `PSInteraction::UsedByPlayer` prawda, `SecondsTransformRemain` = max(0, (`FUN_10036440` − 200) / 2) + `DAT_101074f0` (60); skutek: `FUN_100b0520` (zmiana wytrzymałości na tyknięcie) przy sprincie z `UsedByPlayer` daje −1 zamiast −10 |
+| `MagicKeepStamina` | 0x10058b70 | tylko bohater: `GuardStatus` 0, `LastDistToGuardPoint` = ten sam czas; oba liczniki odlicza `OnTick` (0x100b0ef0 → 0x100b0dc0) o `DAT_101074d8` (= 1,0) na tyknięcie; przy `GuardStatus` 0 `AddStamina` (0x10036900) bohatera nic nie zmienia (jak przy cheacie boga); po upływie czasu `GuardStatus` 3 |
+| `MagicTelekinesis` | 0x10056170 | cel z `PSMover` → `Toggle` (port nie ma ruchomych mechanizmów: **nieprzeniesione**); przedmiot nienałożony (`PSItem::IsEquipped` fałsz): w tej samej strefie co bohater `SendPerceptionTakeItem` (0x10032840: świadkowie kradzieży), grupa kolizji 6, kolizja włączona, `PSRigidBody::HoverTo` (Script.dll 0x100128e0) do punktu: pozycja bohatera + oś `at` jego pozy (wiersz 2 macierzy, `add eax,0x20` przed 0x1001d170) × `DAT_1010779c` (250) + 150 w górę (`DAT_10107560`, double) z prędkością `DAT_10107798` (220) |
+
+Puste w DLL (0x10056a80, zwracają 1): `MagicHeatWave`, `MagicFrostWave`, `MagicShockWave`, `MagicSummonLightning`,
+`MagicSummonMist`, `MagicBlessWeapon`, `MagicDestroyEvil`, `MagicMeteor`, `MagicIceBomb`, `MagicSummonFlameSword`.
+
+### W porcie
+
+- Kontrola i oswajanie (Fix 705): `PSParty::Add`, `PartyMemberType` 4 i 5 (`World::npcPartyType` / `setNpcPartyType`),
+  `ZS_FollowPlayer` (`npcCalm` + `setFollow`), `ZS_RagDollDead` (`dismissSummon`). Log: `magic: … PartyMemberType 4`,
+  `scriptdll: … ZS_FollowPlayer`.
+- Żądza krwi (Fix 706): `ZS_Attack` przeciw osobie – `World::npcForceFoe`, w pętli walki (`fight.cpp`) cel wymuszony
+  przez czar zastępuje wybór według drużyn, dopóki cel żyje. Strach: `ZS_Flee` (jak dotąd), urok: zerowanie pamięci walki.
+- Leczenie, zamki (Fix 707): `World::setNpcHitPoints` (życie osoby), `setCastLock` / `lockInfo` / `setLockStatus` (skrzynia
+  w ognisku: `Status` i `Difficulty` z pliku świata, klucz z `KeyTemplate`); odblokowana czarem skrzynia otwiera się bez
+  wytrycha (`spellUnlocked`, niezapisywane w grze).
+- Liczniki i ich skutek (Fix 708, 713): `OnTick` (0x100b0ef0) biegnie dla bohatera raz na sekundę czasu rzeczywistego
+  (`gCNPCAdmin::TickNPCs` Game.dll 0x10142ab0: odstęp = float 1,0 z 0x102baf94 × double 1000 z 0x10308038 ms). Woła
+  0x100b0dc0: przy `UsedByPlayer` `SecondsTransformRemain` maleje o `DAT_101074d8` (1,0), do 0, wtedy `UsedByPlayer` fałsz;
+  przy `GuardStatus` 0 tak samo `LastDistToGuardPoint`, po 0 `GuardStatus` 3. Wytrzymałość na tyknięcie (0x100b0520, wołana
+  z `OnTick` i stosowana przez `AddStamina` 0x10036900): sprint −10 (z `Perk_Sprinter` −5; z równoważeniem alternatywnym,
+  bajt ustawień +0x1ea, −8 / −4), z `UsedByPlayer` −1; `GuardStatus` 0 – żadnej zmiany. Port: `Viewer::heroTickT` liczy
+  sekundy, sprint kosztuje tę liczbę **na sekundę** (ciągłe przybliżenie tyknięcia; wcześniej 12 na sekundę – liczba
+  wymyślona), a przy `MagicKeepStamina` wytrzymałość stoi (również w walce). Log: `stamina: sprinting costs …`.
+- Telekinezja (Fix 711): cel to przedmiot w ognisku (`Focus` bez flag osoby, skrzyni, łóżka…; cel −4 w `heroCast`), skrypt
+  w interpreterze dostaje `kItem` (z `PSItem`, `PSRigidBody`), `PSRigidBody::HoverTo` → `World::hoverCastItem`. Ruch jak
+  `eCRigidBody_PS::ProcessMovement` (Engine.dll 0x10178c10, `SetMoverGoal` 0x101794a0): prędkość ku celowi, wielkość od 0,2 ×
+  prędkość (0x10488780 = 0,2) do pełnej na 100 cm (0x10488468 = 100), powyżej 1000 cm (0x10488658) rośnie o
+  (d − 1000) / 200 + 1 do d = 3000 (0x10488778, 0x10488770, 0x10426158 = 1); cel osiągnięty, gdy przebyta droga równa się
+  odległości z początku (`GetMoverGoalReached` 0x10178f20). Log: `magic: MagicTelekinesis: … hovers to …`.
+- Droga i zasięg (Fix 712): `Entity::CanGoto` (Script.dll 0x10019700 → `gCNavigationMap::CanGoto`) – port: własne
+  `findPath` (droga kończy się w 150 cm od celu), log `magic: CanGoto (…)`; `GetEntitiesByDistance` / `IsInProcessingRange`:
+  `UpdateEntityLists` (0x10014490) bierze interakcje w ROI silnika, czyli `Entity.ROI` z `ge3.ini` (4000) – port: osoby
+  w tym zasięgu, bohater i czary obszarowe (rzeczy leżące pominięte, żaden skrypt czarów o nie nie pyta).
+  `PartyMemberType`: typ zapisany przez skrypty fabuły (`partytype.<imię>` z `partyScript`: 1, 2, 3), 4 / 5 z czarów.
+- Żądza krwi (Fix 710): `AssessTarget` (0x10031470, w interpreterze): `GetAttitude` ≠ 6 i `CanAttack` → `AttackReason` 0x11,
+  `SetCurrentTarget`, `ZS_Attack`; inaczej `ZS_Flee` (port ucieka od tej osoby). Walka bierze cel czaru, a ścigany broni się
+  niezależnie od drużyn; powód 0x11 idzie do `StartSayAttackReason`.
+- Skrzynie otwarte czarem (Fix 709): zapis `spellunlock=<id>` w pliku zapisu, wczytywany przy `loadGame`.
+- **Nadal zgadywane:** jednostka prędkości `HoverTo` (przyjęte cm/s), przybliżenie ciągłe kosztu sprintu zamiast tyknięć co
+  sekundę, `PartyMemberType` 1 dla członka bez zapisu fabuły, miejsce królików (jak inne przywołania).
+- **Nieprzeniesione:** cel telekinezy będący mechanizmem (`PSMover::Toggle`: port nie ma ruchomych mechanizmów),
+  `MagicSoulTravel` i przemiany (inna paczka).
+
+**Stałe skryptów czarów** (z oryginalnego `Script_Game.dll`, sekcja `.rdata`; typ tak, jak je czyta kod):
+
+| adres | typ | wartość | użycie |
+|---|---|---|---|
+| 0x10107694 | float | 6250000 (25 m, kwadrat) | `MagicDispel`: zasięg |
+| 0x10107764 | float | 625000000 (250 m, kwadrat) | `MagicCallAnimals`: zasięg |
+| 0x10107680 | double | 1000000 (10 m, kwadrat) | `MagicBloodlust`: odległość kandydata na wroga |
+| 0x10107480 | double | 2000 | `MagicHypnosis`: zasięg (i morderstwo: 20 m) |
+| 0x1010779c | float | 250 | `MagicTelekinesis`: odległość przed bohaterem |
+| 0x10107560 | double | 150 | `MagicTelekinesis`: wysokość nad pozycją |
+| 0x10107798 | float | 220 | `MagicTelekinesis`: prędkość `HoverTo` |
+| 0x101074f0 | double | 60 | `MagicSpeedUp` / `MagicKeepStamina`: stały dodatek do czasu (s) |
+| 0x101074d8 | double | 1,0 | `OnTick`: ubytek liczników na tyknięcie |
+| 0x10107558 / 0x10107554 / 0x10107550 | float | 0,2 / 0,55 / −1 | duch wędrówki duszy: alfa, skala czasu, czas przemiany |
+## Przemiany, wędrówka duszy, Świt do zmierzchu (Fix 724–729)
+
+Funkcje `Script_Game.dll` (adresy z dekompilacji zwykłego wydania) i `Script.dll` (`Entity::…`). Kod portu: `src/transform.cpp`
+(`FindSpawnPose`, przemiany, dusza, Świt do zmierzchu, zapis), podpięcie w `src/magic.cpp` (`magicSummonFunc` woła
+`magicTransformFunc`), rysowanie i AI w `src/world.cpp` (`Npc::puppet`).
+
+### `Entity::FindSpawnPose` (`Script.dll` 0x1001a180)
+
+Szuka wolnego miejsca dla nowego ciała (argumenty: macierz wyniku, encja odniesienia, `bool`, `ushort` miejsce):
+
+- ostatni argument (miejsce, `> 8` → minus 8) to pierwszy z dziewięciu kandydatów: 0 = własna poza ciała, 1..8 = osiem miejsc
+  dookoła; po dojściu do 8 kolejny pierścień zaczyna od 0;
+- pierścień to odległość od odniesienia: rozmiar ciała (większy bok pudełka encji) nie mniej niż minimum (`DAT_10036b90`),
+  powiększana po każdym pierścieniu o rozmiar × `DAT_10036b98`; sześć pierścieni, całość powtarzana do trzech razy
+  (odległość wraca do `DAT_10034274`); nic wolnego → `false`;
+- kandydat jest dobry, gdy scena fizyki ma dla ciała wolne miejsce (`HasEntityFreePlace`), dla postaci chodzącej da się na
+  podłodze stanąć (`CanStandAtGoal`, `FindFloorWaterCeiling`), a przy encji odniesienia promień do miejsca nie trafia w przeszkodę;
+  odniesienie `None` (`MagicSummon`) pomija promień;
+- `MagicSummon` (0x100530e0) wołaną z odniesieniem `None` i miejscem 0, przywołania `0x10055210` z miejscem k = 1, 2, …
+  kolejnych przywołańców (stąd osiem miejsc), `MagicTransform` / `TransformBack` z miejscem 0.
+
+**Pętla i tabela (odczytane z kodu, oryginał i CP zgodne, Fix 736):** kandydat k to miejsce odniesienia przesunięte o d wzdłuż
+osi A i B jego macierzy i o podniesienie L w górę: 0 – własna poza; 1 +A; 2 +B; 3 −A; 4 −B; 5 +A+B; 6 +A−B; 7 −A−B;
+8 −A+B. d = większy bok pudełka ciała, nie mniej niż 150; po każdym pierścieniu d += rozmiar × 1,5; sześć pierścieni;
+potem d wraca do 100, L rośnie o 100 (1, 101, 201 cm) i znów sześć pierścieni, razem trzy przebiegi; potem `false`.
+Stałe z oryginalnego `Script.dll` (`.rdata`): 0x10036b90 = 150,0 (float), 0x10036b98 = 1,5 (double), 0x10034274 = 100,0,
+0x10036ba0 = 10,0 (dopełnienie pudełka pozycji), 0x10036b8c = 0,95 (argument `HasEntityFreePlace`), 0x10036b88 = −100000
+(długość promienia w dół). Podniesienie 1,0 i krok 100 – z wydania CP (w tabeli oryginału nieodnalezione).
+Test kandydata: promień od odniesienia do kandydata nie trafia w nic (`TraceRayFirstHit`, flaga 1), potem dla ciała bez
+ruchu postaci `HasEntityFreePlace`, dla postaci `CanStandAtGoal` + `FindFloorWaterCeiling`, na koniec promień w dół ustala wysokość.
+
+**W porcie** (`World::findSpawnPose`): wszystkie liczby jak wyżej. **ZGADYWANE**: która z osi poziomych (A, B) jest „przed”,
+a która „w bok” (przyjęto A przed, B w prawo: przód, prawo, tył, lewo, potem przekątne); test miejsca własny: podłoga w 150 cm
+od odniesienia (`groundHeight`), czysta linia na wysokości piersi (`clearLine`), brak osoby (`npcBlocks`; ciała przemian
+się nie liczą). Rozmiar ciała: `personRadius` portu (z rodzaju modelu), nie pudełko encji.
+Ślad w logu: `FindSpawnPose failed: …`, w przywołaniach `not spawned (FindSpawnPose: …)`.
+
+### Rozpoznanie zwierząt
+
+- **`IsAnimal` (0x10057bd0)**: `gESpecies` 8–0x14, 0x16, 0x17, 0x1d, 0x21, 0x22, 0x27.
+- **`IsLarge` (0x10057ec0)**: gatunki 8, 0xc, 0xd, 0xe, 0xf, 0x10, 0x14.
+- **`CanTransformInto` (0x1005ea30)**: jest cel, jest zwierzęciem (`IsAnimal`) i nie jest gatunkiem 0x21; inaczej bohater mówi
+  `Impossible`, zwraca 0 (`MagicAnimalForm` wtedy pokazuje efekt `CAST_FAIL`).
+- **`CanTameAnimal` (0x1005e800)**: jest cel; nie-zwierzę → `Impossible`; gatunki 8, 0xc, 0xd, 0x10, 0x14 tylko z INT ≥ 100
+  (inaczej `TooHard`); reszta zwierząt bez warunku. Port: funkcja w `World::canTameAnimal`, nikt jej jeszcze nie woła
+  (oswajanie to osobny system).
+
+### Przemiana: `MagicTransform` (0x10057880), `MagicAnimalForm` (0x10053bb0)
+
+Czary `Spl_Transform_*` (18: alligator, bison, bloodfly, boar, firewaran, lion, lurker, meatbug, minecrawler, rhino, ripper,
+sabertooth, scavenger, shadowbeast, snapper, swamplurker, waran, wolf): `FuncOnCast` `MagicInstant`, `FuncOnTargetHit`
+`MagicTransform`, `CastType` 2 (akcja Summon), `SpellTarget` 0, `Spawn` = zwierzę. `MagicAnimalForm` – jeden czar, cel to
+encja w fokusie, a zwierzę to szablon fokusa. Kolejność:
+
+1. tylko dla gracza; `FindSpawnPose` ciała zwierzęcia przy bohaterze, porażka → efekt `CAST_FAIL`, zwraca 0;
+2. zwierzę spawnowane tam, `GetTransformDuration`; przy `MagicTransform` przedmiot kategorii 3 (runa, zwój) daje `-1`
+   (do Confirm), mikstura (kategoria 4) czas; `MagicAnimalForm` zawsze czas;
+3. `SendPerceptionTransform` (0x10053f40): każdy, kto może dostać percepcję od bohatera (`CanReceivePerceptionFrom`
+   0x10031c80), a miał go za cel (cel sojuszu, bieżący, alternatywny), dostaje zwierzę;
+4. `Entity::StartTransform(bohater, zwierzę, czas, false)` (`Script.dll` 0x1001afe0): bohater wyłączony (`Enable` i kolizja
+   `false`), `SecondsTransformRemain` = czas, zwierzę przejmuje sterowanie (`StartTakeOver`), dostaje status 0x10 (przemieniony),
+   poziom bohatera i życie w tej samej proporcji (życie zwierzęcia × życie / maksimum bohatera); ekwipunek wstrzymany
+   (`HoldStacks(-1,-1)`), zadanie zwierzęcia `PS_Melee`.
+
+**`GetTransformDuration` (0x100582a0):** `t = max(INT − 60, 0) + DAT_101074f0` sekund, × 0,5 (0x10107408) gdy cel to gatunek
+duży (`IsLarge`); dla gracza × 1,0 (0x101073e8), × 2,0 (0x10107518) z `Perk_Druid`, plus 0,5 (0x10107408) z `Perk_Watermage`
+(czynnik mnoży czas). Zwraca liczbę całkowitą. `DAT_101074f0` – **ZGADYWANE** 60 s, gdy z DLL telefonu nic sensownego
+(`scriptdll: transform constants:` w logu pokazuje, co przeczytano).
+
+**Koniec przemiany:** `0x100b0a10` (co sekundę): gdy `SecondsTransformRemain` ≠ −1, zmniejsza o `DAT_101074d8` (1 s), przy 0
+woła skrypt `TransformBack`. Klawisz Confirm (`OnPlayerConfirm`, 0x10064340): przy przemienionym (`IsTransformed`) status 0x80
+(duch) → `ReturnToBody`, inaczej `TransformBack`. **`TransformBack` (0x10058610):** `FindSpawnPose` dla bohatera przy zwierzęciu
+(porażka → zostaje zwierzęciem, zwraca 0), `SendPerceptionTransform`, `SecondsTransformRemain` 0, `Entity::EndTransform`
+(status 0x10 i 0x200 zdjęte, bohater włączony, życie w proporcji), zwierzę ma gatunek 0x28 i tryb AI 9 i jest usuwane (`Decay`);
+doświadczenie zdobyte w przemianie wraca na poziom (przy przekroczeniu progu poziom + 1, +10 PN); gatunek 0x17 w wodzie
+wraca bez szukania miejsca.
+
+**W porcie:** zwierzę to „kukła” (`Npc::puppet`, brak AI, poza walką): ustawiana co klatkę na poza bohatera, ruch chód albo bieg
+rodzaju (progi prędkości 300 i 450 cm/s – nasze), bohater (ukryty) steruje nią i walczy własnym ciałem (ruchy walki
+zwierzęcia nieprzeniesione). `FindSpawnPose` z kandydatem 0 = poza bohatera, więc zwykle bez skoku. Konfirm = przycisk akcji
+bez fokusu (nasze). Czas liczony co klatkę, nie co sekundę. Ślad: `transform:` w logu.
+
+### Wędrówka duszy: `MagicSoulTravel` (0x10056440), `ReturnToBody` (0x10058470), `PS_Ghost`, `PS_GhostSummoner`
+
+Czar `Spl_SoulTravel` (`FuncOnTargetHit` `MagicSoulTravel`, efekt celu `eff_magic_soultravel_ghost_01`). Skrypt (tylko gracz):
+szablon `PC_Hero_Ghost` w pozie bohatera, `SetAlpha` (`DAT_10107558`), `SetTimeScale` (`DAT_10107554`), grupa kolizji 0x10,
+kolizja z ciałem wyłączona, status ducha 0x80, status 0x200 na ciele, `StartTransform(ciało, duch, DAT_10107550, true)` (ciało
+**nie** jest wyłączane), efekty `eff_magic_soultravel_screenfx_01` i `_ghost_01`, zadanie ducha `PS_Ghost`. Po zakończeniu
+rzucania `PS_Magic` (0x1007c2f0, po `LastSpell` = `Spl_SoulTravel`) daje ciału `FullStop` i zadanie `PS_GhostSummoner`.
+
+- **`PS_Ghost` (0x100673f0):** tryb AI 6, kamera tryb 2, `_AI_ChangeAction`, `_AI_HoldInventoryItems(-1,-1)` (puste ręce), fokus
+  wyczyszczony, `_AI_StandUp`, stan `PS_Ghost_Loop`. **`PS_Ghost_Loop` (0x10067900):** ustawia fokus i cel, klawisz skoku
+  (0x39) → `PS_Ghost_Jump` (0x10067a70: `_AI_Jump`).
+- **`PS_GhostSummoner` (0x10067c80):** ciało: tryb AI 10, `_AI_HoldInventoryItems(-1,-1)`, `_AI_StandUp`, `PS_GhostSummoner_Loop`
+  (0x10067fa0, pusta pętla: stoi).
+- **`ReturnToBody` (0x10058470, Confirm):** duch przestawiony (`EndTransform`, gatunek 0x28, tryb AI 9, `Decay`), gracz = ciało
+  (`Entity::GetPlayer`), efekt `eff_magic_soultravel_end_01`, status 0x200 zdjęty, `PS_Normal`. Po upływie czasu woła się
+  `TransformBack` (0x10058610) i to **ciało** idzie do ducha (`FindSpawnPose` przy nim).
+
+`DAT_10107550` (czas duszy), `DAT_10107558` (przezroczystość ducha) i `DAT_10107554` nieczytelne w tej wersji: **czas ZGADYWANY**
+60 s (z DLL telefonu, jeśli sensowny). Port: bohater jest duchem (własny model; **bez przezroczystości i przenikania ludzi**),
+ciało to kukła z ciałem bohatera (`G3_Hero_Body_Player`, głowa `G3_Head_Hero_Hero_01`) stojąca na miejscu rzucenia, broń schowana;
+Confirm → bohater wraca do ciała; po czasie ciało idzie do ducha. Ślad: `soul travel:` w logu.
+
+### `PS_DuskToDawn` (0x10066fc0) i `PS_DuskToDawn_Loop` (0x100671d0)
+
+Czar `Spl_DuskToDawn` (`FuncOnTargetHit` `MagicDuskToDawn` – skrypt **pusty**, 0x10056a80 zwraca 1); po rzucaniu `PS_Magic` daje
+bohaterowi zadanie `PS_DuskToDawn`: tryb AI 6, kamera tryb 2, fokus wyczyszczony, `SetMovementConstraints(_DAT_101074cc)`
+(bohater stoi), `PSClock::SetFactor(_DAT_10107530)` (zegar świata biegnie szybciej), godzina zapamiętana
+(`DuskToDawnStartHour`), komenda konsoli `timer.fTimeScale=0.3`, stan `PS_DuskToDawn_Loop`. Pętla: gdy zapamiętana godzina
+< 9: kończy, gdy godzina > 8 (czyli o 9:00); gdy ≥ 9 (rzucone wieczorem): po północy (godzina < 8) zapamiętuje tę godzinę i dalej
+czeka na 9:00. Koniec: współczynnik zegara `_DAT_100fcef4` (1,0), `timer.fTimeScale=1.0`, życie (`GetHitPointsMax` → `SetHitPoints`),
+wytrzymałość (`GetStaminaPointsMax` → `SetStaminaPoints`) i mana (`GetManaPointsMax` → `SetManaPoints`) do maksimum,
+`ContinueRoutine`.
+
+**W porcie:** `World::duskToDawnStart` / `transformUpdate`: zegar `Viewer::clockFactor` (mnożnik szybkości doby), bohater nie
+chodzi (`heroBusy`), po 9:00 życie, wytrzymałość i mana pełne. **ZGADYWANE:** `_DAT_10107530` (współczynnik) = 30; `timer.fTimeScale`
+(zwolnienie silnika do 0,3) **nieprzeniesione**; kamera i ograniczenia ruchu (`_DAT_101074cc`) pominięte.
+
+### `OnPlayerTransformStack` (0x1006a8d0)
+
+Mimo nazwy to nie przemiana magiczna: obsługa przeciągania stosu w oknie ekwipunku (`GUI2::GetActivePage` 0xe → 0x1006a740,
+inaczej 0x10068040, potem `ArrangeStacks`). Należy do HUD i ekwipunku (prompt 11), tu nieprzeniesiona.
+
+### Przywołańce: zapis i wczytanie (Fix 729)
+
+Zapis gry: linie `summon=<szablon> x y z yaw` (żyjący przywołańcy, `Npc::summoned`), `form=<pozostało s> <szablon>` (przemiana),
+`soul=<pozostało s> x y z yaw` (wędrówka duszy, poza ciała). Wczytanie (`World::magicReset` przy `reviveAll`, potem
+`magicRestore`): przywołańcy znów idą za bohaterem (`setFollow 1`, ZS_FollowPlayer), przemiana zaczyna się od nowa w pozie bohatera
+z zapisanym czasem. Martwi przywołańcy i kukły nie wchodzą do `dead=` / `story=` (indeksy nie istnieją po wczytaniu).
+
+
+### Dodatki do przemian (Fix 730–735)
+
+- **Walka w postaci zwierzęcia (Fix 730):** zwierzę ma w `FightImpl` własnego bojownika (`puppet`, `World::formFightSync`), na
+  ciele bohatera, bez `Brain`; klawisze walki kieruje do niego (`control()`), ruchy i broń bierze z jego szablonu
+  (`PS_Melee` zwierzęcia). Wrogowie nadal celują w bohatera, życie jest wspólne (w grze `StartTransform` ustawia życie
+  zwierzęcia proporcjonalnie – nieprzeniesione), poziom = poziom bohatera. Ślad: `transform: PS_Melee of …`.
+- **Chód zwierzęcia (Fix 731):** zamiast progów 300/450 cm/s zwierzę używa chodu bohatera (`heroStepGait`).
+- **Duch (Fix 732):** `MagicSoulTravel` – przezroczystość `DAT_10107558` (CP: 0,2) jako rastrowanie w `shader/mesh.frag`
+  (tryb modelu 100 + alfa), `SetTimeScale` `DAT_10107554` (CP: 0,55) mnoży krok animacji bohatera, grupa kolizji 0x10 =
+  duch nie jest odpychany przez ludzi (`separateNpcs`). Czas `DAT_10107550` (CP: −1 = do Confirm).
+- **Świt do zmierzchu (Fix 733):** `PSClock::SetFactor` `_DAT_10107530` / `_DAT_100fcef4` jako stosunek (CP: 3840 / 12 = 320),
+  `timer.fTimeScale` = 0,3 (literał w kodzie) mnoży czas klatki (`Viewer::engineTimeScale`), po 9:00 wraca 1,0.
+  `SetMovementConstraints(_DAT_101074cc)` zapisuje tylko liczbę (CP: 360) – nie jest zatrzymaniem.
+- **Odwołanie przywołańców (Fix 734, 0x10054770):** typ 4 – komunikat `GO_ControlDismiss`, lider brak, rutyna trwa;
+  typ 5 – `FullStop`, zadanie `ZS_RagDollDead` (0x1001c4a0, `SetMovementMode 0xe`), lider brak, `Waiting` fałsz, poza zasięgiem
+  przetwarzania `AIMode 9` (zanik). Ślad: `summon: ZS_RagDollDead for …`, `summon: GO_ControlDismiss for …`.
+- **Oswajanie (Fix 735):** `World::canTameAnimal` publiczne (gatunek zwierzęcia, 8/0xc/0xd/0x10/0x14 wymaga INT ≥ 100,
+  komunikaty „Impossible” / „TooHard”) dla `MagicTameAnimal` (Fix 705).
+
+### Dodatki do przemian, część druga (Fix 736–743)
+
+- **Stałe oryginału (odczyt z `.rdata` oryginalnego `Script_Game.dll`):** 0x10107550 = −1,0 (czas wędrówki duszy: do Confirm),
+  0x10107554 = 0,55 (`SetTimeScale` ducha), 0x10107558 = 0,2 (przezroczystość ducha), 0x10107530 = 3840,0 i 0x100fcef4 = 12,0
+  (`PSClock::SetFactor` Świtu do zmierzchu i powrót: stosunek 320), 0x101074f0 = 60,0 (double; podstawa `GetTransformDuration`),
+  0x101074cc = 360,0 (argument `SetMovementConstraints`), 0x10107748 = 7000,0, 0x10107400 / 0x10107404 = 100000 / −220000.
+  Wartości z wydania CP były takie same. Port czyta je też w czasie działania (z awaryjnymi tymi samymi liczbami).
+- **`StartTransform` / `EndTransform` (`Script.dll` 0x1001afe0 / 0x1001b230):** zapamiętują życie bohatera i jego maksimum;
+  zwierzę dostaje poziom bohatera i życie = maksimum zwierzęcia × życie bohatera / maksimum bohatera; po powrocie odwrotnie.
+  W porcie życie jest jedno (bohatera), ale zmiana o D punktów zwierzęcia to D / maksimum zwierzęcia całego życia (Fix 736).
+  `EndTransform` wyłącza statusy 0x10 (przemieniony) i 0x200 (ciało duszy).
+- **`IsTransformed`:** wyłącza ochronę początkującego w `CanBeKilled` (0x1002da00): bohater przemieniony w postać zwierzęcia
+  lub ducha może zginąć na łatwym i średnim poniżej poziomu 3.
+- **`SendPerceptionTransform` (0x10053f40):** dla każdego NPC, który postrzega rzucającego: cel dopasowania, cel bieżący i
+  alternatywny, gdy był rzucającym, zamieniany na nowe ciało. W porcie bohater i zwierzę to jedno ciało – nic nie trzeba
+  przepinać, log liczy walczących.
+- **`TransformBack` (0x10058610):** doświadczenie zebrane jako zwierzę wraca do bohatera; gdy przekracza próg następnego poziomu
+  (`FUN_1004e800`), +1 poziom, +10 punktów nauki (+5 życia przy zrównoważonej grze, +1 przy `Perk_Learn`). Port liczy
+  doświadczenie jednym licznikiem, więc poziom rośnie przy zdobyciu.
+- **Status 0x200 (ciało duszy):** `MagicSoulTravel` ustawia go na ciele, `ReturnToBody` zdejmuje; w 0x100b4f50 trafione ciało
+  z 0x200 wywołuje `ReturnToBody(PC_Hero_Ghost)` zamiast `AssessHit`. Port: ciało jest celem (zawodnik drużyny gracza),
+  jego pierwsza strata życia kończy wędrówkę.
+- **`PS_Ghost` (0x100673f0), `PS_Ghost_Loop` (0x10067900), `PS_Ghost_Jump` (0x10067a70):** `AIMode` 6, kamera tryb 2, puste
+  ręce, wyczyszczone cele, `_AI_StandUp`; pętla przechodzi w `PS_Ghost_Jump` (`_AI_Jump`) przy akcji 0x39. Kamera tryb 2 – patrz niżej (Fix 742).
+- **`SetTreatWaterAsSolid` (gatunek 0x17):** `0x10080cc0` i `0x100adbf0` zerują flagę dla innych gatunków; w porcie przemiana w
+  gatunek 0x17 daje wodę jako podłogę (odczyt flagi ZGADYWANY).
+- **Zapis przywołańców:** linia `summon=` niesie też życie i maksimum (Fix 736).
+
+### Tryby kamery (Fix 742–743)
+
+- **`gCCameraAI_PS::SetMode(gECameraMode,…)` (`Game.dll` 0x1002c4b0):** tabela skoków wybiera parametry trybu z właściwości
+  `PC_Camera`: 0 `CamModeNormal`, 1 `Melee`, 2 `Ranged`, 3 `Magic`, 4 `Dialog`, 5 `Inventory`, 6 `Swim`, 7 `Dive`, 8 `Interaction`,
+  9 `Fall`, 10 `Death`, dalej tryby pierwszej osoby i rozmowy. Tryb 5 (`PS_HUD`, ekwipunek) potwierdza kolejność.
+- **Parametry (`Essentials/Camera/Camera_PC_Camera.tple`, szablon `GENOMETP`, 29 obiektów `gCCameraModeParams` po 470 B):**
+  `VeloTrans`, `VeloRot`, `BestRange`, `MinRange`, `MinRangeOnMove`, `MaxRange`, kąty `Azi` i `Elev` (najlepszy, min, max),
+  `RotOffset*`, `TargetOffset{X,Y,Z}{Min,Max}Range`, `CamOffset*`, `FOVMinRange`, `FOVMaxRange`, `TargetOrientationIsRelevant`,
+  `IsDialogPreset`. Wartości trybu 2 (`CamModeRanged`): `BestRange` 300, `MinRange` 200, `MinRangeOnMove` 300, `MaxRange` 1500,
+  `BestElev` 30°, `TargetOffsetY` 50 (blisko) … 120 (daleko), `RotOffsetX` 0 … −3, `FOV` 60 … 65. Dla porównania `CamModeNormal`:
+  `BestRange` 150, FOV 65 … 55; `CamModeMelee`: 450, FOV 60 … 65; `CamModeMagic`: 150, FOV 45.
+- **Kto prosi o tryb 2:** `PS_Ghost` (0x100673f0) i `PS_DuskToDawn` (0x10066fc0) wołają `PSCamera::SetMode(2, true, true)`
+  (jest też tryb 2 w 0x10079e20, 0x1007e280, 0x10080cc0, 0x100837e0 – innych stanach, nieprzeniesionych tu).
+- **Port:** `World::cameraMode` czyta te wartości z pliku, `Viewer` (w `tickWalk`) przy duchu i Świcie do zmierzchu ustawia
+  odległość = `BestRange`, punkt celu podniesiony o `TargetOffsetY` interpolowane od miejsca `BestRange` między `MinRange` a
+  `MaxRange` (jak FOV) i FOV (kąt pionowy; ZGADYWANE, że to pion – 1 radian portu leży między 55° i 65° trybu normalnego), z
+  łagodnym przejściem 3/s (nasze). Poza tym trybem kamera portu zostaje własna (330 cm, 1 radian) – jej odległość nie jest
+  odczytana z `CamModeNormal` (150), nie zmieniamy. Ślad w logu: `camera: mode 2 (CamModeRanged) from …`, `camera: N camera modes read`.
+- **Kamera przy dużych gatunkach:** skrypty (`Script_Game.dll`) wołają z kamery tylko `PSCamera::SetMode`,
+  `IsInFirstPerson`, `EnableTempFirstPerson`, `EnableSpecialBowMode`, `GetScreenCenterPickPoint` – żadnej reguły dla gatunku.
+  Silnik używa stałych parametrów trybu; rozmiar ciała (`GetWorldNodeBoundary`) liczy się tylko w `GetHeadMat` (kamera
+  pierwszej osoby). Więc w trzeciej osobie duże zwierzę ma taką samą kamerę jak człowiek – port nic nie zmienia.
+- **Zapis przywołańców (Fix 743):** `summon=` niesie też listę przedmiotów (`guid ilość` po życiu). Port nie daje przywołańcom
+  własnych przedmiotów (broń z zestawów skarbu szablonu przy `armNpc`), więc lista jest dziś pusta; zapis i odczyt są gotowe.
+## Walka bohatera: stany `PS_Melee_*`, skradanie z bronią, upuszczanie przedmiotów (Fix 784–786)
+
+Odczytane z `Script_Game.dll` (dekompilacja, adresy jak w `gamescript_index.inc`). Port ma te stany od dawna w
+`src/combat` i `src/fight.cpp`; tu zapisano, co robią w grze, i co dodano.
+
+### Stany `PS_Melee_*` (PS_Melee.cpp)
+
+- `PS_Melee_Attack` 0x1007eee0, `_SimpleWhirl` 0x1007f180, `_PowerAttack` 0x1007f420, `_QuickAttack` 0x1007f6c0: to samo
+  cztery razy. Krok 1: `PSNpc::GetCurrentTarget`; poza widokiem z pierwszej osoby `SetAlignmentTarget(cel)` i
+  `PSCharacterControl::SetMovementConstraints(DAT_101074cc)` (stała nieodczytana: nie ma jej w dostępnej kopii DLL;
+  port obraca bohatera do celu własnym sposobem, `heroFightInput`). Potem polecenie `_AI_Attack` / `_AI_SimpleWhirl` /
+  `_AI_PowerAttack` / `_AI_QuickAttack` (jak `RunScriptFunction`, czeka do końca ciosu). Krok 2: `SetState("PS_Melee_Loop")`.
+- `PS_Melee_WhirlAttack` 0x1007fe70, `_PierceAttack` 0x100800c0, `_HackAttack` 0x10080310: jak wyżej, ale bez
+  wyrównania do celu i bez `SetMovementConstraints`: `_AI_WhirlAttack` / `_AI_PierceAttack` / `_AI_HackAttack`, potem `PS_Melee_Loop`.
+- `PS_Melee_Parade` 0x1007f960: wyrównanie i `SetMovementConstraints` tylko gdy jest cel (`!= None`) i nie pierwsza
+  osoba; `_AI_Parade`; `PS_Melee_Loop`.
+- `PS_Melee_Jump` 0x100807b0 i `PS_Ranged_Jump` 0x10085eb0: tylko `_AI_Jump`, bez następnego stanu (stan kończy się
+  razem z poleceniem; sterowanie wraca do stanu nadrzędnego).
+- `PS_Melee_Sneak` 0x100809c0: polecenie (`FUN_10012530`), potem dla gracza `DAT_10118ab1 = 1`, dla gatunku 0 (człowiek)
+  `PSRoutine::AniState` = 4, gdy `FUN_10003240` == 1, inaczej 3 (Sneak), `SetMovementMode(3)`, `SetState("PS_Melee_Loop")`.
+  `FUN_10003240` (0x10003240) to klasa pozy broni: 1 melee (poza 4), 2 dystansowa (5), 3 magia (6), 0 zwykła; z niej
+  korzystają też `AssessAgressor` (stany `PS_Melee` / `PS_Ranged` / `PS_Magic` / `PS_Normal`) i `PS_Ranged_Sneak`.
+  Skradanie z wyciągniętym 1H / 2H daje więc AniState 4 (jak parada), nie 3 (Fix 792).
+  `PS_Ranged_Sneak` 0x100860c0: to samo bez pętli melee; dla kuszy (`FUN_100032b0` == 6, `gEUseType` 6)
+  `GUI2::ShowCrossHair(false)`, `Entity::EnableAutoAiming(false)` i stan `PS_Ranged_CrossBowSneak_Loop`; dla łuku
+  `PS_Ranged_Walk_Loop`. `PS_Ranged_CrossBowSneak_Loop` 0x10086320: ustawia fokus (`PSFocus`) i wraca do `PS_Ranged`,
+  gdy `DAT_10118ab1 == 0`.
+  **Nieodczytane:** tabela póz broni `DAT_10118ac0` (pary `gEUseType` prawej i lewej ręki -> poza; `FUN_10002dd0`,
+  `FUN_10002d30`) jest budowana w czasie działania i nie ma jej w dekompilacji; port rozpoznaje pozę po `gEUseType` broni
+  w ręce (2, 3 melee; łuk i kusza dystansowa).
+
+### Sprawdzenia parady (CanParade.cpp)
+
+- `IsInParadeMode` 0x1000d870: AniState == 4 i `IsInParadePose`.
+- `IsInParadePose` 0x1000d980: poza główna (`PSNpc::GetPrimaryPose`) musi być 2 przy tarczy w lewej i 1H w prawej
+  (`FUN_100040f0(9,2)`), 1 albo 2 przy 1H+1H (2,2) lub pięściach (0,8), w pozostałych przypadkach 1.
+- `IsInFistMode` 0x1000db00: gatunek != 8 (Minecrawler) i `gEUseType` przedmiotu w slocie == 8 (pięści) albo 0x37.
+- `CanParadeMissile` 0x1000de80: tarcza (`FUN_100040f0(9,2)`), parada trzymana (`IsInParadeMode`), strzelający w polu
+  widzenia (`Entity::IsInFOV`). Port: `CombatSystem::resolve` z `missile_` (Fix 658–662), bez zmian.
+- `HasStaffMagicParade` 0x1000dc20: klasa 0xc/0xf w rękach (kostur) i: bohater z perkiem `Perk_StaffMagic`
+  albo NPC o `gEClass` 1. `CanParadeMagic` 0x1000dd70: to + `IsInParadeMode` + pole widzenia. W `AssessHit` (0x1002c4xx)
+  czar zatrzymany kosturem kosztuje całą siłę ciosu w wytrzymałości (przy opcji 0x1ea przeliczoną przez
+  `FUN_10033720`), potem `ZS_ParadeStumble`. **Port tego nie robi** (bohater nie nosi kostura; NPC nie rzucają czarów).
+- `HasBladeWeapon` 0x1006cc70: któryś stos w ekwipunku ma `DamageType` 2 (ostrze). Używa go ostrzenie na kamieniu
+  (`PS_Interact`, UseType 0x3b, `Perk_SharpenBlade`); port ma to w `viewer.cpp` (kamień szlifierski, już wcześniej).
+
+### Upuszczanie przedmiotów (ZS_Stumble.cpp)
+
+- `DropHandItems` 0x10024d10: bierze przedmioty z dwóch slotów rąk. Przedmiot spada (`PSInventory::DropItemsFromSlot`),
+  gdy `FUN_10010970` (0x10010970) mówi tak: kategoria != 0 i `gEUseType` jest jednym z: 2 (1H), 3 (2H), 5 (łuk), 6 (kusza),
+  9 (tarcza), 0xc (kostur), 0x18 (pochodnia), 0x33, 0x34. Gatunek 4 (Demon) dodatkowo `Entity::Decay` (przedmiot znika).
+  Na końcu `PSInventory::HoldStacks(-1,-1)`; dla gracza odświeża interfejs (`FUN_10002e50`).
+- `RemoveNonCombatItems` 0x10024ef0: zwraca 0, gdy poza broni (`FUN_10002dd0`) to 2 albo 4–6; w przeciwnym razie
+  `HoldStacks(-1,-1)` (odkłada przedmioty pracy z rąk) i 1.
+- Wołają je: `Kill` 0x1001bc30, `ZS_PiercedDead` 0x1001b2d0, `Defeat` 0x10027510, `ZS_MagicSleep` 0x10059350,
+  `ZS_MagicHypnosis` 0x100599d0 (`RemoveNonCombatItems` + `DropHandItems`), `_AI_UseInventoryItem` 0x1004cdd0 (tylko Drop);
+  samo `RemoveNonCombatItems` także stany `ZS_Stumble` 0x10022710 i inne.
+- `AssessAgressor` 0x10024490 i `PipiStumble` 0x10022f70 (wołane z `ZS_Stumble` i `AssessHit`): nie przeniesione; `PipiStumble`
+  wywołuje `RemoveNonCombatItems` i `AssessAgressor`.
+
+**W porcie (`src/dropitems.cpp`, Fix 784, 787, 788):**
+- Kolejność w grze (`Kill`, `ZS_PiercedDead`, `Defeat`, `ZS_MagicSleep`): `FUN_100247f0` (zerowanie stanu: ambient, cel
+  spojrzenia, ograniczenia ruchu `_DAT_101074cc`, celownik, zdjęcie zamrożenia), `FUN_10024c20` (reset animacji
+  interakcji), `RemoveNonCombatItems`, `DropHandItems`. Port: `World::removeNonCombatItems` (narzędzia pracy znikają z rąk;
+  z bronią w ręce, poza 4–6, nic nie robi) i `World::dropNpcHandItems` / `dropHeroItem`.
+- Kto upuszcza: zabity NPC (`Kill`, w `updateNpcs`), pokonany (`Defeat`: `onKnockedOut` w `fight.cpp`), uśpiony
+  (`ZS_MagicSleep`: `World::spellTaskOnNpc`), bohater: śmierć, `Defeat`, nieudane użycie `It_Stollengrollen`
+  (`_AI_UseInventoryItem`: `GetStaminaPointsMax` < 200 – `DropHandItems` i powalenie `DOWN`; ≥ 200 – zdarzenie
+  `Ugolf_StollengrollenSuccess`, `Ugolf_StollengrollenRunning` zdjęte). `ZS_MagicHypnosis` (0x100599d0) – port nie ma
+  tego stanu, bohater nie dostaje czarów od NPC (brak wywołania).
+- Co spada: broń w prawej ręce (typ użycia z szablonu: `rules::dropsFromHand`, FUN_10010970), u bohatera także tarcza z
+  lewej ręki (gdy broń wyciągnięta; wyjęta z plecaka) i łuk / kusza. Gatunek 4 (Demon): broń znika (`Entity::Decay`, czas
+  nieodczytany – ZGADYWANE: od razu).
+- Spadanie: z pozycji dłoni, grawitacja 981 cm/s², ostrze poziomo (odcinek ostrza z szablonu), tarcza cienką stroną do góry,
+  środek 3 cm nad ziemią (kształt ZGADYWANY, gra używa PhysX). Po wylądowaniu rzecz to prawdziwy przedmiot komórki
+  (`Cell::items`): podnosi się go przyciskiem akcji, zapis gry ma wiersze `dropped=<id> <16 liczb macierzy> <model>`
+  (`World::landedItems` / `setLandedItems`), po wczytaniu komórki wraca na miejsce (`placeLanded`). Broń, która wypadła z ciała,
+  jest wycięta z jego łupu (`Npc::droppedName`).
+- `ZS_FetchWeapon` (stan po `ZS_MagicSleep` i `Defeat`): ten, kto wstał, wraca po swoją broń. Port nie prowadzi go po
+  ziemi: 4 s po wstaniu broń jest znów w ręce, o ile bohater jej nie zabrał (NASZE, ZGADYWANE; dziennik `ZS_FetchWeapon`).
+- Log: `DropHandItems (0x10024d10): ...`, `DropHandItems: ... lies at ... an item to pick up`, `RemoveNonCombatItems`.
+
+**`AssessAgressor` 0x10024490 (Fix 789, `fight.cpp`):** po ciosie w człowieka / zwierzę: bohater (gracz) wraca do stanu
+`PS_Melee` / `PS_Ranged` / `PS_Magic` / `PS_Normal` według klasy pozy broni (w porcie stan wynika z wyciągniętej
+broni, nic do zrobienia). NPC w walce (AIMode 3): zostaje przy celu, jeśli to ten, który go atakował ostatnio
+(`GetLastAttacker`) albo nie ma celu; inaczej nowym celem jest ten, kto uderzył (`FUN_10031470`, powód 9). Port: tylko dla ciosów
+bohatera w NPC walczącego z kimś innym (log `AssessAgressor (0x10024490): ...`). Pozostałe gałęzie (AIMode 4 `ZS_Flee`, 0 / 2
+`ZS_ReactToDamage`, bohater jako lider drużyny) obsługuje reszta portu albo należą do reakcji NPC.
+**`PipiStumble` 0x10022f70:** `RemoveNonCombatItems`; człowiek (`IsHumanoid`) mówi AARGH (`StartSayAargh`), inne stworzenie
+uruchamia efekt `eff_creature_<szkielet>` (port: po rodzaju, ZGADYWANE; efektu o takiej nazwie nie znaleziono w plikach);
+potem `AssessAgressor`. W porcie wpięte w obsługę zachwiania w `fight.cpp`.
+
+**Parada magii kosturem (Fix 790):** `HasStaffMagicParade` (0x1000dc20): kostur (para typów użycia 0xc, 0xf) i bohater z
+`Perk_StaffMagic` albo NPC o `gEClass` 1. `CanParadeMagic` (0x1000dd70): to + parada trzymana (`IsInParadeMode`) + atakujący
+w polu widzenia. W `AssessHit` czar zatrzymany tak kosztuje cały cios (bez połowy, bez bonusu tarczy), potem `ZS_ParadeStumble`.
+Port: `FighterData::staffParade` (bohater: `Perk_StaffMagic` i kostur 0xc w ręce – kostur działa w porcie jak broń 1H, jego
+ruchy `Hero_*_Staff_Cast` nie są użyte), `CombatSystem::resolve` dla pocisku czaru. NPC: brak (port nie zna `gEClass` NPC
+ani nie rzuca czarów NPC). Opcja +0x1ea (przeliczenie przez `FUN_10033720`) nie przeniesiona.
+
+**Skradanie (Fix 785, 786, 791, 792):** zestawy `Hero_Sneak_Bow_None` / `_Bow_Arrow` / `_CrossBow_None` / `_CrossBow_Bolt`
+(amunicja na cięciwie), `Hero_Sneak_Staff_None` (kostur 0xc), `Hero_Sneak_Torch_None` (pochodnia 0x18 w ręce); `None_Cast` i
+`Staff_Cast` (czar w ręce) nie są użyte, bo port nie ma `PS_Magic` z dobyciem runy. Z bronią białą gra nie ma zestawu: chód
+wyciągniętej broni z prędkością skradania (ZGADYWANE). Kusza w skradaniu (`PS_Ranged_Sneak` / `_CrossBowSneak_Loop`):
+bez celownika, bez celowania i strzału (wejście ignorowane). AniState przy skradaniu z wyciągniętym 1H / 2H: 4.
+Stała `_DAT_101074cc` (`SetMovementConstraints`) – port zapisuje w logu jej wartość z DLL użytkownika
+(`scriptdll: PS_Melee SetMovementConstraints constant`), nie używa jej.
+
+**Ciosy specjalne i skok:** opisane niżej (Fix 794-803).
+
+## Ciosy specjalne `PS_Melee`, skok, drobne funkcje (Fix 794-803)
+
+Stałe czytane z oryginalnego `Script_Game.dll` (adresy zgodne z dekompilacją): `0x10107508` = 0,8 s (double; opóźnienie
+`OnAI_PierceAttack`), `0x10107428` = 0,25 s (float; `OnAI_SimpleWhirl`, `OnAI_WhirlAttack`), `0x101077a0` = 1,2 s (float; po tym
+czasie `OnAI_FinishingAttack` dobija leżącego), `0x10107478` = 300 cm (zasięg `FinishingAttack` z klawisza), `0x101076c8` = 0,2 s
+(próg puszczenia klawisza: `HackAttack` -> `WhirlAttack`), `0x10107634` = 0,7 (puszczenie po `Pierce`/`Finishing` -> `QuickAttack`;
+nieużywane), `0x101074cc` = 360. Port czyta je w czasie działania (`scriptdll: special attacks (PS_Melee) constants`).
+
+| Polecenie | gEAction | SP | Fazy | Szkodzi po | Adresy |
+|---|---|---|---|---|---|
+| `PierceAttack` | 11 | -10 (-12 alt.) | Raise, Hit, Recover | 0,8 s | `_AI_PierceAttack` 0x10047210, `OnAI_PierceAttack` 0x10047970 |
+| `HackAttack` | 14 | -20 | Hit | od razu | `_AI_HackAttack` 0x10042ee0, `OnAI_HackAttack` 0x100433d0 |
+| `SimpleWhirl` | 6 | -10 (-12) | Hit, Recover (pliki `TwirlAttack`) | 0,25 s | `_AI_SimpleWhirl` 0x1004c4a0, `OnAI_SimpleWhirl` 0x1004c890 |
+| `WhirlAttack` | 10 | -40 | Raise, Hit (**zgad**), Recover | 0,25 s | `_AI_WhirlAttack` 0x1004dc20, `OnAI_WhirlAttack` 0x1004e070 |
+| `FinishingAttack` | 15 | 0 | Raise, Hit, Recover | od razu; zabija po 1,2 s leżącego (AIMode 8) | `_AI_FinishingAttack` 0x10041400, `OnAI_FinishingAttack` 0x10041900 |
+
+- Pliki ruchów: `<Aktor>_Parade_None_<Broń>_P0_<Akcja>_<Faza>_N_Fwd` (para 1H: `_Parade_1H_1H_P0_`, wirowanie 1H: `_Stand_1H_1H_P0_WhirlAttack`).
+  `HackAttack` nie ma plików - **zgad:** gra ruch `PowerAttack` (obrażenia i koszt zostają Hacka: x2, `OnHit` 0x1002c255).
+- Parady (`CanParadeMoveOf` 0x1000d640, `CanParade` 0x1000d480): `Pierce` i `Hack` paruje tylko tarcza; z opcją +0x1eb nie paruje się
+  `Pierce`, `Whirl`, `Finishing`. Wirowanie (`Whirl`, `SimpleWhirl`) bije dookoła, `Finishing` tylko leżącego.
+- Sterowanie (`OnPlayerAction` 0x10062480): klawisz ataku trzymany razem z klawiszem parady dłużej niż 100 ms to `FinishingAttack`
+  (cel leży, w zasięgu), inaczej `PierceAttack` (broń 1H w slocie 1, `FUN_10004260`) albo `HackAttack`; krótsze niż 201 ms to zwykły
+  `Attack`; `HackAttack` puszczony w 0,2 s zamienia się w `WhirlAttack`. **Mapowanie na dotyk (przycisk ataku przy trzymanym parowaniu)
+  jest nasze.** Nie przeniesiono `SimpleWhirl` z puszczonego `PowerAttack` (wymaga dwóch broni 1H).
+- `PS_Melee_Jump` 0x100807b0 i `PS_Ranged_Jump` 0x10085eb0 uruchamiają tylko `_AI_Jump` 0x10046220 i nie ustawiają stanu po nim; port
+  loguje skok jako ten stan (`hero jump: PS_Melee_Jump ... -> _AI_Jump`).
+- `FUN_100247f0` (reset postaci) i `FUN_10024c20` (`ResetInteractAnimation`, `SetGroundBias`): `World::resetCharacterState` i
+  `World::resetInteractAnimation`, wołane przed `DropHandItems`; zerują tylko to, co port ma.
+- `GetPrimaryPose` NPC: `World::npcPrimaryPose` (poza ruchu walki, `TrackCurrentPose`). Tabela póz `DAT_10118ac0` (trójki użycie
+  prawe, lewe, poza; wartości 4-6 to klasy melee / ranged / magia) jest zapełniana w czasie działania; w dekompilacji nie ma zapisu do
+  niej, więc nie została odtworzona.
+- `Entity::Decay` (broń Demona): wywołuje wirtualne `Decay` encji, które przestawia zbiory właściwości na zanikanie bez licznika czasu -
+  port usuwa broń od razu.
+- `ZS_FetchWeapon`: NPC idzie po upuszczoną broń zwykłym krokiem i ją podnosi (limit 40 s jest nasz).
+## Ruchy specjalne w SI NPC (Fix 769)
+
+`FAI_Active` (0x1004ee00) zwraca także ruchy 6 (`SimpleWhirl`), 10 (`WhirlAttack`), 11 (`PierceAttack`), 14 (`HackAttack`),
+15 (`FinishingAttack`). Port: punktacja w `g3::rules::duelMove`/`freeMove`, wysyłka `combat.input(id, Action::X)`.
+Silnik ciosów (ruchy `*_Parade_*`, koszty, obrażenia): Fix 794–798. Rodzaj wybiera cios tylko, gdy ma jego ruch
+(`MoveSet::special`); `HackAttack` gra ruch `PowerAttack` (plików `HackAttack` w grze nie ma – zgadywane).
+
+## NPC: reszta `ZS_Attack` (Fix 770–776)
+
+**ChangePosition (Fix 770).** `OnTouchDamage` (0x100b47b0 → 0x100b4a38): trafiony w `ZS_Attack` przez wroga nie dalszego niż
+obecny cel, SI zmienia cel i wchodzi w `ZS_Attack_ChangePosition` (0x10015fa0: `Goto` typ 1 tryb 2 z wywołaniem
+`OnAttack_Positioning`). Wywołanie (0x10016190): przy odległości ≥ `0x10107420` (500) idzie dalej najwyżej 1 s, potem
+`ZS_Attack_Loop`; bliżej – `ZS_Attack_TurnLeft` gdy `CanEvade(3)` (i `FUN_10004f80(7)`), `TurnRight` gdy `CanEvade(4)`.
+
+**Wstawanie (Fix 771).** `ZS_SitKnockDown_GetUpAttack` (0x10023af0) / `_GetUpParade` (0x10023e50) wołają `_AI_GetUpAttack`
+(0x10041bd0, akcja 0x1e) / `_AI_GetUpParade` (0x100420e0), gdy `FUN_10003240` = 1 (broń biała w ręku), inaczej `_AI_StandUp`.
+Ruchy: `Hero_SitKnockDown_<W>_<W>_P0_GetUpAttack_Raise/_Hit`, `P1_GetUpAttack_Recover`; `GetUpParade_Hit/_Recover`. Port: osoby
+grają je po siedzeniu; obrażeń od ciosu wstawania nie ma (nieprzeniesione). `ZS_Evade*` (0x1003fb00…0x10040d10): ruchy
+`Hero_Evade{Left,Right,Forward,Backward}…` nie istnieją w archiwach – nie do przeniesienia.
+
+**Gałąź zwierząt `FAI_Active` (Fix 772).** Po `FUN_10007460` / `FUN_10006b30` (kontekst: +0x40 miała akcję 1..14, +0x43 w zasięgu
+`GetAttackRange(1) - 25`, +0x48 tryb: 1 gdy ≥ 2 innych walczy z tym celem i to nie ten, którego cel patrzy; +0x3c = 5): stan
+`ZS_Attack_Sprint` – poza zasięgiem sprint (0x38), w zasięgu `CanHit` → Quick (3) / Attack (1) / Power (2), inaczej 0x33;
+poza stanem sprintu: zasięg + tryb 2 → rolka < 51 Attack, < 70 Quick/Power, < 40 Power, potem obrót 7 / 8 (rolka < 51 → 8); tryb 1 →
+rolka < `0x32 - B`; brak zasięgu → Goto (0x34) albo Sprint (0x38). Część „akcja + tryb 2 + faza celu” (0x1004f5dd) odczytana
+częściowo (zgadywane: wynik 0x33 / 0x34).
+
+**Mikstura (Fix 773).** `ZS_Attack_Loop` (0x10014d70) po `SelectCombatMove`: klasa ≠ 1, 2, `FUN_100357a0` (% życia) < 40,
+`PSInventory::HasItems("It_Potion_Health")`, `FUN_10003240` = 1 (broń biała) lub cel bez groźnej broni (`FUN_10010630`), odległość
+> `0x101074c4` (700) → ruch 0x31 → `ZS_Attack_DrinkPotion` (0x10018c50: `_AI_UseItem`). Port: liczba mikstur z `It_Potion_Health` zbiorów skarbów,
+`Hero_Stand_None_Potion_P0_Use_Begin/_End`, `ModAttrib` HP.
+
+**Stałe z oryginalnego `Script_Game.dll` (Fix 774).** `0x10107420` 500 (double), `0x10107450` 0,4 (double), `0x10107488` 0,6 (double),
+`0x1010746c` 600 (float), `0x10107588` 1000, `0x10107480` 2000 (double), `0x10107468` 0,5 (float), `0x101076b0` 25, `0x101073e0` 75,
+`0x10107560` 150, `0x10107668` 120, `0x101074c4` 700 (float), `0x10107720` 350 (float), `0x1010771c` 1175 (float), `0x10107418` 200.
+`Entity::CanEvade` (`Script.dll` 0x10018820) liczy punkt `GetEvadeDestination` (0x10018870): kierunek do celu, typ 1 ku celowi, 2 od, 3 / 4
+iloczyn wektorowy z (0,±1,0) = w bok, razy `DAT_10034274` = 100 cm; potem `gCNavigationMap::CanEvade` (Game.dll 0x10132650: `CanGoto`, strefa,
+okręgi kolizji). Port zastępuje siatkę nawigacji promieniem 100 cm. Prędkości: `SetSpeedByMode` (Game.dll 0x100e9390): tryb 3 (marsz)
+`SlowModifier`, 4 (bieg) 1, 5 (sprint) `FastModifier`; prędkość = `ForwardSpeedMax` szablonu × mnożnik.
+
+**Łucznicy (Fix 775).** `SelectCombatMove` (0x1004ec30): broń w ręku (`FUN_10003240`) 2 → `FAI_Ranged` (0x10050370): odległość ≤ 2000 i
+`IsFreeLOS` → 0x29, bez linii – inny cel (`FUN_1000a070`; port: Goto), dalej Goto. `ZS_Attack_Shoot` (0x10018ed0): kusza – ruch 0x2b, `AssureItems`
+Arrow / Bolt 10–19, `EnableAutoAiming`, fazy `sAIPlayAimInstr` Raise (tempo 1), PowerRaise, `Shoot` (0x10086450), Recover. `_AI_Shoot` (0x1004a710):
+`PSProjectile::Shoot` ze `PathStyle` 0 dla NPC (gracz 2). Zgadywane: HitMultiplier 1, lot jak strzały bohatera, celowanie prosto w pierś
+z poprawką na grawitację.
+
+**Magowie (Fix 776).** `FAI_Magic` (0x10050550): czar ze stosu 1 ekwipunku; `SpellTarget` 1: bliżej niż 350 – odskok (`CanEvade(2)` i los 8/10) lub rzut (`CanHit`);
+dalej niż 2000 – Goto; potem w połowie przypadków trzyma 1175; w końcu z wolną linią (wysokość kolan) rzut albo czekanie (los > 80 lub brak `CanHit`), bez linii – Goto.
+Kolejność niektórych skoków w dekompilacji niepewna (zgadywane). `ZS_Attack_Cast` (0x10019990): `FUN_10052a10` wybiera akcję czaru (0x2c; 0x2d moc 1 na 5 lub gatunek 0x31),
+`_AI_Cast`. `FAI_Misted` (0x10050a20; status 0x40): w zasięgu 700 rzuca / strzela, inaczej czeka (0x32).
+
+## NPC: reszta walki (Fix 777–783)
+
+- **Klasyczne `FAI_Active`** (`0x1004ee00`, opcja +0x1eb wyłączona). Zasięg `FUN_1004e940` = 200 (300 dla gatunków 7, 0x15, 0x34)
+  + zasięg akcji `FUN_100aa270` (Attack / Pierce / Hack / 6 / 0x1e: 120; Power / 9 / 10: 180; 3 / 4 / 5: 60; 0x19–0x1c, 0x22: 100;
+  brak: 120; Attack zwierzęcia gatunku 2: 150). Przepływ: cel bije i dystans ≤ jego zasięg → zbiór obronny `FUN_10007030`
+  (16, 51, 54, 55, 53); inaczej dystans ≤ własny zasięg: widoczność (`FUN_1004e8d0`) → zbiór zaczepny `FUN_10006e60`
+  (11, 2, 10, 14, 6, 1, 3), bez widoczności `Wait` 0x32; poza zasięgiem 0x35 gdy `CanEvade(2)`, inaczej 0x34. Oba zbiory:
+  `FUN_10006560` zachowuje ruchy o wyniku > 0 i najlepsze; losuje się jeden z wszystkich i jeden z najlepszych, najlepszy z szansą
+  `FUN_100071b0` = `GetLevelMax` (gatunek 2: 85) ±10 wg trudności, 0..100 (`pickClassic` w `rules.h`).
+- **Strzały NPC.** `AssureItems(Arrow / Bolt, 0, 10 + rnd(10))` przy każdym wejściu w `ZS_Attack_Shoot`; `_AI_Reload` (0x1004a4f0)
+  tylko zarejestrowane, żaden skrypt go nie woła (= `_AI_HoldItems` z wyłączeniem kolizji).
+- **Mana NPC i moc.** `GetMana` (`FUN_10035d40`) zwraca 1000 dla postaci bez `PlayerMemory`, nic nie jest odejmowane.
+  `FUN_10052a10`: `Spl_Flamesword` 0x48; `CastType` 0 → 0x2f, 2 → 0x30; `CastType` 1 → 0x2d, o ile `MaxManaCost` ≤ mana (inaczej 0x2c).
+  `ZS_Attack_Cast` gra `PowerCast` przy 0x2d z szansą 20 % (gatunek 0x31 zawsze). `manaUsed` = `MaxManaCost` dla mocy.
+- **Mgła.** `ZS_Mist` (0x1005ca10), pętla 1000 ms `MagicMistTick` (0x1005c820): status 0x40 dla postaci w promieniu 1000 cm
+  (`0x10107680` = 1e6 jako kwadrat), koniec `ZS_Mist_End` (0x1005cf40). Czas = 20 s + bonus `FUN_100580c0` (u nas bez bonusu, zgadywane).
+  `AssessMist` (0x1005d040) wysyła ofiarę do `ZS_Misted`.
+- **Cios wstawania** (`ZS_SitKnockDown_GetUpAttack`, 0x10023af0 → `_AI_GetUpAttack` 0x10041bd0): zgadywane – jeden zwykły `Attack`
+  na początku drugiego ruchu, test silnika nieczytany.
+- **Łuk NPC:** `Slot_LeftHand_Weapon`. Nakładki górnej części ciała i strzała na cięciwie: nie zrobione.

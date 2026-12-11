@@ -295,6 +295,11 @@ class World {
     std::function<bool(size_t, int, int)> attackStarted;
     // the gEAttackReason a person has (the viewer keeps them; 18 Arena from SendToArena) - Fix 683
     std::function<int(size_t)> npcAttackReason;
+    void           heroMagicLeave(const char* why, bool holster = false);   // holster: play HoldRight_End, the rune goes after it
+    bool           heroMagicActive() const { return heroMagic; }
+    std::function<std::string(const std::string&)> itemMeshName;   // the mesh of an item template (the viewer's)
+    void           heroMagicEvent(const char* what);   // "jump", "sneak" (PS_Magic_Jump / PS_Magic_Sneak)
+    bool           heroSprinting = false;  // the player sprints (the viewer sets it): FUN_10010240 gives a wolf 15 s of chase instead of 20
     bool           heroSwimming = false;   // IsSwimming / IsDiving of the player (the viewer sets it) - Fix 686
     void           npcAttackHero(size_t i) {
       if(i<npcs.size() && !npcs[i].down()) {
@@ -312,6 +317,7 @@ class World {
 
     // ---- the bow and the crossbow of the hero (src/ranged.cpp: the player states PS_Ranged_* of Script_Game.dll) ----
     g3::rules::RangedConst rangedConst;    // PS_Ranged's constants (the viewer reads them from Script_Game.dll)
+    g3::rules::AttackConst attackConst;    // the constants of the ZS_Attack states (the viewer reads them from Script_Game.dll)
     // an arrow or a bolt of the bag (its template: the model of the projectile, DamageAmount, damage type, quality)
     struct Ammo { std::string name, mesh; int damage = 0, damageType = 3, useType = 4, count = 0; uint32_t quality = 0; };
     // FUN_10002af0: the ammunition of the bag that fits the weapon, in the game's order (the viewer); false: none
@@ -341,6 +347,7 @@ class World {
       bool  bladeKnown = false;
       combat::Vec3 bladeFrom, bladeTo;
       bool  armed = false, shield = false, invulnerable = false;
+      bool  staffParade = false;         // a staff in the hand and Perk_StaffMagic (HasStaffMagicParade 0x1000dc20)
       bool  shieldPerk2 = false;         // Perk_Shield_2: the parade with a shield costs half (AssessHit 0x1002c67e)
       bool  weaponPoisoned = false;      // the weapon in hand has quality 0x4 (a poison potion put on it)
       uint32_t weaponQuality = 0;        // gEItemQuality of the weapon in hand (its template's Quality and what was put on it)
@@ -354,6 +361,7 @@ class World {
     // how fast the hero walks holding the parade (way 0 fwd, 1 back, 2 left, 3 right): its walking motion
     float          heroParadeWalkSpeed(int way) const;
     bool           heroFightDead() const;
+    int            npcPrimaryPose(size_t npc) const;   // GetPrimaryPose of an NPC in the fight (gEPose 1..4), 1 outside it
     bool           heroInFight() const;            // an enemy fights him (stamina comes back by the fight)
     // the enemy he fights (the HUD: its name over its head, its life in a bar at the top)
     bool           enemyBar(std::string& name, float& life, Float3& head) const;
@@ -488,10 +496,18 @@ class World {
     // armour: the body of an armour template (G3_Hero_Body_Paladin.fxa) with its texture variant; empty: his own
     bool           setHeroBody(const std::string& body, int materialSwitch);
     // the fallen (indices of npcs, the same order on every load): kept in saves
-    std::vector<size_t> deadNpcs() const { std::vector<size_t> v; for(size_t i=0; i<npcs.size(); ++i) if(npcs[i].down()) v.push_back(i); return v; }
+    std::vector<size_t> deadNpcs() const { std::vector<size_t> v; for(size_t i=0; i<npcs.size(); ++i) if(npcs[i].down() && !npcs[i].summoned && !npcs[i].puppet) v.push_back(i); return v; }
     void           setNpcDead(size_t i) { if(i<npcs.size()) { npcs[i].fight = 6; npcs[i].hp = 0; npcs[i].hpMax = 1; npcs[i].knocked = npcs[i].knockedInCombat = false; npcs[i].knockPhase = 0; npcs[i].knockTimer = 0; } }
     bool           npcLooted(size_t i) const { return i<npcs.size() && npcs[i].looted; }
-    void           setNpcLooted(size_t i) { if(i<npcs.size()) { npcs[i].looted = true; npcs[i].weapon = nullptr; } }
+    void           setNpcLooted(size_t i);
+    // DropHandItems of a person who is beaten or put to sleep (Defeat 0x10027510, ZS_MagicSleep 0x10059350) now
+    void dropNpcHandsNow(size_t i, const char* why);
+    void resetCharacterState(size_t i, const char* why);   // FUN_100247f0
+    void resetInteractAnimation(size_t i, const char* why); // FUN_10024c20
+    // RemoveNonCombatItems (0x10024ef0): the tools of its work leave its hands (HoldStacks -1,-1); false when it holds a weapon
+    bool removeNonCombatItems(size_t i, const char* why);
+    // the hero's hands let go (his death, Defeat, ZS_MagicSleep, a failed It_Stollengrollen): the viewer takes the things out of his bag
+    std::function<void(const char*)> onHeroDropHands;
     // where a body lies and what is still on it (once searched): kept in saves, so a body is where it fell and
     // carries the same after loading
     bool           npcLootMade(size_t i) const { return i<npcs.size() && npcs[i].lootMade && !npcs[i].looted; }
@@ -504,6 +520,7 @@ class World {
       }
     float          npcYaw(size_t i) const { return i<npcs.size() ? npcs[i].yaw : 0.f; }
     void           reviveAll() {
+      magicReset();           // summoned creatures, hero forms, ghost, dusk to dawn (src/transform.cpp)
       fightReset();
       freed = false;
       freedKnown = false;
@@ -532,6 +549,14 @@ class World {
     void  setLanguage(const std::string& lang) { language = lang; }
     // saved games: the items taken out of the world; setting them reloads the cells around the point
     const std::unordered_set<uint64_t>& takenItems() const { return taken; }
+    // what fell from hands and lies where it fell (DropHandItems, src/dropitems.cpp): the model and the matrix, the id
+    struct LandedSave { std::string mesh; float m[16]; uint64_t id; };
+    std::vector<LandedSave> landedItems() const;
+    void  setLandedItems(const std::vector<LandedSave>& v);
+    // DropHandItems of the hero: the weapon in his right hand or the shield of his left falls from where it is drawn
+    // (the viewer takes it out of his bag); false when it is not in the hand
+    bool  dropHeroItem(const std::string& meshName, bool shield, const char* why);
+    bool  heroItemInHand(bool shield) const;
     void  setTakenItems(const std::unordered_set<uint64_t>& t);   // the cells load again (update / loading screen)
     const g3::ItemTemplate* itemByName(const std::string& name) const;
     // itemByName, else a template file named <...>_<name>.tple not taken by loadItems (no _It_ in its name: Arrow)
@@ -661,8 +686,8 @@ class World {
     int  heroKneelPhase() const;     // 0 none, 1 going down, 2 in the middle (lying, kneeling), 3 getting up
     void holdBookstand(bool hold) { bookstandHeld = hold; }
     bool focusIsPlant(const Focus& f) const;
-    bool heroBusy() const { return heroAnim && (heroAnim->taking!=0 || heroAnim->drawing!=0 || heroAnim->kneel!=0 ||
-                                                 !heroAnim->seq.empty()); }
+    bool heroBusy() const { return (heroAnim && (heroAnim->taking!=0 || heroAnim->drawing!=0 || heroAnim->kneel!=0 ||
+                                                 !heroAnim->seq.empty())) || dusk.active; }
     // swimming: how fast the motion of swimming (1) or wading (0) of the way is made (cm/s from the end of its
     // name; 0: no such motion) and how deep his feet hang under the surface while he swims (the head node of the
     // swimming pose at the surface; 0: unknown)
@@ -742,6 +767,7 @@ class World {
       bool           noRelief = false;
       int8_t         material = 0;  // eEShapeMaterial of its entity's collision shape (0 None)
       bool           shaped = false; // its entity has an eCCollisionShape_PS: its masked parts are solid too
+      float          ghost = -1.f;   // >= 0: seen through a screen pattern with that alpha (the ghost of a soul travel)
       };
 
     const GpuMesh*            mesh(const std::string& name);
@@ -787,8 +813,11 @@ class World {
         int   raise[3] = {-1,-1,-1}, power[3] = {-1,-1,-1}, aim[3] = {-1,-1,-1}, recover[3] = {-1,-1,-1};
         int   reloadBegin[3] = {-1,-1,-1}, reloadEnd[3] = {-1,-1,-1};
         int   cock = -1;
+        // sneaking with it (Hero_Sneak_Bow_Arrow / _None, Hero_Sneak_CrossBow_Bolt / _None): PS_Ranged_Sneak 0x100860c0
+        Set   sneakAmmo, sneakNone;
         };
       RangedSet                             rangedSets[2];    // bow, crossbow
+      std::string                           spellGuid, spellItem;   // the first rune / scroll of its treasure sets (ZS_Attack_Cast: the spell of PSInventory stack 1)
       int                                   rangedKind = 0;   // the set in use: 0 the one-handed weapon, 1 bow, 2 crossbow
       Set                                   meleeSet;         // sets[1] of the one-handed weapon, kept while a bow is in use
       int                                   meleeDrawBegin = -1, meleeDrawEnd = -1, meleeBackSlot = -1, meleeHandSlot = -1;
@@ -847,6 +876,7 @@ class World {
       Set                                   water[2];
       // sneaking (Fix 644): the set of Hero_Sneak_None_None_P0_... (waterMode 3 while it plays)
       Set                                   sneak;
+      Set                                   sneakStaff, sneakTorch;   // Hero_Sneak_Staff_None, Hero_Sneak_Torch_None (a staff / a torch in the hand)
       int                                   waterMode = 0;
       float                                 swimFeet = 0;    // feet under the surface while swimming (cm)
       // motions played once each, one after another (the orc boulder, the hard landing)
@@ -966,11 +996,25 @@ class World {
       float                                 shotKeep = 0;     // struck by the hero's arrow: kept in the fight this long though far (ours)
       float                                 freezeLeft = 0;                   // ZS_Freeze: seconds it stands frozen
       int                                   freezeKind = 1;
+      // the spell states of Script_Game.dll on it (src/magic.cpp, fight.cpp): 1 ZS_MagicSleep, 2 ZS_Stunned, 3 ZS_MagicHypnosis,
+      // the time left of it, the motion it plays (the ambient one of its sleeping pose), the status Misted (0x40: ZS_Misted)
+      // and the time scale of a time bubble over it (ZS_Timebubble: gCTimeZone_PS TimeScale)
+      int                                   spellKind = 0;
+      float                                 spellLeft = 0;
+      int                                   spellClip = -1;
+      bool                                  misted = false, mistLogged = false;
+      float                                 timeScale = 1.f;
       bool                                  frozenStatus = false, diseasedStatus = false;   // PSNpc status effects set by scripts                   // eff_magic_icespell_*_0N of its size (ZS_Freeze)
       std::vector<uint32_t>                 burnFx, freezeFx;                 // emitters of its runtime effects (stopped at the end)
       int                                   fight = 0;          // 1: fighting (src/combat)
       bool                                  down() const { return fight==5 || fight==6; }
       bool                                  weaponInHand() const { return hostile || fight==1 || !e.kind.empty(); }
+      bool                                  handHeld = false;      // its weapon was in the hand when it was last seen alive (DropHandItems)
+      bool                                  weaponDropped = false; // DropHandItems done
+      uint64_t                              fetchId = 0;           // the dropped weapon it goes back for (ZS_FetchWeapon, approximated)
+      float                                 fetchT = 0;
+      std::string                           droppedName;           // the weapon that fell from it (not in its loot)
+      int                                   weaponUseType = -1;    // gEUseType of its weapon's template (-1 not known)
       float                                 fightT = 0;         // since it began to fall
       bool                                  ally = false;       // fights the enemies with the hero
       int                                   hitReq = 0;         // 2: killed by the scripts (it falls where it stands)
@@ -985,6 +1029,7 @@ class World {
       float                                 fOrbit = 1.f;    // the way it circles waiting for its turn (+1 / -1)
       int                                   weaponDamage = 0, weaponDamageType = 2;   // of its weapon (template)
       const GpuMesh*                        weapon = nullptr;   // in its right hand (from its treasure sets)
+      bool                                  bowSlotLogged = false;
       std::string                           weaponMesh;         // its .xcmsh (the blade of the fight from its bounds)
       bool                                  weaponBlade = false;
       combat::Vec3                          weaponBladeFrom, weaponBladeTo;
@@ -1000,6 +1045,15 @@ class World {
       std::string                           toolTask, toolSub;
       bool                                  armed = false;      // weapon looked for
       std::string                           voice;              // Voice of its template (shouts)
+      float                                 fwdSpeedMax = 0, slowMod = 0, fastMod = 0;   // gCCharacterMovement_PS ForwardSpeedMax / SlowModifier / FastModifier of its template (0: not read)
+      std::string                           spellGuid, spellItem;   // the first rune / scroll of its treasure sets (ZS_Attack_Cast: the spell of PSInventory stack 1)
+      float                                 mistT = 0;          // how long it stays (refreshed by each tick of the mist)
+      int                                   ammo = 0;           // the arrows / bolts it holds (AssureItems of ZS_Attack_Shoot)
+      int                                   rangedKind = 0;     // the weapon of its template: 1 a bow (UseType 5), 2 a crossbow (6); FAI_Ranged / ZS_Attack_Shoot
+      int                                   rangedDamage = 0;   // DamageAmount of that bow
+      std::string                           rangedName;
+      int                                   healthPotions = 0;  // It_Potion_Health of its treasure sets (ZS_Attack_DrinkPotion): the minimal inventory of an NPC
+      int                                   npcClass = -1;      // gCNPC_PS Class (gEClass; ZS_Attack_Loop: 1 and 2 do not drink); -1 unknown
       std::vector<std::string>              treasure;           // its treasure sets (TS_Plunder_..., TS_Trophy_...)
       bool                                  looted = false;
       // ZS_RansackBody: ransacked by an NPC (PSNpc::PropertyRansacked); the body it goes to, its timers
@@ -1064,6 +1118,13 @@ class World {
       bool                                  defender = false;   // fights for his town whatever his alignment (Hamlar)
       bool                                  undead = false;     // a zombie, skeleton, mummy on the human skeleton (an enemy)
       bool                                  summoned = false;   // spawned by a spell: PSParty PartyMemberType 5 (Summoned)
+      bool                                  controlled = false; // MagicWordOfControl / MagicTameAnimal: PartyMemberType 4 (Controlled)
+      int                                   cls = -1;           // gEClass of its template (1 Mage)
+      int                                   spellFoe = -1;      // MagicBloodlust: the person it must fight (ZS_Attack towards it)
+      bool                                  ragdollDead = false; // the task ZS_RagDollDead was set on it (a dismissed summoned creature)
+      // the body of a hero form (src/transform.cpp): an animal the hero was changed into (it mirrors his pose), or the
+      // body he left behind on a soul travel. Its AI is skipped; its pose is set by World::transformUpdate
+      bool                                  puppet = false;
       std::vector<Float3>                   path;               // the way it goes (findPath)
       Float3                                prevPos;            // where it was the frame before (its real speed)
       bool                                  prevSet = false;
@@ -1113,6 +1174,8 @@ class World {
       bool                                  deathHitKnown = false;
       int                                   avoidFoe = -2;      // one it could not get to lately
       float                                 avoidT = 0;         // how long it rather takes another (s)
+      combat::FighterId                     giveUpFoe = combat::kNone;   // the foe it ended the attack on (ZS_Attack_WaitForFlee / WaitOnShore)
+      float                                 giveUpT = 0;        // how long it does not take that one up again (s) - ours
       Float3                                detourDir;
       int                                   detourSide = 0;
       size_t                                pathAt = 0;
@@ -1182,6 +1245,7 @@ class World {
       float          life = 0;      // flying: its time in the air; stuck: the time left
       bool           stuck = false;
       int            npc = -1;      // stuck in a person: its index, the place in its space
+      int            shooter = -1;  // the person who shot it (ZS_Attack_Shoot, _AI_Shoot); -1: the hero
       Float3         local;
       float          localYaw = 0;
       Float3         localDir;
@@ -1201,6 +1265,31 @@ class World {
       bool           area = false;
       };
     std::vector<Projectile>   projectiles;
+    // DropHandItems (Script_Game.dll 0x10024d10, src/dropitems.cpp): the weapon of the one who dies falls from his hand
+    struct DroppedItem {
+      const GpuMesh* mesh = nullptr;
+      std::string    name;
+      Mat4           m;               // rotation and scale (the translation is pos)
+      Float3         pos;
+      float          vy = 0, targetY = 0;
+      bool           landed = false;
+      int            owner = -1;      // the person it fell from (gone with his looting)
+      };
+    std::vector<DroppedItem>  droppedItems;
+    struct Cell;
+    void dropNpcHandItems(size_t i, const Mat4& handWorld, const char* why);
+    void dropWorldItem(const std::string& meshName, const Mat4& handWorld, const char* why, int owner, const std::string& who);
+    uint64_t settleDropped(const DroppedItem& d);
+    void eraseCellItem(Cell& c, size_t idx);
+    void npcFetchWeapon(Npc& n, float dt);
+    struct LandedItem { std::string mesh; Mat4 m; uint64_t id = 0; };
+    std::vector<LandedItem>   landed;       // dropped things that lie in the world (items to pick up, kept in saves)
+    void placeLanded(Cell& c, const LandedItem& l);
+    void updateDroppedItems(float dt);
+    bool droppedInstance(const DroppedItem& d, Instance& out) const;
+    bool sneakMeleeLogged = false;
+    mutable bool crossSneakLogged = false;
+    bool heroSneaking = false;       // PS_Melee_Sneak / PS_Ranged_Sneak: movement mode 3 (set by animateHero)
     // ---- magic (src/magic.cpp): the spells of the items (gCMagic_PS) and the hero's cast (PS_Magic, _AI_Cast_*) ----
   public:
     struct SpellInfo {
@@ -1218,21 +1307,124 @@ class World {
     bool heroCastStart(const std::string& item, const std::string& spellGuid, int itemCategory, bool permanent,
                        int focusNpc, std::string& why);
     bool heroCasting() const { return heroCast.phase!=0; }
+    // PS_Magic_Reload (0x1007ca40): after a cast the next one waits ReloadDelaySeconds of its spell
+    bool heroCastReloading() const { return heroCastReloadLeft>0.f; }
+    // OnMagicHandleInput (0x1007d360): whether the key of the cast is still held (the viewer sets it each frame)
+    void heroCastHold(bool held) { heroCastHeld = held; }
+    // PS_Magic_FlameSword (0x1007b780): It_1H_MagicFlameSword_01 put in the bag and held in the hand (set by the viewer)
+    std::function<bool(const std::string&)> heroWield;
+    // a number of the .rdata of Script_Game.dll (the interpreter: ScriptDll::constant) - what the scripts compare with
+    std::function<double(uint32_t, bool, double)> scriptConstant;
+    // GetAttitude (0x1000e3b0) of a person towards the hero (gEAttitude, -1 not known) - set by the viewer
+    std::function<int(size_t)> npcAttitudeToHero;
+    // IsEvil (0x10010aa0) of a person (Spl_DestroyEvil in CanCast); StartSayDoesntWork (0x1006f660) of the hero
+    std::function<bool(size_t)> npcIsEvil;
+    std::function<void()>       heroSayDoesntWork;
     // the states of the spells on a person (fight.cpp): ZS_MagicSleep (30 s on the ground: 0x10107688), ZS_Stunned
     // (8 s: 0x10107534); the status effects of PSNpc (burning, frozen, poisoned, diseased) for the scripts
     bool spellTaskOnNpc(size_t i, const std::string& task);
     void setNpcStatus(size_t i, const std::string& what, bool on);
     bool npcStatus(size_t i, const std::string& what) const;
+    // Fix 704-707: what the effect scripts of the spells (Script_Game.dll in the interpreter) ask of the world
+    bool spellActive() const { return heroCast.s!=nullptr && heroCast.phase!=0; }
+    std::string spellTargetEffect() const { return heroCast.s ? heroCast.s->t.targetCast : std::string(); }
+    int  npcClass(size_t i) const { return i<npcs.size() ? npcs[i].cls : -1; }
+    // PSParty PartyMemberType of a person as the scripts see it (0 None, 1 Party, 4 Controlled, 5 Summoned)
+    int  npcPartyType(size_t i) const;
+    void setNpcPartyType(size_t i, int type);
+    void dismissSummon(size_t i);                                       // ZS_RagDollDead of a summoned one (0x10054770)
+    void setNpcHitPoints(size_t i, int hp);                            // PSDamageReceiver HitPoints set (fight.cpp)
+    void npcForceFoe(size_t i, size_t foe);                            // ZS_Attack towards a person (MagicBloodlust)
+    std::vector<std::pair<Float3,int>> areaSpellList() const;           // (place, DamageType) of the area spells standing
+    void decayAreaSpell(size_t i);                                      // Entity::Decay of one (MagicDispel)
+    // the chest the hero aims a spell at (MagicOpenLocks: PSLock) and what the spell does to its lock
+    void setCastLock(const Focus& f);
+    bool castLockOn() const { return castLockValid; }
+    bool lockInfo(int& status, int& difficulty, std::string& key);
+    void setLockStatus(int status);
+    // Fix 711: the item lying before the hero that MagicTelekinesis (0x10056170) aims at: its template name, place,
+    // UseType; PSRigidBody::HoverTo (Script.dll 0x100128e0 -> eCRigidBody_PS::SetMoverGoal): it floats to the goal
+    bool castItemOn() const { return castItemValid; }
+    bool castItemInfo(std::string& name, Float3& pos, int& useType) const;
+    void hoverCastItem(const Float3& goal, float speed);
+    // Fix 712: Entity::CanGoto of the scripts (gCNavigationMap::CanGoto): a way from one place to the other
+    bool canGoto(const Float3& from, const Float3& to) const;
+    float processingRange() const { return roi; }      // Entity.ROI of ge3.ini: the people the engine runs
+    std::function<int(const std::string&)> partyTypeOf;   // PartyMemberType the story scripts set (by lower name), 0 none
+    std::set<uint64_t> spellUnlocked;     // chests opened by a spell (PSLock Status set); kept in the saved game (spellunlock=, Fix 709)
     void magicUpdate(float dt, const Float3& hero, float yaw);   // each frame, before the projectiles
     // set by the viewer: the hero's mana, its change, a script of Script_Game.dll on the hero and a target (-1 the hero,
     // -2 none; false: not run), the stack of a scroll used up
     std::function<int()>                                  heroManaNow;
     std::function<void(int)>                              heroManaAdd;
     std::function<bool(const std::string&, int)>          spellScript;
+    std::function<bool(const std::string&, int, int)>     npcSpellScript;   // func, the caster (a person), the target (-1 the hero, -2 none)
     std::function<void(const std::string&)>               spellItemUsedUp;
     std::function<bool(const std::string&)>               heroHasPerk;     // It_Perk_* / Perk_* learned
     std::function<int()>                                  heroIntelligence;   // INT (MagicSummonArmyOfDarkness)
+    // ---- hero forms (src/transform.cpp): MagicTransform / MagicAnimalForm / TransformBack, the soul travel
+    // (MagicSoulTravel / ReturnToBody) and PS_DuskToDawn of Script_Game.dll; FindSpawnPose of Script.dll ----
+    // the constants of the scripts read from the DLL by the viewer (a guess where the DLL gave nothing sensible: logged)
+    struct TransformConst {
+      float durationBase = 60.f;        // 0x101074f0, added to (INT - 60) in GetTransformDuration (GUESSED)
+      float halfLarge = 0.5f;           // 0x10107408: a large species halves the time
+      float perkDruid = 2.f;            // 0x10107518: the factor with Perk_Druid
+      float perkOne = 1.f;              // 0x101073e8: the factor without it
+      float soulSeconds = -1.f;         // 0x10107550: the soul travel lasts; -1 = until Confirm (the original's 0x10107550 = -1.0)
+      float duskFactor = 320.f;         // 0x10107530 / 0x100fcef4: PSClock::SetFactor of PS_DuskToDawn relative to the normal one (CP: 3840 / 12)
+      float duskBackFactor = 1.f;       // the factor when it ends (relative)
+      float spawnMin = 150.f, spawnStep = 1.5f, spawnReset = 100.f, spawnLift = 1.f, spawnLiftStep = 100.f; // FindSpawnPose: original Script.dll 0x10036b90 / b98 / 0x10034274; the lift: CP build
+      float ghostAlpha = 0.2f;          // 0x10107558: the ghost's transparency (0.2: the original's 0x10107558)
+      float ghostTimeScale = 0.55f;
+      float duskTimeScale = 0.3f;       // the literal timer.fTimeScale=0.3 of PS_DuskToDawn (also in the CP build)     // 0x10107554: SetTimeScale of the ghost (0.55: the original's 0x10107554)
+      std::string source;               // where each came from (logged)
+      };
+    TransformConst transformConst;
+    // set by the viewer: the clock factor (PSClock::SetFactor), the hour of the day, HP / stamina / mana to their
+    // maxima (PS_DuskToDawn_Loop), the hero put at a place (his pose after a transformation or the soul's return)
+    std::function<void(float)>                            setClockFactor;
+    std::function<void(float)>                            setTimeScale;   // timer.fTimeScale of PS_DuskToDawn
+    std::function<float()>                                heroHourNow;
+    std::function<void()>                                 heroRestoreAll;
+    std::function<void(const Float3&, float)>             heroTeleport;
+    // MagicTameAnimal (src/magic.cpp, the spell script): CanTameAnimal (0x1005e800) for the
+    // species of the focus - an animal (IsAnimal), and for species 8, 0xc, 0xd, 0x10, 0x14 only with INT >= 100. false:
+    // `why` names the game message ('Impossible' / 'TooHard'). The caller passes the hero's INT through heroIntelligence
+    bool canTameAnimal(int species, std::string& why) const;
+    bool heroTransformed() const { return form.active || soul.active; }
+    // PSCharacterMovement::SetTreatWaterAsSolid for a form of species 0x17 (the water animal; the DLL resets it for any other species,
+    // 0x10080cc0 / 0x100adbf0): the hero in it does not swim, the surface of the water carries him
+    bool heroWaterSolid() const { return form.active && form.npc>=0 && size_t(form.npc)<npcs.size() && npcs[size_t(form.npc)].species==0x17; }
+    // The camera modes of PC_Camera (gCCameraAI_PS, template Essentials/Camera/Camera_PC_Camera.tple): gECameraMode 0..10 =
+    // CamModeNormal, Melee, Ranged, Magic, Dialog, Inventory, Swim, Dive, Interaction, Fall, Death (the case table of
+    // gCCameraAI_PS::SetMode in Game.dll, 0x1002c4b0). cameraModeNow: the mode a hero state asks for with PSCamera::SetMode:
+    // 2 for PS_Ghost and PS_DuskToDawn, -1 none (the port's own camera)
+    struct CamMode {
+      bool ok = false;
+      std::string name, src;
+      float best = 0, minR = 0, maxR = 0, bestElev = 0, tgtYMin = 0, tgtYMax = 0, fovMin = 0, fovMax = 0;
+      };
+    bool cameraMode(int mode, CamMode& out) const;
+    int  cameraModeNow() const { return soul.active || dusk.active ? 2 : -1; }
+    bool heroGhost() const { return soul.active; }   // PS_Ghost: the hero is the ghost of a soul travel
+    bool duskToDawnActive() const { return dusk.active; }
+    // OnPlayerConfirm (0x10064340): the Confirm key of a transformed hero: ReturnToBody when he is a ghost (status
+    // 0x80), else TransformBack. false: he is not transformed
+    bool transformConfirm();
+    // the saved game: lines "key=value" of the summoned creatures and hero forms; magicReset on loading
+    std::vector<std::string> magicSaveLines() const;
+    void magicRestore(const std::string& key, const std::string& value);
+    void magicReset();
+    // Entity::FindSpawnPose (Script.dll 0x1001a180): a free place for a body near ref
+    float spawnBodyRadius(const std::string& tpl) const;
+    bool findSpawnPose(const Float3& ref, float yaw, float radius, int slot, Float3& out, std::string& why) const;
   private:
+    Focus castLockFocus;
+    bool  castLockValid = false;
+    bool  castItemValid = false;                 // the plain item in focus (Fix 711)
+    struct Hover { int64_t cell; uint64_t id; Float3 goal; float speed; float start; float travelled; };
+    std::vector<Hover> hovers;                   // the items moving to their goal (SetMoverGoal)
+    void hoverUpdate(float dt);
     std::unordered_map<std::string,SpellInfo> spells_;
     std::map<std::string,std::map<std::string,int>> heroCastClips;   // action -> phase -> clip (Hero_Stand_..._<act>_<phase>_)
     struct HeroCast {
@@ -1242,14 +1434,25 @@ class World {
       bool  usesMana = true, consume = false;
       int   action = 44;               // gEAction of GetCastAction
       int   manaUsed = 0;
+      int   category = 0;              // gEItemCategory of the item cast (3 magic: runes, scrolls; 4 alchemy: potions)
       int   target = -2;               // -1 the hero, -2 none, else a person
       float t = 0, dur = 0;
+      // GetCastAction 45 PowerCast of a Cast spell: the key is held 0.7 s (0x101076d8) or the cast turns into a Cast (44)
+      bool  powerAsked = false, powerDecided = false;
+      float holdT = 0;
       std::vector<std::string> motions;    // the phases of the motion still to play
       std::vector<uint32_t> fx;
       };
     HeroCast heroCast;
+    bool     heroCastHeld = false;
+    float    heroCastReloadLeft = 0;
     Float3   heroCastAt;
     float    heroCastYaw = 0;
+    bool heroMagic = false;          // PS_Magic: the rune in the hand
+    void heroMagicEnter(const std::string& spell);
+    void heroCastAbort(const char* why);
+    bool animalFormAllowed(int npc) const;
+    bool duskToDawnBlocked(std::string& why) const;
     void heroCastFire();
     void heroCastMotion(const std::string& action, const std::vector<std::string>& phases);
     void loadHeroCastMotions(const std::function<int(const std::string&)>& add);
@@ -1258,10 +1461,59 @@ class World {
     void magicSummon(const SpellInfo& s, int target, int manaUsed, bool perk, std::string& res);
     bool magicSummonFunc(const std::string& func, const SpellInfo& s, std::string& res);
     int  spawnCreature(const std::string& tpl, const Float3& at, float yaw, std::string& how);
+    int  addSpawnedNpc(g3::NpcEntry e, const Float3& at, float yaw, int src, const std::string& title);
     void dismissSummons(std::string& res);
+    // hero forms (src/transform.cpp)
+    struct HeroForm {
+      bool   active = false;
+      int    npc = -1;                 // the animal that shows him
+      std::string tpl;
+      float  remain = -1.f;            // SecondsTransformRemain: seconds left, -1 until Confirm (a rune or a scroll)
+      float  total = 0.f;
+      float  retryT = 0.f;
+      };
+    struct SoulTravel {
+      bool   active = false;
+      int    body = -1;                // the body he left behind (PS_GhostSummoner)
+      Float3 bodyPos;
+      float  bodyYaw = 0.f;
+      float  remain = -1.f;
+      float  retryT = 0.f;
+      };
+    struct DuskToDawn {
+      bool   active = false;
+      int    startHour = 0;            // PropertyDuskToDawnStartHour
+      float  t = 0.f;
+      };
+    HeroForm   form;
+    SoulTravel soul;
+    DuskToDawn dusk;
+    Float3     heroNow_;               // the pose the hero had at the last transformUpdate
+    float      heroNowYaw_ = 0.f;
+    bool        pendingForm_ = false;   // a form of a saved game, begun at the first frame
+    std::string pendingFormTpl_;
+    mutable std::vector<CamMode> camModes_;   // the camera modes read from PC_Camera's template (empty until the first use)
+    float       pendingFormRemain_ = -1.f;
+    bool magicTransformFunc(const std::string& func, const SpellInfo& s, std::string& res);
+    int  getTransformDuration(int targetSpecies) const;
+    bool canTransformInto(int species, std::string& why) const;
+    bool transformStart(const std::string& tpl, int category, int targetSpecies, std::string& res);
+    bool transformBack(const std::string& why);
+    bool soulTravelStart(std::string& res);
+    bool returnToBody(const std::string& why);
+    void duskToDawnStart(std::string& res);
+    void transformUpdate(float dt, const Float3& hero, float yaw);
+    void sendPerceptionTransform(const std::string& what) const;
+    void formFightSync(const HeroFight& hf);
+    void bodyFightSync(const HeroFight& hf);      // fight.cpp: the animal of a form as a fighter
     // the area spells: the spawned entity in its routine state (ZS_Meteor, ZS_Firerain, ZS_Hailstorm ...) ticking
     // MagicAreaDamageTick (0x1005a0a0) with the parameters of its state
+    // a weather zone spawned by a spell: Wth_Hailstorm, kept at the hero's pose while ZS_Hailstorm lasts
+    struct DynZone { g3::WeatherZone z; float m[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1}; bool live = false; };
+    std::deque<DynZone> dynZones;
     struct AreaSpell {
+      bool  recPlayers = true, recNpcs = true, recEnabled = true;   // gCTimeZone_PS IsEnabled, RecognizesPlayers / NPCs
+      int   dynZone = -1;              // its weather zone (dynZones)
       std::string name, state;
       int   damageType = 0;
       bool  wave = false;              // the nearest outside a growing ring (else: rain, a random one)
@@ -1272,16 +1524,35 @@ class World {
       float delay = 0, interval = 0;   // before the first tick; between the ticks (0: each frame)
       float fadeIn = 0, duration = -1, fadeOut = 0;   // rain: the time of the hits (-1: until no target - wave)
       bool  followHero = false;        // ZS_Hailstorm: MoveTo the player's pose each tick
+      // the entity states that are no damage: 1 ZS_Mist (MagicMistTick), 2 ZS_Light, 3 ZS_Timebubble (a gCTimeZone_PS)
+      int   kind = 0;
+      bool  aggro = true;              // ZS_Mist (AssessMist) against ZS_Mist_NoAggro (AssessMistNoAggro)
+      float mistR2 = 0;                // the squared radius of the mist (0x10107680)
+      float bubbleScale = 1.f, bubbleMin = 0, bubbleMax = 0;   // TimeScale, MinDistance, MaxDistance of the time zone
+      std::vector<size_t> inside;      // the people the mist holds now (status Misted)
       int   manaUsed = 0;
       bool  perk = false;
       float mult = 1.f;
       int   hits = 0;
+      int   owner = -1;                // the person who cast it (-1: the hero): its enemies are the victims
+      bool  mist = false;              // ZS_Mist: sets the status 0x40 of the people in its radius (MagicMistTick 0x1005c820)
       std::vector<uint32_t> fx;
       };
     std::vector<AreaSpell> areaSpells;
     bool areaSpellFromState(const std::string& state, AreaSpell& a, bool perk) const;
     void areaSpellStep(AreaSpell& a, float dt, const Float3& hero);
+    // ZS_Mist / ZS_Light / ZS_Timebubble (ZS_Summoned.cpp) and MagicMistTick (0x1005c820), AssessMist (0x1005d040)
+    void spellEntityStep(AreaSpell& a, float dt, const Float3& hero);
+    void mistTick(AreaSpell& a);
+    bool timeScaleDirty = false;
+  public:
+    float heroTimeScale = 1.f;       // the pace of the hero inside a time bubble (RecognizesPlayers); the viewer scales his time
+  private:
     bool areaHit(size_t npc, const AreaSpell& a, int dmg);   // fight.cpp
+    const GpuMesh*            heroRuneMesh = nullptr;   // the rune or the scroll in his right hand (PS_Magic)
+    bool                      heroRuneShown = false;
+    float                     heroRuneHideLeft = 0;     // the holster motion running: the rune goes when it ends
+    bool areaHitHero(const AreaSpell& a, int dmg);           // fight.cpp
     const GpuMesh*            heroAmmoMesh = nullptr;   // the arrow or the bolt in his right hand
     bool                      heroAmmoInstance(Instance& out) const;
     bool                      projectileInstance(const Projectile& p, Instance& out) const;
@@ -1290,7 +1561,11 @@ class World {
     bool                      rangedClipDone() const;
     void                      rangedShoot(const RangedTick& in);
     void                      rangedProjectiles(float dt);
-    bool                      rayPerson(const Float3& o, const Float3& d, float maxT, float& t, int& who, bool& head) const;
+    bool                      rayPerson(const Float3& o, const Float3& d, float maxT, float& t, int& who, bool& head, int skip = -1) const;
+    bool                      rayHero(const Float3& o, const Float3& d, float maxT, float& t, bool& head) const;   // fight.cpp: the hero's body for a projectile of a person
+    bool                      missileStrikeHero(const Projectile& p, const Float3& at, bool head);                 // fight.cpp
+    void                      npcShoot(size_t npc, const char* why);
+    void                      npcCast(size_t npc, bool power, const char* why);                                      // fight.cpp: _AI_Cast of ZS_Attack_Cast                                                // fight.cpp: _AI_Shoot
     bool                      missileStrike(size_t npc, const Projectile& p, const Float3& at, bool head);   // fight.cpp
     static void               useRangedSet(HeroAnim& a, int kind);
     void                      loadHeroMotions();
@@ -1581,6 +1856,9 @@ class World {
     std::string                       backSlotName = "Slot_MeleeBackRight";   // the one the hero uses
   public:
     int                               heroLevel = 1;        // the characters grow with him (GetCurrentLevel)
+    // the delays of the special attacks' callbacks (OnAI_PierceAttack 0x10107508, OnAI_SimpleWhirl/WhirlAttack 0x10107428,
+    // OnAI_FinishingAttack 0x101077a0), read by the viewer from Script_Game.dll; < 0: not read, the combat defaults stay
+    float                             pierceDelay = -1.f, whirlDelay = -1.f, finishDelay = -1.f;
     bool                              altBalance = false;   // the alternative balancing of the game's options
   private:
     std::vector<size_t>               raiders;              // the orcs of the raid on Ardea

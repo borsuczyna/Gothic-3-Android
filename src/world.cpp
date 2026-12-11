@@ -687,6 +687,19 @@ void World::loadHeroMotions() {
                ", walk fwd " + std::to_string(set.walk[0]) + " back " + std::to_string(set.walk[1]) + " left " +
                std::to_string(set.walk[2]) + " right " + std::to_string(set.walk[3]) + "\n";
   }
+  // sneaking with a staff (gEUseType 0xc) or a torch (0x18) in the hand: Hero_Sneak_Staff_None / Hero_Sneak_Torch_None
+  // (Move_Stand, Move_Walk_N_<way> at 150, Move_Turn90); what a set lacks: the walk of the drawn weapon
+  {
+    for(int k=0; k<2; ++k) {
+      auto& ss = k==0 ? a.sneakStaff : a.sneakTorch;
+      loadSet(k==0 ? "hero_sneak_staff_none_p0_" : "hero_sneak_torch_none_p0_",ss);
+      auto fill = [](int& x, int y) { if(x<0) x = y; };
+      fill(ss.stand,a.sets[1].stand);
+      for(int d=0; d<4; ++d) { fill(ss.walk[d],a.sets[1].walk[d]); fill(ss.run[d],ss.walk[d]); }
+      for(int d=0; d<2; ++d) fill(ss.turn[d],a.sets[1].turn[d]);
+      heroLog += std::string("hero sneak with a ") + (k==0 ? "staff" : "torch") + ": stand " + std::to_string(ss.stand) + " walk " + std::to_string(ss.walk[0]) + "\n";
+      }
+  }
   // the orc boulder: the motions of TiltOrcBoulder, HoldOrcBoulder, LiftOrcBoulder (gEAction 110-112) by name, each
   // action in the order of its phases Begin, Loop, End (played once each; the order of the phases a guess)
   {
@@ -861,6 +874,23 @@ void World::loadHeroMotions() {
         fill(r.move.land,s0.land);
         for(int d=0; d<4; ++d) { fill(r.move.walk[d],s0.walk[d]); fill(r.move.run[d],s0.run[d]); }
         for(int d=0; d<2; ++d) fill(r.move.turn[d],s0.turn[d]);
+      }
+      // sneaking with it (PS_Ranged_Sneak 0x100860c0: gEAniState 3, movement mode 3): Hero_Sneak_Bow_Arrow / _None,
+      // Hero_Sneak_CrossBow_Bolt / _None (Move_Stand, Move_Walk_N_<way> at 150 cm/s); a missing motion: the ranged one
+      {
+        const std::string sa = std::string("hero_sneak_") + (k==0 ? "bow_arrow" : "crossbow_bolt") + "_p0_";
+        const std::string sn = std::string("hero_sneak_") + (k==0 ? "bow_none" : "crossbow_none") + "_p0_";
+        loadSet(sa,r.sneakAmmo);
+        loadSet(sn,r.sneakNone);
+        for(auto* ss:{&r.sneakAmmo,&r.sneakNone}) {
+          auto fill = [](int& x, int y) { if(x<0) x = y; };
+          fill(ss->stand,r.move.stand);
+          for(int d=0; d<4; ++d) { fill(ss->walk[d],r.move.walk[d]); fill(ss->run[d],ss->walk[d]); }
+          for(int d=0; d<2; ++d) fill(ss->turn[d],r.move.turn[d]);
+          }
+        heroLog += std::string("hero sneak with the ") + (k==0 ? "bow" : "crossbow") + ": with the ammunition stand " +
+                   std::to_string(r.sneakAmmo.stand) + " walk " + std::to_string(r.sneakAmmo.walk[0]) + ", without stand " +
+                   std::to_string(r.sneakNone.stand) + " walk " + std::to_string(r.sneakNone.walk[0]) + "\n";
       }
       r.drawBegin = motion(none+"holdleft_begin_n_fwd_",true);
       r.drawEnd   = motion(none+"holdleft_end_n_fwd_",true);
@@ -1232,6 +1262,8 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     return;
   auto& a = *heroAnim;
   dt = std::clamp(dt,0.f,0.1f);
+  if(soul.active)
+    dt *= transformConst.ghostTimeScale;   // MagicSoulTravel: SetTimeScale of the ghost (DAT_10107554)
   auto rnd  = [&]() { a.rng = a.rng*1664525u+1013904223u; return float(a.rng>>8)/float(1u<<24); };
   auto dur  = [&](int m) { return a.motions[size_t(m)]->duration; };
   auto done = [&]() { return a.cur>=0 && a.t>=dur(a.cur); };
@@ -1242,14 +1274,32 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     const int w  = std::clamp(st.water,0,2);
     const bool has = w>0 && (a.water[w-1].stand>=0 || a.water[w-1].walk[0]>=0);
     int wm = has && a.stance==0 && !a.inHand && a.drawing==0 ? w : 0;
-    // sneaking on land (Fix 644): the set of sneaking in the same way (mode 3), unarmed
-    if(wm==0 && w==0 && st.sneak && a.stance==0 && !a.inHand && a.drawing==0 && (a.sneak.stand>=0 || a.sneak.walk[0]>=0))
-      wm = 3;
-    if(wm!=a.waterMode) {
-      a.waterMode = wm;
+    // sneaking on land (Fix 644): the set of sneaking in the same way (mode 3). Unarmed: Hero_Sneak_None_None. With a bow
+    // or a crossbow in the hands (Fix 785, PS_Ranged_Sneak 0x100860c0): Hero_Sneak_Bow_Arrow / _None, _CrossBow_Bolt / _None
+    // by whether the ammunition is in the weapon. With a melee weapon (PS_Melee_Sneak 0x100809c0) the game has no
+    // Hero_Sneak set of the 1H / 2H: the walk of the drawn weapon goes on at the speed of sneaking (GUESSED)
+    const HeroAnim::Set* sneakSet = nullptr;
+    int sneakKey = 0;
+    if(wm==0 && w==0 && st.sneak && a.drawing==0) {
+      if(a.stance==0 && !a.inHand && (a.sneak.stand>=0 || a.sneak.walk[0]>=0)) { sneakSet = &a.sneak; sneakKey = 1; }
+      else if(a.stance==1 && a.inHand && a.rangedKind!=0) {
+        const auto& r = a.rangedSets[size_t(a.rangedKind-1)];
+        const HeroAnim::Set& cand = ranged.nocked ? r.sneakAmmo : r.sneakNone;
+        if(cand.stand>=0 || cand.walk[0]>=0) { sneakSet = &cand; sneakKey = 2+(a.rangedKind-1)*2+(ranged.nocked ? 1 : 0); }
+        }
+      else if(a.stance==1 && a.inHand && a.rangedKind==0 && (heroHandUseType==0xc || heroHandUseType==0x18)) {
+        sneakSet = heroHandUseType==0xc ? &a.sneakStaff : &a.sneakTorch;
+        sneakKey = heroHandUseType==0xc ? 6 : 7;
+        }
+      if(sneakSet) wm = 3;
+      }
+    heroSneaking = st.sneak && w==0;
+    const int modeKey = wm*100+sneakKey;
+    if(modeKey!=a.waterMode) {
+      a.waterMode = modeKey;
       useSet(a,a.stance);
       if(wm>0) {
-        const auto& s = wm==3 ? a.sneak : a.water[wm-1];
+        const auto& s = wm==3 ? *sneakSet : a.water[wm-1];
         auto f = [](int& x, int y) { if(y>=0) x = y; };
         f(a.stand,s.stand);
         for(int d=0; d<4; ++d) { f(a.walk[d],s.walk[d]); f(a.run[d],s.run[d]); }
@@ -1258,7 +1308,14 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
         a.idles  = s.idles;
         }
       if(onLog) onLog(std::string("hero movement mode: ") + (wm==3 ? "sneak (gEAniState 3)" : wm==2 ? "swim (7)" : wm==1 ? "wade (10)" : "land") +
+                      (wm==3 ? std::string(", set ") + (sneakKey==1 ? "Hero_Sneak_None_None" : sneakKey==2 ? "Hero_Sneak_Bow_None" :
+                       sneakKey==3 ? "Hero_Sneak_Bow_Arrow" : sneakKey==4 ? "Hero_Sneak_CrossBow_None" : sneakKey==5 ? "Hero_Sneak_CrossBow_Bolt" : sneakKey==6 ? "Hero_Sneak_Staff_None" : "Hero_Sneak_Torch_None") : std::string()) +
                       ", motions stand " + std::to_string(a.stand) + " fwd " + std::to_string(a.walk[0]));
+      }
+    else if(st.sneak && w==0 && wm==0 && onLog && a.stance==1 && a.inHand && a.rangedKind==0 && !sneakMeleeLogged) {
+      sneakMeleeLogged = true;
+      onLog("hero movement mode: sneak (gEAniState 3) with a melee weapon (PS_Melee_Sneak 0x100809c0): the game has no Hero_Sneak set "
+            "of the 1H / 2H, the walk of the drawn weapon at the sneaking speed (GUESSED)");
       }
   }
   int  want    = -1;
@@ -1629,6 +1686,9 @@ std::vector<std::pair<const g3::WeatherZone*,const float*>> World::loadedWeather
     for(auto& z:c.weatherZones)
       out.push_back({&z.z,z.m});
     }
+  // the zones spawned by spells (Wth_Hailstorm of ZS_Hailstorm_FadeIn 0x1005a700)
+  for(auto& d:dynZones)
+    if(d.live) out.push_back({&d.z,d.m});
   return out;
   }
 
@@ -2698,8 +2758,9 @@ bool World::openChest(const Focus& f, const std::function<int(const std::string&
     return at==std::string::npos ? t + " " + name : t.replace(at,7,name);
     };
   auto has = [&](const char* name) { return count(name)>0 || count(std::string("It_")+name)>0; };
-  bool canOpen = o.lockStatus!=0;
-  std::string how = canOpen ? "no lock" : "";
+  const bool bySpell = o.lockStatus==0 && spellUnlocked.count(ch.id)>0;     // MagicOpenLocks set its Status (Fix 707)
+  bool canOpen = o.lockStatus!=0 || bySpell;
+  std::string how = bySpell ? "unlocked by MagicOpenLocks" : canOpen ? "no lock" : "";
   bool asked = false;                  // SendPerceptionUseInteractObject done (the lockpick branch)
   // CanOpen (Script_Game.dll 0x1006cfe0) has the hero say why it stays shut (StartSaySVM, voice Player): NeedKey,
   // Impossible (difficulty above 3), NeedLockpick / NeedKeyOrLockpick, NotEnoughLP (no Perk_LockPick_1, string at
@@ -2988,6 +3049,7 @@ bool World::takeItem(const Focus& f, g3::ItemTemplate& out) {
   auto  it = c.items[f.item];
   out = *it.tmpl;
   taken.insert(it.id);
+  landed.erase(std::remove_if(landed.begin(),landed.end(),[&](const LandedItem& l) { return l.id==it.id; }),landed.end());
   // the collision is built anew only when the item was part of it (solid, no fade distance): a whole rebuild of the
   // square around the hero is 0.4..0.7 million triangles in Ardea, and each item picked up did it
   bool solid = false;
@@ -3203,6 +3265,13 @@ std::vector<std::pair<std::string,int>> World::lootNpc(size_t i) {
     for(auto& o:out) if(g3::lowerName(o.first)==g3::lowerName(t.name)) { o.second = std::max(o.second,amount); have = true; }
     if(!have) out.emplace_back(t.name,amount);
     }
+  if(!n.droppedName.empty())
+    for(auto o=out.begin(); o!=out.end(); ++o)
+      if(g3::lowerName(o->first)==g3::lowerName(n.droppedName)) {
+        // DropHandItems: the weapon of its hand lies on the ground, not in its pockets
+        if(--o->second<=0) out.erase(o);
+        break;
+        }
   n.loot = out;
   if(onLog) {
     std::string t;
@@ -3303,7 +3372,7 @@ void World::setHeroShield(const std::string& meshName) {
   }
 
 bool World::heroShieldInstance(Instance& out) const {
-  if(heroShield==nullptr || !heroVisible || !heroAnim || !heroAnim->shieldBackOk)
+  if(heroShield==nullptr || !heroVisible || form.active || !heroAnim || !heroAnim->shieldBackOk)
     return false;
   out.mesh   = heroShield;
   out.model  = heroAnim->shieldLocal*heroModel;
@@ -3313,7 +3382,7 @@ bool World::heroShieldInstance(Instance& out) const {
   }
 
 bool World::heroWeaponInstance(Instance& out) const {
-  if(heroWeapon==nullptr || !heroVisible || !heroAnim)
+  if(heroWeapon==nullptr || !heroVisible || form.active || !heroAnim)
     return false;
   out.mesh   = heroWeapon;
   out.model  = heroAnim->weaponLocal*heroModel;
@@ -4211,6 +4280,7 @@ void World::armNpc(Npc& n) {
   if(n.alignment<0) n.alignment = g3::npcTemplateEnum(tdata,"PoliticalAlignment");
   if(n.species<0) n.species = g3::npcTemplateEnum(tdata,"Species");
   if(!n.attitudeSet && !n.e.kind.empty() && n.e.kind!="orc") creatureAttitude(n,"template");
+  if(n.cls<0) n.cls = g3::npcTemplateEnum(tdata,"Class","gEClass");
   if(n.gender<0) n.gender = g3::npcTemplateEnum(tdata,"Gender");
   if(n.tradeCategory<0) n.tradeCategory = g3::npcTemplateEnum(tdata,"TradeCategory","gETradeCategory");
   if(n.npcType<0) n.npcType = g3::npcTemplateEnum(tdata,"Type","gENPCType");
@@ -4220,6 +4290,40 @@ void World::armNpc(Npc& n) {
   // the others of the town (orc friends, merchants, nomads...) stay out of it
   if(n.militia && !n.defender && n.alignment>=0 && n.alignment!=3 && n.alignment!=8) { n.militia = false; n.ally = false; }
   n.treasure = g3::npcTemplateTreasure(tdata);
+  n.npcClass = g3::npcTemplateEnum(tdata,"Class");
+  // the speeds of the movement modes (SetSpeedByMode, Game.dll 0x100e9390): walking ForwardSpeedMax x SlowModifier (mode 3),
+  // running x 1 (mode 4), sprinting x FastModifier (mode 5)
+  g3::templateFloat(tdata,"ForwardSpeedMax",n.fwdSpeedMax);
+  g3::templateFloat(tdata,"SlowModifier",n.slowMod);
+  g3::templateFloat(tdata,"FastModifier",n.fastMod);
+  // the minimal inventory of an NPC: the It_Potion_Health in its treasure sets (ZS_Attack_Loop 0x10014d70 asks
+  // PSInventory::HasItems for it); the other items of the sets are not kept (the port has no NPC inventory)
+  n.healthPotions = 0;
+  for(auto& ts:n.treasure) {
+    struct SetInfo { int potions = 0; std::string spell, spellItem; };
+    static std::unordered_map<std::string,SetInfo> infoOfSet;
+    const std::string lts = g3::lowerName(ts);
+    auto cached = infoOfSet.find(lts);
+    if(cached==infoOfSet.end()) {
+      SetInfo si;
+      const std::string want = "_" + lts + ".tple";
+      for(auto& f:vfs.find(want)) {
+        if(!f.ends_with(want)) continue;
+        for(auto& g:g3::treasureGuids(vfs.read(f))) {
+          auto it = itemsByGuid.find(g);
+          if(it==itemsByGuid.end()) continue;
+          if(g3::lowerName(it->second.name)=="it_potion_health") ++si.potions;
+          if(si.spell.empty() && !it->second.spell.empty() && it->second.category!=4) { si.spell = it->second.spell; si.spellItem = it->second.name; }
+          }
+        break;
+        }
+      cached = infoOfSet.emplace(lts,si).first;
+      }
+    n.healthPotions += cached->second.potions;
+    if(n.spellGuid.empty() && !cached->second.spell.empty()) { n.spellGuid = cached->second.spell; n.spellItem = cached->second.spellItem; }
+    }
+  if(!n.spellGuid.empty() && onLog) onLog("npc " + n.e.name + ": spell item " + n.spellItem + " in its treasure sets (ZS_Attack_Cast, FAI_Magic)");
+  if(n.healthPotions>0 && onLog) onLog("npc " + n.e.name + ": " + std::to_string(n.healthPotions) + " It_Potion_Health in its treasure sets (ZS_Attack_DrinkPotion)");
   for(auto& ts:g3::npcTemplateTreasure(tdata)) {
     const std::string lts = g3::lowerName(ts);
     if(lts.find("weaponry")==std::string::npos)
@@ -4231,9 +4335,16 @@ void World::armNpc(Npc& n) {
       for(auto& g:g3::treasureGuids(d)) {
         auto it = itemsByGuid.find(g);
         if(it==itemsByGuid.end() || it->second.mesh.empty() || it->second.damage<=0) continue;
+        if(it->second.useType==5 || it->second.useType==6) {
+          // a bow (UseType 5) or a crossbow (6): FAI_Ranged / ZS_Attack_Shoot - the A.I. shoots with it
+          n.rangedKind = it->second.useType-4; n.rangedDamage = it->second.damage; n.rangedName = it->second.name;
+          if(onLog) onLog(n.e.name + ": ranged weapon " + it->second.name + " (UseType " + std::to_string(it->second.useType) + ", DamageAmount " +
+                          std::to_string(it->second.damage) + ")");
+          }
         n.weapon       = mesh(it->second.mesh);
         n.weaponMesh   = it->second.mesh;
         n.weaponDamage = it->second.damage;
+        n.weaponUseType = it->second.useType;
         n.weaponDamageType = it->second.damageType>0 ? it->second.damageType : 2;
         n.weaponBlade = it->second.blade;
         n.weaponBladeFrom = {it->second.bladeFrom[0],it->second.bladeFrom[1],it->second.bladeFrom[2]};
@@ -7067,7 +7178,7 @@ bool World::shove(Npc& n, float dx, float dz) {
 void World::separateNpcs(const Float3& hero) {
   std::vector<Npc*> near;
   for(auto& n:npcs) {
-    if(!n.ch || n.off || n.down()) continue;
+    if(!n.ch || n.off || n.down() || n.puppet) continue;    // (a hero form's body is no one to push: src/transform.cpp)
     const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z;
     if(dx*dx+dz*dz<2500.f*2500.f) near.push_back(&n);
     }
@@ -7102,7 +7213,8 @@ void World::separateNpcs(const Float3& hero) {
       if(wq>0 && shove(q, dx/d*pmax*wq, dz/d*pmax*wq)) placeNpc(q);
       }
     // the hero: pushed off him
-    if(weight(p)>0 && std::fabs(p.pos.y-hero.y)<170.f) {
+    // (the ghost of a soul travel is in collision group 0x10, MagicSoulTravel: he passes through people)
+    if(!soul.active && weight(p)>0 && std::fabs(p.pos.y-hero.y)<170.f) {
       float dx = p.pos.x-hero.x, dz = p.pos.z-hero.z;
       const float r = radius(p)+40.f, d2 = dx*dx+dz*dz;
       if(d2<r*r && d2>1.f) {
@@ -7510,6 +7622,7 @@ void World::ragdoll(Npc& n, float dt) {
 void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   frameDt = std::max(dt,0.f);
   ++animTick;
+  updateDroppedItems(dt);
   updateWorldEffects(hero);
   worldFxLog = std::max(0.f,worldFxLog-dt);
   if(dt>0 && particles.emitterCount()>0)
@@ -7548,9 +7661,12 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     return (ardeaRaid && n.raider) || (townBattle>=0 && n.battle==townBattle);
     };
   auto inRaid = [&](const Npc& n) { return raid && (enemyOfBattle(n) || n.ally || n.militia); };
+  const float dtWorld = dt;
   for(auto& n:npcs) {
     if(n.off)
       continue;
+    // a time bubble over it (ZS_Timebubble: gCTimeZone_PS TimeScale, src/magic.cpp): its own time runs at that pace
+    const float dt = dtWorld*n.timeScale;
     const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z, d = std::sqrt(dx*dx+dz*dz);
     // Entity.ROI of ge3.ini (40 m): people and animals within it move and fight; the fighters of the raid live
     // over the whole village
@@ -7664,10 +7780,16 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       else n.yaw += diff>0 ? step : -step;
       placeNpc(n);
       }
-    if(n.flee!=0 && !n.knocked && n.fight==0 && !n.down() && int(&n-npcs.data())!=talkNpc && dt>0)
+    if(n.puppet) {}      // a hero form's body: no day, no flight, no fight - its pose is World::transformUpdate's
+    else if(n.flee!=0 && !n.knocked && n.fight==0 && !n.down() && int(&n-npcs.data())!=talkNpc && dt>0)
       fleeStep(n,dt,hero,n.ch && d<=roi);
     else if(n.zone!=0 && !n.knocked && n.fight==0 && !n.down() && int(&n-npcs.data())!=talkNpc && dt>0)
       zoneStep(n,dt,hero,n.ch && d<=roi);
+    else if(n.misted && !n.knocked && n.fight==0) {
+      // ZS_Misted (0x1005d1e0): FullStop, it stands where it is while it is misted (ZS_Misted_Loop 0x1005d410: ContinueRoutine
+      // when the status is gone); its walk is held
+      n.path.clear();
+      }
     else if(!n.knocked && n.e.kind.empty() && n.fight==0 && int(&n-npcs.data())!=talkNpc && dt>0) {
       if(ransackStep(n,dt,n.ch && d<=roi)) {}
       else if(n.follow!=0) followHero(n,hero,dt,n.ch && d<=roi);
@@ -7788,11 +7910,25 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           }
         }
       }
+    else if(n.spellClip>0 && size_t(n.spellClip)<motions.size()) {
+      // ZS_MagicSleep_Loop (0x10059720): the motion of the Ambient action (0x7a) of its SleepGround pose, looped
+      if(c.cur!=n.spellClip) { c.cur = n.spellClip; c.t = 0; }
+      c.t = std::fmod(c.t,std::max(motions[size_t(n.spellClip)]->duration,0.05f));
+      }
     else if(n.fight==1)
       fightNpcMotion(n,c,dt);       // fighting (src/combat): the motion the fight plays
     else if(n.fight>=1) {
       // dying: the fall and the dying held at their end, lying dead looped
       if(n.fight==6) c.t = std::fmod(c.t,std::max(dur,0.05f));
+      }
+    else if(n.puppet && fs) {
+      // the animal of a hero form: the walk or the run of its kind by the gait the hero's own motion has (gait 0 walk,
+      // 1 run, 2 sprint: heroStepGait), while he really moves
+      int m = 0;
+      if(n.moveSpd>((c.cur==fs->walk || c.cur==fs->run) ? 20.f : 40.f))
+        m = (heroStepGait()>=1 && fs->run>=0) ? fs->run : (fs->walk>=0 ? fs->walk : std::max(fs->run,0));
+      if(c.cur!=m) { c.cur = m; c.t = 0; }
+      c.t = std::fmod(c.t,std::max(motions[size_t(m)]->duration,0.05f));
       }
     else if(c.person && (n.walk==1 || n.walk==3 ||
                          // (talking to the hero: the work at its point waits - standing with the gestures of talks;
@@ -7921,8 +8057,18 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     if(n.deathRagdoll && (n.fight==5 || n.fight==6) && (c.rag.on || (n.deathHitKnown && !c.rag.tried)))
       ragdoll(n,dt);
     g3::skin(c.bind,c.influences,c.mats,c.out);
+    // DropHandItems (Script_Game.dll 0x10024d10, src/dropitems.cpp): what was in the hand falls when it dies
+    if(!n.down()) { n.handHeld = n.weapon && n.weaponInHand(); npcFetchWeapon(n,dt); }
+    else if(n.handHeld && n.weapon && !n.weaponDropped)
+      dropNpcHandsNow(size_t(&n-npcs.data()),n.fight==5 ? "Kill, falling" : "Kill");
     // the weapon: in the hand while fighting, else on the back (the friends of the hero walk with it there)
-    const int wslot = n.weaponInHand() ? c.handSlot : c.backSlot;
+    // a bow or a crossbow in hand is held in the left hand (PS_Ranged: Slot_LeftHand_Weapon, as the hero's), the sword in the right
+    const bool bowHeld = n.rangedKind!=0 && n.weaponInHand() && c.leftSlot>=0;
+    const int wslot = bowHeld ? c.leftSlot : n.weaponInHand() ? c.handSlot : c.backSlot;
+    if(bowHeld && !n.bowSlotLogged) {
+      n.bowSlotLogged = true;
+      if(onLog) onLog("fight: " + n.e.name + " holds " + n.rangedName + " in Slot_LeftHand_Weapon (PS_Ranged)");
+      }
     if(n.weapon && wslot>=0) {
       const g3::Affine g = c.skeleton.global(c.mats,wslot);
       Mat4 m;
@@ -7976,7 +8122,7 @@ bool World::bodyInWay(const Float3& from, const Float3& to, float radius, Float3
 
 bool World::npcBlocks(const Float3& p, float radius) const {
   for(auto& n:npcs) {
-    if(!n.ch || n.down()) continue;
+    if(!n.ch || n.down() || n.puppet) continue;
     const float dx = n.pos.x-p.x, dz = n.pos.z-p.z;
     const float r = radius+personRadius(n);
     if(dx*dx+dz*dz<r*r && std::fabs(n.pos.y-p.y)<180.f)
@@ -8308,6 +8454,11 @@ void World::readGameIni(const std::string& dir, int quality) {
       std::snprintf(b,sizeof(b),"ge3.ini: HDR exposure %.2f, gamma %.2f, vignette %.2f, blue shift %.2f / %.2f",
                     double(hdrExposure),double(hdrGamma),double(hdrVignette),double(hdrBSThreshold),double(hdrBSIntensity));
       onLog(b);
+      }
+    {
+      // PSNpc::CanHit(+0x1ec): MinHitDuration of [Game] - the game seconds between the blows of one that fights (PSNpc::CanHit)
+      const std::string mh = ge3.get("Game","MinHitDuration","");
+      if(!mh.empty()) { const float v = float(std::atof(mh.c_str())); if(v>0.f && v<600.f) attackConst.minHit = v; }
       }
     if(onLog)
       onLog("ge3.ini: version " + ge3.get("Engine.Setup","Version","?") + ", Entity.ROI " + std::to_string(int(roi)) +
@@ -9472,7 +9623,6 @@ void World::addShrine(Cell& c, const g3::PlacedObject& o) {
   }
 
 void World::loadCell(int64_t key, Cell& c) {
-  (void)key;
   const auto cellStart = std::chrono::steady_clock::now();
   int64_t readUs = 0, parseUs = 0;
   size_t rawBytes = 0;
@@ -9649,6 +9799,9 @@ void World::loadCell(int64_t key, Cell& c) {
       }
     c.fires.push_back(f);
     }
+  for(auto& l:landed)
+    if(cellKey(cellCentre(l.m.m[12]),cellCentre(l.m.m[14]))==key)
+      placeLanded(c,l);
   ++st.cells;
   if(col.valid && std::fabs(float(c.x)-col.center.x)<kColHalf+5000.f && std::fabs(float(c.z)-col.center.z)<kColHalf+5000.f &&
      !c.instances.empty())
@@ -9807,7 +9960,7 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
       if(in.maxDist<=0)    // grass and small plants: no shadow (too many, too small)
         one(in);
     }
-  if(heroVisible && heroMesh) {
+  if(heroVisible && !form.active && heroMesh) {
     Instance h;
     h.mesh   = heroDraw();
     h.model  = heroModel;
@@ -9823,6 +9976,9 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
     one(am);
   for(auto& pr:projectiles)
     if(Instance in; projectileInstance(pr,in))
+      one(in);
+  for(auto& d:droppedItems)
+    if(Instance in; droppedInstance(d,in))
       one(in);
   for(auto& n:npcs)
     if(n.ch && n.ch->drawFrame>=0) {
@@ -9921,6 +10077,7 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
       push.model[15] = part.water ? 1.f : part.blend ? (part.blend==3 ? 7.f : 4.f+float(part.blend)) :
                        (part.tex2!=nullptr ? 2.f : (part.sway ? 2.f+float(part.sway) :
                        (!in.noRelief && reliefOn && part.normal!=nullptr && dxt5Textures.count(&normal)>0 ? -1.f : 0.f)));
+      if(in.ghost>=0.f) push.model[15] += 100.f+std::clamp(in.ghost,0.f,0.99f);   // (mesh.vert: the mode + 100 + the alpha)
       push.model[7] = drawDistance;
       push.model[11] = part.uvScale;
       enc.setBinding(0,*part.tex);
@@ -9967,12 +10124,13 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
       enc.setBinding(4,*sceneDepth,shadowSampler);
     drawCells();
     drawList(horizon,true);
-    if(!waterPass && heroVisible && heroMesh) {
+    if(!waterPass && heroVisible && !form.active && heroMesh) {
       Instance h;
       h.mesh   = heroDraw();
       h.model  = heroModel;
       h.center = heroModel.transformPoint(heroMesh->center);
       h.radius = heroMesh->radius;
+      if(soul.active) h.ghost = transformConst.ghostAlpha;   // Entity::SetAlpha(DAT_10107558) of MagicSoulTravel
       drawList({h},false);
       if(Instance wpn; heroWeaponInstance(wpn))
         drawList({wpn},false);
@@ -9988,6 +10146,13 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
         if(Instance in; projectileInstance(pr,in))
           shots.push_back(in);
       if(!shots.empty()) drawList(shots,false);
+      }
+    if(!waterPass && !droppedItems.empty()) {
+      std::vector<Instance> fallen;
+      for(auto& d:droppedItems)
+        if(Instance in; droppedInstance(d,in))
+          fallen.push_back(in);
+      if(!fallen.empty()) drawList(fallen,false);
       }
     if(!waterPass) {
       std::vector<Instance> people;

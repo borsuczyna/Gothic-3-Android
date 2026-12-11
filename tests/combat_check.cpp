@@ -583,6 +583,55 @@ int main() {
     duel.canParade = false;
     expect(g3::rules::duelMove(duel,first)==0,"defensive scoring does not choose unavailable moves");
   }
+  std::printf("-- FAI_Active animal branch (the rolls 51 / 70 / 40)\n");
+  {
+    using namespace g3::rules;
+    AnimalChoice a;
+    a.dist = 300; a.range3 = 200; a.can1 = a.can2 = a.can3 = a.can7 = true;
+    auto lo = [](int) { return 0; };     // every roll 0
+    auto hi = [](int n) { return n-1; }; // every roll the largest
+    a.sprintState = true; a.inRange = false;
+    expect(animalMove(a,lo)==56,"sprinting and not in range: Sprint (0x38) goes on");
+    a.inRange = true; a.dist = 150;
+    expect(animalMove(a,lo)==3,"sprinting, in range, within the range of 3: QuickAttack");
+    a.canHit = false; a.hasAction = true;
+    expect(animalMove(a,lo)==51,"sprinting, in range, cannot hit, it acted: 0x33");
+    a.sprintState = false; a.hasAction = false; a.inRange = false; a.mode = 2;
+    expect(animalMove(a,lo)==56 && (a.mode = 1, animalMove(a,lo)==52),"not in range: Sprint alone on the foe, Goto among several");
+    a.mode = 2; a.inRange = true; a.dist = 150;
+    expect(animalMove(a,hi)==1 || animalMove(a,hi)==3 || animalMove(a,hi)==2,"in range: one of the blows");
+    a.can1 = a.can2 = a.can3 = false;
+    expect(animalMove(a,hi)==8 || animalMove(a,hi)==7,"in range, no blow: a turn");
+  }
+  std::printf("-- FAI_Active classic branch (FUN_10007030 / FUN_10006e60 / FUN_1004e940)\n");
+  {
+    using namespace g3::rules;
+    const int set[3] = {5,6,7};
+    auto sc = [](int m) { return m==5 ? 0 : m==6 ? 10 : 30; };
+    expect(pickClassic(set,3,sc,100,[](int) { return 0; })==7 && pickClassic(set,3,sc,0,[](int) { return 0; })==6,
+           "pickClassic: a chance picks the best, else any scored over 0 (a score 0 never)");
+    expect(pickClassic(set,3,[](int) { return 0; },100,[](int) { return 0; })==0, "pickClassic: nothing over 0 gives 0");
+    expect(classicAttackRange(0,1)==320 && classicAttackRange(2,1)==350 && classicAttackRange(7,2)==480 && classicAttackRange(0,-1)==320,
+           "classicAttackRange: 200 (300) + the action's range, a Beast's Attack 150");
+  }
+  std::printf("-- ZS_Attack states (GetCombatWalkMode, FUN_10010240, CanHit, the turns)\n");
+  {
+    using namespace g3::rules;
+    expect(combatWalkMode(0,12)==2 && combatWalkMode(2,12)==1 && combatWalkMode(11,12)==3 && combatWalkMode(0,14)==3,
+           "GetCombatWalkMode: a human runs, a zombie walks, a boar and Prey sprint");
+    expect(chaseGiveUp(0,false,true)==5.f && chaseGiveUp(10,false,true)==20.f && chaseGiveUp(10,true,true)==15.f &&
+           chaseGiveUp(11,false,true)==9.f && chaseGiveUp(11,false,false)==5.f,
+           "the chase lasts 5 s (a wolf 20 s / 15 s, the extended A.I.: 9 s for a beast)");
+    expect(canHit(0,6,6.f) && !canHit(0,5,6.f) && !canHit(100,103,6.f) && canHit(100,106,6.f) && canHit(100,101,6.f,true) && canHit(100,101,6.f,false,false),
+           "PSNpc::CanHit: the stamp plus the duration; the arena and the classic A.I. always");
+    auto first = [](int) { return 0; };
+    DuelChoice duel;
+    duel.canAttack = false; duel.canPower = false; duel.canQuick = false; duel.canParade = false; duel.canMove = true;
+    const int m = duelMove(duel,first);
+    expect(m==7 || m==8 || m==52 || m==53,"against a blow with no parade it goes round the foe (+65 the turns)");
+    duel.canSide = false; duel.canBack = false; duel.mistake = 15;
+    expect(duelMove(duel,first)!=7 && duelMove(duel,first)!=8 && duelMove(duel,first)!=53,"no turn and no step back where CanEvade says the way is shut");
+  }
   std::printf("-- separate floors and footing\n");
   {
     Duel d;
@@ -1550,6 +1599,67 @@ int main() {
     const float lp = b1-d.cs.resources(d.orc)->hp(), la = b2-e.cs.resources(e.orc)->hp();
     std::printf("  projectile lost %.0f, area lost %.0f\n",lp,la);
     expect(la>lp,"an area spell's blow is not capped at 100 x 2 as a projectile's");
+  }
+  std::printf("-- the special melee attacks (Fix 794: _AI_PierceAttack 0x10047210, _AI_HackAttack 0x10042ee0, _AI_SimpleWhirl 0x1004c4a0, _AI_WhirlAttack 0x1004dc20, _AI_FinishingAttack 0x10041400)\n");
+  {
+    expect(gameAction(Action::PierceAttack)==11 && gameAction(Action::HackAttack)==14 && gameAction(Action::SimpleWhirl)==6 &&
+           gameAction(Action::WhirlAttack)==10 && gameAction(Action::FinishingAttack)==15,"the gEAction numbers of the special attacks");
+    expect(int(Action::PierceAttack)==int(Action::Dodge)+1 && int(Action::FinishingAttack)==int(Action::Dodge)+5,
+           "the special attacks sit at the end of the enum, in the agreed order");
+    struct Case { Action a; float cost; };
+    const Case cases[] = {{Action::PierceAttack,10.f},{Action::HackAttack,20.f},{Action::SimpleWhirl,10.f},{Action::WhirlAttack,40.f},{Action::FinishingAttack,0.f}};
+    for(const auto& c:cases) {
+      Duel d(5000,80.f,false);
+      auto t = d.cs.tuning(); t.harmAfterPierce = 0.05f; t.harmAfterWhirl = 0.05f; d.cs.setTuning(t);
+      const float sp0 = d.cs.resources(d.hero)->sp();
+      d.cs.input(d.hero,c.a);
+      d.cs.update(1.f/60.f);
+      const float spent = sp0-d.cs.resources(d.hero)->sp();
+      std::printf("  action %d: stamina spent %.1f\n",gameAction(c.a),spent);
+      expect(std::fabs(spent-c.cost)<0.6f,"the stamina cost of the special attack");
+      if(c.a!=Action::FinishingAttack) {
+        d.run(1.f);
+        expect(d.saw(Outcome::Hit),"the special attack lands on a foe in reach");
+        }
+      }
+    // HackAttack hits for double a plain blow (OnHit 0x1002c255), PierceAttack as a plain one
+    Duel a(5000,80.f,false), h(5000,80.f,false);
+    for(auto* d:{&a,&h}) { auto t = d->cs.tuning(); t.harmAfterPierce = 0.05f; d->cs.setTuning(t); }
+    a.cs.input(a.hero,Action::PierceAttack); a.run(1.f);
+    h.cs.input(h.hero,Action::HackAttack);   h.run(1.f);
+    const int dp = a.ev.damages.empty() ? 0 : a.ev.damages.front(), dh = h.ev.damages.empty() ? 0 : h.ev.damages.front();
+    std::printf("  pierce %d, hack %d\n",dp,dh);
+    expect(dp>0 && dh>=dp*2-1,"HackAttack takes double the damage of a PierceAttack");
+    // WhirlAttack strikes a foe behind the one swinging (it swings round)
+    Duel w(5000,80.f,false);
+    { auto t = w.cs.tuning(); t.harmAfterWhirl = 0.05f; w.cs.setTuning(t); }
+    w.ob.p = {0,0,-120}; w.ob.a = 0.f;
+    w.cs.input(w.hero,Action::WhirlAttack); w.run(1.f);
+    expect(w.saw(Outcome::Hit),"WhirlAttack hits a foe behind");
+    // FinishingAttack kills a foe lying down, not one on his feet
+    MoveSet om; om.sitDown.valid = om.sitUp.valid = true;
+    Duel f1(5000,80.f,false,om), f2(5000,80.f,false,om);
+    expect(f1.cs.knockDown(f1.orc),"the foe is knocked down");
+    f1.cs.input(f1.hero,Action::FinishingAttack); f1.run(1.5f);
+    expect(f1.ev.deaths==1,"FinishingAttack kills a foe lying down");
+    f2.cs.input(f2.hero,Action::FinishingAttack); f2.run(1.5f);
+    expect(f2.ev.deaths==0 && f2.cs.resources(f2.orc)->hp()==5000.f,"FinishingAttack does nothing to one on his feet");
+    // the touch mapping: the attack key held with the parade -> PierceAttack (a 1H weapon)
+    Duel k(5000,80.f,false);
+    WeaponData sw; sw.fist = false; sw.damage = 30; sw.damageType = 2; sw.useType = 2;
+    k.cs.setWeapon(k.hero,sw);
+    k.cs.input(k.hero,Action::BlockPress);
+    k.run(0.7f);
+    k.cs.input(k.hero,Action::Attack); k.cs.setAttackHeld(k.hero,true);
+    k.run(0.3f);
+    expect(k.cs.view(k.hero).state!=State::Block && k.cs.view(k.hero).state!=State::Idle,"the attack key held with the parade begins a special attack");
+    Duel tp(5000,80.f,false);
+    tp.cs.setWeapon(tp.hero,sw);
+    tp.cs.input(tp.hero,Action::BlockPress);
+    tp.run(0.7f);
+    tp.cs.input(tp.hero,Action::Attack); tp.cs.setAttackHeld(tp.hero,true);
+    tp.run(0.05f); tp.cs.setAttackHeld(tp.hero,false); tp.run(0.1f);
+    expect(tp.cs.view(tp.hero).state==State::Windup || tp.cs.view(tp.hero).state==State::Strike,"a short tap with the parade is the plain Attack");
   }
   std::printf(failures ? "%d failed\n" : "all passed\n",failures);
   return failures ? 1 : 0;

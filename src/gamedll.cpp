@@ -80,6 +80,31 @@ bool ScriptDll::load(const std::string& path, Host h) {
       m.hookCode(f,"FUN_10001280 (class name of gCScriptAdmin)",[name](x86::Machine& c) { c.ret(name); });
       }
     else if(host.log) host.log("scriptdll: FUN_10001280 not as expected: scripts calling other scripts may stop");
+    // Fix 704: the same getter of a class name exists once per class the scripts look up (FUN_10001340 ...) and in
+    // other builds of the DLL at other addresses: every function that calls bCClassNameBase::UnMangle right after its
+    // "mov eax,[flags]" (A1) start gets the same hook (type_info::name of the C runtime needs the thread storage of Windows)
+    uint32_t unmangle = 0;
+    for(auto& i:m.importList())
+      if(i.name.rfind("?UnMangle@bCClassNameBase@@",0)==0) unmangle = i.thunk;
+    if(unmangle!=0) {
+      const x86::Machine::Section* text = nullptr;
+      for(auto& s2:m.sectionList()) if(s2.name==".text") text = &s2;
+      const uint32_t name = m.alloc(16,16);
+      m.mem.w32(name,newText("gCScriptAdmin"));
+      size_t hooked = 0;
+      for(uint32_t a=text ? text->addr : 0; text && a+5<text->addr+text->size; ++a) {
+        // call [import address table slot] (FF 15), or call thunk (E8)
+        const bool viaTable = m.mem.r8(a)==0xFF && m.mem.r8(a+1)==0x15 && m.inImage(m.mem.r32(a+2)) && m.mem.r32(m.mem.r32(a+2))==unmangle;
+        if(!viaTable && !(m.mem.r8(a)==0xE8 && a+5+m.mem.r32(a+1)==unmangle)) continue;
+        for(uint32_t b=a; b+0x90>a && b>text->addr+1; --b) {
+          if(m.mem.r8(b)==0xA1 && (m.mem.r8(b-1)==0xCC || m.mem.r8(b-1)==0xC3 || m.mem.r8(b-1)==0x90)) {
+            if(b!=f && m.hookCode(b,"class name getter",[name](x86::Machine& c) { c.ret(name); })) ++hooked;
+            break;
+            }
+          }
+        }
+      if(hooked && host.log) host.log("scriptdll: " + std::to_string(hooked) + " more getters of class names replaced (Fix 704)");
+      }
   }
   bindEngine();
   scanScripts();
@@ -191,14 +216,20 @@ uint32_t ScriptDll::callAs(const std::string& name, uint64_t maxSteps) {
 void ScriptDll::fillEntity(uint32_t addr, uint32_t handle) {
   static const uint32_t person[] = {4,8,0xc,0x18,0x1c,0x24,0x30,0x34,0x38,0x3c,0x40,0x44,0x48,0x4c,0x54,0x58,0xa0,0xa4};
   static const uint32_t weapon[] = {0x1c,0x28,0x48};
-  static const uint32_t item[]   = {0x1c,0x28};
+  static const uint32_t item[]   = {0x1c,0x28,0x3c};   // Interaction, Item, RigidBody (Telekinesis: HoverTo)
   static const uint32_t zone[]   = {0x8c};
+  static const uint32_t area[]   = {0x1c,0x48};          // Fix 704: an area spell: Interaction (its owner), Damage
+  static const uint32_t spell[]  = {0x1c,0x94};          // the spell being cast: Interaction, Magic
+  static const uint32_t lock[]   = {0x1c,0x2c};          // a locked chest: Interaction, Lock
   size_t n;
   const uint32_t* sets = nullptr; size_t count = 0;
   if(handle==kHero || isNpc(handle,n))           { sets = person; count = std::size(person); }
   else if((handle&0xFF000000u)==0xB0000000u)     { sets = weapon; count = std::size(weapon); }
   else if(handle==kItem || (handle&0xFF000000u)==0xB2000000u) { sets = item; count = std::size(item); }
   else if((handle&0xFF000000u)==0x90000000u)     { sets = zone;   count = std::size(zone); }
+  else if((handle&0xFF000000u)==0x84000000u)     { sets = area;   count = std::size(area); }
+  else if(handle==kSpell)                        { sets = spell;  count = std::size(spell); }
+  else if(handle==kLock)                         { sets = lock;   count = std::size(lock); }
   if(sets==nullptr || handle==kNone) {
     for(uint32_t k=0; k<0xa8; k+=4) m.mem.w32(addr+k,handle);
     return;
@@ -238,6 +269,14 @@ bool ScriptDll::posOf(uint32_t h, V3& p) const {
   if(isNpc(h,n)) { if(!host.npcPos) return false; p = host.npcPos(n); return true; }
   if((h&0xFF000000u)==0xD1000000u) { if(!host.npcHome) return false; p = host.npcHome((h&0x00FFFFFFu)-1); return true; }
   if(h==kItem) { p = item.pos; return true; }
+  if((h&0xFF000000u)==0x84000000u) {                              // an area spell (Fix 704)
+    if(!host.areaSpells) return false;
+    const auto list = host.areaSpells();
+    const size_t i = (h&0x00FFFFFFu)-1;
+    if(i>=list.size()) return false;
+    p = list[i].first;
+    return true;
+    }
   if((h&0xFF000000u)==0xB0000000u) return posOf(weaponOwner(h),p);   // in the hand
   const std::string e = enclaveName(h);
   if(!e.empty()) return host.enclavePos && host.enclavePos(e,p);
@@ -474,7 +513,10 @@ void ScriptDll::bindEngine() {
     size_t n; int v = isNpc(entityOf(c.self()),n) && host.npcSpecies ? host.npcSpecies(n) : 0;
     c.ret(uint32_t(std::max(v,0)));            // the hero: 0 human
     });
-  M.bind("?IsTransformed@PSNpc@@QBE_NXZ", [](Machine& c) { c.ret(0); });   // (no transformation spells yet)
+  M.bind("?IsTransformed@PSNpc@@QBE_NXZ", [this](Machine& c) {
+    // only the hero changes into something (Entity::StartTransform of the transformation spells)
+    c.ret(entityOf(c.self())==kHero && host.heroTransformed && host.heroTransformed() ? 1u : 0u);
+    });
 
   // --- memory: the engine's allocator (operator new of SharedBase, bCMemoryAdmin) and the Windows heap ---
   M.bind("_new@8", [this](Machine& c) { c.ret(m.heapAlloc(std::max<uint32_t>(c.arg(0),1))); });
@@ -1109,6 +1151,11 @@ void ScriptDll::bindEngine() {
         change(std::string(names[k]) + (on ? " on " : " off ") + (host.name ? host.name(n) : std::to_string(n)));
         if(!dry && host.setStatus) host.setStatus(n,names[k],on);
         }
+    // 0x40: Misted (MagicMistTick 0x1005c820 / ZS_Mist_End 0x1005cf40)
+    if(bits&0x40u) {
+      change(std::string("misted") + (on ? " on " : " off ") + (host.name ? host.name(n) : std::to_string(n)));
+      if(!dry && host.setStatus) host.setStatus(n,"misted",on);
+      }
     });
   M.bind("?GetPoliticalFame@PSPlayerMemory@@QAEJW4gEPoliticalAlignment@@@Z", [this](Machine& c) {
     c.ret(host.politicalFame ? uint32_t(host.politicalFame(int(c.arg(0)))) : 0u);
@@ -1147,7 +1194,11 @@ void ScriptDll::bindEngine() {
   M.bind("?IsDropped@PSItem@@QBE_NXZ", [this,self](Machine& c) { c.ret(self(c)==kItem && item.dropped); });
   M.bind("?GetQuality@PSItem@@QBEKXZ", [](Machine& c) { c.ret(0); });
   // poison, burning ...: the port has none of the status effects of the game yet
-  M.bind("?HasStatusEffects@PSNpc@@QBE_NH@Z", [](Machine& c) { c.ret(0); });
+  M.bind("?HasStatusEffects@PSNpc@@QBE_NH@Z", [this](Machine& c) {
+    // 0x40 Misted (ZS_Misted_Loop 0x1005d410); the others of the port are asked by their Is... functions
+    size_t n;
+    c.ret((c.arg(0)&0x40u) && isNpc(entityOf(c.self()),n) && host.hasStatus && host.hasStatus(n,"misted"));
+    });
   M.bind("?HasItems@PSInventory@@QBE_NABVTemplate@@H@Z", [this,self](Machine& c) {
     // the hero's own inventory; a person's is not given (false)
     c.ret(self(c)==kHero && host.heroHasItems && host.heroHasItems(str(c.arg(0)),std::max(int(c.arg(1)),1)));
@@ -1386,6 +1437,226 @@ void ScriptDll::bindEngine() {
     fillEntity(c.arg(0),h);
     c.ret(c.arg(0));
     });
+
+  // ==== Fix 704: the spell scripts (MagicAdanos.cpp, MagicBeliar.cpp, MagicInnos.cpp, MagicMisc.cpp) ====
+  // The scripts themselves run from Script_Game.dll; what they ask of the engine is answered from our world.
+  // IsValid of a property set: the wrapper in the Entity holds the handle when the entity has the set (fillEntity)
+  for(const char* cls:{"PSPlayerMemory","PSDamageReceiver","PSNavigation","PSItem","PSMover","PSMagic","PSLock","PSDamage","PSEnclave"})
+    M.bind(std::string("?IsValid@") + cls + "@@QBE_NXZ", [this](Machine& c) { c.ret(entityOf(c.self())!=0 ? 1u : 0u); });
+  // GetIntelligence (the hero's INT: CanControl asks 200, MagicCallAnimals 200 / 300, MagicSummonArmyOfCuteness 250 / 300)
+  M.bind("?GetIntelligence@PSPlayerMemory@@QBEHXZ", [this](Machine& c) {
+    c.ret(host.stat ? uint32_t(std::max(host.stat(entityOf(c.self()),7),0)) : 0u);
+    });
+  M.bind("??BPropertyLevelMax@PSNpc@@QBEKXZ", [this](Machine& c) {
+    c.ret(host.stat ? uint32_t(std::max(host.stat(entityOf(c.self()),8),1)) : 1u);
+    });
+  // gEClass of a person (1 Mage: not to be controlled - CanControl, Bloodlust)
+  M.bind("??BPropertyClass@PSNpc@@QBE?AW4gEClass@@XZ", [this](Machine& c) {
+    size_t n; c.ret(isNpc(entityOf(c.self()),n) && host.npcClass ? uint32_t(std::max(host.npcClass(n),0)) : 0u);
+    });
+  // the life of a person as PSDamageReceiver has it (GetHitPoints of the scripts: a PSPlayerMemory of the hero first)
+  M.bind("??BPropertyHitPoints@PSDamageReceiver@@QBEJXZ", [this](Machine& c) {
+    c.ret(host.stat ? uint32_t(std::max(host.stat(entityOf(c.self()),0),0)) : 0u);
+    });
+  M.bind("??4PropertyHitPoints@PSDamageReceiver@@QAEAAV01@ABJ@Z", [this](Machine& c) {
+    const uint32_t h = entityOf(c.self());
+    const int v = int(m.mem.r32(c.arg(0)));
+    change("HitPoints " + who(h) + " " + std::to_string(v));
+    if(!dry && host.setStat) host.setStat(h,0,v);
+    c.ret(c.self());
+    });
+  M.bind("?AddManaPoints@PSPlayerMemory@@QAEXH@Z", [this](Machine& c) {
+    const uint32_t h = entityOf(c.self());
+    const int d = int(c.arg(0));
+    change("AddManaPoints " + who(h) + " " + std::to_string(d));
+    if(!dry && host.setStat && host.stat) host.setStat(h,4,host.stat(h,4)+d);
+    });
+  M.bind("?IsCheatGodEnabled@Entity@@SG_NXZ", [](Machine& c) { c.ret(0); });
+  M.bind("?HasCopyCheckFailed@Entity@@SG_NXZ", [](Machine& c) { c.ret(0); });
+  // GetEntitiesByDistance (Script.dll 0x10014d90, nearest first): the interactions in the region of interest of the engine
+  // (UpdateEntityLists 0x10014490: gCInteractionAdmin::GetInteractionsInROI, Entity.ROI of ge3.ini) - here the people the
+  // engine runs, the hero and the area spells (the lying things are left out: no script asks for them)
+  M.bind("?GetEntitiesByDistance@Entity@@QBE?AV?$bTObjArray@VEntity@@@@XZ", [this,entityArray](Machine& c) {
+    std::vector<uint32_t> hs;
+    if(host.npcsNear) for(size_t n:host.npcsNear()) hs.push_back(npcHandle(n));
+    hs.push_back(kHero);
+    if(host.areaSpells) { const auto a = host.areaSpells(); for(size_t i=0; i<a.size(); ++i) hs.push_back(areaHandle(i)); }
+    V3 to;
+    const uint32_t me = entityOf(c.self());
+    if(posOf(me,to)) {
+      std::vector<std::pair<float,uint32_t>> d;
+      for(uint32_t h:hs) {
+        V3 p; const bool has = posOf(h,p);
+        const float dx = p.x-to.x, dy = p.y-to.y, dz = p.z-to.z;
+        d.push_back({has ? dx*dx+dy*dy+dz*dz : 1e30f,h});
+        }
+      std::stable_sort(d.begin(),d.end(),[](auto& a, auto& b) { return a.first<b.first; });
+      for(size_t k=0; k<hs.size(); ++k) hs[k] = d[k].second;
+      }
+    entityArray(c.arg(0),hs);
+    c.ret(c.arg(0));
+    });
+  M.bind("?GetSquareDistanceTo@Entity@@QBEMABV1@@Z", [this](Machine& c) {
+    V3 a, b;
+    if(!posOf(entityOf(c.self()),a) || !posOf(entityOf(c.arg(0)),b)) { c.retF(1e18); return; }
+    const float dx = a.x-b.x, dy = a.y-b.y, dz = a.z-b.z;
+    c.retF(double(dx*dx+dy*dy+dz*dz));
+    });
+  // CanGoto (Script.dll 0x10019700 -> gCNavigationAdmin::CanGoto -> gCNavigationMap::CanGoto): a way on the navigation map
+  // from one to the other; here the port's own way finding (World::canGoto) when it is given, else both having a place
+  M.bind("?CanGoto@Entity@@QBE_NABV1@@Z", [this](Machine& c) {
+    V3 a, b;
+    if(!(posOf(entityOf(c.self()),a) && posOf(entityOf(c.arg(0)),b))) { c.ret(0); return; }
+    c.ret(host.canGoto ? host.canGoto(a,b) : true);
+    });
+  // Fix 711: MagicTelekinesis (0x10056170): a thing lying about is not equipped; its collision is the engine's;
+  // PSRigidBody::HoverTo (Script.dll 0x100128e0) floats it to a place (the item in focus; the port moves it)
+  M.bind("?IsEquipped@PSItem@@QBE_NXZ", [this,self](Machine& c) { c.ret((self(c)&0xFF000000u)==0xB2000000u ? 1u : 0u); });
+  M.bind("?EnableCollision@Entity@@QAEX_N@Z", [this,self](Machine& c) { change("EnableCollision " + who(self(c)) + " " + std::to_string(c.arg(0)&0xff)); });
+  M.bind("?HoverTo@PSRigidBody@@QAEXABVbCVector@@M@Z", [this,self](Machine& c) {
+    const uint32_t a = c.arg(0);
+    const V3 g{m.mem.rf(a),m.mem.rf(a+4),m.mem.rf(a+8)};
+    const float sp = c.argF(1);
+    change("HoverTo " + who(self(c)) + " " + num(g.x) + "," + num(g.y) + "," + num(g.z) + " speed " + num(sp));
+    if(!dry && host.hoverItem && self(c)==kItem) host.hoverItem(g,sp);
+    });
+  M.bind("?Decay@Entity@@QAEXXZ", [this](Machine& c) {
+    const uint32_t h = entityOf(c.self());
+    change("Decay " + who(h));
+    if((h&0xFF000000u)==0x84000000u && !dry && host.decayArea) host.decayArea((h&0x00FFFFFFu)-1);
+    });
+  // the damage type of an area spell standing in the world (MagicDispel: 5 frost, 4 fire, 6 lightning)
+  M.bind("??BPropertyDamageType@PSDamage@@QBE?AW4gEDamageType@@XZ", [this,self](Machine& c) {
+    WeaponInfo w;
+    const uint32_t h = self(c);
+    if((h&0xFF000000u)==0x84000000u && host.areaSpells) {
+      const auto a = host.areaSpells();
+      const size_t i = (h&0x00FFFFFFu)-1;
+      c.ret(i<a.size() ? uint32_t(a[i].second) : 0u);
+      return;
+      }
+    c.ret((h&0xFF000000u)==0xB0000000u && weaponOf(weaponOwner(h),w) ? uint32_t(w.damageType) : 0u);
+    });
+  // the spell being cast (the one of the item the hero holds): its PSMagic and EffectTargetCast
+  M.bind("?GetSpell@PSInteraction@@QBE?AVEntity@@XZ", [this,self](Machine& c) {
+    fillEntity(c.arg(0),self(c)==kHero && host.spellActive && host.spellActive() ? kSpell : kNone);
+    c.ret(c.arg(0));
+    });
+  M.bind("??BPropertyEffectTargetCast@PSMagic@@QBE?AVbCString@@XZ", [=,this](Machine& c) {
+    m.mem.w32(c.arg(0),0);
+    newStr(c.arg(0),host.spellTargetEffect ? host.spellTargetEffect() : std::string());
+    c.ret(c.arg(0));
+    });
+  // EffectSystem::StartEffect (by name on an entity, or on a pose): the effect of the spell on its target
+  auto startEffect = [this](Machine& c, uint32_t ent) {
+    const std::string name = str(c.arg(1));
+    const uint32_t h = ent ? entityOf(ent) : kNone;
+    change("StartEffect " + name + " on " + who(h));
+    if(!dry && host.effectOn && !name.empty()) host.effectOn(name,h);
+    c.ret(c.arg(0));
+    };
+  M.bind("?StartEffect@EffectSystem@@SG?AVEffect@@ABVbCString@@ABVEntity@@@Z", [startEffect](Machine& c) { startEffect(c,c.arg(2)); });
+  M.bind("?StartEffect@EffectSystem@@SG?AVEffect@@ABVbCString@@ABVbCMatrix@@ABVEntity@@@Z", [startEffect](Machine& c) { startEffect(c,c.arg(3)); });
+  // the party of the hero: who is in it and of which kind (gEPartyMemberType)
+  M.bind("??BPropertyPartyMemberType@PSParty@@QBE?AW4gEPartyMemberType@@XZ", [this,npcOf](Machine& c) {
+    size_t n;
+    if(!npcOf(c,n)) { c.ret(0); return; }
+    if(host.partyType) { c.ret(uint32_t(std::max(host.partyType(n),0))); return; }
+    c.ret(host.followsHero && host.followsHero(n) ? 1u : 0u);
+    });
+  M.bind("?Add@PSParty@@QAE_NVEntity@@@Z", [this](Machine& c) {
+    size_t n;
+    const uint32_t member = c.arg(0);
+    if(entityOf(c.self())!=kHero || !isNpc(member,n)) { c.ret(0); return; }
+    change("PSParty::Add " + who(member));
+    if(!dry && host.partyAdd) host.partyAdd(n);
+    c.ret(1);
+    });
+  M.bind("??4PropertyPartyMemberType@PSParty@@QAEAAV01@ABW4gEPartyMemberType@@@Z", [this,npcOf](Machine& c) {
+    size_t n;
+    const int v = int(m.mem.r32(c.arg(0)));
+    if(npcOf(c,n)) {
+      change("PartyMemberType " + who(entityOf(c.self())) + " " + std::to_string(v));
+      if(!dry && host.setPartyType) host.setPartyType(n,v);
+      }
+    c.ret(c.self());
+    });
+  M.bind("??4PropertyWaiting@PSParty@@QAEAAV01@AB_N@Z", [this,npcOf](Machine& c) {
+    size_t n;
+    const bool v = m.mem.r8(c.arg(0))!=0;
+    if(npcOf(c,n)) {
+      change("Waiting " + who(entityOf(c.self())) + (v ? " true" : " false"));
+      if(!dry && host.setWaiting) host.setWaiting(n,v);
+      }
+    c.ret(c.self());
+    });
+  M.bind("??BPropertyWaiting@PSParty@@QBE_NXZ", [this](Machine& c) { c.ret(0); });
+  // in the processing range of the engine: the people near the hero
+  M.bind("?IsInProcessingRange@PSNavigation@@QBE_NXZ", [this](Machine& c) {
+    V3 p, h;
+    c.ret(posOf(entityOf(c.self()),p) && host.heroPos && ((h = host.heroPos()), true) &&
+          (p.x-h.x)*(p.x-h.x)+(p.z-h.z)*(p.z-h.z)<(host.processingRange ? host.processingRange() : 4000.f)*(host.processingRange ? host.processingRange() : 4000.f));
+    });
+  // the lock a spell aims at (PS_Interact_Chest / MagicOpenLocks): Status (0 Locked, 1 Unlocked ...), Difficulty, key
+  M.bind("??BPropertyStatus@PSLock@@QBE?AW4gELockStatus@@XZ", [this](Machine& c) {
+    int st = 1, df = 0; std::string key;
+    c.ret(host.lockInfo && host.lockInfo(st,df,key) ? uint32_t(st) : 1u);
+    });
+  M.bind("??BPropertyDifficulty@PSLock@@QBEHXZ", [this](Machine& c) {
+    int st = 1, df = 0; std::string key;
+    c.ret(host.lockInfo && host.lockInfo(st,df,key) ? uint32_t(df) : 0u);
+    });
+  M.bind("??4PropertyStatus@PSLock@@QAEAAV01@ABW4gELockStatus@@@Z", [this](Machine& c) {
+    const int v = int(m.mem.r32(c.arg(0)));
+    change("Lock Status " + std::to_string(v));
+    if(!dry && host.setLockStatus) host.setLockStatus(v);
+    c.ret(c.self());
+    });
+  M.bind("?GetKey@PSLock@@QBE?AVTemplate@@XZ", [=,this](Machine& c) {
+    for(uint32_t k=0; k<0x14; k+=4) m.mem.w32(c.arg(0)+k,0);
+    int st = 1, df = 0; std::string key;
+    if(host.lockInfo && host.lockInfo(st,df,key) && !key.empty()) newStr(c.arg(0),key);
+    c.ret(c.arg(0));
+    });
+  // the timers of the hero's spells of the potions (MagicSpeedUp, MagicKeepStamina): PSPlayerMemory SecondsTransformRemain,
+  // PSInteraction UsedByPlayer (speed), PSNpc GuardStatus / LastDistToGuardPoint (stamina) - the scripts of the engine tick them down
+  M.bind("??4PropertySecondsTransformRemain@PSPlayerMemory@@QAEAAV01@ABM@Z", [this](Machine& c) {
+    const uint32_t b = m.mem.r32(c.arg(0)); float v; std::memcpy(&v,&b,4);
+    change("SecondsTransformRemain " + num(v));
+    if(!dry && host.setHeroTimer && entityOf(c.self())==kHero) host.setHeroTimer("transform",v);
+    c.ret(c.self());
+    });
+  M.bind("??4PropertyUsedByPlayer@PSInteraction@@QAEAAV01@AB_N@Z", [this](Machine& c) {
+    const bool v = m.mem.r8(c.arg(0))!=0;
+    change(std::string("UsedByPlayer ") + (v ? "true" : "false"));
+    if(!dry && host.setHeroTimer && entityOf(c.self())==kHero) host.setHeroTimer("speedup",v ? 1.f : 0.f);
+    c.ret(c.self());
+    });
+  M.bind("??4PropertyLastDistToGuardPoint@PSNpc@@QAEAAV01@ABM@Z", [this](Machine& c) {
+    const uint32_t b = m.mem.r32(c.arg(0)); float v; std::memcpy(&v,&b,4);
+    change("LastDistToGuardPoint " + num(v));
+    if(!dry && host.setHeroTimer && entityOf(c.self())==kHero) host.setHeroTimer("keepstamina",v);
+    c.ret(c.self());
+    });
+  M.bind("??4PropertyGuardStatus@PSNpc@@QAEAAV01@ABW4gEGuardStatus@@@Z", [this](Machine& c) {
+    change("GuardStatus " + who(entityOf(c.self())) + " " + std::to_string(m.mem.r32(c.arg(0))));
+    c.ret(c.self());
+    });
+  // the other writes of a property that the scripts make and the port keeps none of (PSNpc Class, Level, Type,
+  // PoliticalAlignment, DefeatedByPlayer, LastFightComment; PSDialog PartyEnabled; PSPlayerMemory XP ...): written down only
+  {
+    std::vector<std::string> names;
+    for(auto& i:m.importList())
+      if(!i.fn && !i.data && i.name.rfind("??4Property",0)==0) names.push_back(i.name);
+    for(auto& nm:names) {
+      const size_t at = nm.find('@',11), cls = at==std::string::npos ? at : nm.find('@',at+1);
+      const std::string what = at==std::string::npos ? nm : nm.substr(11,at-11) + " of " + nm.substr(at+1,cls-at-1);
+      M.bind(nm,[this,what](Machine& c) {
+        change(what + " = " + std::to_string(m.mem.r32(c.arg(0))) + " on " + who(entityOf(c.self())));
+        c.ret(c.self());
+        });
+      }
+    }
   }
 
 double ScriptDll::constant(uint32_t addr, bool isDouble, double def) const {

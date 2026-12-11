@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <vector>
 #include <string>
 #include <utility>
@@ -274,8 +275,11 @@ inline int combatMistake(int level, bool heroParty) {
 // best score; then by lot, the best weighing 3, the last 1, the others 2. Returns gEAction (0: none of them).
 struct DuelChoice {
   bool reach = true, recovering = false, canParade = true, canAttack = true, canPower = true, canQuick = true;
-  bool canMove = true;
+  bool canMove = true, canBack = true, canSide = true;   // CanEvade (the way back / to the sides is free)
+  bool canSpecial[16] = {};     // by gEAction: 6 SimpleWhirl, 10 WhirlAttack, 11 PierceAttack, 14 HackAttack (it has the motion)
   int lastMove = 0, mistake = 15;
+  bool classic = false;         // the classic A.I. (engine option +0x1eb off): the defensive set of 0x10007030 and the pick of it
+  int  chance = 0;              // FUN_100071b0: GetLevelMax (a Beast 85), +-10 by the difficulty - the chance of the best of them
   };
 // An attack among the gEActions (0x10004f50): 1..6, 9..11 and 14 (not the turns 7, 8, JumpAttack 12, RamAttack 13)
 inline bool isAttack(int a) { return (a>=1 && a<=6) || (a>=9 && a<=11) || a==14; }
@@ -308,24 +312,64 @@ template<class Score, class Rnd> int pickScored(const int* order, size_t n, Scor
   return lot[size_t(rnd(int(lot.size())))];
   }
 
+// The classic pick (FUN_10006560 with the option off, FUN_10007030 / FUN_10006e60): every move scored over 0 is kept, those at the best
+// score apart; then by lot with the chance of FUN_100071b0 (%) one of the best, else any of those kept
+template<class Score, class Rnd> int pickClassic(const int* order, size_t n, Score&& score, int chance, Rnd&& rnd) {
+  std::vector<int> all, best;
+  int top = 0;
+  for(size_t k=0; k<n; ++k) {
+    const int s = score(order[k]);
+    if(s<=0) continue;
+    all.push_back(order[k]);
+    if(s>top) { top = s; best.clear(); }
+    if(s==top) best.push_back(order[k]);
+    }
+  if(all.empty()) return 0;
+  const int any = all[size_t(rnd(int(all.size())))];
+  const int one = best[size_t(rnd(int(best.size())))];
+  return rnd(100)<chance ? one : any;
+  }
+// FUN_1004e940 with the option off: the range up to which the classic A.I. acts - 200 (300 for the species 7, 0x15, 0x34) plus the
+// range of the action (FUN_100aa270: Attack / Pierce / Hack / Whirl 120, Power / Jump 180, Quick 60 ..., a Beast's Attack 150; none: 120)
+inline int classicAttackRange(int species, int action) {
+  int a = -1;
+  if(species==2 && action==1) a = 150;
+  else switch(action) {
+    case 1: case 6: case 11: case 14: case 30: a = 120; break;
+    case 2: case 9: case 10: a = 180; break;
+    case 3: case 4: case 5: a = 60; break;
+    case 25: case 26: case 27: case 28: case 34: a = 100; break;
+    default: break;
+    }
+  if(a==-1) a = 120;
+  return a + (species==7 || species==0x15 || species==0x34 ? 300 : 200);
+  }
 template<class Rnd> int duelMove(const DuelChoice& c, Rnd&& rnd) {   // rnd(n): 0..n-1
-  static const int order[] = {52,2,1,3,16,51,54,55,53};
+  static const int order[] = {52,7,8,11,2,10,14,6,1,3,16,51,54,55,53};
   auto score = [&](int a) {
     if(a==16 && !c.canParade) return 0;
     if((a==52 || a==53) && !c.canMove) return 0;
+    if(a==53 && !c.canBack) return 0;
+    if((a==7 || a==8) && !(c.canMove && c.canSide)) return 0;
     if((a==1 && !c.canAttack) || (a==2 && !c.canPower) || (a==3 && !c.canQuick)) return 0;
+    if((a==6 || a==10 || a==11 || a==14) && !(c.canAttack && c.canSpecial[a])) return 0;
     const bool attack = isAttack(a);
     int s = attack && (c.recovering || a==c.lastMove) ? -35 : 0;
     switch(a) {
-      case 1: case 3: if(c.reach) s += 65; break;
-      case 2:         if(c.reach) s += c.mistake; break;
+      case 1: case 3: case 6: case 10: if(c.reach) s += 65; break;
+      case 2: case 11: case 14:        if(c.reach) s += c.mistake; break;
       case 52:        s += c.mistake; break;
       case 16:        s += 65; break;
+      case 7: case 8: s += 65; break;      // the turns (round the foe) 0x100057d0: +65 like the parade
       case 53:        s += 45+c.mistake; break;
       default:        break;
       }
     return s;
     };
+  if(c.classic) {
+    static const int defensive[] = {16,51,54,55,53};      // 0x10, 0x33, 0x36, 0x37, 0x35 (FUN_10007030)
+    return pickClassic(defensive,5,score,c.chance,rnd);
+    }
   return pickScored(order,sizeof(order)/sizeof(order[0]),score,c.mistake,12,rnd);
   }
 
@@ -346,29 +390,41 @@ enum class FoeDoes { Stands, Parries, ReelsLight, ReelsHard, Other };
 struct FreeChoice {
   FoeDoes foe = FoeDoes::Stands;
   bool reach = true, recovering = false, canAttack = true, canPower = true, canQuick = true, canMove = true;
+  bool canBack = true, canSide = true;     // CanEvade: the way back / to the sides is free
+  bool canSpecial[16] = {};                // as DuelChoice
   int lastMove = 0, mistake = 15;
+  bool classic = false;                    // the offensive set of 0x10006e60 (Pierce, Power, Whirl, Hack, SimpleWhirl, Attack, Quick)
+  int  chance = 0;
   };
 template<class Rnd> int freeMove(const FreeChoice& c, Rnd&& rnd) {
   // the order of the full set (0x100067c0): Fwd, the turns, Pierce, Power, Whirl, Hack, SimpleWhirl, Attack, Quick,
   // Parade, JumpBack, Left, Right, Back (those it cannot do left out)
-  static const int order[] = {52,7,8,2,1,3,53};
+  static const int order[] = {52,7,8,11,2,10,14,6,1,3,53};
   if(!c.reach) return c.canMove ? 52 : 0;
   const int B = c.mistake;
   auto score = [&](int a) {
     if((a==52 || a==53 || a==7 || a==8) && !c.canMove) return 0;
+    if(a==53 && !c.canBack) return 0;
+    if((a==7 || a==8) && !c.canSide) return 0;
     if((a==1 && !c.canAttack) || (a==2 && !c.canPower) || (a==3 && !c.canQuick)) return 0;
+    if((a==6 || a==10 || a==11 || a==14) && !(c.canAttack && c.canSpecial[a])) return 0;
     const bool attack = isAttack(a);
     int s = attack && (c.recovering || a==c.lastMove) ? -35 : 0;
     const bool turn = a==7 || a==8;
     switch(c.foe) {
-      case FoeDoes::Stands:     s += attack ? 75 : (turn || a==53) ? B : 0; break;
-      case FoeDoes::Parries:    s += attack || turn ? 45+B : a==52 ? B : 0; break;
-      case FoeDoes::ReelsLight: s += (a==1 || a==3) ? 70 : attack ? 45+B : (turn || a==53) ? B : 0; break;
-      case FoeDoes::ReelsHard:  s += (a==1 || a==2) ? 75 : attack ? 45+B : (turn || a==52) ? B : 0; break;
+      // (the table of 0x100057d0: the blows named in each row score the first value, the other blows the second)
+      case FoeDoes::Stands:     s += (a==1 || a==2 || a==3 || a==10 || a==11 || a==14) ? 75 : attack ? 65+B : (turn || a==53) ? B : 0; break;
+      case FoeDoes::Parries:    s += (a==11 || a==14) ? 75 : attack || turn ? 45+B : a==52 ? B : 0; break;
+      case FoeDoes::ReelsLight: s += (a==1 || a==3 || a==6 || a==10) ? 70 : attack ? 45+B : (turn || a==53) ? B : 0; break;
+      case FoeDoes::ReelsHard:  s += (a==1 || a==2 || a==11 || a==14) ? 75 : attack ? 45+B : (turn || a==52) ? B : 0; break;
       case FoeDoes::Other:      s += attack ? 65 : (turn || a==52) ? B : 0; break;
       }
     return s;
     };
+  if(c.classic) {
+    static const int offensive[] = {11,2,10,14,6,1,3};    // 0xb, 2, 10, 0xe, 6, 1, 3 (FUN_10006e60)
+    return pickClassic(offensive,7,score,c.chance,rnd);
+    }
   return pickScored(order,sizeof(order)/sizeof(order[0]),score,c.mistake,12,rnd);
   }
 
@@ -446,6 +502,137 @@ struct RangedConst {
   float xbowPerk2    = 1.5f;   // 0x10107638 FUN_100042a0: with Perk_Crossbow_2 (an NPC always this)
   float fireMin      = 0.5f;   // 0x10107468 CanBurn (0x1002d530): a fire arrow sets on fire from this HitMultiplier on
   };
+// ---- the states of ZS_Attack (Script_Game.dll 0x10014480 / ZS_Attack_Loop 0x10014d70; docs/walka.md "Maszyna stanów ZS_Attack")
+// The constants of the callbacks of the movement states. The viewer reads them from Script_Game.dll of the player at
+// runtime (addresses of the version decompiled; a value that is not sensible there - another build - is not taken);
+// what the Community Patch build does not show is GUESSED here and says so.
+struct AttackConst {
+  float nearRange   = 500.f;    // 0x10107420 (double) OnAttack_Positioning: nearer than this ZS_Attack_ChangePosition turns round the foe
+  float goBackCheck = 0.4f;     // 0x10107450 (double, read from the original Script_Game.dll) OnAttack_GoBack: after this long in the state SelectCombatMove is asked again
+  float moveTime    = 0.6f;     // 0x10107488 (double, read) OnAttack_Strafe / OnAttack_Turn: the state ends after this long
+  float farRange    = 600.f;    // 0x1010746c FAI_Active (AniState 15): the foe farther than this - read from walka.md, value not checked
+  float shoreRange  = 1000.f;   // 0x10107588 (double) ZS_Attack_WaitOnShore: waits while the foe in the water is within this
+  float fleeRange   = 2000.f;   // 0x10107480 (double, read) FAI_Ranged / ZS_Attack_WaitForFlee_Loop: shoots / keeps watching within this
+  float fleeCheck   = 0.5f;     // 0x10107468 ZS_Attack_WaitForFlee_Loop: asked again every this many seconds (DAT 0.5, read)
+  float drinkRange  = 700.f;    // 0x101074c4 ZS_Attack_Loop: drinks only when the foe is farther than this (a melee fighter) - float 700, read
+  float magicNear   = 350.f;    // 0x10107720 (float, read) FAI_Magic: nearer than this it backs off / casts at once
+  float magicFar    = 1175.f;   // 0x1010771c (float, read) FAI_Magic: the range it prefers to cast from
+  float rangeMargin = 25.f;     // 0x101076b0 (double, read) FUN_10006b30 (+0x43): "in attack range" = dist <= GetAttackRange(1) - this
+  float phaseMargin = 75.f;     // 0x101073e0 (double, read; 0x10107560 = 150, 0x10107668 = 120) FAI_Active animal branch: the margins of the ranges
+  float minHit      = 6.f;      // ge3.ini [Game] MinHitDuration (game seconds): PSNpc::CanHit(0x1ec) - the time between its blows
+  };
+// FAI_Active (0x1004ee00), the branch of the animals (species outside the list of 0x100067c0) - the rolls 51 / 70 / 40 of
+// the script. Flags as FUN_10006b30 sets them in the context: hasAction (+0x40: its last action 1..14), inRange (+0x43: the
+// foe within GetAttackRange(1) less the margin), mode (+0x48: 2 the fight against the one, 1 among several). Returns the gEAction
+// as ZS_Attack_Loop takes it: 1 Attack, 2 Power, 3 Quick, 7/8 turns, 51 (0x33 JumpBack), 52 (0x34 Goto), 56 (0x38 Sprint), 0 none.
+struct AnimalChoice {
+  float dist = 0, range3 = 0;     // the distance; GetAttackRange(3)
+  bool  can1 = false, can2 = false, can3 = false, can7 = false;   // FUN_10004f80(n): the action can be done
+  bool  inRange = false, hasAction = false, sprintState = false, canHit = true;
+  int   mode = 2;
+  int   mistake = 5;              // 0x10118b2c (+0x3c: 5 at the start of the context)
+  };
+inline int animalMove(const AnimalChoice& c, const std::function<int(int)>& roll) {
+  const bool within3 = c.dist<c.range3;
+  auto turn = [&]() { return c.can7 ? (roll(100)<0x33 ? 8 : 7) : 0; };
+  if(c.sprintState) {
+    // the state ZS_Attack_Sprint: sprints on while it is not in range; in range it strikes if CanHit
+    if(!c.inRange) return 56;
+    if(c.canHit) {
+      if(within3 && c.can3) return 3;
+      if(c.can1) return 1;
+      if(c.can2) return 2;
+      return c.hasAction ? 51 : 0;
+      }
+    return c.hasAction ? 51 : turn();
+    }
+  if(!c.hasAction || c.mode!=2) {
+    if(c.inRange) {
+      if(c.mode==2) {
+        // (the foe not alone on it) 0x1004f8f3-0x1004fa79
+        bool near3 = within3;
+        if(near3) {
+          if(roll(100)<0x33 && c.can1) near3 = false;           // goes to the Power / plain choice below
+          else if(c.can3) return 3;
+          }
+        const int r = roll(100);
+        if(near3 && c.can3) { if(r<0x46) return 3; }
+        else if(r<0x46 && c.can2) return 2;
+        if(c.can1) return 1;
+        if(c.can2 && roll(100)<0x28) return 2;
+        return turn();
+        }
+      // 0x1004fb5d-0x1004fcxx
+      if(within3) {
+        if(roll(100)<0x33 && c.can1) goto power;
+        if(c.can3) return 3;
+        }
+      power:
+      if(roll(100)<0x32-c.mistake) { if(c.can2) return 2; }
+      else if(c.can1) return 1;
+      if(!c.can1 && c.can2) return 2;
+      if(c.can1) return 1;
+      return 51;
+      }
+    return c.mode!=2 ? 52 : 56;        // not in range: Goto (0x34), alone on it: Sprint (0x38)
+    }
+  // it has an action and the fight is against the one (0x1004f5dd-0x1004f8d2): the plain choice of the ranges
+  if(c.can3 && within3) return 3;
+  if(c.can1 && c.inRange) return 1;
+  if(c.can2 && c.inRange) return 2;
+  return c.inRange ? 51 : 52;         // (the phases of the foe 1 / 3 and FUN_100aa270 are not read: GUESSED)
+  }
+// GetCombatWalkMode (0x1001b060): 1 walking, 2 running, 3 sprinting. AttackReason 14 (Prey): sprint; a zombie walks;
+// scavenger (9), boar (11), sabertooth (12), rhino (15), snapper (19) sprint; the rest run
+inline int combatWalkMode(int species, int attackReason) {
+  if(attackReason==14) return 3;
+  switch(species) {
+    case 2:  return 1;
+    case 9: case 11: case 12: case 15: case 19: return 3;
+    default: return 2;
+    }
+  }
+// The time its chase of a foe lasts (0x10010240, as OnAttack_Goto asks it): a wolf (10) 20 s, 15 s when the player
+// sprints; with the extended A.I. (engine option +0x1eb, AIMode) everyone that is not a human or an orc 9 s; the rest
+// 5 s. AttackReason 11 (Intruder) never gives up (OnAttack_Goto does not ask)
+inline float chaseGiveUp(int species, bool playerSprinting, bool extendedAI) {
+  if(species==10) return playerSprinting ? 15.f : 20.f;
+  if(extendedAI && species!=0 && species!=5) return 9.f;
+  return 5.f;
+  }
+// The movement of the combat states by the type of sAIGotoInstr (Game.dll 0x10169b30): 1 to the foe, 2 away from it,
+// 3 / 4 round it left / right (ZS_Attack_TurnLeft / TurnRight), 7 / 8 aside left / right (StrafeLeft / StrafeRight);
+// the mode 0..3 (sAIGotoStart: 2, 3, 4, 5 = walk, ..., sprint) for ZS_Attack_Goto the walk mode of GetCombatWalkMode,
+// for GoBack, Strafe, Turn, ChangePosition 2, for Sprint 3
+enum class AttackMove : uint8_t { Loop, Goto, Sprint, GoBack, StrafeLeft, StrafeRight, TurnLeft, TurnRight, Wait, WaitForFlee, WaitOnShore, ChangePosition, DrinkPotion, Shoot, Cast };
+inline const char* attackMoveName(AttackMove m) {
+  switch(m) {
+    case AttackMove::Loop:        return "ZS_Attack_Loop";
+    case AttackMove::Goto:        return "ZS_Attack_Goto";
+    case AttackMove::Sprint:      return "ZS_Attack_Sprint";
+    case AttackMove::GoBack:      return "ZS_Attack_GoBack";
+    case AttackMove::StrafeLeft:  return "ZS_Attack_StrafeLeft";
+    case AttackMove::StrafeRight: return "ZS_Attack_StrafeRight";
+    case AttackMove::TurnLeft:    return "ZS_Attack_TurnLeft";
+    case AttackMove::TurnRight:   return "ZS_Attack_TurnRight";
+    case AttackMove::Wait:        return "ZS_Attack_Wait";
+    case AttackMove::WaitForFlee: return "ZS_Attack_WaitForFlee";
+    case AttackMove::WaitOnShore: return "ZS_Attack_WaitOnShore";
+    case AttackMove::ChangePosition: return "ZS_Attack_ChangePosition";
+    case AttackMove::DrinkPotion: return "ZS_Attack_DrinkPotion";
+    case AttackMove::Shoot:       return "ZS_Attack_Shoot";
+    case AttackMove::Cast:        return "ZS_Attack_Cast";
+    }
+  return "?";
+  }
+// PSNpc::CanHit (Script.dll 0x1000bd00): the game clock (seconds) is at least `minHit` past the stamp of its last blow
+// (SetLastHit: the clock in seconds); always true for the AttackReason 18 (Arena) and without the AI option
+inline bool canHit(double stamp, double now, float minHit, bool arena = false, bool extendedAI = true) {
+  if(arena || !extendedAI) return true;
+  if(stamp>now) return true;       // (the original resets such a stamp to 0)
+  return stamp+double(minHit)<=now;
+  }
+
 // OnPowerAim_Loop (0x10084b90): the HitMultiplier of the bow by the time drawn
 inline float powerAimMultiplier(float t, const RangedConst& c) {
   return std::min(1.f,std::max(0.f,t)/std::max(0.01f,c.powerTime))*c.powerScale + c.powerBase;
@@ -584,4 +771,17 @@ inline int speciesAttitude(int self, int selfAlignment, int other, bool otherIsP
     default: return 2;
     }
   }
+// FUN_10010970 (Script_Game.dll 0x10010970, used by DropHandItems 0x10024d10): the item in a hand falls when its category
+// is not 0 and its gEUseType is 2 (1H), 3 (2H), 5 (bow), 6 (crossbow), 9 (shield), 0xc (staff), 0x18 (torch),
+// 0x33 or 0x34
+inline bool dropsFromHand(int useType) {
+  switch(useType) {
+    case 2: case 3: case 5: case 6: case 9: case 0xc: case 0x18: case 0x33: case 0x34: return true;
+    default: return false;
+    }
+  }
+
+// RemoveNonCombatItems (0x10024ef0): the stacks in the hands are put away (HoldStacks -1,-1) unless the weapon pose
+// (FUN_10002dd0, the table at 0x10118ac0 by the use types of the two hands) is 2 or 4..6
+inline bool removesNonCombatItems(int weaponPose) { return weaponPose!=2 && (weaponPose<4 || weaponPose>6); }
 }

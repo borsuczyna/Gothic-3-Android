@@ -71,6 +71,13 @@ class CombatSystem {
     // ZS_Freeze (Script_Game.dll 0x10058fd0): SetTimeScale(0) - the fighter and its animation stand still this long
     // (0: let go now, as ZS_Freeze_Loop's SetTimeScale(1.0))
     void      freezeFor(FighterId id, float seconds);
+    // it does nothing for so long (no thinking, no blows) but its animation runs on: the sleeping and stunned of
+    // ZS_MagicSleep_Loop / ZS_Stunned_Loop (0x10059720 / 0x1005e300), which play the ambient motion (0: let go now)
+    void      idleFor(FighterId id, float seconds);
+    // _AI_Stumble (0x1004aaf0, action 0x1a, AniState 2): the fighter reels with its StumbleL/R motion (ZS_Stunned of a humanoid)
+    bool      stumble(FighterId id);
+    // the time of a time bubble (gCTimeZone_PS TimeScale): its thinking, blows and steps run at this pace (1: its own)
+    void      setTimeScale(FighterId id, float scale);
     // down for so long (ZS_MagicSleep: 30 s an NPC, 5 s the player), then up again; false: it cannot go down
     bool      downFor(FighterId id, float seconds);
     bool      knockDown(FighterId id);
@@ -96,6 +103,8 @@ class CombatSystem {
 
     bool        has(FighterId id) const { return find(id)!=nullptr; }
     FighterView view(FighterId id) const;
+    // PSNpc::GetPrimaryPose of a fighter (gEPose 1 P0 .. 4 P3): the pose of the motion playing (TrackCurrentPose), P0 at rest
+    int         primaryPose(FighterId id) const { const auto* f = find(id); return f ? poseNow(*f) : 1; }
     const Resources* resources(FighterId id) const;
     HudCombatState   hud() const;
     void             publish(IHudCombatState& hud) const { hud.update(this->hud()); }
@@ -125,8 +134,13 @@ class CombatSystem {
       float            nextSpeed = 0.f;     // the speed of the next non-blow move (0: by its motion)       // rad/s: turned to its target over the motion (sAICombatMoveStart)
       float            paradeT = 0;         // since it raised the parade (OnAI_Parade: holds after 0.5 s)
       bool             sitByBlow = false;
+      Action           sitBlow = Action::None;   // the blow that sat it down (GetUpParade after a Power / Pierce / Hack blow)
+      int              getUpIdx = 0;             // the step of the NPC's get-up motions (phase 3)
+      const MoveData*  getUpSeq[3] = {nullptr,nullptr,nullptr};
+      int              getUpLen = 0;
       float            downHold = -1.f;     // downFor: the time on the ground asked (-1 none)   // ZS_SitKnockDown of a blow: gets up at once (the player on his input)
       bool             attackHeld = false;
+      float            pendingSpecialT = -1.f;   // the attack key pressed with the parade held (OnPlayerAction 0x10062480): clock of the press, < 0 none
       std::deque<Action> comboInput;        // the player's one next command (the game keeps one: 0x10007940)
       const MoveData*  move = nullptr;     // the motion playing
       FighterId        target = kNone;
@@ -145,6 +159,7 @@ class CombatSystem {
       float            sinceFought = 99.f; // since it last struck or was struck (the HUD, the music)
       float            rate = 1.f;         // the speed of its blow (rules::combatStaminaSpeed)
       float            freeze = 0;         // hitstop: stands still this long (s)
+      float            timeScale = 1.f;    // a time bubble over it
       Knockback        kb;                 // the push of a blow going on
       // the step of this frame: the motion (carry) and the push (kb.vel*dt) added up, moved at once through the
       // collision (CombatSystem::commitMove)
@@ -171,6 +186,7 @@ class CombatSystem {
     int   sideOf(Fighter& f, Action a);            // sAICombatMoveStart: Fwd / Left / Right to its target
     void  aimAt(Fighter& f);                       // the turning speed of the motion just begun
     float harmAfter(Action a) const;
+    Fighter* downedFoe(const Fighter& f);          // the foe lying down in reach (FinishingAttack), the fighter's own target first
     int   poseNow(const Fighter& f) const;    // gCNPC_PS::TrackCurrentPose
     float speedOf(const Fighter& f, Action a, bool powerHit) const;   // 0x100042a0
     void  softLock(Fighter& f);                    // the player: his target chosen
@@ -183,6 +199,7 @@ class CombatSystem {
     void  commitMove(Fighter& f, float dt);        // the step of the frame (motion + push) through the collision
     void  push(Fighter& f, const Vec3& vel, const char* why);
     void  strikes(Fighter& f);
+    void  getUpBlow(Fighter& f);
     Outcome resolve(Fighter& att, Fighter& vic, const Vec3& point, bool bladeContact, const HitContactResult* contact = nullptr);
     // the blade of f this frame against the bones (or the parade) of v: the contact, or none
     bool  boneContact(const Fighter& f, const Fighter& v, HitContactResult& c) const;

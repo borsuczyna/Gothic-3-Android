@@ -104,10 +104,28 @@ bool World::heroRangedBusy() const {
 
 bool World::rangedCrosshair(float& size) const {
   size = ranged.crossSize;
+  // PS_Ranged_Sneak (0x100860c0): a crossbow in the hands of the one sneaking - GUI2::ShowCrossHair(false) and
+  // EnableAutoAiming(false), PS_Ranged_CrossBowSneak_Loop (0x10086320) until the sneaking ends
+  if(rangedWeapon.kind==2 && heroSneaking) {
+    if(!crossSneakLogged) {
+      crossSneakLogged = true;
+      if(onLog) onLog("ranged: PS_Ranged_Sneak (0x100860c0): crossbow while sneaking - no cross-hair (ShowCrossHair false, no auto-aiming) "
+                      "until the sneaking ends (PS_Ranged_CrossBowSneak_Loop 0x10086320)");
+      }
+    return false;
+    }
+  crossSneakLogged = false;
   return ranged.cross && heroRangedDrawn();
   }
 
 void World::heroRangedAttack(bool held) {
+  // PS_Ranged_CrossBowSneak_Loop (0x10086320) takes no input (gEAction 0x28 / 0x29 are not asked): no aiming and no shot
+  // with a crossbow while sneaking
+  if(rangedWeapon.kind==2 && heroSneaking && heroRangedDrawn()) {
+    if(held && onLog) onLog("ranged: crossbow while sneaking (PS_Ranged_CrossBowSneak_Loop 0x10086320): the aim / shot button is ignored");
+    ranged.held = false; ranged.shootQueued = false;
+    return;
+    }
   if(held==ranged.held)
     return;
   ranged.held = held;
@@ -124,6 +142,7 @@ void World::heroRangedAttack(bool held) {
   }
 
 void World::heroRangedReload() {
+  if(rangedWeapon.kind==2 && heroSneaking) return;     // PS_Ranged_CrossBowSneak_Loop: no input
   if(heroRangedDrawn())
     ranged.reloadQueued = true;
   }
@@ -160,12 +179,12 @@ void World::rangedEnter(RPhase ph, const char* why) {
 // the people along a ray: their bodies as upright capsules (the room of a body, World::personRadius; 180 cm a
 // person, 160 x its scale a creature - as the fight takes them). Head: the top 15% of a humanoid (GUESSED: the game
 // asks whether the bone touched has "_Head" in its name - the port does not trace the bones here)
-bool World::rayPerson(const Float3& o, const Float3& d, float maxT, float& t, int& who, bool& head) const {
+bool World::rayPerson(const Float3& o, const Float3& d, float maxT, float& t, int& who, bool& head, int skip) const {
   bool hit = false;
   t = maxT;
   for(size_t i=0; i<npcs.size(); ++i) {
     const auto& n = npcs[i];
-    if(n.off || !n.ch || n.down())
+    if(int(i)==skip || n.off || !n.ch || n.down())
       continue;
     const float r = personRadius(n);
     const float h = n.e.kind.empty() ? 180.f : 160.f*n.scale;
@@ -205,7 +224,16 @@ bool World::rayPerson(const Float3& o, const Float3& d, float maxT, float& t, in
   }
 
 bool World::heroAmmoInstance(Instance& out) const {
-  if(heroAmmoMesh==nullptr || !heroVisible || !heroAnim || !ranged.nocked || !heroRangedDrawn())
+  if(heroRuneMesh!=nullptr && heroRuneShown && heroVisible && heroAnim) {
+    // the rune or the scroll of PS_Magic in the slot of the right hand (the same slot as the arrow: Slot_RightHand_Weapon);
+    // its pose in the hand is the slot's own (GUESSED: the game's own offset of a held rune is not read)
+    out.mesh   = heroRuneMesh;
+    out.model  = heroAnim->ammoLocal*heroModel;
+    out.center = out.model.transformPoint(heroRuneMesh->center);
+    out.radius = heroRuneMesh->radius;
+    return true;
+    }
+  if(heroAmmoMesh==nullptr || !heroVisible || form.active || !heroAnim || !ranged.nocked || !heroRangedDrawn())
     return false;
   // (Reload_Begin: the hand reaches for the next one - not yet in it)
   if((ranged.phase==RPhase::AimReload || ranged.phase==RPhase::Reload) && ranged.step==0)
@@ -324,7 +352,19 @@ void World::rangedProjectiles(float dt) {
       Float3 nrm;
       const bool wall = raycast(p.pos,d,len,tw,&nrm);
       float tp = 0; int who = -1; bool head = false;
-      const bool body = rayPerson(p.pos,d,wall ? tw : len,tp,who,head);
+      if(p.shooter>=0) {
+        // the arrow of a person (ZS_Attack_Shoot): the hero's body first, then the others'
+        float th = 0; bool hh = false;
+        if(rayHero(p.pos,d,wall ? tw : len,th,hh)) {
+          const Float3 at = p.pos+d*th;
+          p.dir = d;
+          missileStrikeHero(p,at,hh);
+          p.life = 99.f;     // gone (the hero's body has no attachment of ours)
+          done = true;
+          break;
+          }
+        }
+      const bool body = rayPerson(p.pos,d,wall ? tw : len,tp,who,head,p.shooter);
       if(body) {
         const Float3 at = p.pos+d*tp;
         p.dir = d;
@@ -367,6 +407,7 @@ void World::rangedProjectiles(float dt) {
 
 void World::rangedUpdate(float dt, const RangedTick& in, float& heroYaw) {
   rangedProjectiles(dt);
+  if(rangedWeapon.kind==2 && heroSneaking) { ranged.shootQueued = ranged.reloadQueued = false; ranged.held = false; }
   if(!heroRangedDrawn()) {
     if(ranged.phase!=RPhase::Off) {
       for(uint32_t id:ranged.raiseFx) particles.stop(id);

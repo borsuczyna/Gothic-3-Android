@@ -80,6 +80,7 @@ struct FighterData {
   int   spMax      = 100;
   bool  canParade  = true;       // CanParade of the scripts: people, orcs, skeletons, zombies, minecrawlers
   bool  shield     = false;      // a shield (rules::hitStrength: -1)
+  bool  staffParade = false;    // HasStaffMagicParade (0x1000dc20): a staff in the hand and Perk_StaffMagic (the hero) / gEClass 1 (an NPC)
   bool  shieldPerk2 = false;     // the hero has Perk_Shield_2: his shield halves the stamina a parade costs
   bool  summoned   = false;      // gEPartyMemberType Summoned (rules::creatureBlowOnPerson: half, not a tenth)
   float radius     = 40.f;       // the capsule of its body (cm): the port's personRadius / the template's shape
@@ -124,6 +125,9 @@ struct MoveSet {
   // the same from the poses P1, P2, P3 (<Kind>_Stand_None_<W>_P1_Attack_Hit_N_Fwd...): a blow begins in the pose
   // the last one left the body in - the combination of the game (gCNPC_PS::TrackCurrentPose, GetPrimaryPoseExt)
   std::array<std::array<std::array<Blow,3>,3>,3> posed;
+  // the special attacks (PierceAttack, HackAttack, SimpleWhirl, WhirlAttack, FinishingAttack; index action-PierceAttack):
+  // their files are <Actor>_Parade_None_<W>_P0_<Act>_<Phase> (and _Stand_1H_1H_P0_WhirlAttack for a one-hander)
+  std::array<Blow,5> special;
   MoveData paradeBegin, paradeHold, paradeStumble;
   // walking holding the parade: <Kind>_Parade_None_<W>_P0_Move_Walk_N_<Fwd|Back|Left|Right>, per way (fwd back left
   // right); where the kind has none, the legs of walking in the stance (Stand_None_<W>_P0_Move_Walk_N_*) under the
@@ -131,11 +135,26 @@ struct MoveSet {
   std::array<MoveData,4> paradeWalk, stanceWalk;
   MoveData dodge;                              // the jump back
   MoveData quickStumble, stumbleL, stumbleR, sitDown, sitHold, sitUp;
+  // ZS_SitKnockDown_GetUpAttack (0x10023af0): <Kind>_SitKnockDown_<W>_<W>_P0_GetUpAttack_Raise / _Hit, P1 _Recover; GetUpParade (0x10023e50): _Hit, _Recover
+  MoveData getUpAttack[3], getUpParade[2];
+  MoveData drinkBegin, drinkEnd;   // ZS_Attack_DrinkPotion (_AI_UseItem): <Kind>_Stand_None_Potion_P0_Use_Begin / _End
+  // ZS_Attack_Shoot (0x10018ed0) phases sAIPlayAimInstr plays: Raise, PowerRaise (<Kind>_Stand_Bow_Arrow_P0_Aim_*_O_Fwd), Recover (_None_), Cock (crossbow)
+  struct RangedMoves { MoveData raise, power, recover, cock; };
+  RangedMoves ranged[2];     // bow, crossbow
+  // ZS_Attack_Cast (0x10019990) -> _AI_Cast: <Kind>_Stand_None_Cast_P0_<Cast|PowerCast>_<Raise|Hit|Recover>
+  MoveData cast[2][3];       // Cast, PowerCast
   MoveData fall, dead;
   int      useType = 0;                        // gEUseType of the weapon of these motions (1h 2, 2h 3, fist 8)
   // the blow of an attack, its side and the pose it begins in (1 P0 .. 4 P3). As sAICombatMoveStart: the side
   // missing - Fwd; the pose missing - P0 (the game then fails the command; the port plays the P0 one)
   const Blow& blow(Action a, int combo, int pose = 1) const {
+    if(isSpecial(a)) {
+      // no motion of its own (the game's files have no HackAttack): the power attack's (HackAttack) or the plain
+      // blow's - GUESSED stand-in, the damage and the cost stay those of the special attack
+      const auto& sp = special[size_t(int(a)-int(Action::PierceAttack))];
+      if(sp.hit.valid) return sp;
+      return a==Action::HackAttack ? blows[1][0] : blows[0][0];
+      }
     const int k = a==Action::PowerAttack ? 1 : a==Action::QuickAttack ? 2 : 0;
     if(pose>=2 && pose<=4) {
       const auto& set = posed[size_t(pose-2)][size_t(k)];
@@ -160,6 +179,7 @@ struct MoveSet {
     }
   bool hasPose(Action a, int pose) const {
     const int k = a==Action::PowerAttack ? 1 : a==Action::QuickAttack ? 2 : 0;
+    if(isSpecial(a)) return true;
     return pose<=1 || (pose<=4 && posed[size_t(pose-2)][size_t(k)][0].hit.valid);
     }
   };
@@ -201,6 +221,19 @@ struct Tuning {
   float harmAfterAttack = 0.25f;
   float harmAfterQuick  = 0.1f;
   float harmAfterPower  = 0.1f;
+  // the special attacks (Fix 794). Stamina: _AI_PierceAttack 0x10047210 and _AI_SimpleWhirl 0x1004c4a0 -10 (-12 with
+  // the alternative balancing), _AI_HackAttack 0x10042ee0 -20, _AI_WhirlAttack 0x1004dc20 -40, _AI_FinishingAttack
+  // 0x10041400 none. The weapon harms: OnAI_PierceAttack 0x10047970 after _DAT_10107508 (read at run time by the
+  // viewer; 0.8 is the Community Patch value of that address - the port's own reading of it as a time), OnAI_HackAttack
+  // 0x100433d0 at once, OnAI_SimpleWhirl 0x1004c890 and OnAI_WhirlAttack 0x1004e070 after 0.25 s (0x10107428),
+  // OnAI_FinishingAttack 0x10041900 at once and the downed foe dies once the state has run _DAT_101077a0
+  // (1.2 s, read from the original Script_Game.dll; 0x10107478 = 300 cm is the reach of the key's FinishingAttack)
+  float costPierce = 10.f, costHack = 20.f, costSimpleWhirl = 10.f, costWhirl = 40.f, costFinishing = 0.f;
+  // OnPlayerAction (0x10062480), the attack key with the parade key held: pressed > 100 ms - FinishingAttack on a downed
+  // foe in reach, else PierceAttack (a 1H weapon in slot 1, FUN_10004260) or HackAttack; a tap shorter than 201 ms - the
+  // plain Attack; HackAttack let go within 0.2 s (0x101076c8) turns into WhirlAttack
+  float specialHold = 0.1f, specialTap = 0.201f, whirlTap = 0.2f;
+  float harmAfterPierce = 0.8f, harmAfterWhirl = 0.25f, finishKillAfter = 1.2f, finishReach = 300.f;
   float hitArc       = 1.3090f;       // a target within ±75 deg before him (the focus of the port, Fix 169) - ours
   float lungeStopGap = 10.f;          // the step of a blow ends this far from the body it goes for (cm) - ours
   float reelCarryScale = 1.f;         // the reeling carries as far as its motion says (CalcAniVelocity) - Game.dll
