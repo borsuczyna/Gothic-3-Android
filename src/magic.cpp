@@ -44,7 +44,7 @@ std::vector<std::string> nameWords(std::string n) {
 // (Cast, PowerCast, QuickCast, Summon) and the AnimActionCast words of the spells (Heal, Manipulate, Transform,
 // FlameSword); by action and phase
 void World::loadHeroCastMotions(const std::function<int(const std::string&)>& add) {
-  static const char* acts[] = {"cast","powercast","quickcast","summon","heal","manipulate","transform","flamesword"};
+  static const char* acts[] = {"cast","powercast","quickcast","summon","heal","manipulate","transform","flamesword","holdright"};
   std::string list;
   for(auto& f:vfs.findPrefix("hero_stand_")) {
     if(!f.ends_with(".xmot")) continue;
@@ -52,6 +52,8 @@ void World::loadHeroCastMotions(const std::function<int(const std::string&)>& ad
     if(w.size()<8 || w[4]!="p0") continue;
     bool isCast = false;
     for(const char* a:acts) if(w[5]==a) isCast = true;
+    // (HoldRight_Begin/_End exist for every held thing - bowl, potion, fist...: only the cast set's, with empty hands, is the rune's)
+    if(isCast && w[5]=="holdright" && !(w[2]=="none" && w[3]=="cast")) continue;
     if(!isCast || heroCastClips[w[5]].count(w[6])) continue;
     const int c = add(f);
     if(c<0) continue;
@@ -115,16 +117,18 @@ bool World::animalFormAllowed(int npc) const {
   }
 
 // CanCast for Spl_DuskToDawn: no when Entity::GetWorldTime lies strictly between DAT_101073fc and DAT_101073f8 (the day).
-// GUESSED: the unit of the world time and of the two constants - read from the DLL and used as hours when both are 0..24,
-// else the check is skipped (and logged)
+// GetWorldTime (Game.dll 0x1016faa0, gCScriptProcessingUnit) reads the clock of the entity World_MCP: hours + minutes * 0.01
+// + 0.0001 (the doubles 0x10308118 / 0x10308300 of Game.dll), i.e. a clock "hh.mm" (13:30 is 13.30). The two floats in the
+// original Script_Game.dll are 6.0 and 20.0 - the day from 6:00 to 20:00. Read from the DLL at run time, 6 and 20 when absent
 bool World::duskToDawnBlocked(std::string& why) const {
-  if(!scriptConstant) return false;
-  const double lo = scriptConstant(0x101073fc,true,-1.0), hi = scriptConstant(0x101073f8,true,-1.0);
-  if(!(lo>=0.0 && hi<=24.0 && lo<hi)) {
-    if(onLog) onLog("magic: Spl_DuskToDawn: DAT_101073fc/f8 read as " + std::to_string(lo) + " / " + std::to_string(hi) + " - not hours, the day check is skipped");
-    return false;
+  const float lo = scriptConstant ? float(scriptConstant(0x101073fc,false,6.0)) : 6.f;
+  const float hi = scriptConstant ? float(scriptConstant(0x101073f8,false,20.0)) : 20.f;
+  const int hh = int(hourNow), mm = int((hourNow-float(hh))*60.f);
+  const float clock = float(hh) + float(mm)*0.01f + 0.0001f;
+  if(clock>lo && clock<hi) {
+    why = "Spl_DuskToDawn in the day (GetWorldTime " + std::to_string(clock).substr(0,5) + " inside " + std::to_string(lo).substr(0,4) + ".." + std::to_string(hi).substr(0,5) + ")";
+    return true;
     }
-  if(hourNow>lo && hourNow<hi) { why = "Spl_DuskToDawn in the day (" + std::to_string(hourNow).substr(0,5) + " h inside " + std::to_string(lo).substr(0,5) + ".." + std::to_string(hi).substr(0,5) + ")"; return true; }
   return false;
   }
 
@@ -170,6 +174,12 @@ bool World::heroCastStart(const std::string& item, const std::string& spellGuid,
   bool powerAsked = false;
   if(action==44 && usesMana && s->t.maxMana>0 && mana>=s->t.maxMana) { action = 45; powerAsked = true; }
   heroMagicEnter(s->t.name);
+  // the rune (or the scroll) of the item in the right hand: its mesh from the item template (the viewer's hook)
+  if(itemMeshName) {
+    const std::string mn = itemMeshName(item);
+    if(!mn.empty()) heroRuneMesh = mesh(mn);
+    }
+  const bool drawRune = !heroRuneShown && heroRuneMesh!=nullptr;
   heroCast = HeroCast{};
   heroCast.phase = 2;
   heroCast.s = s;
@@ -191,6 +201,14 @@ bool World::heroCastStart(const std::string& item, const std::string& spellGuid,
   std::string act = action==47 ? "quickcast" : action==45 ? "powercast" : action==48 ? "summon" : action==72 ? "flamesword" : "cast";
   if(!s->t.animActionCast.empty()) act = g3::lowerName(s->t.animActionCast);
   heroCastMotion(act,{"begin","raise","hit","full","cast","end","recover"});
+  // the rune drawn into the right hand first (hero_stand_none_cast_p0_holdright_begin), once; it stays there (PS_Magic_Loop)
+  if(drawRune) {
+    heroRuneShown = true;
+    auto hr = heroCastClips.find("holdright");
+    if(hr!=heroCastClips.end() && hr->second.count("begin")) heroCast.motions.insert(heroCast.motions.begin(),"holdright/begin");
+    if(onLog) onLog("magic: PS_Magic: the rune " + item + " drawn into the right hand (mesh " + (itemMeshName ? itemMeshName(item) : std::string()) + ", HoldRight_Begin " +
+                    (hr!=heroCastClips.end() && hr->second.count("begin") ? "played" : "missing") + ")");
+    }
   if(onLog)
     onLog("magic: the hero casts " + s->t.name + " (" + item + "): GetCastAction " + std::to_string(action) + (powerAsked ? " PowerCast (mana " +
           std::to_string(mana) + " >= MaxManaCost " + std::to_string(s->t.maxMana) + ", the key held 0.7 s decides)" : std::string()) +
@@ -334,10 +352,25 @@ void World::heroMagicEnter(const std::string& spell) {
                   "LastWeaponConfig 2, _AI_StandUp, AIMode 3, PS_Magic_Reload -> PS_Magic_Loop 0x1007a590");
   }
 
-void World::heroMagicLeave(const char* why) {
+void World::heroMagicLeave(const char* why, bool holster) {
   if(!heroMagic) return;
   heroMagic = false;
-  if(onLog) onLog(std::string("magic: PS_Magic left (") + why + "): PS_Normal");
+  bool played = false;
+  if(holster && heroAnim && heroRuneShown) {
+    // hero_stand_none_cast_p0_holdright_end: the rune goes back, then the hand is empty
+    auto it = heroCastClips.find("holdright");
+    if(it!=heroCastClips.end() && it->second.count("end")) {
+      const int clip = it->second["end"];
+      if(clip>=0 && size_t(clip)<heroAnim->motions.size()) {
+        auto& a = *heroAnim;
+        a.fightClip = clip; a.fightRate = 1.f; a.fightLoop = false; ++a.fightSeq; a.fightHold = 0;
+        heroRuneHideLeft = std::max(0.05f,a.motions[size_t(clip)]->duration);
+        played = true;
+        }
+      }
+    }
+  if(!played) { heroRuneShown = false; heroRuneMesh = nullptr; }
+  if(onLog) onLog(std::string("magic: PS_Magic left (") + why + "): PS_Normal, the rune " + (played ? "put away with HoldRight_End" : "gone from the hand at once"));
   }
 
 void World::heroMagicEvent(const char* what) {
@@ -786,15 +819,21 @@ void World::spellEntityStep(AreaSpell& a, float dt, const Float3& hero) {
       a.t = -1.f;
       return;
       }
-    // (the constants 0x10107548 / 0x10107540 of the offsets are not read - the orbit of 50 cm at 220 cm above the hero is GUESSED)
+    // The offset of ZS_Light_Loop (0x1005c190, read in the original Script_Game.dll): (A sin t, B sin 2t, A sin t) with A = the double
+    // 0x10107548 (20.0) and B = 0x10107540 (5.0) - FUN_100c9880 is the CRT sin (its x87 path is fsin) - the height kept 20 under the
+    // ceiling (GetCeilingY; the port has no ceiling query: not clamped). GUESSED: which of the three is the height (here the
+    // middle one, B), and the base height above the hero (the DLL scales (0, 1, 0) by a value not read: 220 cm here)
     const float t = a.t;
-    const Float3 want = hero+Float3{std::sin(t)*50.f,220.f,std::cos(2.f*t)*50.f};
+    const float A = scriptConstant ? float(scriptConstant(0x10107548,true,20.0)) : 20.f;
+    const float B = scriptConstant ? float(scriptConstant(0x10107540,true,5.0)) : 5.f;
+    const Float3 want = hero+Float3{std::sin(t)*A,220.f+std::sin(2.f*t)*B,std::sin(t)*A};
     const float k = std::min(1.f,2.f*dt);
     a.pos = a.pos+(want-a.pos)*k;
     for(uint32_t id:a.fx) particles.moveTo(id,{a.pos.x,a.pos.y,a.pos.z});
     if(a.hits==0) {
       a.hits = 1;
-      if(onLog) onLog("magic: ZS_Light 0x1005c020: the light follows the hero for " + std::to_string(int(a.duration)) + " s");
+      if(onLog) onLog("magic: ZS_Light 0x1005c020: the light follows the hero for " + std::to_string(int(a.duration)) + " s, offsets " +
+                      std::to_string(A).substr(0,5) + " / " + std::to_string(B).substr(0,5) + " cm (0x10107548 / 0x10107540)");
       }
     return;
     }

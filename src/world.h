@@ -290,7 +290,9 @@ class World {
     std::function<bool(size_t, int, int)> attackStarted;
     // the gEAttackReason a person has (the viewer keeps them; 18 Arena from SendToArena) - Fix 683
     std::function<int(size_t)> npcAttackReason;
-    void           heroMagicLeave(const char* why);
+    void           heroMagicLeave(const char* why, bool holster = false);   // holster: play HoldRight_End, the rune goes after it
+    bool           heroMagicActive() const { return heroMagic; }
+    std::function<std::string(const std::string&)> itemMeshName;   // the mesh of an item template (the viewer's)
     void           heroMagicEvent(const char* what);   // "jump", "sneak" (PS_Magic_Jump / PS_Magic_Sneak)
     bool           heroSwimming = false;   // IsSwimming / IsDiving of the player (the viewer sets it) - Fix 686
     void           npcAttackHero(size_t i) {
@@ -1319,6 +1321,9 @@ class World {
     float heroTimeScale = 1.f;       // the pace of the hero inside a time bubble (RecognizesPlayers); the viewer scales his time
   private:
     bool areaHit(size_t npc, const AreaSpell& a, int dmg);   // fight.cpp
+    const GpuMesh*            heroRuneMesh = nullptr;   // the rune or the scroll in his right hand (PS_Magic)
+    bool                      heroRuneShown = false;
+    float                     heroRuneHideLeft = 0;     // the holster motion running: the rune goes when it ends
     const GpuMesh*            heroAmmoMesh = nullptr;   // the arrow or the bolt in his right hand
     bool                      heroAmmoInstance(Instance& out) const;
     bool                      projectileInstance(const Projectile& p, Instance& out) const;

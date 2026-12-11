@@ -205,6 +205,15 @@ bool World::rayPerson(const Float3& o, const Float3& d, float maxT, float& t, in
   }
 
 bool World::heroAmmoInstance(Instance& out) const {
+  if(heroRuneMesh!=nullptr && heroRuneShown && heroVisible && heroAnim) {
+    // the rune or the scroll of PS_Magic in the slot of the right hand (the same slot as the arrow: Slot_RightHand_Weapon);
+    // its pose in the hand is the slot's own (GUESSED: the game's own offset of a held rune is not read)
+    out.mesh   = heroRuneMesh;
+    out.model  = heroAnim->ammoLocal*heroModel;
+    out.center = out.model.transformPoint(heroRuneMesh->center);
+    out.radius = heroRuneMesh->radius;
+    return true;
+    }
   if(heroAmmoMesh==nullptr || !heroVisible || !heroAnim || !ranged.nocked || !heroRangedDrawn())
     return false;
   // (Reload_Begin: the hand reaches for the next one - not yet in it)

@@ -13,6 +13,11 @@
 
 ## Historia
 
+- Fix 758: klawisz broni w stanie `PS_Magic` chowa runę ruchem `holdright_end` zamiast dobywać broń (klawisz zgadywany).
+- Fix 757: światło `ZS_Light_Loop` (0x1005c190) z liczbami z oryginalnej DLL: przesunięcie 20 / 5 cm (0x10107548 / 0x10107540), `sin` czasu zadania; wysokość bazowa nadal zgadywana.
+- Fix 756: `Spl_DuskToDawn`: dokładny zegar `GetWorldTime` (godziny + minuty x 0,01) i progi 6,0 / 20,0 z DLL zamiast domysłu o godzinach.
+- Fix 755: `PS_Magic_Summon_Abort`: przeszukano `Script_Game.dll`, `Game.dll` i `Engine.dll` – nic go nie wywołuje (tylko wpis w tablicy stanów); warunek przerwania w porcie zostaje naszym dodatkiem, opisanym jako taki.
+- Fix 754: runa w ręce bohatera w `PS_Magic`: siatka przedmiotu w slocie prawej ręki, ruch `holdright_begin` przy dobyciu, ruchy czaru zestawu `hero_stand_none_cast`.
 - Fix 753: bańka czasu działa też na bohatera: szablon `Smn_Timebubble` ma `IsEnabled`, `RecognizesPlayers` i `RecognizesNPCs` ustawione na 1 (czytane nowym `templateBool`), więc czas bohatera płynie z tą samą skalą (`World::heroTimeScale`). Promień mgły 1000 cm potwierdzony w wersji CP.
 - Fix 752: ogłuszenie `ZS_Stunned` zaczyna się potknięciem `_AI_Stumble` (0x1004aaf0, ruch StumbleL/R), a po nim `ZS_Stunned_End` (0x1005e4d0) rusza postać na napastnika; po śnie w logu `WhatWasThat` i `ZS_FetchWeapon` (0x1001fe70).
 - Fix 751: `CanCast` zna `Spl_AnimalForm` (dozwolone gatunki celu 8..0x14, 0x16, 0x17, 0x1a, 0x27, inaczej bohater mówi „nie działa”) i `Spl_DuskToDawn` (nie w dzień, między `DAT_101073fc` a `DAT_101073f8`). Same warunki, czary wprowadza prompt 02.

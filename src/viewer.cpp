@@ -1736,6 +1736,10 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         // drawn again in the water is ours - the game's key handler in PS_Swim_Loop not read)
         if(world->onLog) world->onLog("weapon: not while swimming (PS_Swim)");
         }
+      else if(walk && world!=nullptr && world->heroMagicActive()) {
+        // PS_Magic: the key of the weapon puts the rune away (HoldRight_End), PS_Normal (GUESSED key: the handler was not read)
+        world->heroMagicLeave("the weapon key",true);
+        }
       else if(walk && world!=nullptr) {
         const bool armed = world->heroArmed();
         if(world->heroToggleWeapon())
@@ -6674,6 +6678,7 @@ void Viewer::scriptSelfTest() {
   world->zoneWarn   = [this](size_t n) { warnPerception(n); };
   // Fix 740-749 (src/magic.cpp): the numbers of the spell states from the DLL, GetAttitude / IsEvil of a person, the
   // hero's StartSayDoesntWork, PS_Magic_FlameSword's sword in the hand
+  world->itemMeshName = [this](const std::string& n) -> std::string { const auto* t = itemTemplateCached(n); return t ? t->mesh : std::string(); };
   world->scriptConstant = [this](uint32_t addr, bool isDouble, double def) { return scriptDll ? scriptDll->constant(addr,isDouble,def) : def; };
   world->npcAttitudeToHero = [this](size_t n) {
     int r = 0;

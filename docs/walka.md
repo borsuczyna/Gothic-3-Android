@@ -3006,13 +3006,20 @@ o nazwie szablonu (albo `<nazwa>_NN`), inaczej `G3_<Słowo>_Body_01`.
 - Log: `magic: PS_Magic 0x10079e20`, `PS_Magic_Jump`, `PS_Magic_Sneak`, `PS_Magic_Summon_Abort`, `magic: spell book - …`, `magic: Spl_DuskToDawn …`,
   `magic: CanCast … Spl_AnimalForm`, `magic: … ZS_Stunned_End`, `magic: … WhatWasThat + ZS_FetchWeapon`, `Smn_Timebubble time zone: IsEnabled …`.
 
-**ZGADYWANE (Fix 740–753):**
-- tor światła (promień 50 cm, 220 cm nad bohaterem); stałe 0x10107548 i 0x10107540 nie dały się odczytać z wersji CP (inna budowa funkcji), z oryginalnej DLL czytane w czasie działania, gdy są;
+**Fix 754–758:**
+- Runa w dłoni: pierwszy rzut w `PS_Magic` gra `hero_stand_none_cast_p0_holdright_begin` (dobycie runy do prawej ręki, siatka z szablonu przedmiotu `It_*`
+  w slocie `Slot_RightHand_Weapon`, jak strzała), potem ruchy czaru (`cast`, `powercast`, `quickcast`, `summon`, `heal`, `manipulate`, `transform`, `flamesword`
+  tego samego zestawu `hero_stand_none_cast`); klawisz broni chowa runę ruchem `holdright_end`. Nazwy ruchów z listy plików gry.
+- `Entity::GetWorldTime` (Game.dll 0x1016faa0): zegar encji `World_MCP`: godziny + minuty x 0,01 + 0,0001 (zegar „gg.mm”: 13:30 to 13,30). Progi `Spl_DuskToDawn`
+  w oryginalnej `Script_Game.dll`: float 6,0 (0x101073fc) i 20,0 (0x101073f8): nie rzuci się od 6:00 do 20:00.
+- Stałe 0x10107548 / 0x10107540 = double 20,0 / 5,0 (współdzielone literały, używane też gdzie indziej, np. 20 cm głębokości wody).
+
+**ZGADYWANE (Fix 740–758):**
+- światło `ZS_Light_Loop`: odczytane z oryginalnej DLL: przesunięcie (A sin t, B sin 2t, A sin t), A = 20,0 (0x10107548), B = 5,0 (0x10107540), `FUN_100c9880` to `sin` (w kodzie jest `fsin`), cel dogania z prędkością 2 x czas klatki, wysokość trzymana 20 pod sufitem (`GetCeilingY`, w porcie nie ma). Zgadywane: która składowa jest wysokością (przyjęta środkowa) i wysokość bazowa nad bohaterem (220 cm; DLL skaluje (0,1,0) wartością nieodczytaną);
 - skala bańki rośnie liniowo od `MinDistance` do `MaxDistance` (`MaxDistType` nieodczytane);
 - `CanReceivePerceptionFrom` w `MagicMistTick` = żywa postać bez snu i ogłuszenia; `AIMode` 3 / 4 / 7 z nazw stanów (4 = walka);
 - czas hipnozy 0x101074f0 i czasy snu / ogłuszenia z .rdata, gdy DLL jej nie podaje: 30 s i 8 s z dokumentacji;
 - pozycja przywołania mgły i światła: jak inne przywołania (`FindSpawnPose` zgadywany);
-- `Spl_DuskToDawn`: jednostka `GetWorldTime` i stałych 0x101073fc / 0x101073f8 – jako godziny, gdy obie mieszczą się w 0..24, inaczej sprawdzenie pominięte;
-- `PS_Magic_Summon_Abort`: co go wywołuje w oryginale – nie znaleziono; port przerywa ładowanie czaru, gdy bohater oberwie, upadnie lub zginie;
-- `PS_Magic` bez widocznej runy: stan trwa od pierwszego rzutu do dobycia broni; rzucanie z księgi zaklęć (drugie dotknięcie wybranego) to nasz dodatek;
+- `PS_Magic_Summon_Abort`: nic go nie wywołuje – w `Script_Game.dll` jest tylko wpis w tablicy stanów (0x100dcd90), nazwy nie ma w żadnym przejściu ani w `Game.dll` / `Engine.dll`; `PS_Magic_Summon` kończy się na `PS_Magic_Loop`, `PS_GhostSummoner`, `PS_DuskToDawn` albo `PS_Magic_Reload`. Port przerywa ładowanie czaru, gdy bohater oberwie, upadnie lub zginie (nasz dodatek);
+- `PS_Magic`: stan trwa od pierwszego rzutu do klawisza broni (chowa runę) albo dobycia broni; to, co kończy go w oryginale, nie odczytane; ułożenie runy w dłoni to pozycja slotu `Slot_RightHand_Weapon` bez własnego przesunięcia; rzucanie z księgi zaklęć (drugie dotknięcie wybranego) to nasz dodatek;
 - `_AI_Stumble` w ogłuszeniu gra tylko u humanoidów z ruchami StumbleL/R (reszta bez ruchu).
