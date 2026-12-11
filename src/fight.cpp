@@ -1602,8 +1602,9 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
       // struck: it fights back the one who attacks it (a bystander, an orc going for a companion's blow)
       for(auto& o:F.slots) {
         const auto v = cs.view(o.id);
+        // (a person the spell of Bloodlust sent against this one defends itself whatever the teams: AssessHit -> ReactToDamage)
         if(&o!=&s && cs.target(o.id)==s.id && v.state!=combat::State::Dead &&
-           combat::canRetaliate(d.team,v.team,F.companion(n),F.companion(npcs[o.npc])))
+           (combat::canRetaliate(d.team,v.team,F.companion(n),F.companion(npcs[o.npc])) || npcs[o.npc].spellFoe==int(s.npc)))
           consider(o.id,v.pos,1500.f);
         }
       }
@@ -1612,6 +1613,15 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
       onLog("fight: " + n.e.name + " ignores " + std::to_string(otherFloor) +
             " target candidates on another level (height difference up to " + std::to_string(int(floorDifference)) + " cm)");
     s.otherFloorLogged = floorBlocked;
+    // MagicBloodlust (0x10055cb0): ZS_Attack towards the person the spell chose, whatever the teams (Fix 706)
+    if(n.spellFoe>=0) {
+      const size_t foe = size_t(n.spellFoe);
+      if(foe<npcs.size() && !npcs[foe].off && !npcs[foe].down() && npcs[foe].fid!=combat::kNone && n.fid!=combat::kNone) best = npcs[foe].fid;
+      else {
+        if(onLog) onLog("magic: " + n.e.name + " has no spell's foe any more (ZS_Attack ends)");
+        n.spellFoe = -1;
+        }
+      }
     cs.setTarget(s.id,best);
     best = cs.target(s.id);
     // ZS_Attack (0x10014480) against the player: LastFightAgainstPlayer Running (4)
@@ -1623,7 +1633,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
       const auto* ts = F.slotOf(best);
       const int tgt = best==F.hero ? -1 : ts ? int(ts->npc) : -2;
       const bool said = tgt!=-2 && !n.voice.empty() && attackStarted &&
-                        attackStarted(s.npc,tgt,cs.target(best)==s.id ? 9 : 12);
+                        attackStarted(s.npc,tgt,n.spellFoe>=0 ? 0x11 : cs.target(best)==s.id ? 9 : 12);   // 0x11: Bloodlust (AssessTarget)
       if(!said && F.isOrc(n)) F.shout(s.id,"dieenemy");
       }
     if(best!=was && onLog && best!=combat::kNone)
@@ -1953,6 +1963,19 @@ bool World::spellTaskOnNpc(size_t i, const std::string& task) {
     }
   if(onLog) onLog("magic: " + n.e.name + " " + task + (ok ? ": " + how : ": could not"));
   return ok;
+  }
+
+// PSDamageReceiver HitPoints of a person set by a script (MagicHealOther: the life to its most) - Fix 707
+void World::setNpcHitPoints(size_t i, int hp) {
+  if(i>=npcs.size() || npcs[i].down()) return;
+  auto& n = npcs[i];
+  const float before = n.hp;
+  n.hp = std::clamp(float(hp),0.f,n.hpMax);
+  if(fightImpl && n.fid!=combat::kNone) {
+    const auto* r = fightImpl->cs->resources(n.fid);
+    fightImpl->cs->setResources(n.fid,n.hp,n.hpMax,r ? r->sp() : 100.f,r ? r->spMax() : 100.f);
+    }
+  if(onLog) onLog("magic: " + n.e.name + " HitPoints " + std::to_string(int(before)) + " -> " + std::to_string(int(n.hp)) + " (PSDamageReceiver)");
   }
 
 void World::setNpcStatus(size_t i, const std::string& what, bool on) {

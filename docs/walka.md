@@ -3130,3 +3130,112 @@ Log: `creature <rodzaj> (gESpecies N, …): GetSpeciesAttitude to the hero …`,
 - `PS_Magic_Summon_Abort`: nic go nie wywołuje – w `Script_Game.dll` jest tylko wpis w tablicy stanów (0x100dcd90), nazwy nie ma w żadnym przejściu ani w `Game.dll` / `Engine.dll`; `PS_Magic_Summon` kończy się na `PS_Magic_Loop`, `PS_GhostSummoner`, `PS_DuskToDawn` albo `PS_Magic_Reload`. Port przerywa ładowanie czaru, gdy bohater oberwie, upadnie lub zginie (nasz dodatek);
 - `PS_Magic`: stan trwa od pierwszego rzutu do klawisza broni (chowa runę) albo dobycia broni; to, co kończy go w oryginale, nie odczytane; ułożenie runy w dłoni to pozycja slotu `Slot_RightHand_Weapon` bez własnego przesunięcia; rzucanie z księgi zaklęć (drugie dotknięcie wybranego) to nasz dodatek;
 - `_AI_Stumble` w ogłuszeniu gra tylko u humanoidów z ruchami StumbleL/R (reszta bez ruchu).
+## Magia: skrypty efektów czarów (Fix 704–708)
+
+Skrypty z `MagicAdanos.cpp`, `MagicBeliar.cpp`, `MagicInnos.cpp` i `MagicMisc.cpp` (`Script_Game.dll`) biegną w
+interpreterze (`World::spellScript`: `self` = bohater, `other` = cel: osoba, bohater, zamek `ScriptDll::kLock` albo
+nic). Port nie przepisuje ich logiki, tylko odpowiada na to, o co pytają silnik: `src/gamedll.cpp` (bindowania)
+i `Viewer` (host). Liczby (promienie, progi) interpreter czyta sam z `.rdata`; port zapisuje je w logu
+(`scriptdll: constants of the spell scripts`), żeby można je było wpisać tutaj po pierwszym teście.
+
+### Silnik dla skryptów czarów (Fix 704)
+
+- `IsValid` zestawów `PSPlayerMemory`, `PSDamageReceiver`, `PSNavigation`, `PSItem`, `PSMover`, `PSMagic`, `PSLock`,
+  `PSDamage`, `PSEnclave`: prawda, gdy opakowanie w `Entity` trzyma uchwyt (osoba, bohater, miasto, zamek – nie przedmiot).
+- `PSPlayerMemory::GetIntelligence` (INT bohatera), `PSNpc::PropertyLevelMax`, `PSNpc::PropertyClass`
+  (`gEClass`, 1 = mag; z szablonu postaci), `PSDamageReceiver::PropertyHitPoints` (odczyt i zapis), `AddManaPoints`.
+- `Entity::GetEntitiesByDistance` (osoby w pobliżu, bohater i stojące czary obszarowe, od najbliższego),
+  `GetSquareDistanceTo`, `CanGoto` (**ZGADYWANE**: prawda, gdy oba miejsca znane – drogi silnika nie odczytano),
+  `Entity::Decay` (czar obszarowy kończy się: `World::decayAreaSpell`).
+- `PSInteraction::GetSpell` bohatera podczas rzutu daje encję czaru (`kSpell`: zestawy Interaction i Magic),
+  `PSMagic::PropertyEffectTargetCast` – efekt celu z szablonu czaru; `EffectSystem::StartEffect` (po nazwie albo
+  z pozą) uruchamia go na osobie.
+- Zapisy właściwości, których port nie trzyma (`PSNpc` Class, Level, Type, PoliticalAlignment, DefeatedByPlayer,
+  LastFightComment; `PSDialog` PartyEnabled; XP i inne): zapisywane tylko w `did` wywołania.
+- Pobieracze nazw klas (`FUN_10001280` i około stu trzydziestu takich samych, jeden na klasę, każdy woła
+  `bCClassNameBase::UnMangle`) są zastępowane tak samo, na każdej wersji DLL (`type_info::name` z biblioteki
+  C potrzebuje pamięci wątku Windows). Log: `scriptdll: N more getters of class names replaced`.
+
+### Funkcje (adres w `Script_Game.dll` z `src/gamescript_index.inc`)
+
+| Funkcja | Adres | Co robi (z dekompilacji) |
+|---|---|---|
+| `MagicDispel` | 0x10053460 | parametr 4 / 5 / 6: encje w promieniu (kwadrat `DAT_10107694`) z `PSDamage` o `DamageType` 5 / 4 / 6 kończą się (`Decay`); zamrożona osoba (4) i płonąca (5) tracą stan |
+| `MagicCure` | 0x10053870 | życie do maksimum (`FUN_10035560` / `FUN_10035660` / `FUN_10035b50`) |
+| `MagicCureDisease` | 0x10053a90 | `IsDiseased` → `EnableDiseased(false)` |
+| `MagicCallAnimals` | 0x10054160 | liczba zwierząt z INT: ≤ 200 → 1, 201–300 → 2, ≥ 301 → 3; z osób od najbliższej: nie cel, nie rzucający, `AttackReason` ≠ 0x10, widziana (`FUN_10031c80`), w promieniu (`DAT_10107764`), `IsAnimal` i `CanAttack`, `CanGoto(cel)` → `FUN_10031470(…, 0x10)` – atakuje cel |
+| `MagicHypnosis` | 0x100543b0 | osoby od najbliższej (`GetNPCs`), `AIMode` poza 2, 3, 6, 8, 9, 11, w 2000 cm (`DAT_10107480`) i poza drużyną rzucającego, `FUN_1000e060`: efekt celu, `FullStop`, `ZS_MagicSleep` |
+| `CanControl` | 0x100549a0 | tylko bohater; `AIMode` 0, 1 lub 7; `FUN_10010bd0` prawda albo klasa = mag → `Impossible`; `FUN_10010e20` prawda i INT bohatera < 200 → `TooHard`; gatunek 5 (ork) też wymaga INT ≥ 200; dozwolone gatunki 0, 5, 6, inne `Impossible` (odzywa się bohater) |
+| `MagicWordOfControl` | 0x10054c00 | `CanControl`; `FUN_100518f0` (okrzyk `CmdFollow_02`); odprawia poprzednich (0x10054770); komunikat `GO_ControlJoin` (8); `PSParty::Add`, `Waiting` fałsz, `PartyMemberType` 4 (Controlled), `FullStop`, `ZS_FollowPlayer` |
+| `MagicTameAnimal` | 0x10054e70 | jak wyżej, z `FUN_1005e800` (`CanTameAnimal`) zamiast `CanControl`; reszta drużyny zostaje pod pierwszym jej członkiem |
+| odprawa | 0x10054770 | członek typu 4: komunikat `GO_ControlDismiss` (13), `SetPartyLeader(None)`, `ContinueRoutine` w zasięgu; typ 5: `FullStop`, `ZS_RagDollDead`, poza zasięgiem `AIMode` 9 |
+| `MagicBloodlust` | 0x10055cb0 | cel nie może być magiem ani wskazanym przez `FUN_10010bd0`; z osób wokół celu pierwsza z `PSNavigation`, w promieniu (`DAT_10107680`), niewskazana przez `FUN_10010140`: cel `FullStop` i `ZS_Attack` przeciw niej (`AttackReason` 0x11) |
+| `MagicFear` | 0x10056010 | `FUN_10055eb0`: nie `IsBig`, nie `IsEvil`, nie `IsBoss`, klasa ≠ mag → `FullStop`, `ZS_Flee`; inaczej `AttackReason` 9 i atak na rzucającego |
+| `MagicCharm` | 0x10056770 | cel w walce (`AIMode` 3), niewskazany przez `FUN_10010bd0`: `AttitudeToPlayer2`, `LastPlayerAR`, `AttackReason`, `LastFightAgainstPlayer`, `LastPlayerCrime`, `LastFightTimestamp` = 0, `LastFightComment` fałsz, okrzyk `WhatWasThat`; inaczej atak (9) |
+| `MagicSummonArmyOfCuteness` | 0x10056950 | odprawa, potem króliki (`Rabbit`): INT < 250 → 6, 250–299 → 7, ≥ 300 → 8, bez efektu (natywnie w `magicSummonFunc`) |
+| `MagicHealOther` | 0x10056b20 | cel z `PSNavigation`: zdejmuje truciznę, chorobę, ogień, lód (`EnableStatusEffects` 4, 8, 1, 2) i leczy do maksimum; inaczej 0 |
+| `MagicOpenLocks` | 0x10056c40 | zamek zamknięty (`Status` 0): trudność < 1 – klucz w szablonie (`GetKey`) blokuje; trudność < 5 bez klucza → `Status` 1, inaczej `Impossible`; brak zamka: `DoesntWork_02` |
+| `MagicPoison` / `MagicDisease` | 0x10057000 / 0x10057160 | `FUN_1002d180` / `FUN_1002d370` (odporność: perk `Perk_ImmuneToPoison` / `Perk_ImmuneToDisease` bohatera) – bez niej `EnableStatusEffects` 4 / 8 (choroba odbiera też wytrzymałość: `FUN_10036680`); w obu cel atakuje rzucającego (`AttackReason` 9) |
+| `MagicRefresh` | 0x100572d0 | mana do maksimum (`FUN_10035d40`, `FUN_10035e10`, `FUN_10036140`) |
+| `IsAnimal` | 0x10057bd0 | gatunki 8–20, 22, 23, 29, 33, 34, 39 (`gESpecies`) |
+| `CanAttack` | 0x10057ce0 | nie `FUN_10010140` i gatunek poza 29, 33, 34 |
+| `IsBig` / `IsLarge` / `IsGame` | 0x10057de0 / 0x10057ec0 / 0x10057fc0 | gatunki 7, 21, 52 / 8, 12–16, 20 / 11, 14, 15, 29 |
+| `MagicSpeedUp` | 0x10058a30 | tylko bohater: `PSInteraction::UsedByPlayer` prawda, `SecondsTransformRemain` = max(0, (`FUN_10036440` − 200) / 2) + `DAT_101074f0` (60); skutek: `FUN_100b0520` (zmiana wytrzymałości na tyknięcie) przy sprincie z `UsedByPlayer` daje −1 zamiast −10 |
+| `MagicKeepStamina` | 0x10058b70 | tylko bohater: `GuardStatus` 0, `LastDistToGuardPoint` = ten sam czas; oba liczniki odlicza `OnTick` (0x100b0ef0 → 0x100b0dc0) o `DAT_101074d8` (= 1,0) na tyknięcie; przy `GuardStatus` 0 `AddStamina` (0x10036900) bohatera nic nie zmienia (jak przy cheacie boga); po upływie czasu `GuardStatus` 3 |
+| `MagicTelekinesis` | 0x10056170 | cel z `PSMover` → `Toggle` (port nie ma ruchomych mechanizmów: **nieprzeniesione**); przedmiot nienałożony (`PSItem::IsEquipped` fałsz): w tej samej strefie co bohater `SendPerceptionTakeItem` (0x10032840: świadkowie kradzieży), grupa kolizji 6, kolizja włączona, `PSRigidBody::HoverTo` (Script.dll 0x100128e0) do punktu: pozycja bohatera + oś `at` jego pozy (wiersz 2 macierzy, `add eax,0x20` przed 0x1001d170) × `DAT_1010779c` (250) + 150 w górę (`DAT_10107560`, double) z prędkością `DAT_10107798` (220) |
+
+Puste w DLL (0x10056a80, zwracają 1): `MagicHeatWave`, `MagicFrostWave`, `MagicShockWave`, `MagicSummonLightning`,
+`MagicSummonMist`, `MagicBlessWeapon`, `MagicDestroyEvil`, `MagicMeteor`, `MagicIceBomb`, `MagicSummonFlameSword`.
+
+### W porcie
+
+- Kontrola i oswajanie (Fix 705): `PSParty::Add`, `PartyMemberType` 4 i 5 (`World::npcPartyType` / `setNpcPartyType`),
+  `ZS_FollowPlayer` (`npcCalm` + `setFollow`), `ZS_RagDollDead` (`dismissSummon`). Log: `magic: … PartyMemberType 4`,
+  `scriptdll: … ZS_FollowPlayer`.
+- Żądza krwi (Fix 706): `ZS_Attack` przeciw osobie – `World::npcForceFoe`, w pętli walki (`fight.cpp`) cel wymuszony
+  przez czar zastępuje wybór według drużyn, dopóki cel żyje. Strach: `ZS_Flee` (jak dotąd), urok: zerowanie pamięci walki.
+- Leczenie, zamki (Fix 707): `World::setNpcHitPoints` (życie osoby), `setCastLock` / `lockInfo` / `setLockStatus` (skrzynia
+  w ognisku: `Status` i `Difficulty` z pliku świata, klucz z `KeyTemplate`); odblokowana czarem skrzynia otwiera się bez
+  wytrycha (`spellUnlocked`, niezapisywane w grze).
+- Liczniki i ich skutek (Fix 708, 713): `OnTick` (0x100b0ef0) biegnie dla bohatera raz na sekundę czasu rzeczywistego
+  (`gCNPCAdmin::TickNPCs` Game.dll 0x10142ab0: odstęp = float 1,0 z 0x102baf94 × double 1000 z 0x10308038 ms). Woła
+  0x100b0dc0: przy `UsedByPlayer` `SecondsTransformRemain` maleje o `DAT_101074d8` (1,0), do 0, wtedy `UsedByPlayer` fałsz;
+  przy `GuardStatus` 0 tak samo `LastDistToGuardPoint`, po 0 `GuardStatus` 3. Wytrzymałość na tyknięcie (0x100b0520, wołana
+  z `OnTick` i stosowana przez `AddStamina` 0x10036900): sprint −10 (z `Perk_Sprinter` −5; z równoważeniem alternatywnym,
+  bajt ustawień +0x1ea, −8 / −4), z `UsedByPlayer` −1; `GuardStatus` 0 – żadnej zmiany. Port: `Viewer::heroTickT` liczy
+  sekundy, sprint kosztuje tę liczbę **na sekundę** (ciągłe przybliżenie tyknięcia; wcześniej 12 na sekundę – liczba
+  wymyślona), a przy `MagicKeepStamina` wytrzymałość stoi (również w walce). Log: `stamina: sprinting costs …`.
+- Telekinezja (Fix 711): cel to przedmiot w ognisku (`Focus` bez flag osoby, skrzyni, łóżka…; cel −4 w `heroCast`), skrypt
+  w interpreterze dostaje `kItem` (z `PSItem`, `PSRigidBody`), `PSRigidBody::HoverTo` → `World::hoverCastItem`. Ruch jak
+  `eCRigidBody_PS::ProcessMovement` (Engine.dll 0x10178c10, `SetMoverGoal` 0x101794a0): prędkość ku celowi, wielkość od 0,2 ×
+  prędkość (0x10488780 = 0,2) do pełnej na 100 cm (0x10488468 = 100), powyżej 1000 cm (0x10488658) rośnie o
+  (d − 1000) / 200 + 1 do d = 3000 (0x10488778, 0x10488770, 0x10426158 = 1); cel osiągnięty, gdy przebyta droga równa się
+  odległości z początku (`GetMoverGoalReached` 0x10178f20). Log: `magic: MagicTelekinesis: … hovers to …`.
+- Droga i zasięg (Fix 712): `Entity::CanGoto` (Script.dll 0x10019700 → `gCNavigationMap::CanGoto`) – port: własne
+  `findPath` (droga kończy się w 150 cm od celu), log `magic: CanGoto (…)`; `GetEntitiesByDistance` / `IsInProcessingRange`:
+  `UpdateEntityLists` (0x10014490) bierze interakcje w ROI silnika, czyli `Entity.ROI` z `ge3.ini` (4000) – port: osoby
+  w tym zasięgu, bohater i czary obszarowe (rzeczy leżące pominięte, żaden skrypt czarów o nie nie pyta).
+  `PartyMemberType`: typ zapisany przez skrypty fabuły (`partytype.<imię>` z `partyScript`: 1, 2, 3), 4 / 5 z czarów.
+- Żądza krwi (Fix 710): `AssessTarget` (0x10031470, w interpreterze): `GetAttitude` ≠ 6 i `CanAttack` → `AttackReason` 0x11,
+  `SetCurrentTarget`, `ZS_Attack`; inaczej `ZS_Flee` (port ucieka od tej osoby). Walka bierze cel czaru, a ścigany broni się
+  niezależnie od drużyn; powód 0x11 idzie do `StartSayAttackReason`.
+- Skrzynie otwarte czarem (Fix 709): zapis `spellunlock=<id>` w pliku zapisu, wczytywany przy `loadGame`.
+- **Nadal zgadywane:** jednostka prędkości `HoverTo` (przyjęte cm/s), przybliżenie ciągłe kosztu sprintu zamiast tyknięć co
+  sekundę, `PartyMemberType` 1 dla członka bez zapisu fabuły, miejsce królików (jak inne przywołania).
+- **Nieprzeniesione:** cel telekinezy będący mechanizmem (`PSMover::Toggle`: port nie ma ruchomych mechanizmów),
+  `MagicSoulTravel` i przemiany (inna paczka).
+
+**Stałe skryptów czarów** (z oryginalnego `Script_Game.dll`, sekcja `.rdata`; typ tak, jak je czyta kod):
+
+| adres | typ | wartość | użycie |
+|---|---|---|---|
+| 0x10107694 | float | 6250000 (25 m, kwadrat) | `MagicDispel`: zasięg |
+| 0x10107764 | float | 625000000 (250 m, kwadrat) | `MagicCallAnimals`: zasięg |
+| 0x10107680 | double | 1000000 (10 m, kwadrat) | `MagicBloodlust`: odległość kandydata na wroga |
+| 0x10107480 | double | 2000 | `MagicHypnosis`: zasięg (i morderstwo: 20 m) |
+| 0x1010779c | float | 250 | `MagicTelekinesis`: odległość przed bohaterem |
+| 0x10107560 | double | 150 | `MagicTelekinesis`: wysokość nad pozycją |
+| 0x10107798 | float | 220 | `MagicTelekinesis`: prędkość `HoverTo` |
+| 0x101074f0 | double | 60 | `MagicSpeedUp` / `MagicKeepStamina`: stały dodatek do czasu (s) |
+| 0x101074d8 | double | 1,0 | `OnTick`: ubytek liczników na tyknięcie |
+| 0x10107558 / 0x10107554 / 0x10107550 | float | 0,2 / 0,55 / −1 | duch wędrówki duszy: alfa, skala czasu, czas przemiany |

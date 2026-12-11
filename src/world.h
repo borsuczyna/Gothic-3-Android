@@ -1076,6 +1076,9 @@ class World {
       bool                                  defender = false;   // fights for his town whatever his alignment (Hamlar)
       bool                                  undead = false;     // a zombie, skeleton, mummy on the human skeleton (an enemy)
       bool                                  summoned = false;   // spawned by a spell: PSParty PartyMemberType 5 (Summoned)
+      bool                                  controlled = false; // MagicWordOfControl / MagicTameAnimal: PartyMemberType 4 (Controlled)
+      int                                   cls = -1;           // gEClass of its template (1 Mage)
+      int                                   spellFoe = -1;      // MagicBloodlust: the person it must fight (ZS_Attack towards it)
       std::vector<Float3>                   path;               // the way it goes (findPath)
       Float3                                prevPos;            // where it was the frame before (its real speed)
       bool                                  prevSet = false;
@@ -1248,6 +1251,33 @@ class World {
     bool spellTaskOnNpc(size_t i, const std::string& task);
     void setNpcStatus(size_t i, const std::string& what, bool on);
     bool npcStatus(size_t i, const std::string& what) const;
+    // Fix 704-707: what the effect scripts of the spells (Script_Game.dll in the interpreter) ask of the world
+    bool spellActive() const { return heroCast.s!=nullptr && heroCast.phase!=0; }
+    std::string spellTargetEffect() const { return heroCast.s ? heroCast.s->t.targetCast : std::string(); }
+    int  npcClass(size_t i) const { return i<npcs.size() ? npcs[i].cls : -1; }
+    // PSParty PartyMemberType of a person as the scripts see it (0 None, 1 Party, 4 Controlled, 5 Summoned)
+    int  npcPartyType(size_t i) const;
+    void setNpcPartyType(size_t i, int type);
+    void dismissSummon(size_t i);                                       // ZS_RagDollDead of a summoned one (0x10054770)
+    void setNpcHitPoints(size_t i, int hp);                            // PSDamageReceiver HitPoints set (fight.cpp)
+    void npcForceFoe(size_t i, size_t foe);                            // ZS_Attack towards a person (MagicBloodlust)
+    std::vector<std::pair<Float3,int>> areaSpellList() const;           // (place, DamageType) of the area spells standing
+    void decayAreaSpell(size_t i);                                      // Entity::Decay of one (MagicDispel)
+    // the chest the hero aims a spell at (MagicOpenLocks: PSLock) and what the spell does to its lock
+    void setCastLock(const Focus& f);
+    bool castLockOn() const { return castLockValid; }
+    bool lockInfo(int& status, int& difficulty, std::string& key);
+    void setLockStatus(int status);
+    // Fix 711: the item lying before the hero that MagicTelekinesis (0x10056170) aims at: its template name, place,
+    // UseType; PSRigidBody::HoverTo (Script.dll 0x100128e0 -> eCRigidBody_PS::SetMoverGoal): it floats to the goal
+    bool castItemOn() const { return castItemValid; }
+    bool castItemInfo(std::string& name, Float3& pos, int& useType) const;
+    void hoverCastItem(const Float3& goal, float speed);
+    // Fix 712: Entity::CanGoto of the scripts (gCNavigationMap::CanGoto): a way from one place to the other
+    bool canGoto(const Float3& from, const Float3& to) const;
+    float processingRange() const { return roi; }      // Entity.ROI of ge3.ini: the people the engine runs
+    std::function<int(const std::string&)> partyTypeOf;   // PartyMemberType the story scripts set (by lower name), 0 none
+    std::set<uint64_t> spellUnlocked;     // chests opened by a spell (PSLock Status set); kept in the saved game (spellunlock=, Fix 709)
     void magicUpdate(float dt, const Float3& hero, float yaw);   // each frame, before the projectiles
     // set by the viewer: the hero's mana, its change, a script of Script_Game.dll on the hero and a target (-1 the hero,
     // -2 none; false: not run), the stack of a scroll used up
@@ -1258,6 +1288,12 @@ class World {
     std::function<bool(const std::string&)>               heroHasPerk;     // It_Perk_* / Perk_* learned
     std::function<int()>                                  heroIntelligence;   // INT (MagicSummonArmyOfDarkness)
   private:
+    Focus castLockFocus;
+    bool  castLockValid = false;
+    bool  castItemValid = false;                 // the plain item in focus (Fix 711)
+    struct Hover { int64_t cell; uint64_t id; Float3 goal; float speed; float start; float travelled; };
+    std::vector<Hover> hovers;                   // the items moving to their goal (SetMoverGoal)
+    void hoverUpdate(float dt);
     std::unordered_map<std::string,SpellInfo> spells_;
     std::map<std::string,std::map<std::string,int>> heroCastClips;   // action -> phase -> clip (Hero_Stand_..._<act>_<phase>_)
     struct HeroCast {

@@ -30,6 +30,17 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
   bańka czasu: działa na postacie (nie na bohatera), skala liniowo od `MinDistance` do `MaxDistance`, w walce i w planie
   dnia, nie w ruchach z innych systemów; „może odebrać percepcję” w `AssessMist` = żywa postać bez snu; przytrzymanie
   PowerCast tylko palcem na slocie paska (nie z inwentarza ani klawiszem).
+- **[brak] Efekty czarów (Fix 704–713, `docs/walka.md`):** skrypty `MagicPoison`, `MagicDisease`, `MagicFear`, `MagicCharm`,
+  `MagicBloodlust`, `MagicWordOfControl`, `MagicTameAnimal`, `MagicHealOther`, `MagicOpenLocks`, `MagicRefresh`, `MagicDispel`,
+  `MagicCallAnimals`, `MagicHypnosis`, `MagicTelekinesis` (przedmiot) i `MagicSpeedUp` / `MagicKeepStamina` biegną w
+  interpreterze (sprawdzone na oryginalnym `Script_Game.dll` w `x86check`) – w grze nie sprawdzone. Braki: telekineza na
+  mechanizm (`PSMover::Toggle`: port nie ma ruchomych mechanizmów); telekineza celuje tylko w przedmiot w ognisku (do
+  2,3 m), nie w dowolny przedmiot w polu widzenia; `MagicHypnosis`, `MagicSummonArmyOfCuteness`, `MagicSpeedUp`,
+  `MagicKeepStamina` nie mają szablonu czaru w grze (woła je inny skrypt lub przedmiot) – port wywoła je tylko natywnie
+  (króliki) albo gdy któryś przedmiot ich zażąda.
+  **[zgad]**: jednostka prędkości `PSRigidBody::HoverTo` (przyjęte cm/s); koszt sprintu liczony jako ciągły na sekundę,
+  a gra odejmuje go raz na sekundę (`OnTick`); `PartyMemberType` 1 dla członka drużyny bez zapisu ze skryptów fabuły;
+  `CanGoto` to własne `findPath` (nie `gCNavigationMap`).
 - **[brak] Przywołańce i przemiana:** przywołańce (Fix 698) idą za bohaterem i walczą jak drużyna, ale bez własnych
   stanów `ZS_Summoned` (37 funkcji), bez zapisu w stanie gry (po wczytaniu ich nie ma) i bez `GO_ControlDismiss`
   (sterowane, typ 4). `MagicTransform` / `MagicAnimalForm` / `TransformBack`, wędrówka duszy (`PS_Ghost`,
@@ -300,7 +311,6 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 - **[brak]** Kradzież kieszonkowa: przy zrównoważeniu alternatywnym `GiveXP` po udanej kradzieży (ilość
   nieodczytana); `AddEnclaveTheftCount` przy przekazaniu przedmiotu tylko w opisie; komunikat `PSInfoManager::Give`
   – port daje przedmiot przez `giveItem`. Postać przemieniona (`IsTransformed`) – inna gałąź `GetTheft` pominięta.
-- **[brak]** `MagicTelekinesis` (0x10056170) też woła `SendPerceptionTakeItem` – port nie ma tego czaru.
 - **[brak]** `PS_Normal_Loop`: skrzynia nie otwiera się w walce (`HUD_NotDuringBattle`; warunek liczby wrogów
   nieodczytany).
 - **[zgad]** `gCSVMManager::GetStringID` zwraca sam klucz (używa go tylko `_AI_Say`); `FormatSampleName` składa
@@ -645,8 +655,8 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
   robią, a co robi silnik z członkami daleko – nieodczytane. Od Fix 686 nie dzieje się to w zasięgu wzroku.
 - **[zgad]** Członkowie drużyny dołączeni przez historię portu (bez `partytype`) są traktowani jak typ 1 Party
   (limit jednego w `CanJoinPlayerParty`, czekanie po teleporcie).
-- **[brak]** Przywołańce (typ 5 Summoned): `DismissPlayerParty` → `ZS_RagDollDead`; kontrolowani (typ 4,
-  `HandleControlledReturnHome` 0x10042bc0: u celu typ 0) – port nie ma czarów przywołania ani kontroli.
+- **[brak]** `DismissPlayerParty` przywołańców i `HandleControlledReturnHome` (0x10042bc0: u celu typ 0) – kontrolowani (typ 4,
+  Fix 705) i przywołani (5) mają typ w `World::npcPartyType`, ale kontrolowany nie wraca sam do domu, gdy odejdzie daleko.
 - **[brak]** `ZS_FollowNPC` (postać idzie za inną postacią) i `ZS_TravelToDestination` (`AIMode` 0, `_AI_Goto_Ext` do
   celu) – port ich nie woła.
 - **[zgad]** Wiadomość `WaitPlayerParty` to `GO_SlaveDismiss` – taki klucz podaje DLL, choć nazwa sugeruje niewolnika.
