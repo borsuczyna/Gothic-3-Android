@@ -5450,6 +5450,15 @@ void World::npcFlee(size_t i, int from, bool revolution) {
   fleePick(n,heroAt);
   }
 
+long World::heroPrivateHouse() const {
+  const long z = indoorOwnerZoneAt(heroAt);
+  return z>=0 && size_t(z)<ownerZones.size() && !ownerZones[size_t(z)].owner.empty() ? z : -1;
+  }
+
+bool World::npcInHouse(size_t i, long house) const {
+  return house>=0 && i<npcs.size() && indoorOwnerZoneAt(npcs[i].pos)==house;
+  }
+
 long World::heroSecuredZone(int min) const {
   const long z = ownerZoneAt(heroAt);          // GetZone of AssessPlayerZone: any Type (Fix 622)
   if(z<0 || size_t(z)>=ownerZones.size()) return -1;
@@ -5494,6 +5503,13 @@ bool World::zoneStep(Npc& n, float dt, const Float3& hero, bool near) {
     };
   if(n.hostile) { n.zone = 0; return false; }
   if(!near) return end("out of reach");
+  // Fix 671: the watching and the reaction to the weapon only in a private house (the port's choice): the hero
+  // out of it, or the person not in the same one (ZS_ReactToZone may come in from outside), ends them
+  if(n.zone==1 || n.zone==5) {
+    const long house = heroPrivateHouse();
+    if(house<0) return end("the hero is not in a private house");
+    if(!npcInHouse(size_t(&n-npcs.data()),house)) return end("not in the house of the hero");
+    }
   const float dx = hero.x-n.pos.x, dz = hero.z-n.pos.z, d = std::sqrt(dx*dx+dz*dz);
   n.zoneTaskT += dt; n.zoneStateT += dt;
   // SetAlignmentTarget: it faces the hero the whole state
@@ -5560,6 +5576,8 @@ bool World::zoneStep(Npc& n, float dt, const Float3& hero, bool near) {
       const bool sleep = heroSleeping && d<=zoneTimes.near;
       const bool armed = heroArmed();
       if(!room && !sleep && !armed) return end("nothing more to watch");
+      if(onLog) onLog("zone: " + n.e.name + " ZS_ObserveSuspect goes on (" + (room ? "the hero in its room" : sleep ? "the hero in a bed near it" :
+                      "the hero's weapon drawn") + ")");
       n.zoneTaskT = 0;
       }
     return true;

@@ -13,6 +13,13 @@
 
 ## Historia
 
+- Fix 671: obserwowanie bohatera (`ZS_ObserveSuspect`), wyrzucanie z domu (`ZS_ReactToZone`) i reakcja na dobytą
+  broń (`ZS_ReactToWeapon`) działają tylko w prywatnych domach (strefa wewnętrzna z właścicielem). Obserwują i
+  reagują na broń tylko ludzie w tym samym domu, a gdy bohater wyjdzie, wracają do swoich zajęć. Tak zdecydował
+  użytkownik: w grze reakcja na broń działa wszędzie w promieniu 7 m.
+- Fix 670: schowana broń nie wywołuje już reakcji. Skrypt gry (`HasDangerousWeapon`) patrzy na przedmioty w slotach
+  rąk, a port podawał mu broń w prawej ręce także po schowaniu (i po pierwszym ciosie na stałe). NPC w kółko mówili
+  „schowaj broń” i stali w miejscu.
 - Fix 669: ruchy walki grane z szybkością ze `Script_Game.dll` (0x100042a0), jak w oryginale.
   - Zwykły cios z bronią jednoręczną ×0,6 (cięcie 0,32 s trwa 0,53 s, jak zmierzone na PC), dwuręczną ×0,7.
   - Silny cios: zamach ×1,5, cięcie ×1,0 (u orków 1,0 i 0,7).

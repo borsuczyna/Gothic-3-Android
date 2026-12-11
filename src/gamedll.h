@@ -124,6 +124,9 @@ class ScriptDll {
       std::function<int(uint32_t)>            attackReason;
       std::function<long()>                   heroFocus;
       std::function<bool(int, WeaponInfo&)>   heroSlot;
+      // Fix 670: the hero's hands hold his weapon (drawn): only then are the hand slots (1 RightHand, 2 LeftHand) filled -
+      // a weapon put away hangs in another slot, so HasDangerousWeapon (0x10010630 through 0x10002dd0) sees none
+      std::function<bool()>                   heroWeaponDrawn;
       std::function<bool()>                   altBalance;
       std::function<int(const std::string&)>  enclaveKnownCrime;
       std::function<int(const std::string&, int)> enclaveCrimeCount;

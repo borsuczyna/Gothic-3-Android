@@ -335,6 +335,20 @@ Port (Fix 377, `World::reactToWeapon`): ludzie w pokoju (nie wrogowie, nie druż
 uproszczenia: na raz mówi jeden głos (co najmniej 1,5 s przerwy), NPC nie dobywa broni przy ostrzeżeniu, orkowie
 miast nie reagują, zmysły i ściany nie są czytane (w 10 m widzi).
 
+**Fix 670–671.** Gałąź broni w `AssessActivePerception` (0x1002f780): tylko wobec gracza; odpada drużyna gracza,
+typ NPC 3, odległość > 700 cm (DAT_101074c4), postawa 1 (przyjazna) i trzy flagi stanu postaci (0x100114c0,
+0x10010e20, 0x100111a0). `HasDangerousWeapon` (0x10010630) gracza czyta tryb walki (0x10003240) z przedmiotów w
+**slotach rąk** (`GetItemFromSlot`, 0x10002dd0): 1 wręcz (kostur, UseType 8, się nie liczy), 2 dystansowa, 3 czar
+(oprócz czarów bóstwa 3 i kilku nazwanych, np. `Spl_Light`, `Spl_Cure`). Schowana broń wisi w innym slocie, więc ręce
+są puste. Port podawał skryptowi slot prawej ręki zawsze (wyposażona broń, a po pierwszym ciosie broń z
+`weapons[kHero]`), stąd ciągłe `WeaponDown` przy schowanej broni. Teraz sloty 1 i 2 są puste, gdy broń nie jest
+dobyta (`host.heroWeaponDrawn`).
+
+Wybór portu (nie z DLL): `ZS_ReactToWeapon`, `ZS_ObserveSuspect` i `ZS_ReactToZone` są wykonywane tylko, gdy bohater
+stoi w prywatnym domu (strefa wewnętrzna Type 1 z właścicielem), a pierwsze dwa tylko przez ludzi w tym samym domu.
+Wyjście bohatera z domu kończy obserwowanie i reakcję na broń (`ContinueRoutine`). W grze reakcja na broń działa
+wszędzie w promieniu 700 cm.
+
 ## Okrzyki ataku: `StartSayAttackReason` / `StartSayAttackEnd`
 
 `StartSayAttackReason` (0x100512d0), według `gEAttackReason`: 9 ReactToDamage `YouDareHitMe`, 13 Murder `Murder`,

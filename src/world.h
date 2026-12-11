@@ -1373,6 +1373,12 @@ class World {
       };
     long             indoorOwnerZoneAt(const Float3& p) const;          // -1: none (Type 1 only)
     long             ownerZoneAt(const Float3& p) const;                // -1: none (any Type: GetZone, Fix 622)
+    // Fix 671: the private house the hero stands in (an indoor owned zone, Type 1, with an owner; -1 none) and
+    // whether a person stands in the same one: the port limits the reactions to the hero's weapon and the watching
+    // (ZS_ReactToWeapon, ZS_ObserveSuspect, ZS_ReactToZone) to the private houses - a choice of the port, the DLL
+    // lets anyone within 700 cm (DAT_101074c4) react to the weapon anywhere
+    long             heroPrivateHouse() const;
+    bool             npcInHouse(size_t i, long house) const;
     void             ownerZonesOutside();                               // Fix 622: those of no town's files
     // Fix 624: the navigation zones (gCNavZone_PS of all navigation files): by name, at a point (-1: none)
     long             navZoneNamed(const std::string& name);

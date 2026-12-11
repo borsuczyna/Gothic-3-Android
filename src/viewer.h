@@ -313,6 +313,7 @@ class Viewer final : public Tempest::Window {
     // the reaction towards the hero is carried out by the world (perceptionUpdate replaces the old zonesUpdate call
     // of 0x1002fca0 alone)
     std::set<std::string>    perceptionLogged;
+    std::set<std::string> houseRefused;     // Fix 671: the reactions refused outside the private houses (logged once)
     uint64_t                 perceptionReportAt = 0;
     // SendPerceptionWarn (0x10032bd0) of one that warned (ZS_ReactToSneak, ZS_ReactToWeapon); CallHelp (0x100332e0)
     // of a person the hero attacked (Fix 647)

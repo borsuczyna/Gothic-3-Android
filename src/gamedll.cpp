@@ -1204,6 +1204,8 @@ void ScriptDll::bindEngine() {
   // the inventory of the hero by its slots (gESlot): the stack index of a slot is the slot itself here
   auto slotInfo = [this](uint32_t owner, int slot, WeaponInfo& w) {
     if(owner==kHero) {
+      // Fix 670: the hands are empty while the weapon is put away (the weapon of the last blow stays in weapons[kHero])
+      if((slot==1 || slot==2) && host.heroWeaponDrawn && !host.heroWeaponDrawn()) return false;
       if(slot==1 && weaponOf(kHero,w)) return true;
       return host.heroSlot && host.heroSlot(slot,w);
       }

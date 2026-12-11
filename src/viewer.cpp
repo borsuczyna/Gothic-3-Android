@@ -6443,6 +6443,7 @@ void Viewer::scriptSelfTest() {
     return false;
     };
   host.altBalance    = [this]() { return settings.altBalance!=0; };
+  host.heroWeaponDrawn = [this]() { return world!=nullptr && world->heroArmed(); };
   // SetTask: carried out only while a theft or a murder is judged (the other scripts still only report theirs). ZS_Attack:
   // the person turns against the hero; ZS_Flee: not in the port yet (logged)
   host.setTask       = [this,log](size_t n, const std::string& task) {
@@ -6470,6 +6471,20 @@ void Viewer::scriptSelfTest() {
       const bool rev = !town.empty() && world->townCentre(town,f,&key) && talkState.known.count("G3A_Freed_"+key);
       world->npcFlee(n,-1,rev);
       log("scriptdll: " + world->npcEntity(n) + " ZS_Flee: runs from the hero");
+      }
+    // Fix 671: the watching and the reactions to his weapon only while the hero is in a private house (an indoor
+    // owned zone with an owner) - the port's choice; ZS_ObserveSuspect / ZS_ReactToWeapon also only of the people in
+    // that house (ZS_ReactToZone may come in from outside to throw him out)
+    if(task=="ZS_ObserveSuspect" || task=="ZS_ReactToZone" || task=="ZS_ReactToWeapon") {
+      const long house = world->heroPrivateHouse();
+      const bool ok = house>=0 && (task=="ZS_ReactToZone" || world->npcInHouse(n,house));
+      if(!ok) {
+        const std::string key = world->npcEntity(n) + "/" + task + "/" + (house<0 ? "out" : "other");
+        if(houseRefused.insert(key).second)
+          log("scriptdll: " + world->npcEntity(n) + " " + task + ": not carried out (" +
+              (house<0 ? std::string("the hero is not in a private house") : std::string("it is not in the house of the hero")) + ", Fix 671)");
+        return;
+        }
       }
     else if(task=="ZS_ObserveSuspect" || task=="ZS_ReactToZone") {
       world->npcZoneReact(n,task=="ZS_ObserveSuspect" ? 1 : 2);
