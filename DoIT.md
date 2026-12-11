@@ -42,8 +42,14 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
   `ZS_HangAround_SitGround` / `Waterpipe` / `Stand` / `Pee`, `ZS_Idiot`, `ZS_Boss_Stand` / `Throne` / `Pace`,
   `ZS_Smith_Forge` / `Cool` / `GrindStone`, `ZS_Trader_Stand` / `Bookstand` / `Bookshelf` / `Chest`, `ZS_FollowNPC`,
   `ZS_Ambient_Sleep`, `ZS_NavEval`, `ZS_WaitForFreeDestination`. Port gra tu własne ruchy z `planDay`.
-- **[brak] Zwierzęta i stworzenia:** stada (`ZS_Herd`: jedzenie trawy, picie), jedzenie ciał (`ZS_EatBody`), gobliny
-  (`ZS_Goblin`: smażenie mięsa, siedzenie, rozmowa), `GetSpeciesAttitude`, `IsAmbientCreature`, `CanEatGround`.
+- **[brak] Stworzenia – punkty:** `ZS_AnimalSleep` z `OnAnimalSleep`, `ZS_Monster`/`ZS_Monster_Roam`, `ZS_Herd`,
+  `ZS_Goblin_*` wymagają punktów nawigacji stworzeń (`UseType` 75, 89–91, 103, 104, 109), których port poza miastami
+  nie rozwiązuje – odczytane (`docs/walka.md`, „Stworzenia”), wszystkie stworzenia idą przez `ZS_Ambient`.
+- **[zgad]** Stworzenia (Fix 700–703): `GetRandomNavigationPoint` – punkt losowy w kole na ziemi (nawigacji silnika
+  nie czytamy); prędkość chodu 150 i biegu 450 cm/s (gra – ruch korzenia animacji); utknięcie 3 s kończy dojście;
+  pliki ruchów EatGround/Warn/SleepGround szukane po nazwie akcji (pętla). Walka stworzenia o ciało z innym NPC
+  (`OnEatBody_Perception` wobec innych) i polowanie na inne stworzenia (`AssessTarget` 14 Prey) – zostają silnikowi
+  walki portu (tylko wobec bohatera).
 - **[brak] Miasta i powstania:** `ZS_RevolutionAttack` / `ZS_RevolutionSuccess`, `NotifyEnclave`,
   `ChangeEnclaveStatus` (status miast czytany z plików od Fix 678, ale walka o miasto po skryptach nie działa).
 - **[brak] Interakcje bohatera:** drzwi (`PS_Interact_Door`; port nie otwiera drzwi), siedziska (`SitThrone`,

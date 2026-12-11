@@ -5,6 +5,7 @@
 #include <Tempest/Pixmap>
 
 #include <algorithm>
+#include <random>
 #include <chrono>
 #include <future>
 #include <functional>
@@ -3598,13 +3599,14 @@ void World::loadNpcs() {
       if(!e.kind.empty()) {
         const std::string ln = g3::lowerName(e.name);
         // (the raiders of Ardea held back for now: orcsHostile, until the beginning of the story is played out)
-        // peaceful animals never attack (birds, sheep, deer, rabbits, chickens, meatbugs...)
-        bool peaceful = false;
-        for(const char* w:{"bird","gull","seagull","chicken","hen","sheep","rabbit","hare","deer","pig","cow","meatbug",
-                           "ostrich","fish","crow","eagle","butterfly","turtle","whale"})
-          if(e.kind.find(w)!=std::string::npos) peaceful = true;
-        n.hostile = !peaceful &&
-                    (e.kind!="orc" || (orcsHostile && (ln.find("gamestartraider")!=std::string::npos || ln.find("orkboss")!=std::string::npos)));
+        if(e.kind=="orc")
+          n.hostile = orcsHostile && (ln.find("gamestartraider")!=std::string::npos || ln.find("orkboss")!=std::string::npos);
+        else {
+          // the creatures: by GetSpeciesAttitude of the DLL (creatureAttitude), not by the words of their names as
+          // before; the species of the world file now, else of the template when the creature is built
+          n.hostile = false;
+          creatureAttitude(n,"world file");
+          }
         }
       if(n.off) { ++hidden; ++offSectors[sector]; }
       // the people of Gotha (the undead: mummies have the human body G3_Hero_Body_Mummy): who is read, with what
@@ -3923,6 +3925,26 @@ const World::MotionSet* World::motionsOf(const std::string& kind) {
       set.task["orcdance"] = role({pre+"orcdance_loop_n_fwd_"});
       set.task["orcdrum"] = role({k+"_stand_tool_tool_p0_orcdrum_loop_n_fwd_"});
       }
+    else {
+      // the creatures: walking (to their StartPosition, round it), and the motions of the gEActions of their states:
+      // 117 EatGround (ZS_Ambient_Loop, ZS_Herd_EatGround, ZS_EatBody_Loop), 118 DrinkWater (ZS_Herd_DrinkWater),
+      // 121 Warn (ZS_Threaten), 84 SleepGround (ZS_Ambient_Sleep's _AI_AniStateAction, lying) - the files by the
+      // names of the actions (Game.dll's strings of gEAction); which of a begin / loop / end the game plays at each
+      // moment is the engine's (ours: the loop)
+      std::string got;
+      set.walk = role({pre+"move_walk_n_fwd_"});
+      got += " walk " + lastFound;
+      set.task["eatground"]   = role({pre+"eatground_loop_",pre+"eatground_"});
+      got += ", EatGround " + lastFound;
+      set.task["drinkwater"]  = role({pre+"drinkwater_loop_",pre+"drinkwater_"});
+      got += ", DrinkWater " + lastFound;
+      set.task["warn"]        = role({pre+"warn_loop_",pre+"warn_"});
+      got += ", Warn " + lastFound;
+      set.task["sleepground"] = role({k+"_sleepground_none_none_p0_ambient_loop_",k+"_sleepground_",pre+"sleepground_loop_",
+                                      pre+"sleepground_"});
+      got += ", SleepGround " + lastFound;
+      if(onLog) onLog("creature motions of " + k + ":" + got);
+      }
     set.run = role({pre+"move_run_n_fwd_"});
     if(set.run<0) set.run = set.walk>=0 ? set.walk : role({pre+"move_walk_n_fwd_"});
     // dying (ZS_Dead of the scripts, the motions of the game): first the fall from standing to the ground
@@ -4188,6 +4210,7 @@ void World::armNpc(Npc& n) {
   n.voice = g3::templateText(tdata,"Voice");
   if(n.alignment<0) n.alignment = g3::npcTemplateEnum(tdata,"PoliticalAlignment");
   if(n.species<0) n.species = g3::npcTemplateEnum(tdata,"Species");
+  if(!n.attitudeSet && !n.e.kind.empty() && n.e.kind!="orc") creatureAttitude(n,"template");
   if(n.gender<0) n.gender = g3::npcTemplateEnum(tdata,"Gender");
   if(n.tradeCategory<0) n.tradeCategory = g3::npcTemplateEnum(tdata,"TradeCategory","gETradeCategory");
   if(n.npcType<0) n.npcType = g3::npcTemplateEnum(tdata,"Type","gENPCType");
@@ -4670,6 +4693,185 @@ int World::routineTime(int species, float h) {
     }
   }
 
+// The attitude of a creature towards the hero (GetAttitude 0x1000e3b0 for a creature of no side: the player gives no
+// GetAttitudeToPlayer and no GetPoliticalAttitude, so GetSpeciesAttitude 0x1000fbc0 decides): 4 Hostile - it attacks
+// whom it perceives (AssessActivePerception's slot 5, AssessTarget 12 Enemy: the port's fight); 3 Angry -
+// ZS_Threaten (slot 4: only the creatures threaten, not the humanoids), 6 Panic - ZS_Flee (slot 7), 2 Neutral -
+// nothing: these come from the perception of the DLL (Viewer::zonesUpdate), not from here. Before: our list of
+// the words of their names (bird, sheep, deer ... peaceful, the rest hostile)
+void World::creatureAttitude(Npc& n, const char* when) {
+  if(n.attitudeSet || n.species<0 || n.e.kind.empty() || n.e.kind=="orc") return;
+  n.attitudeSet = true;
+  const int att = g3::rules::speciesAttitude(n.species,std::max(n.alignment,0),0,true,"");
+  const bool was = n.hostile;
+  n.hostile = att==4 || was;          // (one that fought already stays so)
+  n.startHostile = att==4;
+  if(onLog && creatureAttitudeLogged.insert(n.e.kind + "/" + std::to_string(n.species)).second) {
+    static const char* names[7] = {"None","Friendly","Neutral","Angry","Hostile","Predator","Panic"};
+    onLog("creature " + n.e.kind + " (gESpecies " + std::to_string(n.species) + ", from the " + when + "): GetSpeciesAttitude "
+          "to the hero " + std::to_string(att) + " " + names[std::clamp(att,0,6)] +
+          (g3::rules::isAmbientCreature(n.species) ? ", IsAmbientCreature (no perception)" : "") +
+          (att==4 ? ": attacks when it perceives him" : att==3 ? ": ZS_Threaten" : att==6 ? ": ZS_Flee" : ": leaves him alone"));
+    }
+  }
+
+// The motion of an action of a creature (creatureMotions: eatground, sleepground ...); 0 (its standing) when its
+// kind has none
+int World::creatureMotion(const Npc& n, const char* act) const {
+  return taskMotion(n,act);
+  }
+
+// A creature walking (or running) to a point: the way of the people (moveTo), the ground below it. Speeds 150 cm/s
+// walking, 450 running: ours (the game moves them by the root of their motions)
+void World::creatureMove(Npc& n, const Float3& goal, float dt, bool run) {
+  const float dx = goal.x-n.pos.x, dz = goal.z-n.pos.z, d = std::sqrt(dx*dx+dz*dz);
+  n.walk = run ? 3 : 1;
+  moveTo(n,goal,std::min((run ? 450.f : 150.f)*dt,d));
+  float gy = 0;
+  const float yMax = std::max(n.pos.y,goal.y)+120.f;
+  if(groundHeight(n.pos.x,n.pos.z,yMax,gy) && gy-n.pos.y<160.f && n.pos.y-gy<2000.f) n.pos.y = gy;
+  n.turning = true;
+  // not getting on (a rock, a tree): as good as there - the game's goto ends too when it cannot go on
+  if(n.moveSpd<10.f) n.lifeT += dt; else if(n.life==1 || n.life==3 || n.life==5) n.lifeT = 0;
+  placeNpc(n);
+  }
+
+void World::npcEatBody(size_t i, size_t body) {
+  if(i>=npcs.size() || body>=npcs.size()) return;
+  auto& n = npcs[i];
+  if(n.e.kind.empty() || n.e.kind=="orc" || n.down() || n.fight!=0 || !npcs[body].down()) return;
+  // ZS_EatBody (0x1001d1f0): _AI_HoldInventoryItems, its callback OnEatBody_Perception, _AI_Goto_Ext to the body
+  n.zone = 0; n.flee = 0;
+  n.life = 5; n.eatBody = int(body); n.lifeT = 0; n.lifePerceiveT = 0; n.action = 0;
+  n.task = "ZS_EatBody"; n.taskSub.clear();
+  if(onLog) onLog("creature: " + n.e.name + " ZS_EatBody (0x1001d1f0): goes to the body of " + npcs[body].e.name + ", " +
+                  std::to_string(int(std::hypot(npcs[body].pos.x-n.pos.x,npcs[body].pos.z-n.pos.z))) + " cm");
+  }
+
+// The day of a creature as its scripts (Rtn_Monster = ContinueRoutine 0x100a5ea0; SelectRoutineTask gives a creature
+// with no point of its own ZS_Ambient):
+//  ZS_Ambient (0x10088610): its StartPosition (PSNavigation; the first time where it stands), there by
+//    GetTravellingWalkMode; then GetRoutineTime 0 -> ZS_Ambient_Sleep, else ZS_Ambient_Loop;
+//  ZS_Ambient_Loop (0x10088c40): 33 pig and 34 cow walk to GetRandomNavigationPoint round the start (0x10088420:
+//    300..499 cm); then _AI_Action(GetAmbientAction 0x100884c0, 0x100076e0: 30..60 s, ambient creatures 10..20 s);
+//    then ZS_Ambient again;
+//  ZS_Ambient_Sleep (0x10089410): _AI_AniStateAction 84 SleepGround; _Loop (0x10089660): _AI_Action 122 for
+//    30..60 s, after StateTime 60 s (double 0x101074f0) GetRoutineTime != 0 -> ZS_Ambient (it gets up);
+//  ZS_EatBody (0x1001d1f0): to the body, at 222 cm (double 0x101076a0) ZS_EatBody_Loop (0x1001d850): _AI_Action 117
+//    for (GetRandomNumber(3)+2)*60 s, then ContinueRoutine; OnEatBody_Perception (0x1001d5a0): one it perceives
+//    (slots 3..7) nearer than 500 cm (0x10107420): AssessTarget(15 DriveAway).
+// Its perception (the callback OnGoto = AssessActivePerception, not for an ambient creature) runs in the
+// interpreter (Viewer::zonesUpdate). Far from the hero (not near): it stays as it is
+void World::creatureStep(Npc& n, float dt, const Float3& hero, bool near) {
+  if(!near) return;
+  static std::mt19937 rng(0x6733u);
+  auto random = [&](int m) { return m>0 ? int(rng()%uint32_t(m)) : 0; };     // Entity::GetRandomNumber(m)
+  const int sp = n.species;
+  auto flat = [](const Float3& a, const Float3& b) { return std::hypot(a.x-b.x,a.z-b.z); };
+  auto logOnce = [&](const std::string& what) {
+    if(onLog && creatureLifeLogged.insert(n.e.kind + "/" + what).second) onLog("creature " + n.e.kind + " " + n.e.name + ": " + what);
+    };
+  auto toAmbient = [&]() { n.life = 1; n.lifeT = 0; n.action = 0; n.task = "ZS_Ambient"; n.taskSub.clear(); };
+  auto doAction = [&]() {
+    // _AI_Action(GetAmbientAction, 0x100076e0)
+    n.lifeAct = g3::rules::ambientAction(sp,random(100));
+    n.lifeDur = float(g3::rules::ambientActionTime(sp,random(31)));
+    n.lifeT = 0; n.life = 2; n.walk = 2;
+    n.action = n.lifeAct==117 ? creatureMotion(n,"eatground") : 0;
+    n.taskSub = n.lifeAct==117 ? "EatGround" : "Ambient";
+    logOnce(std::string("ZS_Ambient_Loop _AI_Action ") + std::to_string(n.lifeAct) + (n.lifeAct==117 ? " EatGround" : " Ambient") +
+            " for " + std::to_string(int(n.lifeDur)) + " s (GetAmbientAction 0x100884c0), motion " + std::to_string(n.action));
+    };
+  if(n.life==0) {
+    n.startPos = n.pos;
+    toAmbient();
+    logOnce("ZS_Ambient (Rtn_Monster = ContinueRoutine, no point: SelectRoutineTask), StartPosition where it stands");
+    }
+  switch(n.life) {
+    case 1: {                                              // ZS_Ambient: to the StartPosition
+      if(flat(n.pos,n.startPos)>60.f && n.lifeT<3.f) {
+        creatureMove(n,n.startPos,dt,g3::rules::travellingWalkMode(sp)==2);
+        return;
+        }
+      n.walk = 2; n.yawTarget = n.yaw;
+      if(routineTime(sp,hourNow)==0) {
+        // ZS_Ambient_Sleep: _AI_AniStateAction 84 SleepGround
+        n.life = 4; n.lifeT = 0;
+        n.action = creatureMotion(n,"sleepground");
+        n.taskSub = "Sleep";
+        logOnce("ZS_Ambient_Sleep (GetRoutineTime 0 at " + std::to_string(int(hourNow)) + " h): _AI_AniStateAction 84 SleepGround, motion " +
+                std::to_string(n.action));
+        return;
+        }
+      if(sp==33 || sp==34) {
+        // ZS_Ambient_Loop: GetRandomNavigationPoint round the StartPosition (our point: a random one in the circle,
+        // on the ground - the navigation of the engine is not read)
+        const float r = g3::rules::ambientWalkRadius(sp,random(200));
+        const float a = float(random(3600))*0.0017453293f;
+        Float3 g{n.startPos.x+std::sin(a)*r,n.startPos.y,n.startPos.z+std::cos(a)*r};
+        float gy = 0;
+        if(groundHeight(g.x,g.z,n.startPos.y+300.f,gy) && std::fabs(gy-n.startPos.y)<300.f) {
+          g.y = gy; n.lifeGoal = g; n.life = 3; n.lifeT = 0;
+          logOnce("ZS_Ambient_Loop: walks to a point " + std::to_string(int(r)) + " cm round its start (0x10088420)");
+          return;
+          }
+        }
+      doAction();
+      return;
+      }
+    case 3:                                                // the walk of a pig, a cow (sAIGotoInstr, walking)
+      if(flat(n.pos,n.lifeGoal)>40.f && n.lifeT<3.f) { creatureMove(n,n.lifeGoal,dt,false); return; }
+      doAction();
+      return;
+    case 2:                                                // the action of ZS_Ambient_Loop
+      n.lifeT += dt;
+      if(n.lifeT>=n.lifeDur) toAmbient();
+      return;
+    case 4:                                                // ZS_Ambient_Sleep_Loop
+      n.lifeT += dt;
+      if(n.lifeT>60.f) {
+        if(routineTime(sp,hourNow)!=0) {
+          toAmbient();
+          logOnce("ZS_Ambient_Sleep_Loop: GetRoutineTime != 0 after 60 s: ZS_Ambient (gets up)");
+          }
+        else n.lifeT = 0;
+        }
+      return;
+    case 5: case 6: {                                      // ZS_EatBody
+      if(n.eatBody<0 || size_t(n.eatBody)>=npcs.size() || !npcs[size_t(n.eatBody)].down()) { n.eatBody = -1; toAmbient(); return; }
+      const auto& body = npcs[size_t(n.eatBody)];
+      // OnEatBody_Perception: the hero nearer than 500 cm -> AssessTarget(15 DriveAway): it fights him off its meal
+      // (the others it perceives: the port's people do not fight creatures over a body)
+      n.lifePerceiveT -= dt;
+      if(n.lifePerceiveT<=0.f) {
+        n.lifePerceiveT = 0.5f;
+        if(flat(n.pos,hero)<500.f && std::fabs(hero.y-n.pos.y)<400.f) {
+          if(onLog) onLog("creature: " + n.e.name + " OnEatBody_Perception (0x1001d5a0): the hero at " + std::to_string(int(flat(n.pos,hero))) +
+                          " cm, AssessTarget 15 DriveAway");
+          n.eatBody = -1; n.life = 1; n.action = 0;
+          npcAttackHero(size_t(&n-npcs.data()));
+          if(attackStarted) attackStarted(size_t(&n-npcs.data()),-1,15);
+          return;
+          }
+        }
+      if(n.life==5) {
+        if(flat(n.pos,body.pos)>222.f && n.lifeT<3.f) { creatureMove(n,body.pos,dt,g3::rules::travellingWalkMode(sp)==2); return; }
+        n.walk = 2; n.life = 6; n.lifeT = 0;
+        n.lifeDur = float((random(3)+2)*60);
+        n.action = creatureMotion(n,"eatground");
+        n.yawTarget = std::atan2(body.pos.x-n.pos.x,body.pos.z-n.pos.z); n.turning = true;
+        if(onLog) onLog("creature: " + n.e.name + " ZS_EatBody_Loop (0x1001d850): eats " + body.e.name + " for " + std::to_string(int(n.lifeDur)) +
+                        " s (_AI_Action 117), motion " + std::to_string(n.action));
+        return;
+        }
+      n.lifeT += dt;
+      if(n.lifeT>=n.lifeDur) { n.eatBody = -1; toAmbient(); }
+      return;
+      }
+    default: return;
+    }
+  }
+
 // The plan of the day as the scripts of the game (docs/walka.md, "Rutyna dnia"): 0-6 sleep, 6-20 work, 20-24 rest,
 // each at its place (else the working point, else home); only people with two of the three points walk.
 // Near: it walks there and then sits, sleeps or stands; far: it is there at once.
@@ -4989,8 +5191,9 @@ int World::taskMotion(const char* act) const {
 int World::taskMotion(const Npc& n, const char* act) const {
   if(act==nullptr) return 0;
   const std::string key = act;
-  if(n.e.kind=="orc") {
-    auto kind = kindMotions.find("orc");
+  if(!n.e.kind.empty()) {
+    // the orcs and the creatures: the motions of their kind (warn, eatground ... of creatureMotions)
+    auto kind = kindMotions.find(n.e.kind);
     if(kind==kindMotions.end()) return 0;
     auto motion = kind->second.task.find(key);
     return motion!=kind->second.task.end() && motion->second>=0 ? motion->second : 0;
@@ -5501,6 +5704,8 @@ bool World::zoneStep(Npc& n, float dt, const Float3& hero, bool near) {
     n.zone = 0; n.zonePos = 0; n.walk = 2; n.action = 0;
     n.task = "ZS_HangAround"; n.taskSub = "Stand";
     n.phase = -1;
+    // a creature: ContinueRoutine = Rtn_Monster: ZS_Ambient again (back to its StartPosition)
+    if(!n.e.kind.empty() && n.e.kind!="orc") { n.task = "ZS_Ambient"; n.taskSub.clear(); if(n.life>0) n.life = 1; }
     return false;
     };
   if(n.hostile) { n.zone = 0; return false; }
@@ -6288,13 +6493,13 @@ std::vector<Float3> World::longPath(const Float3& from, const Float3& to) const 
   int sx = std::clamp(int((from.x-x0)/cell),0,nx-1), sz = std::clamp(int((from.z-z0)/cell),0,nz-1);
   int gx = std::clamp(int((to.x-x0)/cell),0,nx-1),   gz = std::clamp(int((to.z-z0)/cell),0,nz-1);
   // the beasts that attack
-  static const char* harmless[] = {"chicken","rabbit","deer","meatbug","seagull","pig","cow","turtle","sheep"};
+  // (GetSpeciesAttitude towards a human 3 Angry or 4 Hostile: the ones that threaten and attack; of an unknown
+  // species: counted)
   std::vector<Float3> beasts;
   for(auto& n:npcs) {
     if(n.e.kind.empty() || n.e.kind=="orc" || n.down() || n.ally) continue;
-    bool calm = false;
-    for(auto* h:harmless) if(n.e.kind.find(h)!=std::string::npos) calm = true;
-    if(!calm) beasts.push_back(n.pos);
+    const int att = n.species<0 ? 4 : g3::rules::speciesAttitude(n.species,std::max(n.alignment,0),0,true,"");
+    if(att==3 || att==4 || n.hostile) beasts.push_back(n.pos);
     }
   auto danger = [&](const Float3& p) {
     float c = 0;
@@ -6572,13 +6777,13 @@ std::vector<Float3> World::roadRoute(const Float3& from, const Float3& to) {
   loadRoads();
   std::vector<Float3> out;
   // the beasts that attack (a pack of boars by the way to Reddock): the points within 15 m of a living one cost more
-  static const char* harmless[] = {"chicken","rabbit","deer","meatbug","seagull","pig","cow","turtle","sheep"};
+  // (GetSpeciesAttitude towards a human 3 Angry or 4 Hostile: the ones that threaten and attack; of an unknown
+  // species: counted)
   std::vector<Float3> beasts;
   for(auto& n:npcs) {
     if(n.e.kind.empty() || n.e.kind=="orc" || n.down() || n.ally) continue;
-    bool calm = false;
-    for(auto* h:harmless) if(n.e.kind.find(h)!=std::string::npos) calm = true;
-    if(!calm) beasts.push_back(n.pos);
+    const int att = n.species<0 ? 4 : g3::rules::speciesAttitude(n.species,std::max(n.alignment,0),0,true,"");
+    if(att==3 || att==4 || n.hostile) beasts.push_back(n.pos);
     }
   auto fail = [&](const std::string& why) { if(onLog) onLog("roads: no way: " + why); return std::vector<Float3>{}; };
   if(roads.pts.empty()) return fail("no roads");
@@ -7471,6 +7676,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     else if(!n.knocked && n.e.kind=="orc" && n.ch && d<=roi && !inRaid(n) && n.fight==0 &&
             int(&n-npcs.data())!=talkNpc && dt>0 && n.follow==0)
       planDay(n,dt,true);
+    else if(!n.knocked && !n.e.kind.empty() && n.e.kind!="orc" && n.fight==0 && n.fid==combat::kNone && !n.down() &&
+            n.follow==0 && dt>0)
+      creatureStep(n,dt,hero,n.ch && d<=roi);     // the creatures: ZS_Ambient, its sleep, ZS_EatBody (Fix 702)
     if(!n.ch || d>near)
       continue;            // far: the last pose stays
     auto& c = *n.ch;
@@ -7599,9 +7807,10 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       if(c.cur!=m) { c.cur = m; c.t = 0; }
       c.t = std::fmod(c.t,std::max(motions[size_t(m)]->duration,0.05f));
       }
-    else if(!c.person && n.e.kind=="orc" && fs &&
+    else if(!c.person && fs &&
             (n.walk==1 || n.walk==3 || (n.walk==2 && n.action>0))) {
-      int m = n.walk==2 ? n.action : (fs->walk>=0 ? fs->walk : fs->run);
+      // the orcs and the creatures: walking (running: walk 3), or the motion of their action at their place
+      int m = n.walk==2 ? n.action : n.walk==3 && fs->run>=0 ? fs->run : (fs->walk>=0 ? fs->walk : fs->run);
       if(m<0 || (n.walk!=2 && !(c.cur==m ? n.moveSpd>20.f : n.moveSpd>40.f))) m = 0;
       if(c.cur!=m) { c.cur = m; c.t = 0; }
       c.t = std::fmod(c.t,std::max(motions[size_t(m)]->duration,0.05f));

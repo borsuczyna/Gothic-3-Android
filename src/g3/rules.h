@@ -494,4 +494,94 @@ inline int spellBlow(int damageAmount, float hitMultiplier, bool head, bool proj
 inline bool missileBurns(uint32_t quality, float hitMultiplier, int species, const RangedConst& c) {
   return (quality&0x8)!=0 && hitMultiplier>=c.fireMin && !burnFreezeImmune(species);
   }
+
+// ---- the species (gESpecies) as Script_Game.dll sorts them (switch tables read from the DLL, tools in the
+// scratchpad; docs/walka.md "Stworzenia")
+// IsHumanoid 0x10010f20: 0 human, 5 orc
+inline bool isHumanoid(int s) { return s==0 || s==5; }
+// IsUndead 0x100112f0: 1 skeleton, 2 zombie
+inline bool isUndead(int s) { return s==1 || s==2; }
+// IsEvil 0x10010aa0: undead, 3 golem, 4 demon, 38 gargoyle, 48 fire golem, 49 ice golem, 50
+inline bool isEvil(int s) { return isUndead(s) || s==3 || s==4 || s==38 || s==48 || s==49 || s==50; }
+// IsAmbientCreature 0x10010140: 24 lizard, 25 fish, 26 meatbug, 27 vulture, 28 rabbit, 30 chicken, 31 molerat,
+// 32 snake, 35 spider, 36 turtle, 37 bird, 42 ray, 43 scorpion, 44 seagull, 45 walrus, 46 whale, 47
+inline bool isAmbientCreature(int s) {
+  return (s>=24 && s<=28) || (s>=30 && s<=32) || (s>=35 && s<=37) || (s>=42 && s<=47);
+  }
+// CanEatGround 0x1000e2a0: 9..22, 29 deer, 33 pig, 34 cow, 39 swamp lurker, 52
+inline bool canEatGround(int s) { return (s>=9 && s<=22) || s==29 || s==33 || s==34 || s==39 || s==52; }
+// IsAnimal 0x10057bd0: 8..20, 22, 23, 29, 33, 34, 39
+inline bool isAnimal(int s) { return (s>=8 && s<=20) || s==22 || s==23 || s==29 || s==33 || s==34 || s==39; }
+// IsLarge 0x10057ec0: 8 minecrawler, 12 sabertooth, 13 shadowbeast, 14 bison, 15 rhino, 16 ripper, 20 alligator
+inline bool isLarge(int s) { return s==8 || (s>=12 && s<=16) || s==20; }
+// IsGame 0x10057fc0: 11 boar, 14 bison, 15 rhino, 29 deer
+inline bool isGame(int s) { return s==11 || s==14 || s==15 || s==29; }
+// GetTravellingWalkMode 0x100a9c00 (gEWalkMode 1 walk, 2 run): 8 minecrawler, 9 scavenger, 10 wolf, 14 bison,
+// 15 rhino, 19 snapper run; the others walk
+inline int travellingWalkMode(int s) { return s==8 || s==9 || s==10 || s==14 || s==15 || s==19 ? 2 : 1; }
+// GetAmbientAction 0x100884c0 (gEAction 117 EatGround, 122 Ambient): scavenger, bison, rhino, pig eat the ground
+// with GetRandomNumber(100) < 80, boar, deer, cow < 50; the others 122. roll: 0..99
+inline int ambientAction(int s, int roll) {
+  if(s==9 || s==14 || s==15 || s==33) return roll<80 ? 117 : 122;
+  if(s==11 || s==29 || s==34)         return roll<50 ? 117 : 122;
+  return 122;
+  }
+// The time of an ambient action (0x100076e0, seconds): an ambient creature 10 + GetRandomNumber(11), the others
+// 30 + GetRandomNumber(31) (10 in the test mode of the scripts). roll: 0..30
+inline int ambientActionTime(int s, int roll) { return isAmbientCreature(s) ? 10 + roll%11 : 30 + roll%31; }
+// The radius of the walk of ZS_Ambient_Loop (0x10088420, cm; only 33 pig, 34 cow walk there): an ambient creature
+// GetRandomNumber(200) + 200 (double 0x10107418), the others + 300 (0x10107670). roll: 0..199
+inline float ambientWalkRadius(int s, int roll) { return float(roll%200) + (isAmbientCreature(s) ? 200.f : 300.f); }
+// GetSpeciesAttitude 0x1000fbc0 (gEAttitude 1 Friendly, 2 Neutral, 3 Angry, 4 Hostile, 5 Predator, 6 Panic) of
+// self towards other. selfAlignment: gEPoliticalAlignment of self (0 none); otherIsPlayer; selfName/otherName for
+// the two exceptions of the DLL
+inline int speciesAttitude(int self, int selfAlignment, int other, bool otherIsPlayer, const std::string& otherName) {
+  if(!isHumanoid(self) && selfAlignment<1) {
+    // a creature of no side
+    if(isAmbientCreature(other)) return 2;
+    if(self==other) return otherIsPlayer ? 2 : 1;
+    if(isEvil(self)) return isEvil(other) ? 1 : isHumanoid(other) ? 4 : 2;
+    const bool hum = isHumanoid(other);
+    switch(self) {
+      case 6:                                   // goblin
+        if(hum) return 4;
+        if(other==7 || other==41 || other==51) return 1;
+        if(other==17 || other==39) return 3;
+        return 2;
+      case 7: case 41: case 51:                 // troll, ogre
+        if(hum) return 4;
+        if(other==6) return 1;
+        return 2;
+      case 8: case 11:                          // minecrawler, boar
+        return hum ? 4 : 2;
+      case 9: case 15: case 18: case 20: case 22: case 23:   // scavenger, rhino, varan, alligator, fire varan, bloodfly
+        return hum ? 3 : 2;
+      case 29:                                  // deer
+        return hum ? 6 : 2;
+      case 10: case 12: case 13: case 16: case 19:           // wolf, sabertooth, shadowbeast, ripper, snapper
+        if(hum) return 3;
+        if(other==9 || other==11) return 5;
+        return 2;
+      case 17: case 39:                         // lurker, swamp lurker
+        if(other==0) return 4;
+        if(other==6) return 5;
+        return 2;
+      case 21: case 52:                         // trex
+        if(hum) return 3;
+        if(other==14 || other==15) return 5;
+        return 2;
+      default: return 2;
+      }
+    }
+  // a humanoid or one of a side: hostile to the evil and to the beasts (not to the player when it is of side 4,
+  // not to the sabertooth named Zuben)
+  if(selfAlignment==4 && otherIsPlayer) return 2;
+  if(isEvil(other)) return 4;
+  if(other==12 && otherName=="Zuben") return 2;
+  switch(other) {
+    case 6: case 7: case 8: case 10: case 11: case 12: case 13: case 16: case 17: case 18: case 19: case 20:
+    case 21: case 22: case 39: case 41: case 51: case 52: return 4;
+    default: return 2;
+    }
+  }
 }

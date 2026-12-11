@@ -2503,7 +2503,7 @@ Kolejność gałęzi:
 5. slot 6 → `AssessTarget`, powód 14 Prey;
 6. drużyna i slot 5 → powód 12 Enemy;
 7. `AssessPlayerZone` (0x1002fca0);
-8. slot 4 → `ZS_Threaten` (tylko człekokształtni);
+8. slot 4 → `ZS_Threaten` – **tylko stworzenia**: `IsHumanoid(self)` ≠ 0 przeskakuje tę gałąź (0x10029aad, `jne`; poprawione w Fix 701, wcześniej zapisane odwrotnie);
 9. `AssessPlayerWeapon` (0x1002f780);
 10. strażnik bramy: `LastDistToGuardPoint − 80` (`DAT_10107778`) → powód 10 GateGuard;
 11. gracz bliżej niż 500 cm (`DAT_10107420`): `HasCrimeRefuse`, `HasImportantInfo` …;
@@ -2932,3 +2932,108 @@ o nazwie szablonu (albo `<nazwa>_NN`), inaczej `G3_<Słowo>_Body_01`.
   - ruch rzucania wybierany po nazwie;
   - sen jako powalenie, ogłuszenie jako bezruch;
   - stuknięcie zawsze daje Cast (brak przytrzymania na PowerCast).
+
+## Stworzenia: postawa gatunku, dzień, sen, jedzenie ciał (Fix 700–703)
+
+Wszystko z `Script_Game.dll`; tablice skoków funkcji gatunków odczytane wprost z DLL (indeks bajtowy + tablica
+adresów, wartości zwracane w każdej gałęzi), stałe zmiennoprzecinkowe z `.rdata`.
+
+### Funkcje gatunków (`gESpecies`)
+
+| funkcja | adres | prawda dla gatunków |
+|---|---|---|
+| `IsHumanoid` | 0x10010f20 | 0, 5 |
+| `IsUndead` | 0x100112f0 | 1, 2 |
+| `IsEvil` | 0x10010aa0 | nieumarli, 3, 4, 38, 48, 49, 50 |
+| `IsAmbientCreature` | 0x10010140 | 24–28, 30–32, 35–37, 42–47 |
+| `CanEatGround` | 0x1000e2a0 | 9–22, 29, 33, 34, 39, 52 |
+| `IsAnimal` | 0x10057bd0 | 8–20, 22, 23, 29, 33, 34, 39 |
+| `IsBig` | 0x10057de0 | 7, 21, 52 |
+| `IsLarge` | 0x10057ec0 | 8, 12–16, 20 |
+| `IsGame` | 0x10057fc0 | 11, 14, 15, 29 |
+| `GetTravellingWalkMode` | 0x100a9c00 | 2 (bieg): 8, 9, 10, 14, 15, 19; reszta 1 (chód) |
+
+`IsLivestock` (0x10011010, self, other): `other` musi być człekokształtny; 30 Chicken i 33 Pig → tak; 34 Cow → tak,
+chyba że stronnictwo krowy ≠ 1 i nazywa się `Montera_Cow_01`; inne gatunki: self nie człekokształtny i
+`GetAttitude(other, self)` = 1.
+
+### `GetSpeciesAttitude` (0x1000fbc0)
+
+Liczone, gdy `GetAttitude` (0x1000e3b0) nie rozstrzygnie wcześniej: dla gracza `GetAttitudeToPlayer` (0x1000ef00)
+zwraca 0 u stworzenia bez stronnictwa, `GetPoliticalAttitude` też 0 – decyduje gatunek. `gEAttitude`: 1 Friendly,
+2 Neutral, 3 Angry, 4 Hostile, 5 Predator, 6 Panic.
+
+Self nieczłekokształtny i bez stronnictwa (`PoliticalAlignment` < 1):
+- other stworzenie otoczenia → 2; ten sam gatunek → 1 (wobec gracza 2);
+- self zły (`IsEvil`): other zły → 1, człekokształtny → 4, inaczej 2;
+- 6 Goblin: człekokształtny → 4; 7, 41, 51 → 1; 17, 39 → 3;
+- 7 Troll, 41 Ogre, 51: człekokształtny → 4; 6 → 1;
+- 8 Minecrawler, 11 Boar: człekokształtny → 4;
+- 9 Scavenger, 15 Rhino, 18 Varan, 20 Alligator, 22 FireVaran, 23 Bloodfly: człekokształtny → 3;
+- 29 Deer: człekokształtny → 6;
+- 10 Wolf, 12 Sabertooth, 13 Shadowbeast, 16 Ripper, 19 Snapper: człekokształtny → 3; 9, 11 → 5;
+- 17 Lurker, 39 SwampLurker: człowiek (0) → 4; 6 → 5;
+- 21 Trex, 52: człekokształtny → 3; 14, 15 → 5;
+- reszta → 2.
+
+Self człekokształtny albo ze stronnictwem: stronnictwo 4 wobec gracza → 2; other zły → 4; other 12 o nazwie `Zuben`
+→ 2; other 6, 7, 8, 10–13, 16–22, 39, 41, 51, 52 → 4; reszta → 2.
+
+Z percepcji (`AssessActivePerception`, tabela slotów wyżej) wynika zachowanie wobec bohatera: postawa 4 – atak
+(slot 5, `AssessTarget` 12 Enemy), 3 – `ZS_Threaten` (slot 4, tylko stworzenia: do 700 cm atak, ponad 1000 cm koniec,
+po 5 s atak), 6 – `ZS_Flee` (slot 7), 2 – nic. Drapieżnik (5) wobec ciała → `ZS_EatBody` (slot 9).
+
+### Dzień stworzenia
+
+`Rtn_Monster` (0x10086a10) to `ContinueRoutine`. `SelectRoutineTask` (0x100a9440) daje stworzeniu: punkt docelowy z
+`UseType` 75 → `ZS_AnimalSleep`, 103/109 → `ZS_Monster`, inaczej (także bez punktu) → `ZS_Ambient`.
+
+- **`ZS_Ambient`** (0x10088610): stworzenie nie otoczenia dostaje wywołanie zwrotne `OnGoto` (0x10086d50 =
+  `AssessActivePerception`). `_AI_StandUp`, puste ręce (mucha krwiopijca na wodzie: `Fist`), `StartPosition`
+  (przy pierwszym razie miejsce, gdzie stoi), idzie tam sposobem `GetTravellingWalkMode`, potem
+  `GetRoutineTime` 0 → `ZS_Ambient_Sleep`, inaczej `ZS_Ambient_Loop`.
+- **`ZS_Ambient_Loop`** (0x10088c40): tylko 33 Pig i 34 Cow idą do `GetRandomNavigationPoint` wokół startu,
+  promień 0x10088420: `GetRandomNumber(200)` + 300 (double 0x10107670 = 300,0; stworzenie otoczenia + 200,
+  0x10107418). Potem `_AI_Action(GetAmbientAction, czas 0x100076e0)` i znów `ZS_Ambient`.
+- **`GetAmbientAction`** (0x100884c0): 9, 14, 15, 33 – `GetRandomNumber(100)` < 80 → 117 EatGround; 11, 29, 34 –
+  < 50 → 117; inaczej 122 Ambient. Czas (0x100076e0): stworzenie otoczenia 10 + `GetRandomNumber(11)` s,
+  inne 30 + `GetRandomNumber(31)` s (tryb testowy 10).
+- **`ZS_Ambient_Sleep`** (0x10089410): `_AI_AniStateAction` 84 SleepGround; `_Loop` (0x10089660): `_AI_Action` 122
+  przez 30–60 s, po `StateTime` > 60 s (double 0x101074f0) – `GetRoutineTime` ≠ 0 → `ZS_Ambient` (wstaje).
+  Wywołanie zwrotne zostaje `OnGoto`: śpiący w `ZS_Ambient` dalej postrzega.
+- **`ZS_AnimalSleep`** (0x100898c0, punkt 75): idzie na punkt, `_AI_AniStateAction`, wywołanie zwrotne
+  **`OnAnimalSleep`** (0x10089f20): bohater bliżej niż 1000 cm (0x10107588), skradający się (`AniState` 3/4) – 500 cm
+  (0x10107420); z `Perk_Sneak_2` skradanie (albo stan `PS_Ranged`) nie budzi wcale; `GetAttitude` ≠ 1, 2 →
+  `FullStop`, `AssessTarget(7 Angry)`. `ZS_AnimalSleep_SleepGround` (0x1008a150): po 60 s `ContinueRoutine`.
+- **`ZS_Monster`** (0x100987c0, punkt 103/109): idzie na punkt (`OnGoto`), potem `OnWork` i
+  `ZS_Monster_Roam` (0x10098ed0): `_AI_Action(GetAmbientAction, 30 + GetRandomNumber(31))`; bez drogi → `ZS_Ambient`.
+- **`ZS_Herd`** (0x100971d0): punkt 103 → `ZS_Herd_EatGround` (0x10097590, akcja 117), 104 → `ZS_Herd_DrinkWater`
+  (0x100977a0, akcja 118), 30–60 s; bez punktu je na miejscu. Nie ustawia go żadna rutyna ani `CurrentTask` w danych.
+- **`ZS_EatBody`** (0x1001d1f0): wywołanie zwrotne `OnEatBody_Perception`, idzie do ciała (cel alternatywny), na
+  222 cm (double 0x101076a0) `ZS_EatBody_Loop` (0x1001d850): `_AI_Action` 117 przez (`GetRandomNumber(3)`+2)·60 s,
+  potem `ContinueRoutine`. **`OnEatBody_Perception`** (0x1001d5a0): postrzegany ze slotów 7, 6, 5, 4, 3 bliżej niż
+  500 cm → `AssessTarget(15 DriveAway)`.
+- **`ZS_Goblin`** (0x100920d0): punkt 89 → losowo (`GetRandomNumber(2)`) `ZS_Goblin_FryMeat` (0x100924c0:
+  `AniStateAction` 79 SitGround, lewa `It_Meat`, prawa `It_Stick`, akcja 73, 30–60 s), 90 → `ZS_Goblin_SitGround`
+  (0x10092a90: akcja 122, 30–60 s), 91 → `ZS_Goblin_Smalltalk` (0x10092f00: po 60 s `ContinueRoutine`); bez
+  punktu `ZS_Goblin_Banana`. Gobliny (gatunek 6) idą jednak gałęzią zwierząt `SelectRoutineTask`, a w danych nikt
+  nie ma `ZS_Goblin` jako `CurrentTask`.
+- Puste w DLL: `WantToEat`, `WantToFlee` (0x100bd420, 0), `AssessPrey` (0x10056a80, 1).
+
+`gEAction` (napisy `Game.dll`): 79 SitGround, 84 SleepGround, 117 EatGround, 118 DrinkWater, 121 Warn, 122 Ambient.
+
+Port (`World::creatureAttitude`, `World::creatureStep`, `g3::rules` – funkcje gatunków):
+- postawa wobec bohatera z `speciesAttitude` zamiast dawnej listy słów z nazw („bird”, „sheep”, „deer” …):
+  wrogi (4) walczy jak dotąd (silnik walki portu), pozostałe czekają na percepcję;
+- percepcja: `Viewer::zonesUpdate` woła `AssessActivePerception` z DLL także dla stworzeń (nie otoczenia, nie przy
+  jedzeniu); `ZS_Threaten` stworzenia idzie przez `npcZoneReact`/`zoneStep` (Fix 645) z ruchem `warn`, `ZS_EatBody`
+  przez `World::npcEatBody`, `ZS_Flee` jak u ludzi;
+- dzień: `ZS_Ambient` z punktem startu, spacer świń i krów, akcje 117/122 z czasami z DLL, sen według
+  `GetRoutineTime`, wstawanie po 60 s;
+- ruchy: chód wszystkich rodzajów i `<rodzaj>_stand_none_none_p0_{eatground,drinkwater,warn}_…`,
+  `<rodzaj>_sleepground_…` (log `creature motions of …`);
+- trasy bohatera (`longPath`, `roadRoute`) omijają stworzenia o postawie 3 i 4 zamiast listy słów.
+Log: `creature <rodzaj> (gESpecies N, …): GetSpeciesAttitude to the hero …`, `creature … ZS_Ambient …`,
+`… ZS_Ambient_Loop _AI_Action 117 EatGround for N s …`, `… ZS_Ambient_Sleep …`, `creature: … ZS_EatBody …`,
+`perception: <stworzenie> AssessActivePerception = … [ZS_Threaten …]`.
+

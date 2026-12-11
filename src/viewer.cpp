@@ -6592,6 +6592,15 @@ void Viewer::scriptSelfTest() {
   // the person turns against the hero; ZS_Flee: not in the port yet (logged)
   host.setTask       = [this,log](size_t n, const std::string& task) {
     if(!scriptActs) return;
+    // ZS_EatBody (AssessActivePerception's slot 9: a body of one it is the predator of, SetCurrentTarget /
+    // SetAlternativeTarget = the body): the creature goes there and eats
+    if(task=="ZS_EatBody" && scriptDll) {
+      auto it = scriptDll->targetsSet.find(ScriptDll::npcHandle(n));
+      size_t b;
+      if(it!=scriptDll->targetsSet.end() && ScriptDll::isNpc(it->second,b)) world->npcEatBody(n,b);
+      else log("scriptdll: " + world->npcEntity(n) + " ZS_EatBody: no body as its target, not carried out");
+      return;
+      }
     // Fix 646: a reaction of AssessActivePerception towards another person (its enemy, its prey, a fight) is left to
     // the port's own fight: only the ones towards the hero (or without a target) are carried out
     if(scriptDll) {
@@ -7036,7 +7045,12 @@ void Viewer::zonesUpdate() {
     if(!world->npcAlive(i) || world->npcHostile(i) || world->npcFleeing(i) || world->npcZoneReaction(i)!=0 ||
        world->npcPartyMember(i) || int(i)==world->talkNpc || world->npcAiMode(i)!=0) continue;
     const int sp = world->npcSpecies(i);
-    if(sp!=0 && sp!=5) continue;             // the people and the orcs (IsHumanoid); the creatures keep our fight
+    // the people and the orcs (IsHumanoid), and the creatures: their ZS_Ambient's callback OnGoto (0x10086d50) is
+    // AssessActivePerception too - not of an ambient creature (IsAmbientCreature: ZS_Ambient sets no callback), not
+    // while it eats a body (OnEatBody_Perception, in the world)
+    if(sp!=0 && sp!=5) {
+      if(!world->npcCreature(i) || sp<0 || g3::rules::isAmbientCreature(sp) || world->npcEating(i)) continue;
+      }
     const Float3 p = world->npcPos(i);
     const float dx = p.x-heroPos.x, dy = p.y-heroPos.y, dz = p.z-heroPos.z;
     if(dx*dx+dz*dz>2000.f*2000.f || std::fabs(dy)>1000.f) continue;

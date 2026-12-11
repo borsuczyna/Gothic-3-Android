@@ -13,6 +13,25 @@
 
 ## Historia
 
+- Fix 703: ruchy stworzeń: chód dla wszystkich rodzajów (dotąd tylko orkowie), ruchy akcji EatGround (117),
+  DrinkWater (118), Warn (121) i SleepGround (84) według nazw `gEAction` z `Game.dll`; animacja stworzeń gra chód, bieg
+  i ruch akcji jak u orków. Ślad: `creature motions of <rodzaj>: walk …, EatGround …, Warn …, SleepGround …`.
+- Fix 702: dzień stworzeń jak w `Script_Game.dll` (`Rtn_Monster` = `ContinueRoutine`, bez punktu `ZS_Ambient`):
+  powrót do pozycji startowej (chód albo bieg według `GetTravellingWalkMode`), akcja z `GetAmbientAction` (jedzenie z
+  ziemi albo stanie, 30–60 s, stworzenia otoczenia 10–20 s), spacer świń i krów 300–499 cm wokół startu, sen według
+  `GetRoutineTime` z wstawaniem po 60 s, `ZS_EatBody` (do ciała na 222 cm, jedzenie 2–4 min, bohater bliżej niż 500 cm
+  – atak 15 DriveAway). Dotąd stworzenia stały w miejscu. Ślad: `creature <rodzaj> <nazwa>: ZS_Ambient …`,
+  `… ZS_Ambient_Loop _AI_Action …`, `… ZS_Ambient_Sleep …`, `creature: … ZS_EatBody …`.
+- Fix 701: percepcja stworzeń z DLL: `AssessActivePerception` (wywołanie zwrotne `OnGoto` stanu `ZS_Ambient`) w
+  interpreterze także dla stworzeń, poza stworzeniami otoczenia i jedzącymi. Wilk, ścierwojad, cieniostwór… (postawa
+  3) najpierw grożą (`ZS_Threaten`: do 700 cm albo po 5 s atak, ponad 1000 cm koniec), jeleń (6) ucieka, drapieżnik
+  idzie jeść ciało ofiary. Poprawiony opis: `ZS_Threaten` dostają tylko stworzenia, nie ludzie.
+- Fix 700: postawa stworzeń wobec bohatera z `GetSpeciesAttitude` (0x1000fbc0) według gatunku z pliku świata albo
+  szablonu, zamiast naszej listy słów z nazw (bird, sheep, deer… – spokojne, reszta wroga). Wrogie (4: gobliny,
+  trolle, dziki, pełzacze, topielce, złe stworzenia) walczą jak dotąd, reszta czeka na percepcję. Funkcje gatunków z
+  DLL w `g3::rules`: `IsAmbientCreature`, `CanEatGround`, `IsAnimal`, `IsLarge`, `IsGame`, `IsEvil`, `IsUndead`,
+  `GetAmbientAction`, `GetTravellingWalkMode`. Trasy bohatera omijają stworzenia o postawie 3/4. Ślad:
+  `creature <rodzaj> (gESpecies N, …): GetSpeciesAttitude to the hero …`.
 - Fix 699: przywołania da się rzucać: czar z `CastType` 2 to akcja Summon (48, `GetCastAction`) z ruchem `Hero_Stand_…_P0_Summon_…`; zniknęła odmowa „summoning is not in the port yet”. `MagicSummon` i skrypty `MagicSummon*` wykonuje port (w interpreterze potrzebowałyby tworzenia encji).
 - Fix 698: przywołania z `Script_Game.dll` (0x10055210, 0x10054770): `MagicSummonDemon` (Demon), `MagicSummonSkeleton` (Skeleton_Sword), `MagicSummonGolem`, `MagicSummonGoblin`, `MagicSummonCompanion` (szablon `Spawn` czaru), `MagicSummonArmyOfDarkness` (po N szkieletów i zombie: 3 przy INT < 250, 4 do 299, 5 od 300). Poprzednie przywołańce (typ drużyny 5) giną (`ZS_RagDollDead`), nowe dołączają do drużyny i idą za bohaterem (`ZS_FollowPlayer`). `MagicSummonMonster` działa tylko dla Runaka, `MagicSummonLightning` / `MagicSummonMist` to puste skrypty. Ciało przywołańca: postać świata o nazwie szablonu albo `G3_<Słowo>_Body_01`; miejsce (`FindSpawnPose`) zgadywane.
 - Fix 697: obrażenia czarów obszarowych jak `gCEntity::DoDamage` (`Game.dll` 0x100666d0): zadającym jest encja czaru, nie pocisk (0x1002af20 fałsz), więc cios nie jest ucinany do 100 × 2; premia INT i perk bóstwa jak przy pocisku. Ogień podpala, lód zamraża (`CanBurn` / `CanFreeze` dla obrażeń nie-pocisku).

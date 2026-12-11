@@ -256,6 +256,11 @@ class World {
     // ZS_Flee: the person runs from its attacker (from -1: the hero); revolution: its town rises (RunRevolution)
     void           npcFlee(size_t i, int from, bool revolution);
     bool           npcFleeing(size_t i) const { return i<npcs.size() && npcs[i].flee!=0; }
+    // a creature at ZS_EatBody (its callback is OnEatBody_Perception, not AssessActivePerception)
+    bool           npcEating(size_t i) const { return i<npcs.size() && (npcs[i].life==5 || npcs[i].life==6); }
+    bool           npcCreature(size_t i) const { return i<npcs.size() && !npcs[i].e.kind.empty() && npcs[i].e.kind!="orc"; }
+    // ZS_EatBody (set by AssessActivePerception's slot 9): the creature goes to the body and eats
+    void           npcEatBody(size_t i, size_t body);
     // Fix 611: the hero in an owned room. The scripts (0x1002fca0) give ZS_ObserveSuspect (kind 1: the person watches
     // him) or ZS_ReactToZone (kind 2: "GetLost", the weapon out, after a while "ISaidGetOutOfHere", then the attack
     // with the reason 11 Intruder); zoneAttack: the viewer starts that attack (StartSayAttackReason)
@@ -1087,6 +1092,15 @@ class World {
       // WaitForSecondWarn, 1 WaitForAttack); TaskTime / StateTime of the state
       int                                   zone = 0, zonePos = 0;
       float                                 zoneTaskT = 0, zoneStateT = 0;
+      // the life of a creature (Rtn_Monster 0x10086a10 = ContinueRoutine; with no point SelectRoutineTask gives
+      // ZS_Ambient 0x10088610): life 0 not begun, 1 to its StartPosition (sAIGotoInstr, GetTravellingWalkMode),
+      // 2 an action of ZS_Ambient_Loop (0x10088c40, GetAmbientAction: 117 EatGround / 122 Ambient), 3 to a random
+      // point round the start (only 33 pig, 34 cow), 4 sleeping (ZS_Ambient_Sleep 0x10089410 / _Loop 0x10089660),
+      // 5 ZS_EatBody (0x1001d1f0) to the body eatBody, 6 eating it (ZS_EatBody_Loop 0x1001d850)
+      int                                   life = 0, lifeAct = 0, eatBody = -1;
+      float                                 lifeT = 0, lifeDur = 0, lifePerceiveT = 0;
+      Float3                                startPos, lifeGoal;
+      bool                                  attitudeSet = false;   // its attitude to the hero set from its species
       float                                 raidBlockedT = 0;    // no movement towards its assigned raider
       float                                 detourT = 0;        // going round what stopped it (s left)
       float                                 strafeT = 0;        // stepping aside round the one it fights (s left)
@@ -1455,6 +1469,10 @@ class World {
     int                               taskMotion(const char* act) const;
     // the items a work state puts into the hands (left, right: item templates; nullptr none)
     static int                        routineTime(int species, float hour);
+    void                              creatureAttitude(Npc& n, const char* when);
+    void                              creatureStep(Npc& n, float dt, const Float3& hero, bool near);
+    void                              creatureMove(Npc& n, const Float3& goal, float dt, bool run);
+    int                               creatureMotion(const Npc& n, const char* act) const;
     static void                       workTools(const std::string& task, const std::string& sub, const char*& left, const char*& right);
     void                              npcTools(Npc& n);
     std::unordered_map<std::string,const GpuMesh*> toolMeshes;
@@ -1527,6 +1545,7 @@ class World {
       };
     std::map<std::string,MotionSet>   kindMotions;
     std::set<std::string>             kindByName;         // creatures known by the name of their entity (logged once)
+    std::set<std::string>             creatureAttitudeLogged, creatureLifeLogged;   // (logged once per kind)
     MotionSet                         personFight;        // indices into npcMotions
     combat::MoveSet                   heroMoves;          // the hero's motions of the fight (into heroAnim->motions)
     // the motions of the fight of a kind (k: "hero" for people and the hero, "orc", "wolf"...): find(prefix) loads the
