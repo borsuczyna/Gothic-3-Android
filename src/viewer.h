@@ -408,6 +408,7 @@ class Viewer final : public Tempest::Window {
     int                      lastFightLevelKey = -1;   // fighting level and weapon use type last written to the log
     // the skills page (its 7 groups HL_Skills_STR..Misc), the spell book (HL_Innos, HL_Beliar, HL_Adanos), the
     // documents: the group shown, the entry selected
+    std::string              spellSelItem;     // It_<spell> of the entry chosen in the spell book (a second tap casts it)
     int                      skillGroup = 0, skillSel = -1, spellGroup = 0, spellSel = -1, docSel = -1;
     int                      docTab = 3;   // the tab of the documents: HL_Books
     float                    docScroll = 0;
@@ -773,5 +774,6 @@ class Viewer final : public Tempest::Window {
       int   x0 = 0, y0 = 0, x = 0, y = 0;
       };
     std::array<Touch,10> touches;
+    int castTouch = -1;      // the finger on the quick bar slot of a cast: held 0.7 s it is a PowerCast (OnMagicHandleInput)
     bool keys[9] = {};       // W S A D Q E Shift F Space
   };

@@ -17,14 +17,19 @@ są w `docs/prompty/` (00 – jak używać i kolejność). Część z nich port 
 praca NPC przez `planDay`, sterowanie bohaterem bez `OnPlayerGameKeyPressed`), więc lista niżej to systemy, których
 nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych systemów – w sekcjach dalej.
 
-- **[brak] Magia – dalsze części (Fix 691–699 dały rzucanie z paska, pociski, MagicInstant w interpreterze,
-  przywołania i czary obszarowe).** Brak: `ZS_Mist` / `ZS_Misted`, `ZS_Light`, `ZS_Timebubble`, pogody `Wth_Hailstorm`,
-  przemian (`MagicTransform`, `MagicAnimalForm`), wędrówki duszy, `PS_Magic` z dobyciem runy, PowerCast przez
-  przytrzymanie (0,7 s), rzucania z księgi zaklęć, `PS_Magic_Reload`, czarów NPC (`ZS_Attack_Cast`, `FAI_Magic`),
-  `GetTransformDuration` liczbowo, ruchu snu (akcja 0x7a) i ogłuszenia.
-  **[zgad]**: `ShootVelocity` x100 cm/s (bez niej 2000), wymóg many >= MinManaCost, ruch rzucania po nazwie;
-  `FindSpawnPose` (miejsce przywołania: 2 m od bohatera, kilku w kole); stan `ZS_*` encji czaru szukany wśród napisów
-  jej szablonu; ciało przywołańca z postaci świata o tej nazwie albo `G3_<Słowo>_Body_01`.
+- **[brak] Magia – dalsze części (Fix 691–699 dały rzucanie z paska, pociski, `MagicInstant`, przywołania i czary obszarowe;
+  Fix 744–757 `CanCast` (z `Spl_AnimalForm` i `Spl_DuskToDawn`), PowerCast przez przytrzymanie, `PS_Magic_Reload`, `FlameSword`, mgłę, światło,
+  bańkę czasu (także dla bohatera), sen i ogłuszenie z potknięciem, pogodę `Wth_Hailstorm`, stan `PS_Magic` / `_Jump` / `_Sneak`,
+  `PS_Magic_Summon_Abort`, rzucanie z księgi zaklęć).** Brak: parada kosturem (`PS_Magic_StaffParade`, `CanParadeMagic`, `HasStaffMagicParade` –
+  robi prompt 05), `ZS_Misted` nie odgrywa `_AI_StandUp` i obrotu ku rzucającemu, `FAI_Misted` tylko jako „nie podchodzi,
+  bije w zasięgu” (bez Cast / Shoot w 700 cm), `ZS_FetchWeapon` po śnie tylko jako wpis w logu, sama przemiana `Spl_AnimalForm` i `Spl_DuskToDawn`
+  (prompt 02), `MagicTransform`, wędrówka duszy, czary NPC (`ZS_Attack_Cast`, `FAI_Magic`), `GetTransformDuration` liczbowo.
+  **[zgad]**: `ShootVelocity` x100 cm/s (bez niej 2000); `FindSpawnPose` (miejsce przywołania: 2 m od bohatera, kilku w kole);
+  stan `ZS_*` encji czaru szukany wśród napisów jej szablonu; ciało przywołańca z postaci świata o tej nazwie albo
+  `G3_<Słowo>_Body_01`; promień mgły (1000 cm, gdy DLL nie podaje `DAT_10107680`); tor światła (50 cm, 220 cm nad bohaterem);
+  bańka czasu: działa na postacie (nie na bohatera), skala liniowo od `MinDistance` do `MaxDistance`, w walce i w planie
+  dnia, nie w ruchach z innych systemów; „może odebrać percepcję” w `AssessMist` = żywa postać bez snu; przytrzymanie
+  PowerCast tylko palcem na slocie paska (nie z inwentarza ani klawiszem).
 - **[brak] Przywołańce i przemiana:** przywołańce (Fix 698) idą za bohaterem i walczą jak drużyna, ale bez własnych
   stanów `ZS_Summoned` (37 funkcji), bez zapisu w stanie gry (po wczytaniu ich nie ma) i bez `GO_ControlDismiss`
   (sterowane, typ 4). `MagicTransform` / `MagicAnimalForm` / `TransformBack`, wędrówka duszy (`PS_Ghost`,

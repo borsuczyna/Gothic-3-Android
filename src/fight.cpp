@@ -1664,8 +1664,16 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
         wantStep = 150.f*dt;
         moveTo(n,tp,wantStep);
         }
+      else if(dist>ring && n.misted) {
+        // Misted (status 0x40, ZS_Misted / FAI_Misted 0x10050a20): it does not go after its foe through the mist - it
+        // waits (action 50) and strikes only what comes within its reach
+        if(!n.mistLogged) {
+          n.mistLogged = true;
+          if(onLog) onLog("fight: " + n.e.name + " is misted (FAI_Misted 0x10050a20): it waits where it stands, its foe " + std::to_string(int(dist)) + " cm away");
+          }
+        }
       else if(dist>ring) {
-        const float speed = speedFull*(dist<350.f ? 0.5f : 1.f);
+        const float speed = speedFull*(dist<350.f ? 0.5f : 1.f)*n.timeScale;
         wantStep = std::min(speed*dt,dist-ring);
         moveTo(n,tp,wantStep);
         }
@@ -1763,6 +1771,25 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   // time up, the ice effect stopped, eff_magic_icespell_burst_0N, SetTimeScale(1.0). The effects follow the fighter
   for(auto& s:F.slots) {
     auto& n = npcs[s.npc];
+    // a time bubble over it (ZS_Timebubble: gCTimeZone_PS TimeScale): its fighter lives at that pace
+    cs.setTimeScale(s.id,n.timeScale);
+    if(n.spellKind!=0) {
+      // ZS_MagicSleep_Loop / ZS_MagicHypnosis_Loop / ZS_Stunned_Loop: the time of the state runs out, or it dies
+      n.spellLeft -= dt*n.timeScale;
+      const bool dead = cs.view(s.id).state==combat::State::Dead;
+      if(n.spellLeft<=0.f || dead) {
+        const int kind = n.spellKind;
+        n.spellKind = 0; n.spellClip = -1; n.spellLeft = 0;
+        if(!dead) cs.idleFor(s.id,0.f);
+        // ZS_Stunned_End (0x1005e4d0): _AI_StandUp, then ZS_Attack on the current attacker when it lives (the hero here), else
+        // the routine goes on. WhatWasThat / ZS_FetchWeapon (0x1001fe70) after sleep: it looks round, then fights on if it
+        // was attacked (the port's fight loop picks the hero up again by itself)
+        if(!dead && kind==2 && true) { npcAttackHero(size_t(s.npc)); if(onLog) onLog("magic: " + n.e.name + " ZS_Stunned_End: ZS_Attack on the attacker"); }
+        else if(!dead && kind!=2 && onLog) onLog("magic: " + n.e.name + " WhatWasThat + ZS_FetchWeapon (0x1001fe70): weapon in hand, back to its routine");
+        if(onLog) onLog("magic: " + n.e.name + (dead ? " died in" : " is out of") + (kind==2 ? " ZS_Stunned (ZS_Stunned_End 0x1005e300: up, ZS_Attack on the attacker)" :
+                        kind==3 ? " ZS_MagicHypnosis_Loop (WhatWasThat, ZS_FetchWeapon)" : " ZS_MagicSleep_Loop (WhatWasThat, ZS_FetchWeapon)"));
+        }
+      }
     if(n.burnLeft<=0.f && n.freezeLeft<=0.f) continue;
     const auto v = cs.view(s.id);
     const fx::V3 at{v.pos.x,v.pos.y,v.pos.z};
@@ -1881,18 +1908,48 @@ bool World::spellTaskOnNpc(size_t i, const std::string& task) {
   if(n.fid==combat::kNone) return false;
   bool ok = false;
   std::string how;
-  if(task=="ZS_MagicSleep") {
-    // ZS_MagicSleep (0x10059350) / _Loop (0x10059720): lies 30 s (an NPC; the player 5 s), then WhatWasThat and
-    // ZS_FetchWeapon. The port: down on the ground (its knock-down motions, not the sleeping one of gEAction 122)
-    ok = F.cs->downFor(n.fid,30.f);
-    how = "down for 30 s (0x10107688)";
+  // the times of the states (Script_Game.dll .rdata, a double compared with TaskTime): read from the DLL when it is there,
+  // a sane number or the one of the docs when not
+  auto seconds = [&](uint32_t addr, float def) {
+    if(!scriptConstant) return def;
+    const double v = scriptConstant(addr,true,0.0);
+    return v>=0.5 && v<=600.0 ? float(v) : def;
+    };
+  if(task=="ZS_MagicSleep" || task=="ZS_MagicHypnosis") {
+    // ZS_MagicSleep (0x10059350) / _Loop (0x10059720): AIMode 7, _AI_StandUp, _AI_AniStateAction 0x54 (SleepGround), then each
+    // frame the motion of gEAction 0x7a (Ambient) of that pose: it lies asleep 30 s (an NPC, 0x10107688; the player 5 s), then
+    // WhatWasThat and ZS_FetchWeapon. ZS_MagicHypnosis (0x100599d0, _Loop 0x10059da0) is the same with the time 0x101074f0
+    const bool hyp = task=="ZS_MagicHypnosis";
+    const float secs = hyp ? seconds(0x101074f0,30.f) : seconds(0x10107688,30.f);
+    const int clip = (n.e.kind.empty() || n.e.kind=="orc") ? taskMotion(n,"sleepground") : 0;
+    if(clip>0) {
+      // lying on the ground in its sleeping pose (the ambient motion of SleepGround), doing nothing, for the time
+      F.cs->idleFor(n.fid,secs);
+      n.spellClip = clip;
+      ok = true;
+      how = "lies asleep " + std::to_string(int(secs)) + " s in its SleepGround pose, motion " + std::to_string(clip) + " (action 0x7a, " +
+            (hyp ? "0x101074f0" : "0x10107688") + ")";
+      }
+    else {
+      // (no sleeping motion for this kind in the port: it goes down on the ground instead)
+      ok = F.cs->downFor(n.fid,secs);
+      how = "down for " + std::to_string(int(secs)) + " s (no SleepGround motion of its kind in the port)";
+      }
+    if(ok) { n.spellKind = hyp ? 3 : 1; n.spellLeft = secs; }
     }
   else if(task=="ZS_Stunned") {
-    // ZS_Stunned (0x1005dd70) / _Loop (0x1005e300): 8 s (0x10107534), then ZS_Stunned_End - up, ZS_Attack on the
-    // attacker. The port: stands still for 8 s (its stunned motion not played)
-    F.cs->freezeFor(n.fid,8.f);
+    // ZS_Stunned (0x1005dd70): AIMode 1, a humanoid reels (_AI_Stumble), a beast plays gEAction 0x1d; ZS_Stunned_Loop
+    // (0x1005e300) then plays the Ambient motion (0x7a) for 8 s (0x10107534) and ZS_Stunned_End: up, ZS_Attack on the
+    // attacker. The port: it stands doing nothing, its ambient animation on, for the time (the stumble is not played)
+    const float secs = seconds(0x10107534,8.f);
+    // _AI_Stumble (0x1004aaf0, action 0x1a): a humanoid reels with its StumbleL/R motion first
+    const bool humanoid = n.e.kind.empty() || n.e.kind=="orc";
+    const bool reeled = humanoid && F.cs->stumble(n.fid);
+    F.cs->idleFor(n.fid,secs);
+    n.spellKind = 2; n.spellLeft = secs; n.spellClip = -1;
     ok = true;
-    how = "stands stunned for 8 s (0x10107534)";
+    how = std::string("stunned ") + std::to_string(int(secs)) + " s, its ambient motion on (0x10107534); _AI_Stumble " +
+          (reeled ? "played" : "not played (no humanoid reel motion)");
     }
   if(onLog) onLog("magic: " + n.e.name + " " + task + (ok ? ": " + how : ": could not"));
   return ok;
@@ -1920,6 +1977,7 @@ void World::setNpcStatus(size_t i, const std::string& what, bool on) {
     if(!on && fightImpl && n.fid!=combat::kNone) { fightImpl->cs->freezeFor(n.fid,0.f); n.freezeLeft = 0; }
     }
   else if(what=="diseased") n.diseasedStatus = on;
+  else if(what=="misted") { n.misted = on; if(!on) n.mistLogged = false; }   // 0x40 (ZS_Misted)
   if(onLog) onLog("magic: " + n.e.name + " " + what + (on ? " on" : " off") + " (PSNpc::Enable" + what + ")");
   }
 
@@ -1930,5 +1988,6 @@ bool World::npcStatus(size_t i, const std::string& what) const {
   if(what=="poisoned") return n.poisonLeft>0.f;
   if(what=="frozen")   return n.frozenStatus || n.freezeLeft>0.f;
   if(what=="diseased") return n.diseasedStatus;
+  if(what=="misted")   return n.misted;
   return false;
   }

@@ -714,6 +714,24 @@ void CombatSystem::freezeFor(FighterId id, float seconds) {
   if(f->anim) f->anim->hold(f->freeze);
   }
 
+void CombatSystem::idleFor(FighterId id, float seconds) {
+  Fighter* f = find(id);
+  if(f==nullptr || f->state==State::Dead) return;
+  f->freeze = std::max(0.f,seconds);
+  }
+
+bool CombatSystem::stumble(FighterId id) {
+  Fighter* f = find(id);
+  if(f==nullptr || f->state==State::Dead || f->state==State::KnockDown) return false;
+  stagger(*f,Reel::Stumble,{},'L');
+  return f->state==State::Stagger;
+  }
+
+void CombatSystem::setTimeScale(FighterId id, float scale) {
+  Fighter* f = find(id);
+  if(f!=nullptr) f->timeScale = std::clamp(scale,0.05f,1.f);
+  }
+
 void CombatSystem::hitstop(Fighter& a, Fighter& b, float seconds) {
   if(seconds<=0.f) return;
   for(Fighter* f:{&a,&b}) {
@@ -1234,10 +1252,12 @@ void CombatSystem::update(float dt) {
     // hitstop: it stands still (its taps wait in the buffer)
     if(f->freeze>0.f) { f->freeze = std::max(0.f,f->freeze-dt); continue; }
     if(f->id==player_ && autoTarget_) softLock(*f);
-    think(*f,dt);
-    advance(*f,dt);
-    turn(*f,dt);
-    carry(*f,dt);
+    // a time bubble over it: its own time runs slower (ZS_Timebubble: gCTimeZone_PS TimeScale)
+    const float fdt = f->timeScale<1.f ? dt*f->timeScale : dt;
+    think(*f,fdt);
+    advance(*f,fdt);
+    turn(*f,fdt);
+    carry(*f,fdt);
     }
   // the bodies at a fixed step (the pushes die out the same at any frame rate); at most 5 steps a frame
   physAcc_ = std::min(physAcc_+dt,tuning_.fixedStep*5.f);

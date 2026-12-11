@@ -343,6 +343,7 @@ void Viewer::updateWeather() {
     std::string zoneMusic;
     for(auto& [z,m]:zones) {
       float b = z->blendFactor(pos,m);
+      b *= z->fade;
       // the music location (eCWeatherAdmin::Process): a zone over 0.5 (DAT_104884d8) with its MusicLocation; a later
       // one (larger) overwrites it
       if(b>0.5f && !z->musicLocation.empty()) zoneMusic = z->musicLocation;
@@ -598,7 +599,7 @@ void Viewer::tick(float dt) {
       }
     // (standing and walking it comes back by the fight of src/combat: World::fightUpdate, 18/s after 0.8 s)
     stats.mana = std::min(stats.manaMax,stats.mana+0.5f*dt);
-    tickWalk(dt,mx,mz,sprintOn || keys[6]);
+    tickWalk(dt*(world!=nullptr ? world->heroTimeScale : 1.f),mx,mz,sprintOn || keys[6]);
     return;
     }
   if(sprintOn)
@@ -909,6 +910,7 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       onGround   = false;
       heroJumped = true;
       if(world->onLog) world->onLog("hero jump: takeoff, speed " + std::to_string(int(kJumpSpeed)) + " cm/s");
+      world->heroMagicEvent("jump");
       }
     jumpReq = false;
     // on the ground: follows steps up and slopes down - down a step of stairs too (up to 65 cm, after a jump 40):
@@ -1565,6 +1567,7 @@ void Viewer::drawControls(Encoder<CommandBuffer>& enc) {
 void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
   const size_t id = size_t(std::clamp(e.mouseID,0,int(touches.size())-1));
   auto& t = touches[id];
+  if(up && int(id)==castTouch) { castTouch = -1; if(world) world->heroCastHold(false); }
   if(screen==Screen::Video) {
     if(down) nextVideo();      // a tap: the next video (or what comes after them)
     return;
@@ -1688,7 +1691,11 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
     const Point o = quickOrigin();
     const float qs = quickSlot();
     if(float(e.y)>=float(o.y) && float(e.y)<=float(o.y)+qs && float(e.x)>=float(o.x) && float(e.x)<=float(o.x)+qs*10.f) {
+      // the finger stays on the slot: a cast of the spell is held (PowerCast after 0.7 s, OnMagicHandleInput 0x1007d360)
+      castTouch = int(id);
+      world->heroCastHold(true);
       useQuick(std::clamp(int((float(e.x)-float(o.x))/qs),0,9));
+      if(!world->heroCasting()) { castTouch = -1; world->heroCastHold(false); }
       return;
       }
     }
@@ -1717,6 +1724,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       if(!runToggle && !sneakOn) runToggle = true;
       else if(runToggle) { runToggle = false; sneakOn = true; }
       else sneakOn = false;
+      if(sneakOn && world) world->heroMagicEvent("sneak");
       if(world && world->onLog)
         world->onLog(std::string("hero gait: ") + (sneakOn ? "sneak (gEAniState 3)" : runToggle ? "walk" : "run") +
                      (sneakOn && !world->heroHasSneakMotions() ? " - no Hero_Sneak motions found: the walk is shown" : ""));
@@ -1727,6 +1735,10 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         // PS_Swim: the hands stay empty while he swims (HoldStacks(-1, -1) at its start; that the weapon cannot be
         // drawn again in the water is ours - the game's key handler in PS_Swim_Loop not read)
         if(world->onLog) world->onLog("weapon: not while swimming (PS_Swim)");
+        }
+      else if(walk && world!=nullptr && world->heroMagicActive()) {
+        // PS_Magic: the key of the weapon puts the rune away (HoldRight_End), PS_Normal (GUESSED key: the handler was not read)
+        world->heroMagicLeave("the weapon key",true);
         }
       else if(walk && world!=nullptr) {
         const bool armed = world->heroArmed();
@@ -2509,6 +2521,19 @@ void Viewer::menuAction(int a) {
       }
     else if(a>=1500 && a<1510) { skillGroup = a-1500; skillSel = -1; }
     else if(a>=1510 && a<1520) { spellGroup = a-1510; spellSel = -1; }
+    else if(a>=1600 && a<1800 && invPage==2 && spellSel==a-1600 && spellSel>=0 && !spellSelItem.empty() && world!=nullptr) {
+      // casting from the spell book: a second tap on the chosen spell casts it - the rune of the spell (It_<name>) from the
+      // bag, as the quick bar does (PS_Magic of the rune in the hand). OURS: the PC game casts from the quick slots only
+      bool done = false;
+      for(size_t k=0; k<inventory.size() && !done; ++k)
+        if(g3::lowerName(inventory[k].tmpl.name)==g3::lowerName(spellSelItem)) {
+          screen = Screen::Game;
+          done = useItem(k);
+          if(world->onLog) world->onLog("magic: spell book - " + spellSelItem + (done ? " cast from the book" : " could not be cast"));
+          }
+      if(!done && world->onLog) world->onLog("magic: spell book - no rune " + spellSelItem + " in the bag (not learned)");
+      if(!done) { toast = "Nie znasz tego zaklęcia"; toastUntil = Application::tickCount()+1500; }
+      }
     else if(a>=1600 && a<1800) { if(invPage==2) spellSel = a-1600; else skillSel = a-1600; }
     else if(a>=1800 && a<1960) docSel = a-1800;
     else if(a>=1960 && a<1965) { docTab = a-1960; docSel = -1; docScroll = 0; }
@@ -3245,6 +3270,7 @@ void Viewer::paintInventory(Painter& p) {
     // tag>, HUD_Req_Skill, HUD_Req_MP - the rows of the item view of Game.dll)
     if(sel>=0 && world!=nullptr) {
       const auto& t = *flat[size_t(sel)];
+      if(spells) spellSelItem = "It_"+t.name;
       const float dx0 = spells ? PX(0.552f) : PX(331), dx1 = spells ? PX(0.911f) : PX(590);
       const float dy  = spells ? PY(0.504f) : PY(470);
       const Color tc = spells ? ink : head, bc = spells ? ink : light;
@@ -4354,6 +4380,7 @@ bool Viewer::canEquip(const g3::ItemTemplate& t) {
   }
 
 void Viewer::equipWeapon(const std::string& name) {
+  if(world!=nullptr && !name.empty()) world->heroMagicLeave("a weapon taken");
   // arrows and bolts (gEUseType 4, 7) are no weapon: taken into the slot of the right hand (the stack FUN_10002af0
   // uses first), the bow or crossbow stays
   for(auto& e:inventory)
@@ -6658,6 +6685,29 @@ void Viewer::scriptSelfTest() {
   // (Fix 645: and ZS_Threaten's 7 Angry, ZS_ReactToWeapon's 6 ReactToWeapon - the attack of AssessTarget)
   world->zoneAttack = [this](size_t n, int reason) { if(world->attackStarted) world->attackStarted(n,-1,reason); };
   world->zoneWarn   = [this](size_t n) { warnPerception(n); };
+  // Fix 744-753 (src/magic.cpp): the numbers of the spell states from the DLL, GetAttitude / IsEvil of a person, the
+  // hero's StartSayDoesntWork, PS_Magic_FlameSword's sword in the hand
+  world->itemMeshName = [this](const std::string& n) -> std::string { const auto* t = itemTemplateCached(n); return t ? t->mesh : std::string(); };
+  world->scriptConstant = [this](uint32_t addr, bool isDouble, double def) { return scriptDll ? scriptDll->constant(addr,isDouble,def) : def; };
+  world->npcAttitudeToHero = [this](size_t n) {
+    int r = 0;
+    if(!scriptDll || !scriptDll->callFunction("GetAttitude",ScriptDll::npcHandle(n),ScriptDll::kHero,0,r)) return -1;
+    return r;
+    };
+  world->npcIsEvil = [this](size_t n) {
+    int r = 0;
+    return scriptDll && scriptDll->callFunction("IsEvil",ScriptDll::npcHandle(n),ScriptDll::kNone,0,r) && r!=0;
+    };
+  world->heroSayDoesntWork = [this]() {
+    shoutPick = shoutPick*1664525u+1013904223u;
+    playShout("Player","doesntwork_0"+std::to_string((shoutPick>>8)%3),heroPos,-1);
+    };
+  world->heroWield = [this](const std::string& n) {
+    if(itemCount(n)<=0) giveItem(n,1);
+    if(itemCount(n)<=0) return false;
+    equipWeapon(n);
+    return weapon==n;
+    };
   // the fight of the port turns a person against someone: ZS_Attack's StartSayAttackReason with the reason the
   // scripts would have set (once per start: a crime judged just before said it already)
   world->npcAttackReason = [this](size_t n) { auto it = attackReasons.find(n); return it==attackReasons.end() ? 0 : it->second; };

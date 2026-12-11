@@ -2913,7 +2913,7 @@ promień, obrażenia w środku, na brzegu}`:
 | `ZS_Firerain` (0x1005af30) | 0x10117078 | 4 Fire | deszcz | 50 + los(50), 33% | co 400 ms przez `TaskPosition` = 8 + los(4) s (+50% z perkiem) |
 | `ZS_Hailstorm` (0x1005a640) | 0x1011709c | 6 Lightning | deszcz | 50 + los(50), 33% | `Wth_Hailstorm`, 3 s narastania, 8 + los(4) s (+50%) co 400 ms w pozie gracza, 3 s wygasania |
 
-`ZS_Mist`, `ZS_Light`, `ZS_Timebubble` – jeszcze nieprzeniesione.
+`ZS_Mist`, `ZS_Light`, `ZS_Timebubble` – Fix 744–753, sekcja „Stany czarów i PS_Magic” niżej.
 
 **W porcie (`src/magic.cpp`):** `World::magicSummon`, `magicSummonFunc`, `dismissSummons`, `spawnCreature`,
 `areaSpellFromState`, `areaSpellStep`; obrażenia przez `World::areaHit` (`fight.cpp`) → `CombatSystem::missileHit`
@@ -2928,7 +2928,7 @@ o nazwie szablonu (albo `<nazwa>_NN`), inaczej `G3_<Słowo>_Body_01`.
 - `FuncOnTargetHit` i inne funkcje efektu uruchamiane w interpreterze `Script_Game.dll` (`World::spellScript`). Nowe funkcje silnika: `PSNpc::Enable/Is{Burning,Frozen,Poisoned,Diseased}`, `EnableStatusEffects`; `SetTask` `ZS_MagicSleep` / `ZS_Stunned`.
 - **Zgadywane:**
   - `ShootVelocity` × 100 cm/s jak przy strzałach, bez niej 2000 cm/s;
-  - wymóg many ≥ `MinManaCost`, bo skrypty tego nie sprawdzają;
+  - (wymóg many ≥ `MinManaCost` nie jest zgadywany: sprawdza go `CanCast` 0x100798d0, Fix 744);
   - ruch rzucania wybierany po nazwie;
   - sen jako powalenie, ogłuszenie jako bezruch;
   - stuknięcie zawsze daje Cast (brak przytrzymania na PowerCast).
@@ -3037,3 +3037,96 @@ Log: `creature <rodzaj> (gESpecies N, …): GetSpeciesAttitude to the hero …`,
 `… ZS_Ambient_Loop _AI_Action 117 EatGround for N s …`, `… ZS_Ambient_Sleep …`, `creature: … ZS_EatBody …`,
 `perception: <stworzenie> AssessActivePerception = … [ZS_Threaten …]`.
 
+  - (sen i ogłuszenie, PowerCast przez przytrzymanie: od Fix 744–753 jak niżej);
+
+### Stany czarów i PS_Magic (Fix 744–753)
+
+**Stany bohatera `PS_Magic_*` (`PS_Magic.cpp`):**
+
+| Stan | Adres | Co robi (odczytane) | W porcie |
+|---|---|---|---|
+| `PS_Magic_QuickCast` / `_Cast` / `_PowerCast` / `_Summon` | 0x1007ad30 / 0x1007b0a0 / 0x1007b410 / 0x1007bee0 | stos 1 (ręka) → czar przedmiotu → `CanCast` (0x100798d0); nie → `PS_Magic_Loop`; poza widokiem z pierwszej osoby `SetAlignmentTarget` na cel (Summon: bez celu), `SetMovementConstraints` (0x101074cc), `StopMovement`, `_AI_Cast` z `AnimActionCast` / `AnimActionPowerCast`, potem `PS_Magic_Reload`; Summon: po `Spl_SoulTravel` / `Spl_DuskToDawn` osobne ścieżki | `World::heroCastStart` / `heroCastFire` |
+| `CanCast` | 0x100798d0 | gracz (nie w trybie boga): mana < `MinManaCost` → efekt `eff_magic_fizzle_01` i koniec; `SpellTarget` 1 bez celu i `CastType` ≠ 1 → `StartSayDoesntWork` + fizzle; `Spl_DestroyEvil` tylko na celu z `IsEvil`; `Spl_AnimalForm` (gatunki 8–0x14, 0x16, 0x17, 0x1a, 0x27 odpadają) i `Spl_DuskToDawn` (godzina między 0x101073fc a 0x101073f8) mają własne warunki | mana, brak celu, `DestroyEvil`; `AnimalForm` i `DuskToDawn` – brak (prompt 02) |
+| `PS_Magic_PowerCast` | 0x1007b410 | jak Cast z akcją 45 i `AnimActionPowerCast`; `OnMagicHandleInput` (0x1007d360): puszczenie przed 0,7 s (0x101076d8) zamienia ją w `PS_Magic_Cast` | palec na slocie paska = klawisz; log `PowerCast … held` / `let go` |
+| faza 4 Power | 0x10039760 | `ManaUsed` = `MaxManaCost`, dopłata `Max − Min`, efekty *Power* | `heroCastFire` przy akcji 45 |
+| `PS_Magic_FlameSword` | 0x1007b780 | akcja 0x48 (72), `AniState` 2, `_AI_StartCastPhase(2)`, ruch, `AssureItems(It_1H_MagicFlameSword_01)`, `HoldStacks` (miecz w ręce), `SetSpell(None)`, `ManaUsed` 0; fazy 5 nie ma, więc nie wywołuje `FuncOnCast` ani nie zużywa stosu | `heroWield` (viewer: `giveItem` + `equipWeapon`) |
+| `PS_Magic_Summon_Abort` | 0x1007c2f0 | `_AI_StartCastPhase(3)` (mana wraca), ruch akcji 0x30 odtworzony (`StartPlayAni`), `PS_Magic_Reload` | brak: port nie ma puszczania klawisza przywołania w trakcie ruchu |
+| `PS_Magic_StaffParade` (+ `_Loop`) | 0x1007c630 / 0x1007c8c0 | `_AI_Parade`; pętla czyta pierwszą akcję kolejki: 0x2c → `PS_Magic_Cast`, 0x2d → `PowerCast`, 0x30 → `Summon`, 0x39 → `Jump`, 0x48 → `FlameSword`, inaczej (gdy nic nie wciśnięte) `PS_Magic_Loop` | brak: port nie ma stanu z runą w ręce ani parady kosturem |
+| `PS_Magic_Reload` | 0x1007ca40 | `_AI_StartCastPhase(0)`; `IsAutoReload` fałsz → `PS_Normal` (runa schowana); `HoldStacks`, faza 1 (efekty *Hold*), czeka `GetReloadDelay` (`ReloadDelaySeconds`), `PS_Magic_Loop` | `heroCastReloadLeft`: kolejny czar dopiero po `ReloadDelaySeconds` (we wszystkich szablonach 0,2 s i `AutoReload` prawda) |
+| `PS_Magic_Jump` | 0x1007cf80 | `_AI_Jump` w trybie magii | brak (skok bohatera z runą w ręce) |
+| `PS_Magic_Sneak` | 0x1007d190 | `AniState` 4 (humanoid i `FUN_10003240` = 1) albo 3, `SetMovementMode(3)`, `PS_Magic_Loop` | brak |
+| `_AI_Cast` / `_Begin` / `_Execute` | 0x10038710 / 0x10038ae0 / 0x10039180 | fazy 0 → 2 → ruch fazy → 4 → 5; czar zmieniony w trakcie → faza 0 | odpowiednik w `magicUpdate` |
+
+**Stany encji czarów (`ZS_Summoned.cpp`).** Czas `TaskPosition` jest w sekundach; porównanie `TaskPosition < TaskTime` kończy stan
+(`ZS_Decay`). `GetPlayerSpellDurationBonus` (0x100580c0): z perkiem bóstwa czasu przybywa o połowę.
+
+| Stan | Adres (`_Loop`) | Działanie | Czas |
+|---|---|---|---|
+| `ZS_Mist` | 0x1005ca10 (0x1005cc50) | najpierw inne encje `ZS_Mist` / `ZS_Mist_NoAggro` → `ZS_Decay`; pętla: `MagicMistTick` (0x1005c820) co 1000 ms | 0x14 = 20 s (+50% z perkiem) |
+| `MagicMistTick` | 0x1005c820 | każda postać (`GetNPCs`): kwadrat odległości od mgły > `DAT_10107680` (double) i ma status 0x40 → status zdjęty; w środku i bez statusu → status 0x40 włączony po `AssessMist` | |
+| `AssessMist` | 0x1005d040 | `CanReceivePerceptionFrom` (0x10031c80) prawda i `AIMode` ≠ 4, ≠ 7; `AIMode` 3 → tylko `FullStop`; `GetAttitude` = 1 (Friendly) wobec rzucającego → `FullStop`, `SetCurrentTarget` = rzucający, `ZS_Misted`; inaczej `FullStop` i `AssessTarget(…, 9)` (ReactToDamage) | |
+| `ZS_Misted` / `_Loop` | 0x1005d1e0 / 0x1005d410 | `AIMode` 1, `_AI_StandUp`, `IsOnDestination` fałsz, `SetAlignmentTarget` = rzucający; pętla: status 0x40 zdjęty → `ContinueRoutine` | |
+| `FAI_Misted` | 0x10050a20 | wybór ruchu postaci ze statusem: magiczna broń (typ 3) w zasięgu 700 (0x101074c4) → akcja 44 Cast; dystansowa (2) → 41 Shoot; walka wręcz tylko w zasięgu ciosu (`FUN_1004e940`), inaczej 50 Wait | |
+| `ZS_Mist_End` | 0x1005cf40 | status 0x40 zdjęty u wszystkich postaci, `ZS_Decay` | |
+| `ZS_Mist_NoAggro` (+ `MagicMistTickNoAggro` 0x1005d4d0, `AssessMistNoAggro` 0x1005dbf0) | 0x1005d6c0 (0x1005d900) | to samo bez gałęzi `AssessTarget` (zostaje tylko `ZS_Misted` dla przyjaznych) | jak Mist |
+| `ZS_Light` | 0x1005c020 (0x1005c190) | pętla co klatkę: czas minął → `ZS_Decay`; inaczej `MoveTo` punktu przy pozie właściciela (sinus i cosinus `TaskTime`, pod sufitem – 0x10107548), przesunięcie o 2 × czas klatki drogi do niego | (8 + los(4)) × 10 s (+50% z perkiem) |
+| `ZS_Timebubble` | 0x1005c4e0 (0x1005c690) | skrypt tylko odlicza (co 1000 ms) i kończy `ZS_Decay`; bańką jest właściwość `gCTimeZone_PS` szablonu `Smn_Timebubble` (`TimeScale` 0,2, `MinDistance` 400, `MaxDistance` 1400) | jak Light |
+| `MagicTimeBubble` | 0x100566b0 | tylko odczyt nazw, zwraca 1 (nic nie robi) | |
+| `ZS_WaitForMeteor` | 0x1005a000 | pusty (zwraca 1) | |
+| `ZS_Hailstorm_FadeIn` | 0x1005a700 | pozycja gracza, szablon `Wth_Hailstorm` (`eCWeatherZone_PS`: nadpisuje światło, mgłę, niebo) z `Entity::Spawn`, `SetUser`, `ZS_Hailstorm_FadeIn_Loop` | |
+| `ZS_Stunned_Loop` | 0x1005e300 | akcja 0x7a (Ambient) w pętli; `TaskTime` > 0x10107534 → `ZS_Stunned_End` | 8 s |
+| `ZS_MagicSleep_Loop` | 0x10059720 | akcja 0x7a (Ambient) pozy SleepGround (`AniState` 0x54); co sekundę stanu: gracz po `TaskTime` > 5 s (0x101073f4) `ContinueRoutine`, NPC po > 0x10107688 (30 s) `WhatWasThat` + `ZS_FetchWeapon` | 30 s |
+| `ZS_MagicHypnosis` / `_Loop` | 0x100599d0 / 0x10059da0 | jak sen (AIMode 7, kolizja 0xd, `_AI_AniStateAction` 0x54), czas 0x101074f0; nikt w `Script_Game.dll` nie ustawia tego stanu (`MagicHypnosis` 0x100543b0 daje `ZS_MagicSleep` każdemu w 2000 cm poza drużyną i postaciami w `AIMode` 2, 3, 6, 8, 9, 0xb) | |
+
+**W porcie (Fix 744–753):**
+- `World::heroCastStart` (`CanCast`, `GetCastAction`, faza 2), `heroCastFire` (faza 4 i 5, `FlameSword`), `magicUpdate` (przytrzymanie 0,7 s, `PS_Magic_Reload`);
+  viewer: palec na slocie paska = klawisz rzucania (`castTouch`, `World::heroCastHold`).
+- `World::spellEntityStep` / `mistTick` (`src/magic.cpp`): stany `ZS_Mist`, `ZS_Light`, `ZS_Timebubble` jako encje czaru (`AreaSpell::kind`).
+  Mgła: status `Npc::misted` – postać stoi (planDay wstrzymany) albo, w walce, nie rusza do wroga (`fight.cpp`: brak podejścia, atakuje w zasięgu);
+  nieprzyjazny wobec bohatera bez walki dostaje `npcAttackHero` i `attackStarted(9)`. Bańka: `Npc::timeScale` (czas postaci w `updateNpcs`)
+  i `CombatSystem::setTimeScale` (myślenie, ciosy i kroki walki).
+- `World::spellTaskOnNpc` (`fight.cpp`): sen = leżenie w pozie `sleepground` (`Npc::spellClip`, pętla ruchu Ambient) przez 30 s, ogłuszenie = bezczynność z animacją
+  Ambient przez 8 s (`CombatSystem::idleFor`); czasy z `DAT_` w DLL, gdy da się je odczytać.
+- Log: `magic: CanCast 0x100798d0 says no …`, `magic: PowerCast … held`, `magic: phase 4 Power …`, `magic: PS_Magic_Reload …`,
+  `magic: PS_Magic_FlameSword …`, `magic: … (ZS_Mist_Loop …)`, `magic: MagicMistTick: … in the mist`, `fight: … is misted (FAI_Misted …)`,
+  `magic: ZS_Timebubble: N people in the time zone`, `magic: … lies asleep … motion N`, `magic: … is out of ZS_MagicSleep_Loop`.
+
+**Dalsze części (Fix 751–757):**
+- `Wth_Hailstorm` (szablon `eCWeatherZone_PS`: koło 200..400 cm, środowisko Myrtana, `LightIntensity` i `AmbientIntensity` tryb 2 x0,4, nadpisane Fog / Sky / Haze / Cloud, `CloudThickness` 3):
+  `ZS_Hailstorm_FadeIn` (0x1005a700) tworzy go w pozycji gracza, `FadeIn_Loop` (0x1005a860) przesuwa go za graczem. Port: `World::dynZones`
+  (`loadWeatherZoneTemplate` w `items.cpp`), `WeatherZone::fade` (0..1: 3 s wejścia, 3 s wyjścia) mnoży współczynnik mieszania w `viewer.cpp`.
+- `PS_Magic` (0x10079e20): AIMode 6, kamera 2, ostrość wyczyszczona, `LastWeaponConfig` 2, `_AI_StandUp`, AIMode 3, `PS_Magic_Reload` → `PS_Magic_Loop`
+  (0x1007a590). `PS_Magic_Jump` (0x1007cf80: `_AI_Jump`, z powrotem do pętli), `PS_Magic_Sneak` (0x1007d190: AniState 3, a dla humanoida 4, `SetMovementMode(3)`).
+  Port: `World::heroMagicEnter` przy pierwszym rzucie, `heroMagicEvent("jump" / "sneak")` z viewera, `heroMagicLeave` przy dobyciu broni.
+  Same stany i log – port nie rysuje runy w dłoni.
+- `PS_Magic_Summon_Abort` (0x1007c2f0): `_AI_StartCastPhase(3)` (0x10039760, case 3: oddaje `ManaUsed`, zdejmuje czar i cel, zatrzymuje efekty Hold / Load),
+  potem `PS_Magic_Reload`. Port: `World::heroCastAbort`.
+- `CanCast` (0x100798d0): `Spl_AnimalForm` – gatunek celu (`PSNpc::PropertySpecies`) 8..0x14, 0x16, 0x17, 0x1a, 0x27 przechodzi, inny: `StartSayDoesntWork` bez efektu
+  fizzle; `Spl_DuskToDawn` – nie, gdy `Entity::GetWorldTime` leży ściśle między `DAT_101073fc` a `DAT_101073f8` (dzień). Same warunki; czary robi prompt 02.
+- `ZS_Stunned` (0x1005dd70): humanoid `_AI_Stumble` (0x1004aaf0, akcja 0x1a, AniState 2, ruch StumbleL/R), inny: akcja 0x1d; `ZS_Stunned_End` (0x1005e4d0):
+  `_AI_StandUp`, potem `ZS_Attack` na obecnego napastnika, gdy żyje, inaczej wraca rutyna. Sen: `WhatWasThat` i `ZS_FetchWeapon` (0x1001fe70).
+  Port: `CombatSystem::stumble`, `npcAttackHero` po ogłuszeniu, linia logu po śnie.
+- Bańka czasu a bohater: `Smn_Timebubble` ma `IsEnabled` 1, `RecognizesPlayers` 1, `RecognizesNPCs` 1 (czytane przez `templateBool`), więc czas bohatera
+  też płynie wolniej (`World::heroTimeScale`, `tickWalk(dt*...)`).
+- Promień mgły: `MagicMistTick` w wersji Community Patch czyta kwadrat 1000,0 (adres CP 0x10208bcc) – 1000 cm potwierdzone.
+- Przypisane promptowi 05 (nie ruszane tutaj): `CanParadeMagic`, `HasStaffMagicParade`, `PS_Magic_StaffParade`.
+- Log: `magic: PS_Magic 0x10079e20`, `PS_Magic_Jump`, `PS_Magic_Sneak`, `PS_Magic_Summon_Abort`, `magic: spell book - …`, `magic: Spl_DuskToDawn …`,
+  `magic: CanCast … Spl_AnimalForm`, `magic: … ZS_Stunned_End`, `magic: … WhatWasThat + ZS_FetchWeapon`, `Smn_Timebubble time zone: IsEnabled …`.
+
+**Fix 758–762:**
+- Runa w dłoni: pierwszy rzut w `PS_Magic` gra `hero_stand_none_cast_p0_holdright_begin` (dobycie runy do prawej ręki, siatka z szablonu przedmiotu `It_*`
+  w slocie `Slot_RightHand_Weapon`, jak strzała), potem ruchy czaru (`cast`, `powercast`, `quickcast`, `summon`, `heal`, `manipulate`, `transform`, `flamesword`
+  tego samego zestawu `hero_stand_none_cast`); klawisz broni chowa runę ruchem `holdright_end`. Nazwy ruchów z listy plików gry.
+- `Entity::GetWorldTime` (Game.dll 0x1016faa0): zegar encji `World_MCP`: godziny + minuty x 0,01 + 0,0001 (zegar „gg.mm”: 13:30 to 13,30). Progi `Spl_DuskToDawn`
+  w oryginalnej `Script_Game.dll`: float 6,0 (0x101073fc) i 20,0 (0x101073f8): nie rzuci się od 6:00 do 20:00.
+- Stałe 0x10107548 / 0x10107540 = double 20,0 / 5,0 (współdzielone literały, używane też gdzie indziej, np. 20 cm głębokości wody).
+
+**ZGADYWANE (Fix 744–762):**
+- światło `ZS_Light_Loop`: odczytane z oryginalnej DLL: przesunięcie (A sin t, B sin 2t, A sin t), A = 20,0 (0x10107548), B = 5,0 (0x10107540), `FUN_100c9880` to `sin` (w kodzie jest `fsin`), cel dogania z prędkością 2 x czas klatki, wysokość trzymana 20 pod sufitem (`GetCeilingY`, w porcie nie ma). Zgadywane: która składowa jest wysokością (przyjęta środkowa) i wysokość bazowa nad bohaterem (220 cm; DLL skaluje (0,1,0) wartością nieodczytaną);
+- skala bańki rośnie liniowo od `MinDistance` do `MaxDistance` (`MaxDistType` nieodczytane);
+- `CanReceivePerceptionFrom` w `MagicMistTick` = żywa postać bez snu i ogłuszenia; `AIMode` 3 / 4 / 7 z nazw stanów (4 = walka);
+- czas hipnozy 0x101074f0 i czasy snu / ogłuszenia z .rdata, gdy DLL jej nie podaje: 30 s i 8 s z dokumentacji;
+- pozycja przywołania mgły i światła: jak inne przywołania (`FindSpawnPose` zgadywany);
+- `PS_Magic_Summon_Abort`: nic go nie wywołuje – w `Script_Game.dll` jest tylko wpis w tablicy stanów (0x100dcd90), nazwy nie ma w żadnym przejściu ani w `Game.dll` / `Engine.dll`; `PS_Magic_Summon` kończy się na `PS_Magic_Loop`, `PS_GhostSummoner`, `PS_DuskToDawn` albo `PS_Magic_Reload`. Port przerywa ładowanie czaru, gdy bohater oberwie, upadnie lub zginie (nasz dodatek);
+- `PS_Magic`: stan trwa od pierwszego rzutu do klawisza broni (chowa runę) albo dobycia broni; to, co kończy go w oryginale, nie odczytane; ułożenie runy w dłoni to pozycja slotu `Slot_RightHand_Weapon` bez własnego przesunięcia; rzucanie z księgi zaklęć (drugie dotknięcie wybranego) to nasz dodatek;
+- `_AI_Stumble` w ogłuszeniu gra tylko u humanoidów z ruchami StumbleL/R (reszta bez ruchu).
