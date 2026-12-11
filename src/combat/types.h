@@ -41,6 +41,17 @@ enum class Action : uint8_t {
   WhirlAttack,    // gEAction 10 (0xa) _AI_WhirlAttack 0x1004dc20
   FinishingAttack // gEAction 15 (0xf) _AI_FinishingAttack 0x10041400: on a downed foe
   };
+inline bool isSpecialBlow(Action a) { return a>=Action::PierceAttack; }
+inline const char* specialName(Action a) {
+  switch(a) {
+    case Action::PierceAttack: return "PierceAttack";
+    case Action::HackAttack: return "HackAttack";
+    case Action::SimpleWhirl: return "SimpleWhirl";
+    case Action::WhirlAttack: return "WhirlAttack";
+    case Action::FinishingAttack: return "FinishingAttack";
+    default: return "";
+    }
+  }
 inline int gameAction(Action a) {
   switch(a) {
     case Action::Attack:      return 1;

@@ -1322,6 +1322,24 @@ void Viewer::render() {
         world->endHeroKneel(3);     // the talk with the statue over: he gets up     // the window of a body gone some other way (a loaded game): he gets up
       if(walk) storyUpdate();
       world->heroSwimming = heroWater==2;
+      world->heroSprinting = heroSprint && heroSpeed>1.f;
+      if(!world->npcSpellScript) {
+        // the effect scripts of the spells cast by a person (FuncOnTargetHit ...): self the caster, other the target
+        world->npcSpellScript = [this](const std::string& func, int caster, int target) {
+          if(!scriptDll || caster<0) return false;
+          const uint32_t ho = target==-1 ? ScriptDll::kHero : target>=0 ? ScriptDll::npcHandle(size_t(target)) : ScriptDll::kNone;
+          int r = 0;
+          scriptActs = true;
+          const bool ok = scriptDll->callFunction(func,ScriptDll::npcHandle(size_t(caster)),ho,0,r);
+          scriptActs = false;
+          std::string did;
+          for(auto& d:scriptDll->did) did += (did.empty() ? "" : ", ") + d;
+          if(world->onLog)
+            world->onLog("scriptdll: " + func + " (" + world->npcEntity(size_t(caster)) + " -> " + (target==-1 ? std::string("hero") : target>=0 ? world->npcEntity(size_t(target)) :
+                         std::string("none")) + ") = " + std::to_string(r) + (ok ? "" : ", stopped") + (did.empty() ? "" : "; did: " + did));
+          return ok;
+          };
+        }
       if(walk) { crimesUpdate(); guardsUpdate(); zonesUpdate(); arenaUpdate(); scriptSelfTest(); scriptTick(); }
       sleepUpdate();
       const bool worldRunning = started && (screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint);
@@ -7219,6 +7237,31 @@ void Viewer::scriptSelfTest() {
           }
       }
       log("scriptdll: transform constants:" + tl);
+    }
+    // ZS_Attack (docs/walka.md "Maszyna stanów ZS_Attack"): the same way; what this build does not show keeps the
+    // value of the port (GUESSED ones marked in g3::rules::AttackConst)
+    {
+      auto& ac = world->attackConst;
+      std::string al;
+      auto rc = [&](uint32_t addr, float& v, float lo, float hi, const char* what) {
+        const double d = scriptDll->constant(addr,true,0);
+        const double f = scriptDll->constant(addr,false,0);
+        char nb[24];
+        std::snprintf(nb,sizeof(nb),"0x%08x",unsigned(addr));
+        if(d>=lo && d<=hi)      { v = float(d); al += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " double)"; }
+        else if(f>=lo && f<=hi) { v = float(f); al += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " float)"; }
+        else                    { al += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " not sensible: the port's value)"; }
+        };
+      rc(0x10107420,ac.nearRange,100.f,2000.f,"nearRange");
+      rc(0x10107450,ac.goBackCheck,0.05f,5.f,"goBackCheck");
+      rc(0x10107488,ac.moveTime,0.1f,10.f,"moveTime");
+      rc(0x1010746c,ac.farRange,100.f,3000.f,"farRange");
+      rc(0x10107588,ac.shoreRange,200.f,5000.f,"shoreRange");
+      rc(0x10107480,ac.fleeRange,500.f,10000.f,"fleeRange");
+      rc(0x10107468,ac.fleeCheck,0.1f,2.f,"fleeCheck");
+      rc(0x101076b0,ac.rangeMargin,0.f,500.f,"rangeMargin");
+      rc(0x101073e0,ac.phaseMargin,0.f,500.f,"phaseMargin");
+      log("scriptdll: ZS_Attack constants:" + al);
     }
     char b[200];
     std::snprintf(b,sizeof(b),"scriptdll: zone reaction times: TaskTime %.2f s (0x101073ec), second warning %.2f s (0x10107534, as double %.2f), far %.0f cm (0x101074c4), near %.0f cm (0x10107420)",

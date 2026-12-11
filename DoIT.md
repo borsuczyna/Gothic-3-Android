@@ -20,10 +20,10 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 - **[brak] Magia – dalsze części (Fix 691–699 dały rzucanie z paska, pociski, `MagicInstant`, przywołania i czary obszarowe;
   Fix 744–757 `CanCast` (z `Spl_AnimalForm` i `Spl_DuskToDawn`), PowerCast przez przytrzymanie, `PS_Magic_Reload`, `FlameSword`, mgłę, światło,
   bańkę czasu (także dla bohatera), sen i ogłuszenie z potknięciem, pogodę `Wth_Hailstorm`, stan `PS_Magic` / `_Jump` / `_Sneak`,
-  `PS_Magic_Summon_Abort`, rzucanie z księgi zaklęć).** Brak: parada kosturem (`PS_Magic_StaffParade`, `CanParadeMagic`, `HasStaffMagicParade` –
-  robi prompt 05), `ZS_Misted` nie odgrywa `_AI_StandUp` i obrotu ku rzucającemu, `FAI_Misted` tylko jako „nie podchodzi,
-  bije w zasięgu” (bez Cast / Shoot w 700 cm), `ZS_FetchWeapon` po śnie tylko jako wpis w logu, sama przemiana `Spl_AnimalForm` i `Spl_DuskToDawn`
-  (prompt 02), `MagicTransform`, wędrówka duszy, czary NPC (`ZS_Attack_Cast`, `FAI_Magic`), `GetTransformDuration` liczbowo.
+  `PS_Magic_Summon_Abort`, rzucanie z księgi zaklęć).** Brak: parada kosturem (`PS_Magic_StaffParade`, `CanParadeMagic`, `HasStaffMagicParade` – bohater od
+  Fix 790, NPC nie), `ZS_Misted` nie odgrywa `_AI_StandUp` i obrotu ku rzucającemu, `FAI_Misted` tylko jako „nie podchodzi,
+  bije w zasięgu” (bez Cast / Shoot w 700 cm), `ZS_FetchWeapon` po śnie tylko jako wpis w logu, przywoływanie stworzeń
+  przez NPC (`MagicSummonDemon` …). Przemiany i wędrówka duszy: Fix 724–743, czary NPC: Fix 776, 781.
   **[zgad]**: `ShootVelocity` x100 cm/s (bez niej 2000); `FindSpawnPose` (miejsce przywołania: 2 m od bohatera, kilku w kole);
   stan `ZS_*` encji czaru szukany wśród napisów jej szablonu; ciało przywołańca z postaci świata o tej nazwie albo
   `G3_<Słowo>_Body_01`; promień mgły (1000 cm, gdy DLL nie podaje `DAT_10107680`); tor światła (50 cm, 220 cm nad bohaterem);
@@ -55,8 +55,8 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
   **[zgad]** odczyt flagi; gałąź `TransformBack` z tą flagą w dekompilacji jest przesłonięta (zerowana przed użyciem), nie
   przeniesiona. Kamera przy dużych gatunkach (Fix 742): gra nie ma osobnej reguły – skrypty (`Script_Game.dll`) wołają tylko `PSCamera::SetMode`, a tryby mają stałe parametry z `Camera_PC_Camera.tple`; rozmiar ciała wpływa tylko na pozycję głowy w kamerze pierwszej osoby (`GetHeadMat`), której port nie ma. `SendPerceptionTransform` (Fix 736): bohater i zwierzę są jednym ciałem,
   cele wrogów nie wymagają przepięcia (liczone w logu).
-  Oswajanie: `World::canTameAnimal` (`CanTameAnimal` 0x1005e800) jest publiczne jako zaczep dla `MagicTameAnimal` (czar
-  z prompta 01); samego czaru tu nie ma.
+  Oswajanie: `World::canTameAnimal` (`CanTameAnimal` 0x1005e800) sprawdza gatunek dla `MagicTameAnimal`
+  (czar: Fix 705).
 - **Wędrówka duszy (Fix 727, 732, 736):** czas −1 (do Confirm), przezroczystość 0,2 i `SetTimeScale` 0,55 – wartości z
   oryginalnego `Script_Game.dll` (0x10107550/54/58). Duch półprzezroczysty (rastrowanie), animacja 0,55×, nie jest
   odpychany przez ludzi (grupa 0x10). Ciało (status 0x200) jest celem dla wrogów, cios w nie = `ReturnToBody`
@@ -67,14 +67,28 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
   naszym dodatkiem. Kamera tryb 2 jak u ducha (Fix 742).
 - **[brak] Przywołańcy:** zapis niesie pozycję, szablon, życie (Fix 736) i listę przedmiotów `e.inventory` (Fix 743; port nie daje przywołańcom własnych przedmiotów, broń bierze z zestawów skarbu szablonu przy walce, więc lista jest dziś pusta). Odwołanie (Fix 734,
   0x10054770): `ZS_RagDollDead` (upadek), poza zasięgiem `AIMode 9`, sterowani (typ 4, pole `Npc::controlled` – ustawia
-  czar sterowania z prompta 01) – `GO_ControlDismiss`. Stany `ZS_Summoned` (37 funkcji) dotyczą encji czarów
+  `MagicWordOfControl` / `MagicTameAnimal`, Fix 705) – `GO_ControlDismiss`. Stany `ZS_Summoned` (37 funkcji) dotyczą encji czarów
   obszarowych (Fix 699); przywołańcy-ludzie używają zwykłych stanów drużyny.
-- **[brak] Walka NPC (`ZS_Attack`: z 38 funkcji przeniesionych 5).** Port ma własną walkę (`src/combat/`), bez:
-  krążenia (`ZS_Attack_StrafeLeft/Right`, `TurnLeft/Right`, `ChangePosition`), doskoku (`Sprint`, `Goto`), wycofania
-  (`GoBack`, `JumpBack`), specjalnych ciosów (`PowerAttack`, `QuickAttack`, `SimpleWhirl`, `WhirlAttack`,
-  `PierceAttack`, `HackAttack`, `FinishingAttack`), czekania (`Wait`, `WaitForDialog`, `WaitOnShore`, `WaitForFlee`),
-  picia mikstur (`ZS_Attack_DrinkPotion`), strzelania i czarów (`ZS_Attack_Shoot`, `ZS_Attack_Cast`, `FAI_Ranged`,
-  `FAI_Magic`, `FAI_Misted`). Wybór ruchu `FAI_Active` nieprzeniesiony.
+- **[częściowo] Walka NPC (`ZS_Attack`, Fix 764–783).** Przeniesione: maszyna stanów ruchu (`Goto`, `Sprint`, `GoBack`,
+  `StrafeLeft/Right`, `TurnLeft/Right`, `Wait`, `WaitForFlee`, `WaitOnShore`, `WaitForDialog`, `ChangePosition`), wywołania
+  zwrotne `OnAttack_*`, `GetCombatWalkMode`, porzucenie pościgu, parada, `CanHit`, gałąź zwierząt (51 / 70 / 40), tryb +0x48,
+  `ZS_Attack_DrinkPotion` (minimalny ekwipunek), wstawanie z ciosem / paradą (cios z `getUpBlow`), łucznicy (`FAI_Ranged`,
+  `ZS_Attack_Shoot`, `_AI_Shoot`, liczenie strzał: `AssureItems` 10–19 przy każdym wejściu, jedna strzała na strzał, `_AI_Reload`
+  = `_AI_HoldItems`), magowie (`FAI_Magic`, `ZS_Attack_Cast`, `_AI_Cast`: pociski, `MagicInstant` przez interpreter skryptów,
+  `MagicSummon` stanów obszarowych fali / deszczu / mgły; wybór mocy `FUN_10052a10`; mana NPC = 1000 bez ubytku),
+  `FAI_Misted` (status 0x40 ustawia mgła `ZS_Mist` w `magic.cpp`), klasyczna gałąź `FAI_Active` (`FUN_1004e940`,
+  `FUN_10007030`, `FUN_10006e60`, `FUN_100071b0`), łuk NPC trzymany w `Slot_LeftHand_Weapon`. Wybór ruchów `PierceAttack` /
+  `HackAttack` / `SimpleWhirl` / `WhirlAttack` / `FinishingAttack` jest (silnik: Fix 794–798;
+  rodzaj wybiera cios tylko z własnym ruchem, `HackAttack` na ruchu `PowerAttack` – zgadywane). **Brak:** `ZS_Evade*` (w archiwach nie ma ruchów `Hero_Evade*`), przywoływanie stworzeń przez
+  NPC (`MagicSummonDemon` …, tylko log), nakładki animacji łuku NPC jako górna część ciała (grane jako cały ruch), strzała
+  na cięciwie NPC, uniki celu przed strzałą, stan animacji 15 (`FAI_Active` 0x1004ee00), `ZS_Attack_Cast` czeka na zatrzymanie
+  celu. **Zgadywane:** test `CanEvade` (promień 100 cm zamiast siatki nawigacji), tempo wywołań (0,1 s), prędkość kroków wstecz
+  i na boki bez ruchu w nazwie (150), HitMultiplier strzału NPC (1), lot strzały NPC (jak bohatera), mnożnik sprintu 1,4 gdy
+  szablon nie podaje, początek zegara gry, 10 s przerwy po porzuceniu celu, cios wstawania (`getUpBlow`: zwykły `Attack`
+  na początku drugiego ruchu wstawania, jeśli cel w zasięgu i łuku; test silnika `_AI_GetUpAttack` w `Game.dll` nieczytany),
+  promień i czas mgły dla NPC (1000 cm, 20 s bez bonusu `FUN_100580c0`), cel czaru obszarowego NPC (pozycja celu), czy łuk
+  NPC ma te same przesunięcia chwytu co bohatera.
+  **Do sprawdzenia w grze:** zwierzęta po pierwszym ciosie zawsze szarżują (`SprintAttack` → `PowerAttack`) – dosłownie z `FAI_Active`.
 - **[brak] Reakcje NPC:** `ZS_ReactToDamage` (6 funkcji), `ZS_WatchFight` z kibicowaniem (`CheerFight`, 12 funkcji),
   `ZS_Listen`, `StartSayAttackEnd` / `StartSayDefeatComment`, `IsUpset` / `IsTemporaryFriendlyToPlayer` /
   `SetLastFightTimestamp`, `SendPerceptionFightSound` / `Defeat` / `CmdAttack` / `CmdFollow` / `Preach` / `EnterZone`.
@@ -129,7 +143,7 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
   (w grze to klawisze). **[zgad]** gra nie ma plików `HackAttack` - używamy ruchu `PowerAttack`; fazy `WhirlAttack` (Raise + Hit)
   i `SimpleWhirl` (Hit) czytane z nazw plików, nie z ciała `_AI_WhirlAttack`; `SimpleWhirl` z `PowerAttack` (dwie bronie 1H)
   nie jest wysyłany (port nie ma drugiej broni 1H); `ZS_PierceStumble` (reakcja na Pierce) i `ResetOnUntouch` wirowania
-  nie są przeniesione. Wybór ciosów przez NPC (`SelectCombatMove`) to praca promptu 04.
+  nie są przeniesione. Wybór ciosów przez NPC (`SelectCombatMove`): Fix 769.
 - **[nasze]** `kindParades` (fight.cpp): kto w ogóle trzyma parade – lista rodzajów. W grze rozstrzyga `IsInParadeMode`
   (AniState 4 + poza `IsInParadePose`) i `IsInFistMode`; poza główna (`GetPrimaryPose`) nie jest w porcie liczona z rąk.
 - **[zgad]** `ZS_FetchWeapon` (Fix 801): NPC idzie po broń zwykłym krokiem (nie walczący; limit 40 s jest nasz). Czas `Entity::Decay`
@@ -275,11 +289,11 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 
 - **[zgad]** Powrót wytrzymałości (opóźnienie 0,8 s, ¼ przy paradzie, ×1,6 w spoczynku); odległość odskoku 150 cm,
   gdy ruch nie niesie (koszty parady i odskoku, okno parady 0,5 s – odczytane, Fix 633–634).
-- **[zgad]** NPC trzyma paradę 0,35 s ponad czas, po którym zaczyna ona trzymać (0,5 s), i podnosi ją, gdy widzi
-  nadchodzący cios – wybór ruchów `ZS_Attack_Loop` / `FAI_Passive` / `FAI_Active` nieprzeniesiony.
+- **[zgad]** Klasyczna SI (`AIMode` wyłączone): NPC trzyma paradę 0,35 s ponad czas, po którym zaczyna ona trzymać (0,5 s), i
+  podnosi ją, gdy widzi nadchodzący cios. Rozszerzona SI trzyma paradę jak `ZS_Attack_Parade` (Fix 767).
 - **[brak]** Własne ruchy `HeavyParadeStumble`, `ParadeStumbleR`, `SitKnockDown_GetUpAttack` / `_GetUpParade` (port
   gra zachwianie z boku ciosu, `ParadeStumbleL` i zwykłe wstawanie); pozy P1–P3 (port stoi w P0, `HitDirection`
-  zwykłego ciosu zawsze 1); ciosy `PierceAttack`, `HackAttack`, `SimpleWhirl`, `WhirlAttack`, `FinishingAttack`;
+  zwykłego ciosu zawsze 1);
   akrobatyczne uniki `ZS_Evade*`; bajt opcji +0x1eb (parada po 0,3 s, efekty zderzenia, faza `Recover` reakcji).
 - **[zgad]** „Odczucie walki” (Fix 410): zatrzymania przy trafieniu, odrzut żywych (`livingHitImpulse`, oryginał
   tego nie ma – Fix 490 na życzenie gracza), wygięcie kości przy trafieniu (`bone_hits.h`), impuls do lalki.
@@ -288,9 +302,6 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 - **[zgad]** Ruch odskoku wybierany po słowie w nazwie; prędkość chodu w paradzie bez ruchu 160 cm/s.
 - **[zgad]** Bieg w walce 450 cm/s (ludzie, orkowie), 500 (zwierzęta); kolejka atakujących (nasze, dla czytelności –
   w grze biją wszyscy).
-- **[brak]** NPC grają każdy cios jako zwykły atak. Obrażenia według rodzaju ciosu (`rules::blowByMove`) są już
-  liczone (`combat/damage.cpp`), ale wyboru ciosów `ZS_Attack_PowerAttack` / `QuickAttack` / `PierceAttack` …
-  port nie ma.
 - **[zgad]** Bez wytrzymałości (poniżej 1) brak ciosu (`minStaminaToAct`) – `_AI_Attack` tego nie sprawdza; czy
   sprawdza to sterowanie gracza w silniku, nie odczytano.
 - **[brak]** Numery slotów `gESlot` przyjęte po kolejności nazw w Game.dll (1 RightHand … 9 Armor); port zakłada

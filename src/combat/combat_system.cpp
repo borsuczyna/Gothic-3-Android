@@ -505,6 +505,26 @@ void CombatSystem::advance(Fighter& f, float dt) {
                 std::to_string(int(f.res.hp())) + "/" + std::to_string(int(f.res.hpMax())) + ")");
             }
           }
+        if(f.knockDownTimer<=0.f && f.sitByBlow && !f.unconscious && f.id!=player_ && f.data.kind.empty()) {
+          // ZS_SitKnockDown_GetUpAttack / _GetUpParade (0x10023af0, 0x10023e50): getting up with a blow (_AI_GetUpAttack
+          // 0x10041bd0, action 0x1e) or a parade (_AI_GetUpParade 0x100420e0); the parade after a Power, Pierce or Hack blow.
+          // Ours: the motions play, the Hit motion strikes once (getUpBlow, GUESSED)
+          const bool parade = f.sitBlow==Action::PowerAttack || f.sitBlow==Action::PierceAttack || f.sitBlow==Action::HackAttack;
+          f.getUpLen = 0;
+          if(parade) {
+            if(f.moves.getUpParade[0].valid && f.moves.getUpParade[1].valid) { f.getUpSeq[0] = &f.moves.getUpParade[0]; f.getUpSeq[1] = &f.moves.getUpParade[1]; f.getUpLen = 2; }
+            }
+          else if(f.moves.getUpAttack[0].valid && f.moves.getUpAttack[1].valid && f.moves.getUpAttack[2].valid) {
+            for(int i=0; i<3; ++i) f.getUpSeq[i] = &f.moves.getUpAttack[i];
+            f.getUpLen = 3;
+            }
+          if(f.getUpLen>0) {
+            f.knockDownPhase = 3; f.getUpIdx = 0;
+            log("fight: " + f.data.name + " gets up with " + (parade ? "ZS_SitKnockDown_GetUpParade" : "ZS_SitKnockDown_GetUpAttack") + " (" + std::to_string(f.getUpLen) + " motions)");
+            enter(f,State::KnockDown,f.getUpSeq[0]);
+            break;
+            }
+          }
         if(f.knockDownTimer<=0.f && f.moves.sitUp.valid) {
           f.knockDownPhase = 2;
           enter(f,State::KnockDown,&f.moves.sitUp);
@@ -514,6 +534,13 @@ void CombatSystem::advance(Fighter& f, float dt) {
           f.sitByBlow = false;
           enter(f,State::Idle,nullptr);
           }
+        }
+      else if(f.knockDownPhase==3 && f.t>=f.dur) {
+        if(++f.getUpIdx<f.getUpLen) {
+          enter(f,State::KnockDown,f.getUpSeq[f.getUpIdx]);
+          if(f.getUpIdx==1 && f.getUpSeq[1]==&f.moves.getUpAttack[1]) getUpBlow(f);
+          }
+        else { f.knockDownPhase = 0; f.sitByBlow = false; enter(f,State::Idle,nullptr); }
         }
       else if(f.knockDownPhase==2 && f.t>=f.dur) {
         f.knockDownPhase = 0;
@@ -936,6 +963,24 @@ void CombatSystem::strikes(Fighter& f) {
   if(blade) { f.bladeA = a; f.bladeB = b; }
   }
 
+// The blow of ZS_SitKnockDown_GetUpAttack (_AI_GetUpAttack 0x10041bd0, action 0x1e): the second motion of the get-up (the Hit)
+// strikes the one in front once. GUESSED: the engine's own test of this blow (Game.dll) is not read - here the ordinary blow of
+// the weapon in the hand (Action::Attack, the same damage and reactions) on the target when it is in reach and arc
+void CombatSystem::getUpBlow(Fighter& f) {
+  Fighter* v = find(f.target);
+  if(v==nullptr || !f.body || !v->body || v->state==State::Dead || v->unconscious) { log("fight: " + f.data.name + " get-up blow: no target in front"); return; }
+  const Capsule cap{v->body->position(),v->data.radius,v->data.height};
+  if(!inReachAndArc(f.body->position(),f.body->yaw(),reach(f)+f.data.radius,tuning_.hitArc,cap)) {
+    log("fight: " + f.data.name + " get-up blow (GetUpAttack 0x1e) misses: " + v->data.name + " out of reach");
+    return;
+    }
+  const Action keep = f.action;
+  f.action = Action::Attack;
+  log("fight: " + f.data.name + " get-up blow (GetUpAttack 0x1e, GUESSED as an Attack) hits " + v->data.name);
+  resolve(f,*v,cap.feet+Vec3{0,cap.height*0.6f,0},!f.weapon.fist,nullptr);
+  if(Fighter* back = find(f.id)) back->action = keep;
+  }
+
 // The blade of f against v: the parade first (v holding it, CanParade: the weapon or shield of v met earlier in the
 // sweep than its body), then the capsules of its bones. False: v has no bones to give (the one capsule decides)
 bool CombatSystem::boneContact(const Fighter& f, const Fighter& v, HitContactResult& c) const {
@@ -1226,6 +1271,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   if(unconsciousHit) { knockOut(vic,att,e.dir,deadlyWhy); events_.onKnockedOut(e); }
   else {
     vic.sitByBlow = r==Reel::SitDown;
+    vic.sitBlow = att.action;
     stagger(vic,r,e.dir,att.move ? att.move->side : 0);
     }
   return e.outcome;

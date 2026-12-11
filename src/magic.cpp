@@ -150,7 +150,7 @@ bool World::heroCastStart(const std::string& item, const std::string& spellGuid,
   else if(g3::lowerName(s->t.name)=="spl_animalform" && !animalFormAllowed(focusNpc)) {
     // CanCast: Spl_AnimalForm switches on PSNpc::PropertySpecies of the entity it is cast at - species 8..0x14, 0x16, 0x17,
     // 0x1a and 0x27 pass, anything else makes the hero say StartSayDoesntWork and no effect starts. (The spell itself is
-    // ported by prompt 02; this is only the condition, written from the DLL)
+    // src/transform.cpp; this is only the condition, written from the DLL)
     why = "Spl_AnimalForm: species " + std::to_string(focusNpc>=0 ? npcSpecies(size_t(focusNpc)) : -1) + " is not allowed";
     if(heroSayDoesntWork) heroSayDoesntWork();
     if(onLog) onLog("magic: CanCast 0x100798d0 says no for Spl_AnimalForm: " + why + " (StartSayDoesntWork, no fizzle effect)");
@@ -323,11 +323,21 @@ void World::spellProjectileStep(Projectile& p, float dt) {
   Float3 nrm;
   const bool wall = raycast(p.pos,d,len,tw,&nrm);
   float tp = 0; int who = -1; bool head = false;
-  if(rayPerson(p.pos,d,wall ? tw : len,tp,who,head)) {
+  if(p.shooter>=0) {
+    // the spell of a person (ZS_Attack_Cast): the hero's body first
+    float th = 0; bool hh = false;
+    if(rayHero(p.pos,d,wall ? tw : len,th,hh)) {
+      p.dir = d;
+      missileStrikeHero(p,p.pos+d*th,hh);
+      p.life = 99.f;
+      return;
+      }
+    }
+  if(rayPerson(p.pos,d,wall ? tw : len,tp,who,head,p.shooter)) {
     const Float3 at = p.pos+d*tp;
     p.dir = d;
     missileStrike(size_t(who),p,at,head);
-    if(!p.onHit.empty() && spellScript) {
+    if(!p.onHit.empty() && spellScript && p.shooter<0) {
       const bool ran = spellScript(p.onHit,who);
       if(onLog) onLog("magic: " + p.name + " FuncOnTargetHit " + p.onHit + " on " + npcs[size_t(who)].e.name + (ran ? "" : " (not run)"));
       }
@@ -409,6 +419,7 @@ void World::magicUpdate(float dt, const Float3& hero, float yaw) {
     }
   if(!hovers.empty()) hoverUpdate(dt);
   transformUpdate(dt,hero,yaw);      // hero forms, the soul travel, PS_DuskToDawn (src/transform.cpp)
+  for(auto& n:npcs) if(n.mistT>0.f) { n.mistT -= dt; if(n.mistT<=0.f && n.misted) { n.misted = false; if(onLog) onLog("magic: " + n.e.name + " out of the mist (status 0x40 off, ZS_Mist_End 0x1005cf40)"); } }
   for(size_t k=0; k<areaSpells.size();) {
     auto& a = areaSpells[k];
     areaSpellStep(a,dt,hero);
@@ -815,12 +826,28 @@ void World::areaSpellStep(AreaSpell& a, float dt, const Float3& hero) {
     }
   if(a.t<a.next) return;
   a.next = a.t + a.interval;
+  if(a.mist) {
+    // MagicMistTick (0x1005c820): every person within the radius of the mist gets the status 0x40 (AssessMist 0x1005d040 sets its
+    // task ZS_Misted); it keeps it while the mist lasts (ZS_Mist_End 0x1005cf40 clears them all). Here: refreshed each tick
+    int n0 = 0;
+    for(size_t i=0; i<npcs.size(); ++i) {
+      auto& n = npcs[i];
+      if(n.off || !n.ch) continue;
+      const Float3 d = n.pos-a.pos;
+      if(d.x*d.x+d.y*d.y+d.z*d.z>a.radius*a.radius) continue;
+      if(!n.misted) { ++n0; if(onLog) onLog("magic: " + n.e.name + " misted (status 0x40, MagicMistTick 0x1005c820) by " + a.name); }
+      n.misted = true; n.mistT = a.interval*2.5f;
+      }
+    if(n0>0) a.hits += n0;
+    return;
+    }
   // the candidates (GetEntitiesByDistance): people, alive, not of the owner's party (the hero's: his followers and
   // summoned ones), within the radius; a wave: outside its inner ring
   std::vector<std::pair<size_t,float>> c;
   for(size_t i=0; i<npcs.size(); ++i) {
     const auto& n = npcs[i];
     if(n.off || !n.ch || n.down() || npcPartyMember(i) || n.summoned) continue;
+    if(a.owner>=0 && (int(i)==a.owner || n.ally==npcs[size_t(a.owner)].ally)) continue;    // a person's spell: its enemies only
     const Float3 d = n.pos-a.pos;
     const float d2 = d.x*d.x+d.y*d.y+d.z*d.z;
     if(d2>a.radius*a.radius) continue;
@@ -854,6 +881,11 @@ void World::areaSpellStep(AreaSpell& a, float dt, const Float3& hero) {
     }
   const size_t i = c[who].first;
   ++a.hits;
+  if(i==size_t(-1)) {
+    if(onLog) onLog("magic: " + a.name + " (" + a.state + ") strikes the hero " + std::to_string(int(c[who].second)) + " cm from its centre: DoDamage " + std::to_string(dmg));
+    areaHitHero(a,dmg);
+    return;
+    }
   if(onLog) onLog("magic: " + a.name + " (" + a.state + ") strikes " + npcs[i].e.name + " " + std::to_string(int(c[who].second)) +
                   " cm from its centre: DoDamage " + std::to_string(dmg) + " type " + std::to_string(a.damageType) +
                   (a.wave ? ", the ring now " + std::to_string(int(a.inner)) + " cm" : ", " + std::to_string(c.size()) + " in reach"));

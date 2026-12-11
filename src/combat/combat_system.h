@@ -134,6 +134,10 @@ class CombatSystem {
       float            nextSpeed = 0.f;     // the speed of the next non-blow move (0: by its motion)       // rad/s: turned to its target over the motion (sAICombatMoveStart)
       float            paradeT = 0;         // since it raised the parade (OnAI_Parade: holds after 0.5 s)
       bool             sitByBlow = false;
+      Action           sitBlow = Action::None;   // the blow that sat it down (GetUpParade after a Power / Pierce / Hack blow)
+      int              getUpIdx = 0;             // the step of the NPC's get-up motions (phase 3)
+      const MoveData*  getUpSeq[3] = {nullptr,nullptr,nullptr};
+      int              getUpLen = 0;
       float            downHold = -1.f;     // downFor: the time on the ground asked (-1 none)   // ZS_SitKnockDown of a blow: gets up at once (the player on his input)
       bool             attackHeld = false;
       float            pendingSpecialT = -1.f;   // the attack key pressed with the parade held (OnPlayerAction 0x10062480): clock of the press, < 0 none
@@ -195,6 +199,7 @@ class CombatSystem {
     void  commitMove(Fighter& f, float dt);        // the step of the frame (motion + push) through the collision
     void  push(Fighter& f, const Vec3& vel, const char* why);
     void  strikes(Fighter& f);
+    void  getUpBlow(Fighter& f);
     Outcome resolve(Fighter& att, Fighter& vic, const Vec3& point, bool bladeContact, const HitContactResult* contact = nullptr);
     // the blade of f this frame against the bones (or the parade) of v: the contact, or none
     bool  boneContact(const Fighter& f, const Fighter& v, HitContactResult& c) const;

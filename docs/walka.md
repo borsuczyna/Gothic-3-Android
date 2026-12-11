@@ -2453,6 +2453,88 @@ Nazwa pliku ruchu: `<Aktor>_<AniState>_<UseType L>_<UseType R>_<poza startowa>_<
 - uniki akrobatyczne;
 - pozy P1–P3 (port stoi w P0).
 
+## Maszyna stanów ZS_Attack (Fix 764–768)
+
+Odczytane ze `Script_Game.dll` (dekompilacja Ghidry, wersja oryginalna): `ZS_Attack` (0x10014480), `OnAttack` (0x100147c0),
+`ZS_Attack_Loop` (0x10014d70), stany 0x100154e0–0x1001a380, `GetCombatWalkMode` (0x1001b060), `FUN_10010240`
+(czas pościgu), `SelectCombatMove` (0x1004ec30) i `FAI_Active` (0x1004ee00). Z `Game.dll`: `sAIGotoStart` (0x10169b30).
+Implementacja: `FightImpl::Brain` w `src/fight.cpp` (`select`, `act`, `loopStep`), pomocnicze wzory w `g3::rules`
+(`combatWalkMode`, `chaseGiveUp`, `canHit`, `AttackMove`, `AttackConst`).
+
+### Ruchy `SelectCombatMove` i stany, do których prowadzą (`ZS_Attack_Loop`)
+
+| Ruch (`gEAction`) | Stan | Co robi |
+|---|---|---|
+| 1, 2, 3 | `_Attack`, `_PowerAttack`, `_QuickAttack` | `_AI_Attack` / `_AI_PowerAttack` / `_AI_QuickAttack`, potem `SetLastHit` i `Loop` |
+| 6, 10, 11, 14 | `_SimpleWhirl`, `_WhirlAttack`, `_PierceAttack`, `_HackAttack` | te trzy ostatnie najpierw `_AI_Parade`; **nie ma ich w porcie** (brak ruchów w `CombatSystem`) |
+| 9 | `_Sprint` albo `_PowerAttack` | ustawia akcję 9; `GetAttackRange(9)` mniejsze od odległości → `Sprint`, inaczej `PowerAttack` |
+| 16 | `_Parade` | `_AI_Parade`; gdy akcja celu to cios (1–6, 9–11, 14) – `sAIWaitInstr` 2000 ms (parada trzyma co najmniej tyle) |
+| 41 (0x29), 44 (0x2c), 49 (0x31) | `_Shoot`, `_Cast`, `_DrinkPotion` | **nie ma ich w porcie** |
+| 50 (0x32) | `_Wait` | `sAIWaitInstr` 100 ms, `Loop` |
+| 51 (0x33) | `_JumpBack` | `_AI_JumpBack` (odskok, w porcie `Action::Dodge`) |
+| 52 (0x34) | `_Goto` | `sAIGotoInstr` typ 1 (do celu), tryb z `GetCombatWalkMode`; wywołanie `OnAttack_Goto` |
+| 53 (0x35) | `_GoBack` | typ 2 (od celu), tryb 2; tylko gdy `CanEvade(cel, 2)`; wywołanie `OnAttack_GoBack` |
+| 54, 55 (0x36, 0x37) | `_StrafeLeft`, `_StrafeRight` | typ 7 / 8, tryb 2; `OnAttack_Strafe` |
+| 7, 8 | `_TurnLeft`, `_TurnRight` | typ 3 / 4 (wokół celu), tryb 2; `OnAttack_Turn` |
+| 56 (0x38) | `_Sprint` | typ 1, tryb 3, zeruje `TaskTime` |
+
+`sAIGotoInstr` (struktura: encja celu, tryb, typ): typ 1 – cel to encja (idzie do niej), 2 – od niej (odwrócony kierunek),
+3 i 4 – punkt z boku (iloczyn wektorowy kierunku do celu i pionu), 5–8 – boczne punkty względem celu i postaci. Tryb:
+0, 1, 2, 3 → tryb ruchu postaci 2, 3, 4, 5 (`SetMovementMode`; z `GetCombatWalkMode`: 1 chód, 2 bieg, 3 sprint).
+`ZS_Attack_ChangePosition` (typ 1, tryb 2, wywołanie `OnAttack_Positioning`: dalej niż 500 cm (`0x10107420`) trwa
+najwyżej 1 s, bliżej – `TurnLeft` / `TurnRight`, gdy `CanEvade(3 / 4)` i ruch 7 / 8 dostępny) **nie jest przeniesiony**: nie
+woła go żaden ruch z `SelectCombatMove`, tylko inne funkcje (0x100b47b0).
+
+### Wywołania zwrotne
+
+- `OnAttack_Goto` (0x100158c0): najpierw `OnAttack`; potem, gdy powód ataku ≠ 11 (Intruder) i `GetTaskTime` > `FUN_10010240` →
+  `ZS_Attack_WaitForFlee`; inaczej `SelectCombatMove` i przejście według tabeli wyżej (ruchy 0, 52–55 nic nie zmieniają, 56
+  zostaje w `Sprint`, 50 wraca do `Loop`).
+- `OnAttack_GoBack` (0x100165b0): po `StateTime` > `0x10107450` pyta `SelectCombatMove`; wynik 53 zeruje czas stanu, inaczej `Loop`.
+- `OnAttack_Strafe` (0x10016a10), `OnAttack_Turn` (0x10016e50): po `StateTime` > `0x10107488` `Loop`; do tego czasu bez nowego wyboru.
+- `OnAttack` (0x100147c0): cel w trybie 9 / 8 albo brak celu – `ZS_Attack_End`; `AIMode` 6 (rozmowa) – `ZS_Attack_WaitForDialog`
+  (stoi, dopóki trwa rozmowa); cel pływa albo nurkuje – `ZS_Attack_WaitOnShore`; powód 15 (Prey) – `ZS_EatBody` przy celu
+  dalej niż `0x101075b0`; atak na kogoś trzeciego (`FUN_1000e3b0`, `FUN_1000a070`) – nowy cel i `StartSayAttackReason`.
+
+### Porzucenie pościgu (`ZS_Attack_WaitForFlee`, 0x1001a230 i `_Loop` 0x1001a380)
+
+- `FUN_10010240` (czas, który wolno gonić): wilk (gatunek 10) 20 s (15 s, gdy gracz sprintuje), przy rozszerzonej SI
+  (bajt opcji +0x1eb, `AIMode`) każdy, kto nie jest człowiekiem ani orkiem, 9 s, reszta 5 s. Powód ataku 11 nigdy nie
+  porzuca. `TaskTime` liczy od początku `Goto` / `Sprint`.
+- Stan: zeruje `LastDistToTarget`, człowiek i ork mówią `StandStill` (z powodem 11 `YesGetLost`), potem co `0x10107468` (0,5 s):
+  cel w zasięgu `0x10107480` i dalej niż poprzednio → patrzy dalej; w zasięgu, ale nie oddala się → `ZS_Attack_Loop` (walka trwa);
+  poza zasięgiem → `FUN_1001a4d0` (koniec ataku: `AIMode` 1, walka z graczem Cancel 3, `ContinueRoutine`).
+- `ZS_Attack_WaitOnShore` (0x1001a0f0): co sekundę – cel dalej w wodzie i w zasięgu `0x10107588` (1000 cm) → czeka dalej; dalej →
+  `FUN_1001a4d0`; cel wyszedł z wody → `Loop`.
+
+### `FAI_Active` (0x1004ee00), rozszerzona SI – co przeniesione
+
+- Gatunki 0, 1, 2, 4, 5, 8, 41, 50, 51: pełny zestaw punktowany (0x100067c0, wcześniej Fix 438–440), gdy nic – `Wait` (50).
+  Teraz dla **każdego** celu (dotąd tylko dla bohatera z bliska) i z ruchami: `Goto` (52) przy braku zasięgu, obroty (7, 8) +65 przy
+  nadchodzącym ciosie (rozdział „Punktowany wybór ruchu”), krok w tył (53) tylko gdy `CanEvade`.
+- Cel to gracz, a postać nie jest z gatunków punktowanych: ruch 9 (`SprintAttack`), gdy jej bieżąca akcja to 9 albo
+  `GetLastHitTimestamp` > 0x77 (to **znacznik czasu zegara gry w sekundach**, nie czas od trafienia: warunek jest spełniony
+  po drugiej minucie gry, jeśli postać kiedykolwiek trafiła) i tryb walki (+0x48) ≠ 1. Dalej niż zasięg akcji 9 – `Sprint`, w
+  zasięgu – `PowerAttack`.
+- `CanHit` (`Script.dll` 0x1000bd00): zegar gry (sekundy) ≥ znacznik ostatniego trafienia + argument; argument to `MinHitDuration`
+  z `ge3.ini` (6) albo 30 w punktacji (−35 do ataków). Zegar gry biegnie 12× szybciej od rzeczywistego (`kClockFactor`), więc
+  6 → 0,5 s, 30 → 2,5 s. Zawsze prawda przy powodzie ataku 18 (Arena) i bez rozszerzonej SI. `SetLastHit` woła koniec każdego
+  stanu ciosu.
+- `FAI_Ranged` (0x10050370): cel w zasięgu `0x10107480` z wolną linią wzroku → ruch 41 (`Shoot`); bez linii wzroku – inny cel
+  (`FUN_1000a070`); poza zasięgiem – 52. **Nieprzeniesione** (łucznicy NPC).
+
+### Co w porcie jest zgadywane (Fix 764–768)
+
+- Stałe wywołań zwrotnych `0x10107450` (0,5 s), `0x10107488` (1 s), `0x10107480` (2000 cm) – wartości w wersji Community Patch
+  nie zostały znalezione (tamta wersja ma inny układ stanów); port czyta je z DLL gracza przy starcie (log
+  `scriptdll: ZS_Attack constants`) i zostawia swoje, gdy odczyt jest niesensowny. `0x10107420` (500), `0x10107468` (0,5),
+  `0x10107588` (1000) – wartości z innych funkcji, tej samej stałej.
+- Tempo wywołań zwrotnych (co 0,1 s), prędkości ruchu: chód = krok ruchu `Move_Walk_N_Fwd` (nazwa pliku), wstecz i na boki =
+  krok `Move_Walk_N_Back/Left/Right` postawy (150 cm/s, gdy nazwa nie podaje), bieg 450 / 500 cm/s, sprint 1,4 × bieg.
+- `Entity::CanEvade` (nawigacja) – czysta droga 2 m promieniem na wysokości kolan; „tryb walki” (+0x48) – cel nie walczy z postacią
+  (jego `target` to nie ona); zegar gry zaczyna od 0 przy starcie sesji; sprint gracza nieśledzony (zawsze 20 s dla wilka).
+- Po `FUN_1001a4d0` postać przez 10 s nie bierze tego celu na nowo (nasze: w grze wróci ją percepcja i `AssessTarget`).
+
 ## Percepcja NPC, skradanie i reakcje (Fix 643–648)
 
 Odczytane ze `Script_Game.dll` (dekompilacja Ghidry), wartości wyliczeń z rejestracji w `Game.dll`.
@@ -3046,7 +3128,7 @@ Log: `creature <rodzaj> (gESpecies N, …): GetSpeciesAttitude to the hero …`,
 | Stan | Adres | Co robi (odczytane) | W porcie |
 |---|---|---|---|
 | `PS_Magic_QuickCast` / `_Cast` / `_PowerCast` / `_Summon` | 0x1007ad30 / 0x1007b0a0 / 0x1007b410 / 0x1007bee0 | stos 1 (ręka) → czar przedmiotu → `CanCast` (0x100798d0); nie → `PS_Magic_Loop`; poza widokiem z pierwszej osoby `SetAlignmentTarget` na cel (Summon: bez celu), `SetMovementConstraints` (0x101074cc), `StopMovement`, `_AI_Cast` z `AnimActionCast` / `AnimActionPowerCast`, potem `PS_Magic_Reload`; Summon: po `Spl_SoulTravel` / `Spl_DuskToDawn` osobne ścieżki | `World::heroCastStart` / `heroCastFire` |
-| `CanCast` | 0x100798d0 | gracz (nie w trybie boga): mana < `MinManaCost` → efekt `eff_magic_fizzle_01` i koniec; `SpellTarget` 1 bez celu i `CastType` ≠ 1 → `StartSayDoesntWork` + fizzle; `Spl_DestroyEvil` tylko na celu z `IsEvil`; `Spl_AnimalForm` (gatunki 8–0x14, 0x16, 0x17, 0x1a, 0x27 odpadają) i `Spl_DuskToDawn` (godzina między 0x101073fc a 0x101073f8) mają własne warunki | mana, brak celu, `DestroyEvil`; `AnimalForm` i `DuskToDawn` – brak (prompt 02) |
+| `CanCast` | 0x100798d0 | gracz (nie w trybie boga): mana < `MinManaCost` → efekt `eff_magic_fizzle_01` i koniec; `SpellTarget` 1 bez celu i `CastType` ≠ 1 → `StartSayDoesntWork` + fizzle; `Spl_DestroyEvil` tylko na celu z `IsEvil`; `Spl_AnimalForm` (gatunki 8–0x14, 0x16, 0x17, 0x1a, 0x27 odpadają) i `Spl_DuskToDawn` (godzina między 0x101073fc a 0x101073f8) mają własne warunki | mana, brak celu, `DestroyEvil`; `AnimalForm` i `DuskToDawn` – Fix 724–743 |
 | `PS_Magic_PowerCast` | 0x1007b410 | jak Cast z akcją 45 i `AnimActionPowerCast`; `OnMagicHandleInput` (0x1007d360): puszczenie przed 0,7 s (0x101076d8) zamienia ją w `PS_Magic_Cast` | palec na slocie paska = klawisz; log `PowerCast … held` / `let go` |
 | faza 4 Power | 0x10039760 | `ManaUsed` = `MaxManaCost`, dopłata `Max − Min`, efekty *Power* | `heroCastFire` przy akcji 45 |
 | `PS_Magic_FlameSword` | 0x1007b780 | akcja 0x48 (72), `AniState` 2, `_AI_StartCastPhase(2)`, ruch, `AssureItems(It_1H_MagicFlameSword_01)`, `HoldStacks` (miecz w ręce), `SetSpell(None)`, `ManaUsed` 0; fazy 5 nie ma, więc nie wywołuje `FuncOnCast` ani nie zużywa stosu | `heroWield` (viewer: `giveItem` + `equipWeapon`) |
@@ -3102,7 +3184,7 @@ Log: `creature <rodzaj> (gESpecies N, …): GetSpeciesAttitude to the hero …`,
 - `PS_Magic_Summon_Abort` (0x1007c2f0): `_AI_StartCastPhase(3)` (0x10039760, case 3: oddaje `ManaUsed`, zdejmuje czar i cel, zatrzymuje efekty Hold / Load),
   potem `PS_Magic_Reload`. Port: `World::heroCastAbort`.
 - `CanCast` (0x100798d0): `Spl_AnimalForm` – gatunek celu (`PSNpc::PropertySpecies`) 8..0x14, 0x16, 0x17, 0x1a, 0x27 przechodzi, inny: `StartSayDoesntWork` bez efektu
-  fizzle; `Spl_DuskToDawn` – nie, gdy `Entity::GetWorldTime` leży ściśle między `DAT_101073fc` a `DAT_101073f8` (dzień). Same warunki; czary robi prompt 02.
+  fizzle; `Spl_DuskToDawn` – nie, gdy `Entity::GetWorldTime` leży ściśle między `DAT_101073fc` a `DAT_101073f8` (dzień). Same warunki; czary: Fix 724–743 (`src/transform.cpp`).
 - `ZS_Stunned` (0x1005dd70): humanoid `_AI_Stumble` (0x1004aaf0, akcja 0x1a, AniState 2, ruch StumbleL/R), inny: akcja 0x1d; `ZS_Stunned_End` (0x1005e4d0):
   `_AI_StandUp`, potem `ZS_Attack` na obecnego napastnika, gdy żyje, inaczej wraca rutyna. Sen: `WhatWasThat` i `ZS_FetchWeapon` (0x1001fe70).
   Port: `CombatSystem::stumble`, `npcAttackHero` po ogłuszeniu, linia logu po śnie.
@@ -3388,7 +3470,7 @@ z zapisanym czasem. Martwi przywołańcy i kukły nie wchodzą do `dead=` / `sto
   typ 5 – `FullStop`, zadanie `ZS_RagDollDead` (0x1001c4a0, `SetMovementMode 0xe`), lider brak, `Waiting` fałsz, poza zasięgiem
   przetwarzania `AIMode 9` (zanik). Ślad: `summon: ZS_RagDollDead for …`, `summon: GO_ControlDismiss for …`.
 - **Oswajanie (Fix 735):** `World::canTameAnimal` publiczne (gatunek zwierzęcia, 8/0xc/0xd/0x10/0x14 wymaga INT ≥ 100,
-  komunikaty „Impossible” / „TooHard”) jako zaczep dla `MagicTameAnimal` z prompta 01.
+  komunikaty „Impossible” / „TooHard”) dla `MagicTameAnimal` (Fix 705).
 
 ### Dodatki do przemian, część druga (Fix 736–743)
 
@@ -3585,3 +3667,74 @@ nieużywane), `0x101074cc` = 360. Port czyta je w czasie działania (`scriptdll:
 - `Entity::Decay` (broń Demona): wywołuje wirtualne `Decay` encji, które przestawia zbiory właściwości na zanikanie bez licznika czasu -
   port usuwa broń od razu.
 - `ZS_FetchWeapon`: NPC idzie po upuszczoną broń zwykłym krokiem i ją podnosi (limit 40 s jest nasz).
+## Ruchy specjalne w SI NPC (Fix 769)
+
+`FAI_Active` (0x1004ee00) zwraca także ruchy 6 (`SimpleWhirl`), 10 (`WhirlAttack`), 11 (`PierceAttack`), 14 (`HackAttack`),
+15 (`FinishingAttack`). Port: punktacja w `g3::rules::duelMove`/`freeMove`, wysyłka `combat.input(id, Action::X)`.
+Silnik ciosów (ruchy `*_Parade_*`, koszty, obrażenia): Fix 794–798. Rodzaj wybiera cios tylko, gdy ma jego ruch
+(`MoveSet::special`); `HackAttack` gra ruch `PowerAttack` (plików `HackAttack` w grze nie ma – zgadywane).
+
+## NPC: reszta `ZS_Attack` (Fix 770–776)
+
+**ChangePosition (Fix 770).** `OnTouchDamage` (0x100b47b0 → 0x100b4a38): trafiony w `ZS_Attack` przez wroga nie dalszego niż
+obecny cel, SI zmienia cel i wchodzi w `ZS_Attack_ChangePosition` (0x10015fa0: `Goto` typ 1 tryb 2 z wywołaniem
+`OnAttack_Positioning`). Wywołanie (0x10016190): przy odległości ≥ `0x10107420` (500) idzie dalej najwyżej 1 s, potem
+`ZS_Attack_Loop`; bliżej – `ZS_Attack_TurnLeft` gdy `CanEvade(3)` (i `FUN_10004f80(7)`), `TurnRight` gdy `CanEvade(4)`.
+
+**Wstawanie (Fix 771).** `ZS_SitKnockDown_GetUpAttack` (0x10023af0) / `_GetUpParade` (0x10023e50) wołają `_AI_GetUpAttack`
+(0x10041bd0, akcja 0x1e) / `_AI_GetUpParade` (0x100420e0), gdy `FUN_10003240` = 1 (broń biała w ręku), inaczej `_AI_StandUp`.
+Ruchy: `Hero_SitKnockDown_<W>_<W>_P0_GetUpAttack_Raise/_Hit`, `P1_GetUpAttack_Recover`; `GetUpParade_Hit/_Recover`. Port: osoby
+grają je po siedzeniu; obrażeń od ciosu wstawania nie ma (nieprzeniesione). `ZS_Evade*` (0x1003fb00…0x10040d10): ruchy
+`Hero_Evade{Left,Right,Forward,Backward}…` nie istnieją w archiwach – nie do przeniesienia.
+
+**Gałąź zwierząt `FAI_Active` (Fix 772).** Po `FUN_10007460` / `FUN_10006b30` (kontekst: +0x40 miała akcję 1..14, +0x43 w zasięgu
+`GetAttackRange(1) - 25`, +0x48 tryb: 1 gdy ≥ 2 innych walczy z tym celem i to nie ten, którego cel patrzy; +0x3c = 5): stan
+`ZS_Attack_Sprint` – poza zasięgiem sprint (0x38), w zasięgu `CanHit` → Quick (3) / Attack (1) / Power (2), inaczej 0x33;
+poza stanem sprintu: zasięg + tryb 2 → rolka < 51 Attack, < 70 Quick/Power, < 40 Power, potem obrót 7 / 8 (rolka < 51 → 8); tryb 1 →
+rolka < `0x32 - B`; brak zasięgu → Goto (0x34) albo Sprint (0x38). Część „akcja + tryb 2 + faza celu” (0x1004f5dd) odczytana
+częściowo (zgadywane: wynik 0x33 / 0x34).
+
+**Mikstura (Fix 773).** `ZS_Attack_Loop` (0x10014d70) po `SelectCombatMove`: klasa ≠ 1, 2, `FUN_100357a0` (% życia) < 40,
+`PSInventory::HasItems("It_Potion_Health")`, `FUN_10003240` = 1 (broń biała) lub cel bez groźnej broni (`FUN_10010630`), odległość
+> `0x101074c4` (700) → ruch 0x31 → `ZS_Attack_DrinkPotion` (0x10018c50: `_AI_UseItem`). Port: liczba mikstur z `It_Potion_Health` zbiorów skarbów,
+`Hero_Stand_None_Potion_P0_Use_Begin/_End`, `ModAttrib` HP.
+
+**Stałe z oryginalnego `Script_Game.dll` (Fix 774).** `0x10107420` 500 (double), `0x10107450` 0,4 (double), `0x10107488` 0,6 (double),
+`0x1010746c` 600 (float), `0x10107588` 1000, `0x10107480` 2000 (double), `0x10107468` 0,5 (float), `0x101076b0` 25, `0x101073e0` 75,
+`0x10107560` 150, `0x10107668` 120, `0x101074c4` 700 (float), `0x10107720` 350 (float), `0x1010771c` 1175 (float), `0x10107418` 200.
+`Entity::CanEvade` (`Script.dll` 0x10018820) liczy punkt `GetEvadeDestination` (0x10018870): kierunek do celu, typ 1 ku celowi, 2 od, 3 / 4
+iloczyn wektorowy z (0,±1,0) = w bok, razy `DAT_10034274` = 100 cm; potem `gCNavigationMap::CanEvade` (Game.dll 0x10132650: `CanGoto`, strefa,
+okręgi kolizji). Port zastępuje siatkę nawigacji promieniem 100 cm. Prędkości: `SetSpeedByMode` (Game.dll 0x100e9390): tryb 3 (marsz)
+`SlowModifier`, 4 (bieg) 1, 5 (sprint) `FastModifier`; prędkość = `ForwardSpeedMax` szablonu × mnożnik.
+
+**Łucznicy (Fix 775).** `SelectCombatMove` (0x1004ec30): broń w ręku (`FUN_10003240`) 2 → `FAI_Ranged` (0x10050370): odległość ≤ 2000 i
+`IsFreeLOS` → 0x29, bez linii – inny cel (`FUN_1000a070`; port: Goto), dalej Goto. `ZS_Attack_Shoot` (0x10018ed0): kusza – ruch 0x2b, `AssureItems`
+Arrow / Bolt 10–19, `EnableAutoAiming`, fazy `sAIPlayAimInstr` Raise (tempo 1), PowerRaise, `Shoot` (0x10086450), Recover. `_AI_Shoot` (0x1004a710):
+`PSProjectile::Shoot` ze `PathStyle` 0 dla NPC (gracz 2). Zgadywane: HitMultiplier 1, lot jak strzały bohatera, celowanie prosto w pierś
+z poprawką na grawitację.
+
+**Magowie (Fix 776).** `FAI_Magic` (0x10050550): czar ze stosu 1 ekwipunku; `SpellTarget` 1: bliżej niż 350 – odskok (`CanEvade(2)` i los 8/10) lub rzut (`CanHit`);
+dalej niż 2000 – Goto; potem w połowie przypadków trzyma 1175; w końcu z wolną linią (wysokość kolan) rzut albo czekanie (los > 80 lub brak `CanHit`), bez linii – Goto.
+Kolejność niektórych skoków w dekompilacji niepewna (zgadywane). `ZS_Attack_Cast` (0x10019990): `FUN_10052a10` wybiera akcję czaru (0x2c; 0x2d moc 1 na 5 lub gatunek 0x31),
+`_AI_Cast`. `FAI_Misted` (0x10050a20; status 0x40): w zasięgu 700 rzuca / strzela, inaczej czeka (0x32).
+
+## NPC: reszta walki (Fix 777–783)
+
+- **Klasyczne `FAI_Active`** (`0x1004ee00`, opcja +0x1eb wyłączona). Zasięg `FUN_1004e940` = 200 (300 dla gatunków 7, 0x15, 0x34)
+  + zasięg akcji `FUN_100aa270` (Attack / Pierce / Hack / 6 / 0x1e: 120; Power / 9 / 10: 180; 3 / 4 / 5: 60; 0x19–0x1c, 0x22: 100;
+  brak: 120; Attack zwierzęcia gatunku 2: 150). Przepływ: cel bije i dystans ≤ jego zasięg → zbiór obronny `FUN_10007030`
+  (16, 51, 54, 55, 53); inaczej dystans ≤ własny zasięg: widoczność (`FUN_1004e8d0`) → zbiór zaczepny `FUN_10006e60`
+  (11, 2, 10, 14, 6, 1, 3), bez widoczności `Wait` 0x32; poza zasięgiem 0x35 gdy `CanEvade(2)`, inaczej 0x34. Oba zbiory:
+  `FUN_10006560` zachowuje ruchy o wyniku > 0 i najlepsze; losuje się jeden z wszystkich i jeden z najlepszych, najlepszy z szansą
+  `FUN_100071b0` = `GetLevelMax` (gatunek 2: 85) ±10 wg trudności, 0..100 (`pickClassic` w `rules.h`).
+- **Strzały NPC.** `AssureItems(Arrow / Bolt, 0, 10 + rnd(10))` przy każdym wejściu w `ZS_Attack_Shoot`; `_AI_Reload` (0x1004a4f0)
+  tylko zarejestrowane, żaden skrypt go nie woła (= `_AI_HoldItems` z wyłączeniem kolizji).
+- **Mana NPC i moc.** `GetMana` (`FUN_10035d40`) zwraca 1000 dla postaci bez `PlayerMemory`, nic nie jest odejmowane.
+  `FUN_10052a10`: `Spl_Flamesword` 0x48; `CastType` 0 → 0x2f, 2 → 0x30; `CastType` 1 → 0x2d, o ile `MaxManaCost` ≤ mana (inaczej 0x2c).
+  `ZS_Attack_Cast` gra `PowerCast` przy 0x2d z szansą 20 % (gatunek 0x31 zawsze). `manaUsed` = `MaxManaCost` dla mocy.
+- **Mgła.** `ZS_Mist` (0x1005ca10), pętla 1000 ms `MagicMistTick` (0x1005c820): status 0x40 dla postaci w promieniu 1000 cm
+  (`0x10107680` = 1e6 jako kwadrat), koniec `ZS_Mist_End` (0x1005cf40). Czas = 20 s + bonus `FUN_100580c0` (u nas bez bonusu, zgadywane).
+  `AssessMist` (0x1005d040) wysyła ofiarę do `ZS_Misted`.
+- **Cios wstawania** (`ZS_SitKnockDown_GetUpAttack`, 0x10023af0 → `_AI_GetUpAttack` 0x10041bd0): zgadywane – jeden zwykły `Attack`
+  na początku drugiego ruchu, test silnika nieczytany.
+- **Łuk NPC:** `Slot_LeftHand_Weapon`. Nakładki górnej części ciała i strzała na cięciwie: nie zrobione.

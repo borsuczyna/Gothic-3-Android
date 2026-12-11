@@ -583,6 +583,55 @@ int main() {
     duel.canParade = false;
     expect(g3::rules::duelMove(duel,first)==0,"defensive scoring does not choose unavailable moves");
   }
+  std::printf("-- FAI_Active animal branch (the rolls 51 / 70 / 40)\n");
+  {
+    using namespace g3::rules;
+    AnimalChoice a;
+    a.dist = 300; a.range3 = 200; a.can1 = a.can2 = a.can3 = a.can7 = true;
+    auto lo = [](int) { return 0; };     // every roll 0
+    auto hi = [](int n) { return n-1; }; // every roll the largest
+    a.sprintState = true; a.inRange = false;
+    expect(animalMove(a,lo)==56,"sprinting and not in range: Sprint (0x38) goes on");
+    a.inRange = true; a.dist = 150;
+    expect(animalMove(a,lo)==3,"sprinting, in range, within the range of 3: QuickAttack");
+    a.canHit = false; a.hasAction = true;
+    expect(animalMove(a,lo)==51,"sprinting, in range, cannot hit, it acted: 0x33");
+    a.sprintState = false; a.hasAction = false; a.inRange = false; a.mode = 2;
+    expect(animalMove(a,lo)==56 && (a.mode = 1, animalMove(a,lo)==52),"not in range: Sprint alone on the foe, Goto among several");
+    a.mode = 2; a.inRange = true; a.dist = 150;
+    expect(animalMove(a,hi)==1 || animalMove(a,hi)==3 || animalMove(a,hi)==2,"in range: one of the blows");
+    a.can1 = a.can2 = a.can3 = false;
+    expect(animalMove(a,hi)==8 || animalMove(a,hi)==7,"in range, no blow: a turn");
+  }
+  std::printf("-- FAI_Active classic branch (FUN_10007030 / FUN_10006e60 / FUN_1004e940)\n");
+  {
+    using namespace g3::rules;
+    const int set[3] = {5,6,7};
+    auto sc = [](int m) { return m==5 ? 0 : m==6 ? 10 : 30; };
+    expect(pickClassic(set,3,sc,100,[](int) { return 0; })==7 && pickClassic(set,3,sc,0,[](int) { return 0; })==6,
+           "pickClassic: a chance picks the best, else any scored over 0 (a score 0 never)");
+    expect(pickClassic(set,3,[](int) { return 0; },100,[](int) { return 0; })==0, "pickClassic: nothing over 0 gives 0");
+    expect(classicAttackRange(0,1)==320 && classicAttackRange(2,1)==350 && classicAttackRange(7,2)==480 && classicAttackRange(0,-1)==320,
+           "classicAttackRange: 200 (300) + the action's range, a Beast's Attack 150");
+  }
+  std::printf("-- ZS_Attack states (GetCombatWalkMode, FUN_10010240, CanHit, the turns)\n");
+  {
+    using namespace g3::rules;
+    expect(combatWalkMode(0,12)==2 && combatWalkMode(2,12)==1 && combatWalkMode(11,12)==3 && combatWalkMode(0,14)==3,
+           "GetCombatWalkMode: a human runs, a zombie walks, a boar and Prey sprint");
+    expect(chaseGiveUp(0,false,true)==5.f && chaseGiveUp(10,false,true)==20.f && chaseGiveUp(10,true,true)==15.f &&
+           chaseGiveUp(11,false,true)==9.f && chaseGiveUp(11,false,false)==5.f,
+           "the chase lasts 5 s (a wolf 20 s / 15 s, the extended A.I.: 9 s for a beast)");
+    expect(canHit(0,6,6.f) && !canHit(0,5,6.f) && !canHit(100,103,6.f) && canHit(100,106,6.f) && canHit(100,101,6.f,true) && canHit(100,101,6.f,false,false),
+           "PSNpc::CanHit: the stamp plus the duration; the arena and the classic A.I. always");
+    auto first = [](int) { return 0; };
+    DuelChoice duel;
+    duel.canAttack = false; duel.canPower = false; duel.canQuick = false; duel.canParade = false; duel.canMove = true;
+    const int m = duelMove(duel,first);
+    expect(m==7 || m==8 || m==52 || m==53,"against a blow with no parade it goes round the foe (+65 the turns)");
+    duel.canSide = false; duel.canBack = false; duel.mistake = 15;
+    expect(duelMove(duel,first)!=7 && duelMove(duel,first)!=8 && duelMove(duel,first)!=53,"no turn and no step back where CanEvade says the way is shut");
+  }
   std::printf("-- separate floors and footing\n");
   {
     Duel d;
