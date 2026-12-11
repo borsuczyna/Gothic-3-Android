@@ -15,14 +15,13 @@ kodzie portu (ani jako wywołanie interpretera, ani jako odpowiednik). Część 
 praca NPC przez `planDay`, sterowanie bohaterem bez `OnPlayerGameKeyPressed`), więc lista niżej to systemy, których
 nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych systemów – w sekcjach dalej.
 
-- **[brak] Magia (największa luka).** Bohater nie rzuca czarów: brak `PS_Magic` (`_Loop`, `QuickCast`, `Cast`,
-  `PowerCast`, `Summon`, `StaffParade`, `FlameSword`, `Reload`, `Jump`, `Sneak`), `_AI_Cast` / `_AI_StartCastPhase`,
-  `GetCastAction`, `OnMagicHandleInput`. Z efektów czarów (`MagicInnos` 7, `MagicAdanos` 12, `MagicBeliar` 20,
-  `MagicMisc` 20 funkcji, `Magic.cpp` 4) port ma tylko teleport (bez many, ruchu i efektu) i błogosławienie broni.
-  Brak stanów czarów obszarowych (`ZS_Hailstorm`, `ZS_Firerain`, `ZS_Meteor`, `ZS_Lightning`, `ZS_IceBomb`,
-  `ZS_Heatwave`, `ZS_Frostwave`, `ZS_Timebubble`, `ZS_Mist`, `ZS_Light`, `MagicAreaDamageTick`) i stanów ofiar
-  (`ZS_MagicSleep`, `ZS_MagicHypnosis`, `ZS_Stunned`, `ZS_Misted`). Mana jest tylko paskiem i miksturami.
-  Księga zaklęć tylko pokazuje nauczone czary.
+- **[brak] Magia – dalsze części (Fix 691–695 dały rzucanie z paska, pociski, MagicInstant w interpreterze).**
+  Brak: przywołań (`MagicSummon`, `MagicSummon*`, `PS_Magic_Summon`), czarów obszarowych (`ZS_Hailstorm`,
+  `ZS_Firerain`, `ZS_Heatwave`, `ZS_Frostwave`, `ZS_Meteor`, `ZS_Lightning`, `ZS_IceBomb`, `ZS_Mist`, `ZS_Timebubble`,
+  `MagicAreaDamageTick`), przemian (`MagicTransform`, `MagicAnimalForm`), wędrówki duszy, `PS_Magic` z dobyciem runy,
+  PowerCast przez przytrzymanie (0,7 s), rzucania z księgi zaklęć, `PS_Magic_Reload`, czarów NPC (`ZS_Attack_Cast`,
+  `FAI_Magic`), `GetPlayerSpellDurationBonus` / `GetTransformDuration` liczbowo, ruchu snu (akcja 0x7a) i ogłuszenia.
+  **[zgad]**: `ShootVelocity` x100 cm/s (bez niej 2000), wymóg many >= MinManaCost, ruch rzucania po nazwie.
 - **[brak] Przywołańce i przemiana:** `ZS_Summoned` (37 funkcji: przywołane stworzenia idą za bohaterem i walczą),
   `MagicTransform` / `MagicAnimalForm` / `TransformBack`, wędrówka duszy (`PS_Ghost`, `PS_GhostSummoner`,
   `MagicSoulTravel`, `ReturnToBody`), `PS_DuskToDawn`.

@@ -40,6 +40,7 @@ struct ItemTemplate {
   std::string spell;
   // the kind of its blow (gCDamage_PS DamageType, gEDamageType: 0 None, 1 Impact, 2 Blade, 3 Missile...); -1 none
   int         damageType = -1;
+  bool        permanent = false;  // gCItem_PS Permanent: not used up (a rune); a scroll is (_AI_StartCastPhase phase 5)
   // gCInteraction_PS UseType (gEUseType: 8 Fist, 24 Torch ... - the order of the names in Game.dll); -1 none
   int         useType = -1;
   // gCItem_PS Quality (gEItemQuality flags: 0x2 diseased, 0x4 poisoned, 0x8 burning, 0x10 frozen, 0x40 blessed...):
@@ -64,6 +65,30 @@ struct ItemTemplate {
   int         sortOrder = 0;
   bool        hasSortOrder = false;
   };
+// A spell (gCMagic_PS of Spells/*.tple, Game.dll): what _AI_StartCastPhase (Script_Game.dll 0x10039760) and
+// GetCastAction (0x10052a10) read of it
+struct SpellTemplate {
+  std::string name;                     // Spl_Fireball
+  int  minMana = 0, maxMana = 0;        // MinManaCost (paid in the Load phase), MaxManaCost (the Power phase)
+  int  castType = 0;                    // gECastType: 0 -> QuickCast (47), 1 -> Cast (44) / PowerCast (45), 2 -> Summon (48)
+  int  spellType = 1;                   // gESpellType: 0 MagicProjectile, 1 MagicInstant, 2 MagicSummon
+  int  spellTarget = 0;                 // gESpellTarget: 0 the caster, 1 its target
+  int  deity = 3;                       // gESpellDeity: 0 Adanos, 1 Beliar, 2 Innos, 3 None
+  std::string funcOnCast, funcOnTargetHit, animActionCast;
+  float reloadDelay = 0.2f;             // ReloadDelaySeconds
+  // the effects of the phases (eff_* of the effect map): the caster, the item in the hand, the target
+  std::string casterLoad, casterHold, casterCast, casterPower;
+  std::string itemLoad, itemHold, itemCast, itemPower;
+  std::string targetLoad, targetCast, targetPower;
+  std::string spawn;                    // the GUID of the template it spawns (the projectile, the summoned one), "" none
+  };
+// false when the template has no gCMagic_PS
+bool loadSpellTemplate(const std::vector<uint8_t>& data, const std::string& fileName, SpellTemplate& out);
+// the strings of a template (name -> value) of its property blocks: the effects of a projectile template ...
+std::vector<std::pair<std::string,std::string>> templateStrings(const std::vector<uint8_t>& data);
+// a float of a template's property, -1 when absent; a long, -1 when absent (any block)
+float templateFloatOr(const std::vector<uint8_t>& data, const char* name, float def);
+
 // false when the template is not an item
 bool loadItemTemplate(const std::vector<uint8_t>& data, const std::string& fileName, ItemTemplate& out);
 

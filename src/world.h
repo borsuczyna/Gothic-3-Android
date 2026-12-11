@@ -328,7 +328,7 @@ class World {
     bool heroRangedBusy() const;              // aiming, shooting, reloading: no blow, no parade
     void rangedReset();                       // a game loaded: no projectile, nothing aimed
     struct HeroFight {
-      int   level = 1, strength = 10, dexterity = 10, fightLevel = 0;
+      int   level = 1, strength = 10, dexterity = 10, intelligence = 0, fightLevel = 0;
       int   protection[3] = {0,0,0};     // blade, impact, missile (percent)
       float hp = 100, hpMax = 100, sp = 100, spMax = 100;
       int   weaponDamage = 0, damageType = 2, useType = 0;   // useType: gEUseType of the weapon (2 1H, 3 2H ...)
@@ -960,7 +960,8 @@ class World {
       float                                 burnLeft = 0, burnTick = 0;       // status effect 1 (CanBurn): seconds left, to the next -5 life
       float                                 shotKeep = 0;     // struck by the hero's arrow: kept in the fight this long though far (ours)
       float                                 freezeLeft = 0;                   // ZS_Freeze: seconds it stands frozen
-      int                                   freezeKind = 1;                   // eff_magic_icespell_*_0N of its size (ZS_Freeze)
+      int                                   freezeKind = 1;
+      bool                                  frozenStatus = false, diseasedStatus = false;   // PSNpc status effects set by scripts                   // eff_magic_icespell_*_0N of its size (ZS_Freeze)
       std::vector<uint32_t>                 burnFx, freezeFx;                 // emitters of its runtime effects (stopped at the end)
       int                                   fight = 0;          // 1: fighting (src/combat)
       bool                                  down() const { return fight==5 || fight==6; }
@@ -1172,8 +1173,67 @@ class World {
       float          mult = 1;
       int            damage = 0, damageType = 3, useType = 4;
       uint32_t       quality = 0;
+      // a spell's projectile (MagicProjectile 0x10052db0): no gravity, the damager a spell (AssessHit), its ManaUsed,
+      // the target it homes in on (PathStyle 3 of a PowerCast), FuncOnTargetHit of the spell, its effects
+      bool           spell = false;
+      int            manaUsed = 0;
+      bool           deityPerk = false;    // the hero has the perk of the spell's deity (GetPlayerSkillDamageBonus)
+      int            homing = -1;
+      std::string    onHit;
+      std::vector<uint32_t> fx;
       };
     std::vector<Projectile>   projectiles;
+    // ---- magic (src/magic.cpp): the spells of the items (gCMagic_PS) and the hero's cast (PS_Magic, _AI_Cast_*) ----
+  public:
+    struct SpellInfo {
+      g3::SpellTemplate t;
+      bool        ok = false;
+      std::string spawnName;           // the template it spawns (the projectile, the summoned one)
+      int         damage = 0, damageType = 0;   // gCDamage_PS of the spawned template
+      float       hitMult = 1.f, velocity = 0.f;
+      std::string projectileFx;        // an eff_* string of the spawned template (its look in flight)
+      };
+    const SpellInfo* spellInfo(const std::string& guid);
+    // the hero casts the spell of an item (a rune, a scroll): GetCastAction, the Load phase (MinManaCost), the cast
+    // motion, the Cast phase (FuncOnCast / by SpellType). focusNpc: the person he aims at (-1 none). false: why
+    bool heroCastStart(const std::string& item, const std::string& spellGuid, int itemCategory, bool permanent,
+                       int focusNpc, std::string& why);
+    bool heroCasting() const { return heroCast.phase!=0; }
+    // the states of the spells on a person (fight.cpp): ZS_MagicSleep (30 s on the ground: 0x10107688), ZS_Stunned
+    // (8 s: 0x10107534); the status effects of PSNpc (burning, frozen, poisoned, diseased) for the scripts
+    bool spellTaskOnNpc(size_t i, const std::string& task);
+    void setNpcStatus(size_t i, const std::string& what, bool on);
+    bool npcStatus(size_t i, const std::string& what) const;
+    void magicUpdate(float dt, const Float3& hero, float yaw);   // each frame, before the projectiles
+    // set by the viewer: the hero's mana, its change, a script of Script_Game.dll on the hero and a target (-1 the hero,
+    // -2 none; false: not run), the stack of a scroll used up
+    std::function<int()>                                  heroManaNow;
+    std::function<void(int)>                              heroManaAdd;
+    std::function<bool(const std::string&, int)>          spellScript;
+    std::function<void(const std::string&)>               spellItemUsedUp;
+    std::function<bool(const std::string&)>               heroHasPerk;     // It_Perk_* / Perk_* learned
+  private:
+    std::unordered_map<std::string,SpellInfo> spells_;
+    std::map<std::string,std::map<std::string,int>> heroCastClips;   // action -> phase -> clip (Hero_Stand_..._<act>_<phase>_)
+    struct HeroCast {
+      int phase = 0;                   // 0 none, 2 loading (its motion), 5 cast done (the end motion), as _AI_StartCastPhase
+      const SpellInfo* s = nullptr;
+      std::string item;
+      bool  usesMana = true, consume = false;
+      int   action = 44;               // gEAction of GetCastAction
+      int   manaUsed = 0;
+      int   target = -2;               // -1 the hero, -2 none, else a person
+      float t = 0, dur = 0;
+      std::vector<std::string> motions;    // the phases of the motion still to play
+      std::vector<uint32_t> fx;
+      };
+    HeroCast heroCast;
+    Float3   heroCastAt;
+    float    heroCastYaw = 0;
+    void heroCastFire();
+    void heroCastMotion(const std::string& action, const std::vector<std::string>& phases);
+    void loadHeroCastMotions(const std::function<int(const std::string&)>& add);
+    void spellProjectileStep(Projectile& p, float dt);
     const GpuMesh*            heroAmmoMesh = nullptr;   // the arrow or the bolt in his right hand
     bool                      heroAmmoInstance(Instance& out) const;
     bool                      projectileInstance(const Projectile& p, Instance& out) const;

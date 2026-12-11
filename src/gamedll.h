@@ -110,6 +110,8 @@ class ScriptDll {
       std::function<int(size_t)>              lastFight;
       std::function<bool(int)>                politicalCrime;
       std::function<long(int)>                politicalFame;   // PSPlayerMemory::GetPoliticalFame
+      std::function<void(size_t, const std::string&, bool)> setStatus;   // PSNpc::Enable<Burning|Frozen|Poisoned|Diseased>
+      std::function<bool(size_t, const std::string&)>       hasStatus;   // PSNpc::Is<...>
       std::function<float()>                  heroYaw;
       std::function<bool(V3, V3)>             freeLos;
       std::function<long(V3)>                 ownerZoneAt;    // GetIndoorOwnerZone: Type 1 only

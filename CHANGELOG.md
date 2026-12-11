@@ -13,6 +13,19 @@
 
 ## Historia
 
+- Fix 695: stany ofiar czarów: `ZS_MagicSleep` (postać leży 30 s, 0x10107688) i `ZS_Stunned` (stoi 8 s, 0x10107534) uruchamiane przez `SetTask` skryptów. Ruchy snu i ogłuszenia z gry jeszcze nie są grane: sen to powalenie, ogłuszenie to bezruch.
+- Fix 694: w interpreterze `Script_Game.dll` doszły funkcje statusów postaci (`PSNpc::Enable/Is{Burning,Frozen,Poisoned,Diseased}`, `EnableStatusEffects`). Skrypty czarów (`MagicBurn`, `MagicFreeze`, `MagicCurePoison`…) zmieniają teraz podpalenie, zamrożenie i otrucie w porcie.
+- Fix 693: obrażenia czaru jak w `AssessHit`:
+  - `min(DamageAmount × mnożnik, 100) × 2` pocisku, plus to samo × INT/100 (×2, gdy `ManaUsed` 0);
+  - plus to samo jeszcze raz z perkiem bóstwa czaru (`Perk_Firemage` / `Watermage` / `Darkmage`, `GetPlayerSkillDamageBonus`);
+  - czar zabija zawsze (`IsDeadlyDamage`), chyba że postać nieśmiertelna;
+  - pocisk ognia lub lodu podpala lub zamraża tylko przy PowerCast (`CanBurn` / `CanFreeze`: `PathStyle` 3).
+- Fix 692: pocisk czaru (`MagicProjectile`): leci z ręki bez grawitacji w stronę celu, z efektem z szablonu, a przy PowerCast naprowadza się na cel. `FuncOnTargetHit` czaru jest uruchamiany na trafionym. Log: `magic: Cast Spl_… : projectile …`, `magic: … struck …`.
+- Fix 691: bohater rzuca czary z run i zwojów z paska: szablon czaru (`gCMagic_PS`: mana, `CastType`, `SpellType`, `SpellTarget`, bóstwo, efekty faz, `Spawn`) i fazy z `_AI_StartCastPhase`:
+  - Load: mana `MinManaCost`, efekty ładowania;
+  - ruch rzucania;
+  - Cast: efekty rzutu, zużycie zwoju, `FuncOnCast` albo według `SpellType`.
+  Czary natychmiastowe (leczenie, sen, ogłuszenie…) uruchamiają `FuncOnTargetHit` w interpreterze `Script_Game.dll`. Przywołania i czary obszarowe jeszcze nie działają (log mówi to wprost). Log: `magic: Spl_…: mana …`, `hero cast motions: …`.
 - Fix 690: opis drużyny, prowadzenia i areny z `Script_Game.dll` w `docs/walka.md` (adresy, stałe, typy członków
   drużyny). Typ 5 to przywołaniec, a nie towarzysz z historii, jak było tam dotąd napisane.
 - Fix 689: arena jak w `gCQuest_PS`: pokonanie bohatera przez przeciwnika kończy zadanie jako przegrane

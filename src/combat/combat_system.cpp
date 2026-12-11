@@ -408,7 +408,8 @@ void CombatSystem::advance(Fighter& f, float dt) {
         // ZS_SitKnockDown_Loop (0x10023950) gets up at once - an NPC with GetUpParade when the blow was a
         // PowerAttack, PierceAttack or HackAttack, else GetUpAttack; the player when his next command comes
         // (attack: GetUpAttack, parade: GetUpParade), sitting till then
-        if(f.sitByBlow && !f.unconscious) {
+        if(f.downHold>=0.f) { f.knockDownTimer = f.downHold; f.downHold = -1.f; }
+        else if(f.sitByBlow && !f.unconscious) {
           f.knockDownTimer = f.id==player_ ? 1e9f : (f.moves.sitHold.valid ? f.moves.sitHold.time() : 0.f);
           log("fight: " + f.data.name + " sits (ZS_SitKnockDown), " +
               (f.id==player_ ? std::string("gets up on his next command") :
@@ -695,6 +696,17 @@ bool CombatSystem::hasToken(FighterId id) const {
   return f && (!f->brain || tokens_.has(id));
   }
 
+bool CombatSystem::downFor(FighterId id, float seconds) {
+  Fighter* f = find(id);
+  if(!f || f->state==State::Dead) return false;
+  if(!f->moves.sitDown.valid || !f->moves.sitUp.valid) return false;
+  f->sitByBlow = false;
+  f->downHold = seconds;
+  if(f->state==State::KnockDown) { if(f->knockDownPhase==1) f->knockDownTimer = seconds; return true; }
+  stagger(*f,Reel::SitDown,{},0);
+  return f->state==State::KnockDown;
+  }
+
 void CombatSystem::freezeFor(FighterId id, float seconds) {
   Fighter* f = find(id);
   if(f==nullptr || f->state==State::Dead) return;
@@ -853,7 +865,7 @@ bool CombatSystem::paradeMoveOk(const Fighter& att, const Fighter& vic) const {
   }
 
 Outcome CombatSystem::missileHit(FighterId shooter, FighterId victim, const WeaponData& missile, float hitMultiplier, bool head,
-                                 const Vec3& point, const Vec3& dir) {
+                                 const Vec3& point, const Vec3& dir, bool spell, int manaUsed, bool deityPerk) {
   Fighter* a = find(shooter);
   Fighter* v = find(victim);
   if(a==nullptr || v==nullptr || a==v || v->state==State::Dead)
@@ -866,7 +878,7 @@ Outcome CombatSystem::missileHit(FighterId shooter, FighterId victim, const Weap
   const MoveData* keepM = a->move;
   const float keepT = a->t, keepD = a->dur;
   Missile m;
-  m.hitMultiplier = hitMultiplier; m.head = head; m.dir = dir;
+  m.hitMultiplier = hitMultiplier; m.head = head; m.dir = dir; m.spell = spell; m.manaUsed = manaUsed; m.perk = deityPerk;
   a->weapon = missile; a->weapon.fist = false;
   a->action = Action::Attack;
   a->move = nullptr; a->t = 0; a->dur = 0;
@@ -939,10 +951,11 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   DamageInput di;
   di.attacker = &att.data; di.weapon = &att.weapon; di.victim = &vic.data; di.action = att.action;
   di.phase = att.dur>0 && att.t/att.dur>0.5f ? 2 : 1;
-  if(missile_) { di.missile = true; di.hitMultiplier = missile_->hitMultiplier; di.head = missile_->head; di.phase = 1; }
+  if(missile_) { di.missile = true; di.hitMultiplier = missile_->hitMultiplier; di.head = missile_->head; di.phase = 1;
+                 di.spell = missile_->spell; di.manaUsed = missile_->manaUsed; di.deityPerk = missile_->perk; }
   // AssessHit: the blow of the hero gets the bonus of his skills (0x1002e410, given the weapon's damage x its
   // multiplier and the quality bonus - the port keeps no quality: 0); without the script none (as before)
-  if(att.data.hero && skillBonusScript) {
+  if(att.data.hero && skillBonusScript && !(missile_ && missile_->spell)) {
     const int b = skillBonusScript(att.weapon,vic.data,att.weapon.fist ? 0 : att.weapon.damage);
     if(b>0) di.skillBonus = b;
     }
@@ -956,9 +969,14 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   bool deadly = deadlyDamage(att,vic,deadlyWhy);
   // IsDeadlyDamage (0x1002db80) with a projectile as the damager (an item, not a spell: 0x1002af70): deadly, except
   // a projectile of Impact (a blunt arrow) on a humanoid; CanBeKilled false never
-  if(missile_) {
+  if(missile_ && !missile_->spell) {
     deadly = vic.data.canBeKilled && !(att.weapon.damageType==1 && vic.data.humanoid);
     deadlyWhy = !vic.data.canBeKilled ? "CanBeKilled false" : deadly ? "a projectile (0x1002af70)" : "a projectile of Impact on a humanoid";
+    }
+  // IsDeadlyDamage with a spell as the damager (PSInteraction::GetSpell, 0x1002aeb0): deadly, unless CanBeKilled false
+  if(missile_ && missile_->spell) {
+    deadly = vic.data.canBeKilled;
+    deadlyWhy = deadly ? "a spell (0x1002aeb0)" : "CanBeKilled false";
     }
   // the answer of the game's script (Script_Game.dll in the interpreter) when it gives one: used, ours kept in the
   // log next to it (not for projectiles: the interpreter is asked with the weapon in the hand)
@@ -1090,7 +1108,8 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
       (unconsciousHit ? "last life, knocked out" : r==Reel::Quick ? "quick stumble" : r==Reel::SitDown ? "knocked to sitting" : kept ? "keeps its blow" :
        r==Reel::None ? "no reel" : "stumble") + ")" + protectionNote(di,tuning_.altBalance) +
       (missile_ ? ", projectile damage " + std::to_string(att.weapon.damage) + " x HitMultiplier " + std::to_string(missile_->hitMultiplier).substr(0,4) +
-                  (missile_->head ? ", head x2" : "") + (att.data.hero ? ", + DEX/2 " + std::to_string(att.data.dexterity/2) : std::string()) : std::string()));
+                  (missile_->head ? ", head x2" : "") + (missile_->spell ? ", a spell: min(blow,100) x2 + blow x INT " + std::to_string(att.data.intelligence) +
+                  "/100 (ManaUsed " + std::to_string(missile_->manaUsed) + ")" : att.data.hero ? ", + DEX/2 " + std::to_string(att.data.dexterity/2) : std::string()) : std::string()));
   if(unconsciousHit) { knockOut(vic,att,e.dir,deadlyWhy); events_.onKnockedOut(e); }
   else {
     vic.sitByBlow = r==Reel::SitDown;

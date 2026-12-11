@@ -13,7 +13,8 @@ int combat::blowDamage(const DamageInput& in, bool alt) {
   const FighterData& a = *in.attacker;
   const FighterData& v = *in.victim;
   const int wd = in.weapon && !in.weapon->fist ? in.weapon->damage : 0;
-  int dmg = in.missile ? rules::missileBlow(wd,in.hitMultiplier,in.head,a.hero,in.skillBonus,a.dexterity) :
+  int dmg = in.spell ? (a.hero ? rules::spellBlow(wd,in.hitMultiplier,in.head,true,in.manaUsed,a.intelligence,in.deityPerk) : a.strength) :
+            in.missile ? rules::missileBlow(wd,in.hitMultiplier,in.head,a.hero,in.skillBonus,a.dexterity) :
             a.hero ? rules::heroBlow(wd,1.f,a.strength,0,in.skillBonus) : a.strength;
   // a creature (neither a man nor an orc) on one that is: a tenth, a summoned one half (OnHit 0x1002bff3)
   if(!a.hero && !v.hero && !humanOrOrc(a) && humanOrOrc(v))

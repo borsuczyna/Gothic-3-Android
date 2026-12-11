@@ -44,6 +44,8 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         }
       else if(pr.name=="Amount" && pr.size==4)
         std::memcpy(&out.amount,pr.data,4);
+      else if(pr.name=="Permanent" && pr.type=="bool" && pr.size==1)
+        out.permanent = pr.data[0]!=0;
       else if(pr.name=="Spell" && pr.size==0x17 && out.spell.empty()) {
         // eCTemplateEntityProxy: u16, u8, the GUID of the template of the spell
         static const char* hx = "0123456789abcdef";
@@ -544,4 +546,74 @@ void g3::templateTeach(const std::vector<uint8_t>& d, bool& teach, std::vector<s
         }
       }
     });
+  }
+
+bool g3::loadSpellTemplate(const std::vector<uint8_t>& d, const std::string& fileName, SpellTemplate& out) {
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return false;
+  out = SpellTemplate{};
+  std::string base = fileName;
+  if(auto sl = base.find_last_of("/\\"); sl!=std::string::npos) base = base.substr(sl+1);
+  if(base.size()>5 && base.compare(base.size()-5,5,".tple")==0) base.resize(base.size()-5);
+  // the name: the end of the file name after the folder words (Spells_Fire_Spl_Fireball -> Spl_Fireball)
+  const auto spl = base.find("Spl_");
+  out.name = spl!=std::string::npos ? base.substr(spl) : base;
+  bool magic = false;
+  static const char* hx = "0123456789abcdef";
+  scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props) {
+    for(auto& pr:props) {
+      const std::string n(pr.name);
+      auto i32 = [&](int& v) { if(pr.size==4) { int32_t x; std::memcpy(&x,pr.data,4); v = x; } };
+      auto str = [&](std::string& v) { uint16_t id = 0; if(pr.type=="bCString" && pr.u16(id) && id<S.size()) v = S[id]; };
+      if(n=="MinManaCost") { i32(out.minMana); magic = true; }
+      else if(n=="MaxManaCost") i32(out.maxMana);
+      else if(n=="CastType" && pr.type.find("gECastType")!=std::string_view::npos) out.castType = int(pr.enumValue());
+      else if(n=="SpellType" && pr.type.find("gESpellType")!=std::string_view::npos) out.spellType = int(pr.enumValue());
+      else if(n=="SpellTarget" && pr.type.find("gESpellTarget")!=std::string_view::npos) out.spellTarget = int(pr.enumValue());
+      else if(n=="SpellDeity" && pr.type.find("gESpellDeity")!=std::string_view::npos) out.deity = int(pr.enumValue());
+      else if(n=="ReloadDelaySeconds" && pr.size==4) std::memcpy(&out.reloadDelay,pr.data,4);
+      else if(n=="FuncOnCast") str(out.funcOnCast);
+      else if(n=="FuncOnTargetHit") str(out.funcOnTargetHit);
+      else if(n=="AnimActionCast") str(out.animActionCast);
+      else if(n=="EffectCasterLoad") str(out.casterLoad);
+      else if(n=="EffectCasterHold") str(out.casterHold);
+      else if(n=="EffectCasterCast") str(out.casterCast);
+      else if(n=="EffectCasterPower") str(out.casterPower);
+      else if(n=="EffectItemLoad") str(out.itemLoad);
+      else if(n=="EffectItemHold") str(out.itemHold);
+      else if(n=="EffectItemCast") str(out.itemCast);
+      else if(n=="EffectItemPower") str(out.itemPower);
+      else if(n=="EffectTargetLoad") str(out.targetLoad);
+      else if(n=="EffectTargetCast") str(out.targetCast);
+      else if(n=="EffectTargetPower") str(out.targetPower);
+      else if(n=="Spawn" && pr.size==0x17) {
+        std::string g; bool any = false;
+        for(int k=0; k<16; ++k) { const uint8_t v = pr.data[3+k]; any |= v!=0; g += hx[v>>4]; g += hx[v&15]; }
+        if(any) out.spawn = g;
+        }
+      }
+    });
+  return magic;
+  }
+
+std::vector<std::pair<std::string,std::string>> g3::templateStrings(const std::vector<uint8_t>& d) {
+  std::vector<std::pair<std::string,std::string>> out;
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return out;
+  scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props) {
+    for(auto& pr:props) {
+      uint16_t id = 0;
+      if(pr.type=="bCString" && pr.u16(id) && id<S.size() && !S[id].empty()) out.emplace_back(std::string(pr.name),S[id]);
+      }
+    });
+  return out;
+  }
+
+float g3::templateFloatOr(const std::vector<uint8_t>& d, const char* name, float def) {
+  float v = 0;
+  return templateFloat(d,name,v) ? v : def;
   }

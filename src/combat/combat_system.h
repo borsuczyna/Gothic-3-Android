@@ -71,12 +71,14 @@ class CombatSystem {
     // ZS_Freeze (Script_Game.dll 0x10058fd0): SetTimeScale(0) - the fighter and its animation stand still this long
     // (0: let go now, as ZS_Freeze_Loop's SetTimeScale(1.0))
     void      freezeFor(FighterId id, float seconds);
+    // down for so long (ZS_MagicSleep: 30 s an NPC, 5 s the player), then up again; false: it cannot go down
+    bool      downFor(FighterId id, float seconds);
     bool      knockDown(FighterId id);
     // A projectile of the shooter strikes the victim (Shoot 0x10086450 -> gCProjectile_PS OnTouch -> AssessHit): its
     // DamageAmount (the arrow's plus the bow's) x the HitMultiplier of the draw, x2 at the head; the hero's dexterity
     // and skills on it. A parade stops it only with a shield. point: where it struck (world), dir: its flight
     Outcome   missileHit(FighterId shooter, FighterId victim, const WeaponData& missile, float hitMultiplier, bool head,
-                         const Vec3& point, const Vec3& dir);                         // play down/hold/get-up when the fighter has the paired motions
+                         const Vec3& point, const Vec3& dir, bool spell = false, int manaUsed = 0, bool deityPerk = false);                         // play down/hold/get-up when the fighter has the paired motions
     FighterId target(FighterId id) const;   // the one it fights (the HUD bar of the hero, a lunge)
     void      setTuning(const Tuning& t) { tuning_ = t; }
     const Tuning& tuning() const { return tuning_; }
@@ -121,7 +123,8 @@ class CombatSystem {
       int              blowPose = 1;         // the pose the blow playing began in    // the alternative balancing: the blow slower by the stamina left
       float            nextSpeed = 0.f;     // the speed of the next non-blow move (0: by its motion)       // rad/s: turned to its target over the motion (sAICombatMoveStart)
       float            paradeT = 0;         // since it raised the parade (OnAI_Parade: holds after 0.5 s)
-      bool             sitByBlow = false;   // ZS_SitKnockDown of a blow: gets up at once (the player on his input)
+      bool             sitByBlow = false;
+      float            downHold = -1.f;     // downFor: the time on the ground asked (-1 none)   // ZS_SitKnockDown of a blow: gets up at once (the player on his input)
       bool             attackHeld = false;
       std::deque<Action> comboInput;        // the player's one next command (the game keeps one: 0x10007940)
       const MoveData*  move = nullptr;     // the motion playing
@@ -192,7 +195,7 @@ class CombatSystem {
     float costOf(Action a) const;
     void  log(const std::string& s) { events_.onLog(s); }
 
-    struct Missile { float hitMultiplier = 1.f; bool head = false; Vec3 dir; };
+    struct Missile { float hitMultiplier = 1.f; bool head = false; Vec3 dir; bool spell = false; int manaUsed = 0; bool perk = false; };
     const Missile*     missile_ = nullptr;   // resolve() of a projectile (missileHit)
     ICombatWorldQuery& world_;
     ICombatEvents&     events_;

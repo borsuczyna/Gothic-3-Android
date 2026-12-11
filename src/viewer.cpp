@@ -4536,6 +4536,42 @@ bool Viewer::useItem(size_t at) {
     return castTeleport(at);
   if(const auto ln=g3::lowerName(e.tmpl.name); ln=="it_potion_poison" || ln=="it_scroll_blessweapon" || ln=="it_spell_blessweapon")
     return useOnWeapon(at);
+  // a rune or a scroll with a spell (gCInteraction_PS Spell -> gCMagic_PS): cast it (src/magic.cpp)
+  if(!e.tmpl.spell.empty() && e.tmpl.category!=4 && world!=nullptr) {
+    std::string why;
+    const int focusNpc = focus.valid && focus.talk ? int(focus.npc) : -1;
+    if(!world->heroManaNow) {
+      world->heroManaNow = [this]() { return int(stats.mana); };
+      world->heroHasPerk = [this](const std::string& p) { return itemCount(p)>0; };
+      world->heroManaAdd = [this](int d) { stats.mana = std::clamp(stats.mana+float(d),0.f,stats.manaMax); };
+      world->spellItemUsedUp = [this](const std::string& n) {
+        giveItem(n,-1);
+        if(world->onLog) world->onLog("magic: " + n + " used up, " + std::to_string(itemCount(n)) + " left");
+        };
+      // the effect scripts of the spells (FuncOnTargetHit ...) in Script_Game.dll: self the hero, other the target
+      world->spellScript = [this](const std::string& func, int target) {
+        if(!scriptDll) return false;
+        const uint32_t ho = target==-1 ? ScriptDll::kHero : target>=0 ? ScriptDll::npcHandle(size_t(target)) : ScriptDll::kNone;
+        int r = 0;
+        scriptActs = true;           // (SetTask of the script carried out: ZS_MagicSleep, ZS_Stunned, ZS_Flee ...)
+        const bool ok = scriptDll->callFunction(func,ScriptDll::kHero,ho,0,r);
+        scriptActs = false;
+        std::string did;
+        for(auto& d:scriptDll->did) did += (did.empty() ? "" : ", ") + d;
+        if(world->onLog)
+          world->onLog("scriptdll: " + func + " (hero -> " + (target==-1 ? std::string("hero") : target>=0 ? world->npcEntity(size_t(target)) :
+                       std::string("none")) + ") = " + std::to_string(r) + (ok ? (scriptDll->missingInCall.empty() ? "" : ", missing " + scriptDll->missingInCall) :
+                       ", stopped") + (did.empty() ? "" : "; did: " + did));
+        return ok;
+        };
+      }
+    if(!world->heroCastStart(e.tmpl.name,e.tmpl.spell,int(e.tmpl.category),e.tmpl.permanent,focusNpc,why)) {
+      if(world->onLog) world->onLog("magic: " + e.tmpl.name + " not cast: " + why);
+      toast = e.title + ": " + why;
+      return false;
+      }
+    return true;
+    }
   // Fix 676: OnPlayerUseStack (Script_Game.dll 0x10069d60) sends the stack by its gEUseType: 16 Potion (with a spell
   // PS_MagicPotion instead), 17 Plant, 18 Meat, 19 Fruit, 20 Bread, 21 Bottle, 22 Cup, 23 Bowl and 32 Smoke to
   // PS_HUD_Use (-> _AI_UseInventoryItem, the item's ModAttrib applied by the engine); the others (weapons, armour,
@@ -6450,6 +6486,8 @@ void Viewer::scriptSelfTest() {
   host.lastFight     = [this](size_t n) { return world->npcLastFight(n); };
   // PSPlayerMemory::GetPoliticalFame(gEPoliticalAlignment): the fame of the side the port keeps (1 Orc, 2 Nrd, 3 Reb,
   // 4 Mid, 5 Ass, 6 Nom); GetAttitudeToPlayer of a boss asks it (under 75 Neutral, else Friendly)
+  host.setStatus = [this](size_t n, const std::string& w, bool on) { world->setNpcStatus(n,w,on); };
+  host.hasStatus = [this](size_t n, const std::string& w) { return world->npcStatus(n,w); };
   host.politicalFame = [this](int a) {
     static const char* key[10] = {"","orc","nrd","reb","mid","ass","nom","","",""};
     if(a<1 || a>6) return 0L;
@@ -6568,6 +6606,9 @@ void Viewer::scriptSelfTest() {
       world->npcAttackHero(n);
       log("scriptdll: " + world->npcEntity(n) + " ZS_Attack: attacks the hero");
       if(std::find(attackSays.begin(),attackSays.end(),n)==attackSays.end()) attackSays.push_back(n);
+      }
+    else if(task=="ZS_MagicSleep" || task=="ZS_Stunned") {
+      world->spellTaskOnNpc(n,task);
       }
     else if(task=="ZS_Flee") {
       // RunRevolution when the town of the person rises (PSNpc::GetEnclave, PSEnclave Status 2)
@@ -7138,6 +7179,7 @@ void Viewer::fightTick(float dt) {
   hf.level    = attr.level;
   hf.strength = attr.str;
   hf.dexterity = attr.dex;
+  hf.intelligence = attr.intel;
   // his talent with the weapon in his hand: the fighting level of OnHit (0x1002afc0: _3 -> 2, _2 -> 1, else 0).
   // Which perks go with which weapon (gEUseType of the right hand: 2 1H -> Perk_1H_*, 3 2H, 51 Halberd, 52 Axe ->
   // Perk_Axe_*, 12 Staff -> Perk_Staff_*) as GetPlayerSkillDamageBonus (0x1002e410) groups them; that 0x1002afc0
@@ -7193,6 +7235,7 @@ void Viewer::fightTick(float dt) {
     World::RangedTick rt;
     rt.camPos = camPos; rt.camDir = forward(); rt.camYaw = yaw;
     rt.perk2 = itemCount("Perk_Crossbow_2")>0; rt.perk3 = itemCount("Perk_Crossbow_3")>0;
+    world->magicUpdate(dt,heroPos,heroYaw);      // the hero's cast (src/magic.cpp), before the projectiles fly
     world->rangedUpdate(dt,rt,heroYaw);
   }
   world->setHero(true,heroPos,heroYaw);

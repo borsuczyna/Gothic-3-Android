@@ -295,6 +295,17 @@ void World::rangedProjectiles(float dt) {
       ++k;
       continue;
       }
+    // a spell's projectile (MagicProjectile): its own flight (src/magic.cpp), gone when it meets something
+    if(p.spell) {
+      spellProjectileStep(p,dt);
+      if(p.life>=99.f) {
+        for(uint32_t id:p.fx) particles.stop(id);
+        projectiles.erase(projectiles.begin()+std::ptrdiff_t(k));
+        continue;
+        }
+      ++k;
+      continue;
+      }
     p.life += dt;
     if(p.life>10.f) { projectiles.erase(projectiles.begin()+std::ptrdiff_t(k)); continue; }
     // in steps of at most 50 cm: the world (its collision) and the bodies of the people

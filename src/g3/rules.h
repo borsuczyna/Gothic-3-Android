@@ -478,6 +478,18 @@ inline int missileBlow(int damageAmount, float hitMultiplier, bool head, bool he
   if(hero) d += skillBonus + std::max(0,dexterity/2);
   return std::max(0,d);
   }
+// AssessHit (0x1002bcd6..0x1002bd59) for the hero's spell: its damager is a spell (0x1002aeb0); the blow is the
+// DamageAmount x DamageHitMultiplier of the damager (the spawned projectile), x2 on the head; a projectile with a
+// spell (0x1002af20): at most 100, then x2; then + (ManaUsed 0 ? the blow x 2.0 (0x10107518) : the blow x INT / 100
+// (0x10107440)) + GetPlayerSkillDamageBonus (0x1002e410): for a spell the blow once more when the hero has the perk of
+// its deity (SpellDeity 2 Innos - Perk_Firemage, 0 Adanos - Perk_Watermage, 1 Beliar - Perk_Darkmage)
+inline int spellBlow(int damageAmount, float hitMultiplier, bool head, bool projectile, int manaUsed, int intelligence, bool deityPerk) {
+  int d = int(float(damageAmount)*hitMultiplier);
+  if(head) d *= 2;
+  if(projectile) d = std::min(d,100)*2;
+  const int bonus = manaUsed==0 ? int(float(d)*2.f) : int(float(d)*(float(intelligence)/100.f));
+  return std::max(0,d+bonus+(deityPerk ? d : 0));
+  }
 // CanBurn (0x1002d530) for a projectile: an item of quality 0x8 (FireArrow, ExplosiveArrow) shot with at least fireMin
 inline bool missileBurns(uint32_t quality, float hitMultiplier, int species, const RangedConst& c) {
   return (quality&0x8)!=0 && hitMultiplier>=c.fireMin && !burnFreezeImmune(species);

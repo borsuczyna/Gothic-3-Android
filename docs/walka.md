@@ -2792,3 +2792,89 @@ miasta liczy się w `GetRevolutionAttitude`, gdzie postać jest porównywana ze 
   - `ChangeEnclaveStatus` → 0.
   Port ustawia 4, 1 i 2.
 - `GetPoliticalFame` z reputacji stronnictw portu.
+
+## Magia (Fix 691–695)
+
+### Dane czaru: `gCMagic_PS` (szablony `Spells/…_Spl_*.tple`, 106 czarów)
+
+| Pole | Wartości w danych | Znaczenie |
+|---|---|---|
+| `MinManaCost` / `MaxManaCost` | 0…120 | mana fazy Load / Power |
+| `CastType` (`gECastType`) | 0 (11), 1 (4), 2 (91) | → akcja w `GetCastAction` |
+| `SpellType` (`gESpellType`) | 0 (5), 1 (81), 2 (20) | 0 MagicProjectile, 1 MagicInstant, 2 MagicSummon |
+| `SpellTarget` | 0 (81), 1 (25) | 0 rzucający, 1 jego cel |
+| `SpellDeity` | 0 Adanos, 1 Beliar, 2 Innos, 3 brak | premia z perku |
+| `FuncOnCast` | MagicInstant, MagicSummon, MagicProjectile albo pusto | funkcja fazy Cast |
+| `FuncOnTargetHit` | MagicTeleport, MagicTransform, MagicHeal, MagicFrostWave… | skrypt efektu |
+| `Effect{Caster,Item,Target}{Load,Hold,Cast,Power}` | `eff_magic_*` | efekty faz |
+| `AnimActionCast` | Summon, Manipulate, Heal, Transform, FlameSword | ruch rzucania |
+| `Spawn` | GUID szablonu | pocisk albo przywołany |
+| `ReloadDelaySeconds` | 0,2 | |
+
+### Rzucanie (`Script_Game.dll`)
+
+- **`GetCastAction` (0x10052a10):**
+  - `Spl_Flamesword` → akcja 72;
+  - `CastType` 0 → QuickCast 47, 2 → Summon 48;
+  - `CastType` 1 → Cast 44, gdy mana < `MaxManaCost`, inaczej PowerCast 45 (gatunek 6 przy opcji 0x1ea tylko Cast).
+- **`OnMagicHandleInput` (0x1007d360):** wciśnięcie klawisza 0xf daje akcję z `GetCastAction`. Puszczenie w `PS_Magic_PowerCast` przed 0,7 s (0x101076d8) zmienia akcję na `PS_Magic_Cast`. Klawisz 0x10 to przywołanie i parada kosturem.
+- **`PS_Magic_Cast` / `QuickCast` / `PowerCast`:** `_AI_Cast`, potem `PS_Magic_Loop` albo `PS_Magic_Reload`.
+- **`_AI_Cast_Begin` (0x10038ae0) i `_AI_Cast_Execute` (0x10039180):** fazy 0 → 2 → ruch (`GetAniEx` akcji i fazy, szybkość z 0x100042a0) → 4 → 5 → 0.
+- **`_AI_StartCastPhase` (0x10039760):**
+
+  | Faza | Co się dzieje |
+  |---|---|
+  | 0 | zeruje czar, cel i `ManaUsed` |
+  | 1 | efekty *Hold* |
+  | 2 | `ManaUsed = MinManaCost`, `AddManaPoints(−Min)` (nie dla kategorii 4 Alchemy), efekty *Load* |
+  | 3 | przerwanie: mana wraca |
+  | 4 | `ManaUsed = MaxManaCost`, dopłata `Min − Max`, efekty *Power* |
+  | 5 | efekty *Cast* (*TargetCast* nie przy przywołaniu); stos o ilości < 2, nie `Permanent`, zdejmowany ze slotu; `FuncOnCast` albo według `SpellType`; `PSQuestManager::OnSpellCast` |
+
+- **`MagicInstant` (0x10052c40):** `FuncOnTargetHit` na celu (przy `Spl_Hypnosis` na rzucającym).
+- **`MagicProjectile` (0x10052db0):**
+  - pocisk z `Spawn` z pozycji przedmiotu w ręce, właściciel = rzucający, grupa kolizji 7, cel;
+  - `PathStyle` 3 (naprowadzanie) przy PowerCast 45, inaczej 0;
+  - kierunek = przód rzucającego (+0,01 w górę);
+  - `ManaUsed` pocisku = rzucającego.
+
+### Obrażenia i śmierć
+
+- **`AssessHit` (0x1002bcd6–0x1002bd59), bohater rzuca czar:**
+  1. cios = `DamageAmount × DamageHitMultiplier` pocisku (×2 w głowę);
+  2. pocisk z czarem: `min(cios, 100) × 2`;
+  3. premia: `ManaUsed` 0 → cios × 2,0 (0x10107518), inaczej cios × INT / 100 (0x10107440);
+  4. `GetPlayerSkillDamageBonus` (0x1002e410): + cios, gdy bohater ma perk bóstwa (Innos `Perk_Firemage`, Adanos `Perk_Watermage`, Beliar `Perk_Darkmage`);
+  5. na koniec ochrona celu według rodzaju obrażeń.
+- **`IsDeadlyDamage`:** czar zabija zawsze, chyba że `CanBeKilled` fałsz.
+- **`CanBurn` (0x1002d530) / `CanFreeze` (0x1002d7b0):**
+  - pocisk Fire 4 / Ice 5 z `PathStyle` 3, czyli tylko PowerCast;
+  - obrażenia nie-pocisku Fire / Ice;
+  - odporne gatunki 3, 4, 7, 48, 49, 52; bohater z `Perk_ResistHeat` / `Perk_ResistCold`.
+- **`GetPlayerSpellDurationBonus` (0x100580c0):** perk bóstwa wydłuża czar. **`GetTransformDuration` (0x100582a0):** `Perk_Druid`, `Perk_Watermage`. Obu jeszcze nie odczytano liczbowo.
+
+### Stany ofiar
+
+| Stan / czar | Działanie | Czas |
+|---|---|---|
+| `ZS_MagicSleep` (0x10059350, `_Loop` 0x10059720) | ruch akcji 0x7a; NPC po przebudzeniu: `WhatWasThat` i `ZS_FetchWeapon` | NPC 30 s (0x10107688), gracz 5 s (0x101073f4) |
+| `ZS_Stunned` (0x1005dd70, `_Loop` 0x1005e300) | `_AI_Stumble`, potem `ZS_Stunned_End`: wstaje i `ZS_Attack` na napastnika | 8 s (0x10107534) |
+| `MagicStun` (0x10058cb0) | wszyscy w 1200 cm (0x10107690) poza drużyną, martwymi i leżącymi | → `ZS_Stunned` |
+| `ZS_Freeze` / `_Loop` (0x10058fd0 / 0x10059160) | `TimeStampFrozen` + pozycja zadania (czas); na koniec `eff_magic_icespell_burst_01/02/03` według gatunku | jak `AssessHit`: max(5, cios/20) × 12 sekund gry |
+| `MagicFreeze` / `MagicBurn` | tylko `EnableFrozen` / `EnableBurning` | |
+| `MagicHeal` | `AddHitPoints(max − teraz)` | |
+| `MagicSleep` | warunek 0x1000e060, `FullStop`, `SetTask ZS_MagicSleep` | |
+
+Czary obszarowe (`MagicHeatWave`, `FrostWave`, `ShockWave`, `Meteor`, `IceBomb`, `DestroyEvil`) w skryptach to jedna pusta funkcja 0x10056a80. Działają przez stany `ZS_Hailstorm`, `ZS_Firerain`, `ZS_Heatwave`, `ZS_Frostwave`, `ZS_Meteor`, `ZS_Lightning`, `ZS_IceBomb`, `ZS_Mist` przywołanych encji i `MagicAreaDamageTick` (0x1005a0a0). Jeszcze nieprzeniesione.
+
+### W porcie
+
+- `g3::loadSpellTemplate` i `World::spellInfo`: szablon czaru i z `Spawn` obrażenia, rodzaj, mnożnik, `ShootVelocity` oraz efekt pocisku.
+- `src/magic.cpp`: `heroCastStart` (z paska: runa albo zwój), fazy 2 i 5, ruch `Hero_Stand_…_P0_<akcja>_<faza>` (wczytywany przy starcie, log `hero cast motions:`), pocisk czaru (bez grawitacji, naprowadzanie przy PowerCast).
+- `FuncOnTargetHit` i inne funkcje efektu uruchamiane w interpreterze `Script_Game.dll` (`World::spellScript`). Nowe funkcje silnika: `PSNpc::Enable/Is{Burning,Frozen,Poisoned,Diseased}`, `EnableStatusEffects`; `SetTask` `ZS_MagicSleep` / `ZS_Stunned`.
+- **Zgadywane:**
+  - `ShootVelocity` × 100 cm/s jak przy strzałach, bez niej 2000 cm/s;
+  - wymóg many ≥ `MinManaCost`, bo skrypty tego nie sprawdzają;
+  - ruch rzucania wybierany po nazwie;
+  - sen jako powalenie, ogłuszenie jako bezruch;
+  - stuknięcie zawsze daje Cast (brak przytrzymania na PowerCast).

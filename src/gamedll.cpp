@@ -1081,6 +1081,35 @@ void ScriptDll::bindEngine() {
     change("LastFightAgainstPlayer " + who(self(c)) + " " + std::to_string(m.mem.r32(c.arg(0))));
     c.ret(c.self());
     });
+  // the status effects of a person (the spells' scripts: MagicBurn, MagicFreeze, MagicCurePoison ...)
+  for(const char* st:{"Burning","Frozen","Poisoned","Diseased"}) {
+    const std::string s(st), lw = lower(s);
+    M.bind("?Enable" + s + "@PSNpc@@QAEX_N@Z", [this,lw](Machine& c) {
+      size_t n;
+      const bool on = (c.arg(0)&0xff)!=0;
+      if(!isNpc(entityOf(c.self()),n)) return;
+      change(lw + (on ? " on " : " off ") + (host.name ? host.name(n) : std::to_string(n)));
+      if(!dry && host.setStatus) host.setStatus(n,lw,on);
+      });
+    M.bind("?Is" + s + "@PSNpc@@QBE_NXZ", [this,lw](Machine& c) {
+      size_t n;
+      c.ret(isNpc(entityOf(c.self()),n) && host.hasStatus && host.hasStatus(n,lw));
+      });
+    }
+  // EnableStatusEffects(gEStatusEffect bits, bool): 1 burning, 2 frozen, 4 poisoned, 8 diseased (as the port reads the
+  // AssessHit calls: 1 CanBurn, 4 poison)
+  M.bind("?EnableStatusEffects@PSNpc@@QAEXH_N@Z", [this](Machine& c) {
+    size_t n;
+    if(!isNpc(entityOf(c.self()),n)) return;
+    const uint32_t bits = c.arg(0);
+    const bool on = (c.arg(1)&0xff)!=0;
+    static const char* names[4] = {"burning","frozen","poisoned","diseased"};
+    for(int k=0; k<4; ++k)
+      if(bits&(1u<<k)) {
+        change(std::string(names[k]) + (on ? " on " : " off ") + (host.name ? host.name(n) : std::to_string(n)));
+        if(!dry && host.setStatus) host.setStatus(n,names[k],on);
+        }
+    });
   M.bind("?GetPoliticalFame@PSPlayerMemory@@QAEJW4gEPoliticalAlignment@@@Z", [this](Machine& c) {
     c.ret(host.politicalFame ? uint32_t(host.politicalFame(int(c.arg(0)))) : 0u);
     });

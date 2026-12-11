@@ -72,6 +72,7 @@ struct FighterData {
   int   level      = 1, levelMax = 1;   // the template (NPC); the hero: his level
   int   fightLevel = 0;          // rules::fightLevelOfNpc(level) for NPCs; the hero: his talent (Perk_1H_2 1, _3 2)
   int   dexterity  = 10;         // the hero: DEX (AssessHit: half of it on the blow of a projectile)
+  int   intelligence = 0;        // the hero: INT (AssessHit: the blow of a spell + blow x INT / 100)
   int   strength   = 10;         // the hero: STR; NPC: rules::npcStrength(current level) - also its blow
   int   protection[3] = {0,0,0}; // percent against Blade, Impact, Missile (hero: rules::heroProtection; NPC:
                                  // rules::npcProtection(levelMax))

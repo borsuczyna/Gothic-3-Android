@@ -22,6 +22,9 @@ struct DamageInput {
   // a projectile (Shoot 0x10086450): weapon->damage is its DamageAmount (arrow + bow), its HitMultiplier the draw;
   // head: the bone touched has _Head in its name (AssessHit: x2)
   bool   missile     = false;
+  bool   spell       = false;      // the damager is a spell (its projectile): rules::spellBlow
+  int    manaUsed    = 0;          // PSDamage ManaUsed of the spell's projectile (the mana the cast took)
+  bool   deityPerk   = false;      // the hero has the perk of the spell's deity (GetPlayerSkillDamageBonus)
   float  hitMultiplier = 1.f;
   bool   head        = false;
   };

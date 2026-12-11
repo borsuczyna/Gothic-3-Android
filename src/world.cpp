@@ -749,6 +749,7 @@ void World::loadHeroMotions() {
       fl += " " + std::to_string(int((b.hit.valid ? b.hit.duration : 0.f)*1000.f)) + " ms";
       }
     fl += " at the speed of 0x100042a0";
+    loadHeroCastMotions([&](const std::string& f) { return add(f,0,f.find("_loop_")==std::string::npos); });
     // walking holding the parade: its steps follow the speed as the other gaits (the speed from the name)
     for(auto& pw:heroMoves.paradeWalk)
       if(pw.valid && size_t(pw.clip)<a.speed.size() && pw.speed>0.f) a.speed[size_t(pw.clip)] = pw.speed;

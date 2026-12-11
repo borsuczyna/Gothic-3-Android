@@ -1103,13 +1103,39 @@ bool World::missileStrike(size_t i, const Projectile& p, const Float3& at, bool 
   wd.fist = false;
   wd.damage = p.damage;
   wd.damageType = p.damageType;
-  wd.useType = rangedWeapon.kind==2 ? 6 : 5;
-  F.missile.on = true; F.missile.quality = p.quality; F.missile.mult = p.mult; F.missile.name = p.name;
+  wd.useType = p.spell ? 0 : rangedWeapon.kind==2 ? 6 : 5;
+  F.missile.on = !p.spell; F.missile.quality = p.quality; F.missile.mult = p.mult; F.missile.name = p.name;
   const float hpBefore = F.cs->view(n.fid).hp;
-  const auto o = F.cs->missileHit(F.hero,n.fid,wd,p.mult,head,cv(at),cv(p.dir));
+  const auto o = F.cs->missileHit(F.hero,n.fid,wd,p.mult,head,cv(at),cv(p.dir),p.spell,p.manaUsed,p.deityPerk);
   F.missile.on = false;
+  // CanBurn (0x1002d530) / CanFreeze (0x1002d7b0) for a spell's projectile: DamageType Fire (4) / Ice (5) and
+  // PathStyle 3 (the projectile of a PowerCast); the species 3, 4, 7, 48, 49, 52 never. A frozen one: ZS_Freeze for
+  // max(5, blow/20) x 12 game seconds (as AssessHit), only when it lives on
+  if(p.spell && p.homing>=0 && F.cs->has(n.fid) && (o==combat::Outcome::Hit || o==combat::Outcome::Killed) &&
+     !g3::rules::burnFreezeImmune(n.species)) {
+    const auto v = F.cs->view(n.fid);
+    if(p.damageType==4) {
+      const bool fresh = n.burnLeft<=0.f;
+      n.burnLeft = g3::rules::gameSecondsToReal(float(g3::rules::kBurnGameSeconds));
+      if(fresh) { n.burnTick = 0; startEffect("eff_magic_firespell_target_01",fv(v.pos),"burning " + n.e.name,true,&n.burnFx); }
+      if(onLog) onLog("magic: " + n.e.name + " set burning by " + p.name + " (CanBurn 0x1002d530: Fire, PathStyle 3) for " +
+                      std::to_string(int(n.burnLeft)) + " s");
+      }
+    else if(p.damageType==5 && o==combat::Outcome::Hit && v.hp>0.f && !g3::rules::isBig(n.species)) {
+      const int dmg = int(std::max(0.f,hpBefore-v.hp));
+      const int game = g3::rules::freezeGameSeconds(dmg);
+      n.freezeLeft = g3::rules::gameSecondsToReal(float(game));
+      n.freezeKind = g3::rules::freezeEffectKind(n.species);
+      F.cs->freezeFor(n.fid,n.freezeLeft);
+      for(uint32_t id:n.freezeFx) particles.stop(id);
+      n.freezeFx.clear();
+      startEffect("eff_magic_icespell_target_0" + std::to_string(n.freezeKind),fv(v.pos),"frozen " + n.e.name,true,&n.freezeFx);
+      if(onLog) onLog("magic: " + n.e.name + " frozen by " + p.name + " (CanFreeze 0x1002d7b0: Ice, PathStyle 3) - ZS_Freeze " +
+                      std::to_string(game) + " game s = " + std::to_string(n.freezeLeft).substr(0,5) + " s");
+      }
+    }
   if(onLog)
-    onLog("ranged: " + p.name + " struck " + n.e.name + (head ? " in the head" : "") + " at " + std::to_string(int(at.y-n.pos.y)) +
+    onLog(std::string(p.spell ? "magic: " : "ranged: ") + p.name + " struck " + n.e.name + (head ? " in the head" : "") + " at " + std::to_string(int(at.y-n.pos.y)) +
           " cm high: " + combat::outcomeName(o) + ", life " + std::to_string(int(hpBefore)) + " -> " +
           std::to_string(int(F.cs->has(n.fid) ? F.cs->view(n.fid).hp : 0.f)) + " (AssessHit 0x1002b580, DamageAmount " +
           std::to_string(p.damage) + " x " + std::to_string(p.mult).substr(0,4) + ")");
@@ -1245,6 +1271,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   hd.invulnerable = hf.invulnerable;
   hd.strength = hf.strength;
   hd.dexterity = hf.dexterity;
+  hd.intelligence = hf.intelligence;
   for(int k=0; k<3; ++k) hd.protection[k] = hf.protection[k];
   hd.hpMax = int(hf.hpMax); hd.spMax = int(hf.spMax);
   // CanBeKilled (Script_Game.dll 0x1002da00): the player cannot be killed on Easy or Medium below level 3
@@ -1822,4 +1849,66 @@ void World::fightNpcMotion(Npc& n, NpcChar& c, float dt) {
   if(size_t(m)>=motions.size()) m = 0;
   if(c.cur!=m) { c.cur = m; c.t = 0; }
   c.t = std::fmod(std::max(0.f,c.t),std::max(0.05f,motions[size_t(m)]->duration));
+  }
+
+bool World::spellTaskOnNpc(size_t i, const std::string& task) {
+  if(i>=npcs.size()) return false;
+  if(!fightImpl) fightImpl.reset(new FightImpl(*this));
+  auto& F = *fightImpl;
+  auto& n = npcs[i];
+  if(!n.ch || n.off || n.down()) return false;
+  if(n.fid==combat::kNone) F.enlist(i);
+  if(n.fid==combat::kNone) return false;
+  bool ok = false;
+  std::string how;
+  if(task=="ZS_MagicSleep") {
+    // ZS_MagicSleep (0x10059350) / _Loop (0x10059720): lies 30 s (an NPC; the player 5 s), then WhatWasThat and
+    // ZS_FetchWeapon. The port: down on the ground (its knock-down motions, not the sleeping one of gEAction 122)
+    ok = F.cs->downFor(n.fid,30.f);
+    how = "down for 30 s (0x10107688)";
+    }
+  else if(task=="ZS_Stunned") {
+    // ZS_Stunned (0x1005dd70) / _Loop (0x1005e300): 8 s (0x10107534), then ZS_Stunned_End - up, ZS_Attack on the
+    // attacker. The port: stands still for 8 s (its stunned motion not played)
+    F.cs->freezeFor(n.fid,8.f);
+    ok = true;
+    how = "stands stunned for 8 s (0x10107534)";
+    }
+  if(onLog) onLog("magic: " + n.e.name + " " + task + (ok ? ": " + how : ": could not"));
+  return ok;
+  }
+
+void World::setNpcStatus(size_t i, const std::string& what, bool on) {
+  if(i>=npcs.size()) return;
+  auto& n = npcs[i];
+  if(what=="burning") {
+    if(on) {
+      const bool fresh = n.burnLeft<=0.f;
+      n.burnLeft = g3::rules::gameSecondsToReal(float(g3::rules::kBurnGameSeconds));
+      if(fresh) { n.burnTick = 0; startEffect("eff_magic_firespell_target_01",n.pos,"burning " + n.e.name,true,&n.burnFx); }
+      }
+    else { n.burnLeft = 0; for(uint32_t id:n.burnFx) particles.stop(id); n.burnFx.clear(); }
+    }
+  else if(what=="poisoned") {
+    const int lv = std::max(0,n.level), lm = std::max(lv,n.levelMax);
+    n.poisonLeft = on ? g3::rules::gameSecondsToReal(float(std::max(10,60-(lm+lv)/2)*12)) : 0.f;
+    if(!on) n.poisonTick = 0;
+    }
+  else if(what=="frozen") {
+    // EnableFrozen alone sets the status (ZS_Freeze is what holds one still, its time the task position)
+    n.frozenStatus = on;
+    if(!on && fightImpl && n.fid!=combat::kNone) { fightImpl->cs->freezeFor(n.fid,0.f); n.freezeLeft = 0; }
+    }
+  else if(what=="diseased") n.diseasedStatus = on;
+  if(onLog) onLog("magic: " + n.e.name + " " + what + (on ? " on" : " off") + " (PSNpc::Enable" + what + ")");
+  }
+
+bool World::npcStatus(size_t i, const std::string& what) const {
+  if(i>=npcs.size()) return false;
+  const auto& n = npcs[i];
+  if(what=="burning")  return n.burnLeft>0.f;
+  if(what=="poisoned") return n.poisonLeft>0.f;
+  if(what=="frozen")   return n.frozenStatus || n.freezeLeft>0.f;
+  if(what=="diseased") return n.diseasedStatus;
+  return false;
   }

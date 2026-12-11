@@ -1517,6 +1517,25 @@ int main() {
     g.run(0.1f);
     expect(std::count(g.ha.clips.begin(),g.ha.clips.end(),20)==2,"after the Recover the combination begins anew from P0");
   }
+
+  std::printf("-- a spell's projectile (AssessHit 0x1002bcd6, IsDeadlyDamage of a spell)\n");
+  {
+    Duel d(5000,80.f,false);
+    FighterData h; h.name = "PC_Hero"; h.hero = true; h.level = 5; h.strength = 40; h.hpMax = 200; h.intelligence = 50;
+    d.cs.setData(d.hero,h);
+    WeaponData fire; fire.fist = false; fire.damage = 60; fire.damageType = 4;
+    // DamageAmount 60 x 1 -> min(60,100) x 2 = 120, + 120 x INT 50 / 100 = 60 -> 180 (the orc's protection taken off)
+    const float before = d.cs.resources(d.orc)->hp();
+    const auto o = d.cs.missileHit(d.hero,d.orc,fire,1.f,false,Vec3{0,100,120},Vec3{0,0,1},true,30);
+    const float lost = before-d.cs.resources(d.orc)->hp();
+    std::printf("  outcome %s, lost %.0f\n",outcomeName(o),lost);
+    expect(o==Outcome::Hit && lost>0.f && lost<=180.f,"a spell's blow: (min(blow,100) x 2) + that x INT/100, less the protection");
+    Duel k(10,80.f,false);
+    FighterData pp; pp.name = "Peasant"; pp.hpMax = 10; pp.team = combat::kBystanders; pp.attitudeToHero = 2;
+    k.cs.setData(k.orc,pp);
+    const auto o2 = k.cs.missileHit(k.hero,k.orc,fire,1.f,false,Vec3{0,100,120},Vec3{0,0,1},true,30);
+    expect(o2==Outcome::Killed,"a spell kills even a peaceful person (IsDeadlyDamage: a spell is deadly)");
+  }
   std::printf(failures ? "%d failed\n" : "all passed\n",failures);
   return failures ? 1 : 0;
   }
