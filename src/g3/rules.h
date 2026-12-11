@@ -274,7 +274,7 @@ inline int combatMistake(int level, bool heroParty) {
 // best score; then by lot, the best weighing 3, the last 1, the others 2. Returns gEAction (0: none of them).
 struct DuelChoice {
   bool reach = true, recovering = false, canParade = true, canAttack = true, canPower = true, canQuick = true;
-  bool canMove = true;
+  bool canMove = true, canBack = true, canSide = true;   // CanEvade (the way back / to the sides is free)
   int lastMove = 0, mistake = 15;
   };
 // An attack among the gEActions (0x10004f50): 1..6, 9..11 and 14 (not the turns 7, 8, JumpAttack 12, RamAttack 13)
@@ -309,10 +309,12 @@ template<class Score, class Rnd> int pickScored(const int* order, size_t n, Scor
   }
 
 template<class Rnd> int duelMove(const DuelChoice& c, Rnd&& rnd) {   // rnd(n): 0..n-1
-  static const int order[] = {52,2,1,3,16,51,54,55,53};
+  static const int order[] = {52,7,8,2,1,3,16,51,54,55,53};
   auto score = [&](int a) {
     if(a==16 && !c.canParade) return 0;
     if((a==52 || a==53) && !c.canMove) return 0;
+    if(a==53 && !c.canBack) return 0;
+    if((a==7 || a==8) && !(c.canMove && c.canSide)) return 0;
     if((a==1 && !c.canAttack) || (a==2 && !c.canPower) || (a==3 && !c.canQuick)) return 0;
     const bool attack = isAttack(a);
     int s = attack && (c.recovering || a==c.lastMove) ? -35 : 0;
@@ -321,6 +323,7 @@ template<class Rnd> int duelMove(const DuelChoice& c, Rnd&& rnd) {   // rnd(n): 
       case 2:         if(c.reach) s += c.mistake; break;
       case 52:        s += c.mistake; break;
       case 16:        s += 65; break;
+      case 7: case 8: s += 65; break;      // the turns (round the foe) 0x100057d0: +65 like the parade
       case 53:        s += 45+c.mistake; break;
       default:        break;
       }
@@ -346,6 +349,7 @@ enum class FoeDoes { Stands, Parries, ReelsLight, ReelsHard, Other };
 struct FreeChoice {
   FoeDoes foe = FoeDoes::Stands;
   bool reach = true, recovering = false, canAttack = true, canPower = true, canQuick = true, canMove = true;
+  bool canBack = true, canSide = true;     // CanEvade: the way back / to the sides is free
   int lastMove = 0, mistake = 15;
   };
 template<class Rnd> int freeMove(const FreeChoice& c, Rnd&& rnd) {
@@ -356,6 +360,8 @@ template<class Rnd> int freeMove(const FreeChoice& c, Rnd&& rnd) {
   const int B = c.mistake;
   auto score = [&](int a) {
     if((a==52 || a==53 || a==7 || a==8) && !c.canMove) return 0;
+    if(a==53 && !c.canBack) return 0;
+    if((a==7 || a==8) && !c.canSide) return 0;
     if((a==1 && !c.canAttack) || (a==2 && !c.canPower) || (a==3 && !c.canQuick)) return 0;
     const bool attack = isAttack(a);
     int s = attack && (c.recovering || a==c.lastMove) ? -35 : 0;
@@ -446,6 +452,67 @@ struct RangedConst {
   float xbowPerk2    = 1.5f;   // 0x10107638 FUN_100042a0: with Perk_Crossbow_2 (an NPC always this)
   float fireMin      = 0.5f;   // 0x10107468 CanBurn (0x1002d530): a fire arrow sets on fire from this HitMultiplier on
   };
+// ---- the states of ZS_Attack (Script_Game.dll 0x10014480 / ZS_Attack_Loop 0x10014d70; docs/walka.md "Maszyna stanów ZS_Attack")
+// The constants of the callbacks of the movement states. The viewer reads them from Script_Game.dll of the player at
+// runtime (addresses of the version decompiled; a value that is not sensible there - another build - is not taken);
+// what the Community Patch build does not show is GUESSED here and says so.
+struct AttackConst {
+  float nearRange   = 500.f;    // 0x10107420 (double) OnAttack_Positioning: nearer than this ZS_Attack_ChangePosition turns round the foe
+  float goBackCheck = 0.5f;     // 0x10107450 OnAttack_GoBack: after this long in the state SelectCombatMove is asked again - GUESSED
+  float moveTime    = 1.0f;     // 0x10107488 OnAttack_Strafe / OnAttack_Turn: the state ends after this long - GUESSED
+  float farRange    = 600.f;    // 0x1010746c FAI_Active (AniState 15): the foe farther than this - read from walka.md, value not checked
+  float shoreRange  = 1000.f;   // 0x10107588 (double) ZS_Attack_WaitOnShore: waits while the foe in the water is within this
+  float fleeRange   = 2000.f;   // 0x10107480 (double) FAI_Ranged / ZS_Attack_WaitForFlee_Loop: shoots / keeps watching within this - GUESSED
+  float fleeCheck   = 0.5f;     // 0x10107468 ZS_Attack_WaitForFlee_Loop: asked again every this many seconds (DAT 0.5, read)
+  float minHit      = 6.f;      // ge3.ini [Game] MinHitDuration (game seconds): PSNpc::CanHit(0x1ec) - the time between its blows
+  };
+// GetCombatWalkMode (0x1001b060): 1 walking, 2 running, 3 sprinting. AttackReason 14 (Prey): sprint; a zombie walks;
+// scavenger (9), boar (11), sabertooth (12), rhino (15), snapper (19) sprint; the rest run
+inline int combatWalkMode(int species, int attackReason) {
+  if(attackReason==14) return 3;
+  switch(species) {
+    case 2:  return 1;
+    case 9: case 11: case 12: case 15: case 19: return 3;
+    default: return 2;
+    }
+  }
+// The time its chase of a foe lasts (0x10010240, as OnAttack_Goto asks it): a wolf (10) 20 s, 15 s when the player
+// sprints; with the extended A.I. (engine option +0x1eb, AIMode) everyone that is not a human or an orc 9 s; the rest
+// 5 s. AttackReason 11 (Intruder) never gives up (OnAttack_Goto does not ask)
+inline float chaseGiveUp(int species, bool playerSprinting, bool extendedAI) {
+  if(species==10) return playerSprinting ? 15.f : 20.f;
+  if(extendedAI && species!=0 && species!=5) return 9.f;
+  return 5.f;
+  }
+// The movement of the combat states by the type of sAIGotoInstr (Game.dll 0x10169b30): 1 to the foe, 2 away from it,
+// 3 / 4 round it left / right (ZS_Attack_TurnLeft / TurnRight), 7 / 8 aside left / right (StrafeLeft / StrafeRight);
+// the mode 0..3 (sAIGotoStart: 2, 3, 4, 5 = walk, ..., sprint) for ZS_Attack_Goto the walk mode of GetCombatWalkMode,
+// for GoBack, Strafe, Turn, ChangePosition 2, for Sprint 3
+enum class AttackMove : uint8_t { Loop, Goto, Sprint, GoBack, StrafeLeft, StrafeRight, TurnLeft, TurnRight, Wait, WaitForFlee, WaitOnShore };
+inline const char* attackMoveName(AttackMove m) {
+  switch(m) {
+    case AttackMove::Loop:        return "ZS_Attack_Loop";
+    case AttackMove::Goto:        return "ZS_Attack_Goto";
+    case AttackMove::Sprint:      return "ZS_Attack_Sprint";
+    case AttackMove::GoBack:      return "ZS_Attack_GoBack";
+    case AttackMove::StrafeLeft:  return "ZS_Attack_StrafeLeft";
+    case AttackMove::StrafeRight: return "ZS_Attack_StrafeRight";
+    case AttackMove::TurnLeft:    return "ZS_Attack_TurnLeft";
+    case AttackMove::TurnRight:   return "ZS_Attack_TurnRight";
+    case AttackMove::Wait:        return "ZS_Attack_Wait";
+    case AttackMove::WaitForFlee: return "ZS_Attack_WaitForFlee";
+    case AttackMove::WaitOnShore: return "ZS_Attack_WaitOnShore";
+    }
+  return "?";
+  }
+// PSNpc::CanHit (Script.dll 0x1000bd00): the game clock (seconds) is at least `minHit` past the stamp of its last blow
+// (SetLastHit: the clock in seconds); always true for the AttackReason 18 (Arena) and without the AI option
+inline bool canHit(double stamp, double now, float minHit, bool arena = false, bool extendedAI = true) {
+  if(arena || !extendedAI) return true;
+  if(stamp>now) return true;       // (the original resets such a stamp to 0)
+  return stamp+double(minHit)<=now;
+  }
+
 // OnPowerAim_Loop (0x10084b90): the HitMultiplier of the bow by the time drawn
 inline float powerAimMultiplier(float t, const RangedConst& c) {
   return std::min(1.f,std::max(0.f,t)/std::max(0.01f,c.powerTime))*c.powerScale + c.powerBase;

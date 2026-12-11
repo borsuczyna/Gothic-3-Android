@@ -29,12 +29,19 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
   stanów `ZS_Summoned` (37 funkcji), bez zapisu w stanie gry (po wczytaniu ich nie ma) i bez `GO_ControlDismiss`
   (sterowane, typ 4). `MagicTransform` / `MagicAnimalForm` / `TransformBack`, wędrówka duszy (`PS_Ghost`,
   `PS_GhostSummoner`, `MagicSoulTravel`, `ReturnToBody`), `PS_DuskToDawn` – brak.
-- **[brak] Walka NPC (`ZS_Attack`: z 38 funkcji przeniesionych 5).** Port ma własną walkę (`src/combat/`), bez:
-  krążenia (`ZS_Attack_StrafeLeft/Right`, `TurnLeft/Right`, `ChangePosition`), doskoku (`Sprint`, `Goto`), wycofania
-  (`GoBack`, `JumpBack`), specjalnych ciosów (`PowerAttack`, `QuickAttack`, `SimpleWhirl`, `WhirlAttack`,
-  `PierceAttack`, `HackAttack`, `FinishingAttack`), czekania (`Wait`, `WaitForDialog`, `WaitOnShore`, `WaitForFlee`),
-  picia mikstur (`ZS_Attack_DrinkPotion`), strzelania i czarów (`ZS_Attack_Shoot`, `ZS_Attack_Cast`, `FAI_Ranged`,
-  `FAI_Magic`, `FAI_Misted`). Wybór ruchu `FAI_Active` nieprzeniesiony.
+- **[częściowo] Walka NPC (`ZS_Attack`, Fix 760–764).** Przeniesione: maszyna stanów ruchu (`Goto`, `Sprint`, `GoBack`,
+  `StrafeLeft/Right`, `TurnLeft/Right`, `Wait`, `WaitForFlee`, `WaitOnShore`, `WaitForDialog`), wywołania zwrotne
+  `OnAttack_*`, `GetCombatWalkMode`, porzucenie pościgu po 5 / 9 / 20 s, parada trzymana 2 s przy ciosie celu, `CanHit` z zegarem
+  gry, ruch 9 (SprintAttack) zwierząt przeciw graczowi. **Brak:** ciosy `PierceAttack`, `HackAttack`, `SimpleWhirl`,
+  `WhirlAttack`, `FinishingAttack` (wymagają ruchów w `CombatSystem`), `ZS_Attack_ChangePosition` (nie woła go żaden ruch
+  `SelectCombatMove`), `ZS_Attack_DrinkPotion` (NPC nie mają ekwipunku), łucznicy i magowie (`ZS_Attack_Shoot`, `_Cast`,
+  `FAI_Ranged`, `FAI_Magic`, `FAI_Misted`, `_AI_Shoot`, `_AI_Reload`), `_AI_GetUpAttack` / `_AI_GetUpParade`,
+  `ZS_Evade*`, gałąź klasyczna `FAI_Active` (bajt +0x1eb wyłączony) i gałąź „rolek” 51 / 70 / 40 dla zwierząt (port
+  używa punktacji bez parady), stan animacji 15 (`FAI_Active` 0x1004ee00). Zgadywane: stałe `0x10107450`, `0x10107488`, `0x10107480`
+  (czytane z DLL gracza, `docs/walka.md`), tempo wywołań (0,1 s), prędkości kroków wstecz i na boki, `CanEvade` (promień 2 m),
+  „tryb walki” +0x48, początek zegara gry, 10 s przerwy po porzuceniu celu. **Do sprawdzenia w grze:** zwierzęta po pierwszym
+  ciosie zawsze szarżują (`SprintAttack` → `PowerAttack`, podwójne obrażenia `blowByMove`) – dosłownie z `FAI_Active`, może
+  być za groźne.
 - **[brak] Reakcje NPC:** `ZS_ReactToDamage` (6 funkcji), `ZS_WatchFight` z kibicowaniem (`CheerFight`, 12 funkcji),
   `ZS_Listen`, `StartSayAttackEnd` / `StartSayDefeatComment`, `IsUpset` / `IsTemporaryFriendlyToPlayer` /
   `SetLastFightTimestamp`, `SendPerceptionFightSound` / `Defeat` / `CmdAttack` / `CmdFollow` / `Preach` / `EnterZone`.
@@ -209,8 +216,8 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 
 - **[zgad]** Powrót wytrzymałości (opóźnienie 0,8 s, ¼ przy paradzie, ×1,6 w spoczynku); odległość odskoku 150 cm,
   gdy ruch nie niesie (koszty parady i odskoku, okno parady 0,5 s – odczytane, Fix 633–634).
-- **[zgad]** NPC trzyma paradę 0,35 s ponad czas, po którym zaczyna ona trzymać (0,5 s), i podnosi ją, gdy widzi
-  nadchodzący cios – wybór ruchów `ZS_Attack_Loop` / `FAI_Passive` / `FAI_Active` nieprzeniesiony.
+- **[zgad]** Klasyczna SI (`AIMode` wyłączone): NPC trzyma paradę 0,35 s ponad czas, po którym zaczyna ona trzymać (0,5 s), i
+  podnosi ją, gdy widzi nadchodzący cios. Rozszerzona SI trzyma paradę jak `ZS_Attack_Parade` (Fix 763).
 - **[brak]** Własne ruchy `HeavyParadeStumble`, `ParadeStumbleR`, `SitKnockDown_GetUpAttack` / `_GetUpParade` (port
   gra zachwianie z boku ciosu, `ParadeStumbleL` i zwykłe wstawanie); pozy P1–P3 (port stoi w P0, `HitDirection`
   zwykłego ciosu zawsze 1); ciosy `PierceAttack`, `HackAttack`, `SimpleWhirl`, `WhirlAttack`, `FinishingAttack`;
@@ -222,9 +229,8 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 - **[zgad]** Ruch odskoku wybierany po słowie w nazwie; prędkość chodu w paradzie bez ruchu 160 cm/s.
 - **[zgad]** Bieg w walce 450 cm/s (ludzie, orkowie), 500 (zwierzęta); kolejka atakujących (nasze, dla czytelności –
   w grze biją wszyscy).
-- **[brak]** NPC grają każdy cios jako zwykły atak. Obrażenia według rodzaju ciosu (`rules::blowByMove`) są już
-  liczone (`combat/damage.cpp`), ale wyboru ciosów `ZS_Attack_PowerAttack` / `QuickAttack` / `PierceAttack` …
-  port nie ma.
+- **[brak]** NPC wybierają zwykły, mocny i szybki cios (Fix 438–440, 760); `PierceAttack`, `HackAttack`, `SimpleWhirl`,
+  `WhirlAttack` nie są grane (obrażenia `rules::blowByMove` są gotowe, brak ruchów w `CombatSystem`).
 - **[zgad]** Bez wytrzymałości (poniżej 1) brak ciosu (`minStaminaToAct`) – `_AI_Attack` tego nie sprawdza; czy
   sprawdza to sterowanie gracza w silniku, nie odczytano.
 - **[brak]** Numery slotów `gESlot` przyjęte po kolejności nazw w Game.dll (1 RightHand … 9 Armor); port zakłada

@@ -412,10 +412,17 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
       }
     };
 
-  // Against the hero, use the implemented face-to-face scores; movement and pacing remain port approximations.
+  // The A.I. of one fighter, as ZS_Attack (Script_Game.dll 0x10014480) and ZS_Attack_Loop (0x10014d70): the loop asks
+  // SelectCombatMove (0x1004ec30 -> FAI_Active 0x1004ee00) for the move of the moment and goes into the state of that
+  // move. The blows and the parade are the commands _AI_* (CombatSystem actions); the states of movement (Goto, Sprint,
+  // GoBack, StrafeLeft/Right, TurnLeft/Right, Wait, WaitForFlee, WaitOnShore) are the field `mv`, which the movement
+  // block of updateNpcs carries out and whose callbacks (OnAttack_Goto, _GoBack, _Strafe, _Turn) are `loopStep` below.
+  // docs/walka.md "Maszyna stanów ZS_Attack (Fix 760-)".
   struct Brain : combat::ICombatBrain {
+    using AM = g3::rules::AttackMove;
     const combat::MoveSet* moves = nullptr;
     float    reach = 200.f;      // center to center, from where it strikes
+    float    sprintReach = 300.f; // the same for SprintAttack (GetAttackRange of the action 9)
     int      fightLevel = 0;
     int      level = 1;
     int      species = 0;
@@ -424,29 +431,141 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     bool     extended = false, heroParty = false;
     std::string selfName;
     std::function<void(const std::string&)> log;
-    float    wait = 0.3f;        // till its next blow (s)
+    float    wait = 0.3f;        // till its next blow (s) - the classic A.I. only (ours); the extended one has CanHit
     float    holdT = 0;          // holding the parade (s)
+    float    holdMin = 0;        // how long ZS_Attack_Parade holds it at least (2 s when the foe is striking)
     uint32_t rng = 1;
+    // the state machine of ZS_Attack
+    AM       mv = AM::Loop;
+    float    mvT = 0;            // PSRoutine::GetStateTime
+    float    taskT = 0;          // PSRoutine::GetTaskTime (set to 0 as ZS_Attack_Goto / _Sprint begin)
+    float    selT = 0;           // the pace of the callbacks (GUESSED: the rate of the script callbacks is not read)
+    float    fleeLast = 0;       // PSNpc LastDistToTarget (WaitForFlee)
+    int      walkMode = 2;       // GetCombatWalkMode of the Goto going on
+    int      attackReason = 12;  // gEAttackReason (11 Intruder never gives up the chase)
+    int      lastMove = 0;       // the gEAction its last move left in PSRoutine.Action (9: SprintAttack)
+    double   stamp = 0, now = 0; // PSNpc LastHitTimestamp and the clock of the game (seconds)
+    g3::rules::AttackConst ac;
+    float    chaseLimit = 5.f;   // FUN_10010240
+    bool     atGoal = false;     // the movement block: it stands where Goto leads
+    bool     foeSwimming = false, selfTalking = false;
+    bool     canBack = true, canLeft = true, canRight = true;   // Entity::CanEvade (GUESSED: a clear way of 2 m)
+    bool     endAttack = false;  // WaitForFlee / WaitOnShore ended the fight: the update drops the foe (FUN_1001a4d0)
+    std::string shout;           // an SVM it says (StandStill, YesGetLost) - taken by the update
+    int      logged = 0, selLogged = 0;
     float rnd() { rng = rng*1664525u+1013904223u; return float(rng>>8)/float(1u<<24); }
     bool  has(int kind, int c = 0) const { return moves && moves->blows[size_t(kind)][size_t(c)].hit.valid; }
+    // the speed (cm/s) of walking this way (0 fwd, 1 back, 2 left, 3 right) as the motion of the stance names it
+    float stepSpeed(int way) const {
+      if(moves && moves->stanceWalk[size_t(way)].valid && moves->stanceWalk[size_t(way)].speed>10.f)
+        return moves->stanceWalk[size_t(way)].speed;
+      return 150.f;                   // GUESSED: the walk of the port when the motion names none
+      }
+    void go(AM m, const std::string& why) {
+      if(m==mv) return;
+      if(log && logged<80 && (m!=AM::Loop))
+        log("ZS_Attack: " + selfName + " -> " + g3::rules::attackMoveName(m) + " (" + why + ")");
+      if(m!=AM::Loop) ++logged;
+      mv = m; mvT = 0;
+      if(m==AM::Goto || m==AM::Sprint) taskT = 0;
+      }
+    bool canHit(float seconds) const { return g3::rules::canHit(stamp,now,seconds,attackReason==18,extended); }
+
+    // SelectCombatMove -> FAI_Active (0x1004ee00), the extended A.I.: 0x100067c0 (the full set, scored by 0x100057d0) for
+    // the species 0, 1, 2, 4, 5, 8, 41, 50, 51; the others the same scoring without the parade (GUESSED: the branch
+    // of 0x1004f0xx-0x1004fcxx with its rolls 51 / 70 / 40 is not ported), and at a player a SprintAttack (9).
+    // Returns the gEAction of the move: 1 Attack, 2 Power, 3 Quick, 9 SprintAttack, 16 Parade, 7/8 turns, 50 Wait, 51
+    // JumpBack, 52 Goto, 53 GoBack, 54/55 sideways, 56 Sprint; 0 none.
+    int select(const combat::FighterView& self, const combat::FighterView& foe, float dist, bool coming) {
+      const bool scoredKind = species==0 || species==1 || species==2 || species==4 || species==5 ||
+                              species==8 || species==41 || species==50 || species==51;
+      const bool near = dist<=reach+40.f;
+      // a foe that busies itself with another: FUN_10006b30 mode 1 (it, like the focus of the player, is not on us)
+      const bool busyElsewhere = foe.target!=self.id;
+      if(!scoredKind && foe.hero && (lastMove==9 || (!busyElsewhere && stamp>119.0)))
+        return 9;
+      const int mistake = g3::rules::combatMistake(level,heroParty);
+      auto roll = [&](int n) { return std::min(n-1,int(rnd()*float(n))); };
+      const bool recovering = !canHit(30.f);
+      const bool canAttack = self.token && self.sp>5.f && (foe.hero || canHit(ac.minHit));
+      if(coming) {
+        g3::rules::DuelChoice c;
+        c.reach = near; c.recovering = recovering; c.lastMove = lastMove;
+        c.canParade = parades; c.canAttack = canAttack;
+        c.canPower = canAttack && has(1); c.canQuick = canAttack && has(2);
+        c.canMove = true; c.canBack = canBack; c.canSide = canLeft || canRight; c.mistake = mistake;
+        return g3::rules::duelMove(c,roll);
+        }
+      g3::rules::FreeChoice c;
+      c.reach = near; c.recovering = recovering; c.lastMove = lastMove; c.canAttack = canAttack;
+      c.canPower = canAttack && has(1); c.canQuick = canAttack && has(2); c.canMove = true; c.canBack = canBack; c.canSide = canLeft || canRight; c.mistake = mistake;
+      if(foe.state==combat::State::Block) c.foe = g3::rules::FoeDoes::Parries;
+      else if(foe.state==combat::State::Stagger) c.foe = g3::rules::FoeDoes::ReelsHard;
+      else if(foe.state!=combat::State::Idle) c.foe = g3::rules::FoeDoes::Other;
+      const int m = g3::rules::freeMove(c,roll);
+      if(m==0 && scoredKind) return 50;       // 0x1004efa2: nothing chosen - Wait
+      return m;
+      }
+
+    // ZS_Attack_Loop's switch on the move and the states it enters (0x10015155...). The blows are started through
+    // CombatSystem; the movement states set `mv`.
+    combat::Action act(int move, float dist, const std::string& why) {
+      using combat::Action;
+      if(move!=0) lastMove = move;      // PSRoutine.Action as the state sets it (Goto 0x34, ...)
+      switch(move) {
+        case 1: go(AM::Loop,why); return Action::Attack;
+        case 2: go(AM::Loop,why); return Action::PowerAttack;
+        case 3: go(AM::Loop,why); return Action::QuickAttack;
+        case 9:
+          // case 9: the action 9 is set, GetAttackRange(9) under the distance - ZS_Attack_Sprint, else ZS_Attack_PowerAttack
+          if(dist>sprintReach) { if(mv!=AM::Sprint) { walkMode = 3; go(AM::Sprint,why); } return Action::None; }
+          lastMove = has(1) ? 2 : 1; go(AM::Loop,why); return has(1) ? Action::PowerAttack : Action::Attack;   // (no power blow in its motions: the plain one)
+        case 16: go(AM::Loop,why); holdT = 0; return Action::BlockPress;
+        case 51: go(AM::Loop,why); return Action::Dodge;
+        case 52: walkMode = g3::rules::combatWalkMode(species,attackReason); go(AM::Goto,why); return Action::None;
+        case 53: go(AM::GoBack,why); return Action::None;
+        case 54: go(AM::StrafeLeft,why); return Action::None;
+        case 55: go(AM::StrafeRight,why); return Action::None;
+        case 7:  go(AM::TurnLeft,why); return Action::None;
+        case 8:  go(AM::TurnRight,why); return Action::None;
+        case 56: walkMode = 3; go(AM::Sprint,why); return Action::None;
+        case 50: go(AM::Wait,why); return Action::None;
+        default: return Action::None;
+        }
+      }
+
     combat::Action think(const combat::FighterView& self, const combat::FighterView* foe, float dt) override {
       using combat::Action; using combat::State;
       wait = std::max(0.f,wait-dt);
+      mvT += dt; taskT += dt; selT += dt;
       if(!active || !foe || foe->state==State::Dead) {
+        mv = AM::Loop; atGoal = false;
         if(self.state==State::Block) return Action::BlockRelease;
         return Action::None;
         }
+      // PSNpc::SetLastHit at the end of each blow state of ZS_Attack: the clock while it strikes
+      if(self.state==State::Windup || self.state==State::Strike || self.state==State::Recover) { stamp = now; mv = AM::Loop; }
       const combat::Vec3 d = combat::flat(foe->pos-self.pos);
       const float dist = combat::length(d);
       const bool  near = dist<=reach+40.f;
       // the foe's blow coming and aimed at it (it faces it)
       const bool foeFaces = dist>1.f && combat::dot(combat::forwardOf(foe->yaw),d*(-1.f/dist))>0.5f;
-      const bool coming   = near && foeFaces && (foe->state==State::Windup ||
-                                                 (foe->state==State::Strike && foe->stateTime<0.15f));
+      const bool foeStrikes = foe->state==State::Windup || (foe->state==State::Strike && foe->stateTime<0.15f);
+      const bool coming   = near && foeFaces && foeStrikes;
       if(self.state==State::Block) {
         holdT += dt;
-        // (let go only once it has held: OnAI_Parade makes it hold after 0.5 s - the 0.35 s after that is ours,
-        // the choice of ZS_Attack_Loop / FAI_Passive is not ported)
+        if(extended) {
+          // ZS_Attack_Parade (0x10017c00): after _AI_Parade, when the foe's action is a blow (1-6, 9-11, 14) it waits
+          // 2000 ms (sAIWaitInstr) - the parade is held at least so long; then the loop asks again (here: when the foe
+          // no more strikes, after OnAI_Parade's 0.5 s, 0x10107468)
+          const float hold = std::max(holdMin,combat::Tuning{}.paradeReady);
+          if(holdT<hold || coming) return Action::None;
+          const int move = select(self,*foe,dist,false);
+          if(move==16) { holdT = hold-0.2f; return Action::None; }      // the parade again: it stays up
+          holdT = 0; wait = std::min(wait,0.15f);
+          return Action::BlockRelease;
+          }
+        // (let go only once it has held: OnAI_Parade makes it hold after 0.5 s - the 0.35 s after that is ours)
         if(!coming && holdT>combat::Tuning{}.paradeReady+0.35f) { holdT = 0; wait = std::min(wait,0.15f); return Action::BlockRelease; }
         return Action::None;
         }
@@ -455,47 +574,14 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
         if(near && rnd()<dt*(1.2f+0.6f*float(fightLevel))) return Action::Attack;
         return Action::None;
         }
-      if(self.state!=State::Idle) return Action::None;
-      const bool scoredKind = species==0 || species==1 || species==2 || species==4 || species==5 ||
-                              species==8 || species==41 || species==50 || species==51;
-      if(extended && scoredKind && foe->hero && near) {
-        if(!self.token && !coming) return Action::None;
-        if(wait>0.f) return Action::None;
-        const int mistake = g3::rules::combatMistake(level,heroParty);
-        auto roll = [&](int n) { return std::min(n-1,int(rnd()*float(n))); };
-        const bool canAttack = self.token && self.sp>5.f;
-        int selected = 0;
-        if(coming) {
-          g3::rules::DuelChoice c;
-          c.reach = near; c.canParade = parades; c.canAttack = canAttack;
-          c.canPower = canAttack && has(1); c.canQuick = canAttack && has(2); c.canMove = false; c.mistake = mistake;
-          selected = g3::rules::duelMove(c,roll);
-          }
-        else {
-          g3::rules::FreeChoice c;
-          c.reach = near; c.canAttack = canAttack;
-          c.canPower = canAttack && has(1); c.canQuick = canAttack && has(2); c.canMove = false; c.mistake = mistake;
-          if(foe->state==State::Block) c.foe = g3::rules::FoeDoes::Parries;
-          else if(foe->state==State::Stagger) c.foe = g3::rules::FoeDoes::ReelsHard;
-          else if(foe->state!=State::Idle) c.foe = g3::rules::FoeDoes::Other;
-          selected = g3::rules::freeMove(c,roll);
-          }
-        if(selected!=0)
-          wait = 0.35f+rnd()*(0.9f-0.15f*float(fightLevel)); // port pacing, not CanHit's game clock
-        if(log) log("SelectCombatMove: " + selfName + " chose " + std::to_string(selected) +
-                    (coming ? " against attack" : " against state " + std::string(combat::stateName(foe->state)) ) +
-                    ", distance " + std::to_string(int(dist)) + " cm, mistake " + std::to_string(mistake));
-        if(selected==16) { holdT = 0; return Action::BlockPress; }
-        if(selected==1) return Action::Attack;
-        if(selected==2) return Action::PowerAttack;
-        if(selected==3) return Action::QuickAttack;
-        return Action::None;
-        }
+      if(self.state!=State::Idle) { if(mv!=AM::Loop && self.state!=State::Dodge) mv = AM::Loop; return Action::None; }
+      if(extended) return loopStep(self,*foe,dist,coming);
+      // ---- the classic A.I. (engine option +0x1eb off): ours, as before
       if(coming) {
         const float roll = rnd();
         const float pParade = parades ? 0.35f+0.15f*float(fightLevel) : 0.f;
         const float pDodge  = parades ? 0.08f : 0.18f;
-        if(roll<pParade) { holdT = 0; return Action::BlockPress; }
+        if(roll<pParade) { holdT = 0; holdMin = 0; return Action::BlockPress; }
         if(roll<pParade+pDodge && self.sp>20.f) return Action::Dodge;
         }
       if(near && self.token && wait<=0.f && self.sp>5.f) {
@@ -506,6 +592,84 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
         return Action::Attack;
         }
       return Action::None;
+      }
+
+    // ZS_Attack_Loop and the callbacks of the movement states (the extended A.I.)
+    combat::Action loopStep(const combat::FighterView& self, const combat::FighterView& foe, float dist, bool coming) {
+      using combat::Action;
+      // OnAttack (0x100147c0): the one it talks with (AIMode 6) - ZS_Attack_WaitForDialog; a foe in the water -
+      // ZS_Attack_WaitOnShore
+      if(selfTalking) { mv = AM::Loop; return Action::None; }
+      if(foeSwimming && mv!=AM::WaitOnShore) { go(AM::WaitOnShore,"the foe swims or dives (OnAttack 0x100147c0)"); return Action::None; }
+      switch(mv) {
+        case AM::StrafeLeft: case AM::StrafeRight: case AM::TurnLeft: case AM::TurnRight:
+          // OnAttack_Strafe / OnAttack_Turn (0x10016a10, 0x10016e50): ends after the time of 0x10107488, no new choice before
+          if(mvT<=ac.moveTime) return Action::None;
+          go(AM::Loop,"the time of the move is over (0x10107488)");
+          break;
+        case AM::Wait:
+          if(mvT<0.1f) return Action::None;          // sAIWaitInstr 100 ms (ZS_Attack_Wait 0x100154e0)
+          go(AM::Loop,"waited");
+          break;
+        case AM::GoBack:
+          // OnAttack_GoBack (0x100165b0): after the time of 0x10107450 SelectCombatMove again: still GoBack - on
+          if(mvT<=ac.goBackCheck) return Action::None;
+          if(select(self,foe,dist,coming)==53) { mvT = 0; return Action::None; }
+          go(AM::Loop,"GoBack over");
+          break;
+        case AM::WaitOnShore:
+          // ZS_Attack_WaitOnShore_Loop (0x1001a0f0): each second - the foe still in the water and within 0x10107588 waits
+          if(mvT<=1.f) return Action::None;
+          if(foeSwimming) {
+            if(dist<=ac.shoreRange) { mvT = 0; return Action::None; }
+            endAttack = true; go(AM::Loop,"the foe in the water is out of reach: ZS_Attack_End (FUN_1001a4d0)");
+            return Action::None;
+            }
+          go(AM::Loop,"the foe is out of the water");
+          break;
+        case AM::WaitForFlee:
+          // ZS_Attack_WaitForFlee_Loop (0x1001a380): each 0.5 s - the foe within 0x10107480 and going on away (farther than
+          // the last time) it keeps watching; the same distance or nearer - the fight goes on; out of range - the end
+          if(mvT<=ac.fleeCheck) return Action::None;
+          if(dist<=ac.fleeRange) {
+            if(fleeLast<dist) { fleeLast = dist; mvT = 0; return Action::None; }
+            go(AM::Loop,"the foe does not run on");
+            break;
+            }
+          endAttack = true; go(AM::Loop,"the foe is beyond " + std::to_string(int(ac.fleeRange)) + " cm: ZS_Attack_End (FUN_1001a4d0)");
+          return Action::None;
+        case AM::Goto: case AM::Sprint: {
+          // OnAttack_Goto (0x100158c0)
+          if(atGoal) { atGoal = false; go(AM::Loop,"it is where Goto leads"); break; }
+          if(attackReason!=11 && taskT>chaseLimit) {
+            // TaskTime over FUN_10010240 (5 s; a wolf 20 s): ZS_Attack_WaitForFlee (0x1001a230): it says StandStill (a person)
+            fleeLast = 0;
+            if(species==0 || species==5) shout = "standstill";     // FUN_10010f20: a person (human or orc); the reason 11 never gets here
+            go(AM::WaitForFlee,"chased " + std::to_string(int(taskT)) + " s, over FUN_10010240's " + std::to_string(int(chaseLimit)) + " s");
+            return Action::None;
+            }
+          if(selT<0.1f) return Action::None;
+          selT = 0;
+          const int move = select(self,foe,dist,coming);
+          if(move==0 || move==52 || move==53 || move==54 || move==55) return Action::None;   // (the default of the switch: it goes on)
+          if(move==56 && mv==AM::Sprint) return Action::None;
+          return act(move,dist,"OnAttack_Goto: SelectCombatMove gave " + std::to_string(move));
+          }
+        case AM::Loop: break;
+        }
+      selT = 0;
+      const int move = select(self,foe,dist,coming);
+      if(move==16) {
+        holdMin = foe.state==combat::State::Windup || foe.state==combat::State::Strike ? 2.f : 0.f;
+        }
+      if(log && move!=0 && move!=52 && move!=50 && selLogged<240) {
+        ++selLogged;
+        log("SelectCombatMove: " + selfName + " chose " + std::to_string(move) + (coming ? " against attack" : " against state " +
+            std::string(combat::stateName(foe.state))) + ", distance " + std::to_string(int(dist)) + " cm, mistake " +
+            std::to_string(g3::rules::combatMistake(level,heroParty)) + ", CanHit " + (canHit(ac.minHit) ? "yes" : "no"));
+        }
+      return act(move,dist,"ZS_Attack_Loop: SelectCombatMove gave " + std::to_string(move) +
+                 (coming ? " against a blow" : " free") + ", distance " + std::to_string(int(dist)) + " cm");
       }
     };
 
@@ -535,6 +699,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
   std::vector<Slot>         slots;
   std::vector<combat::FighterId> gone;     // died this frame: taken out after the update
   float                     logT = 0;
+  double                    gameNow = 0;     // the clock of the game in seconds (PSNpc stamps): real time x kClockFactor from the start (ours)
 
   // The data of the game for the fight (combat/game_data.h), one adapter per archive:
   //  - _compiledPhysic.pak: INTEGRATION POINT, not decoded (main.cpp logs what it holds); the capsules stay the port's
@@ -1478,6 +1643,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
 
   // whom each fights: the enemies the hero (when they see him near: 15 m, kept up to 30 m) or the nearest friend of
   // his; the friends the nearest enemy (20 m). Who has a foe fights (fight 1), the others live their day.
+  F.gameNow += double(dt)*double(g3::rules::kClockFactor);
   const auto heroV = cs.view(F.hero);
   const bool heroUp = !F.heroDead && hf.hp>0.f;
   for(auto& s:F.slots) {
@@ -1485,6 +1651,43 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     auto d = F.dataOf(s.npc);
     s.brain->extended = aiModeCP;
     s.brain->heroParty = npcCompanion(s.npc);
+    {
+      // what ZS_Attack reads of the world (OnAttack 0x100147c0, FUN_10010240, Entity::CanEvade): the clock, the reason, the
+      // foe in the water, the talk, the free ways round it
+      auto& b = *s.brain;
+      b.now = F.gameNow;
+      b.ac = attackConst;
+      const int ar = npcAttackReason ? npcAttackReason(s.npc) : 0;
+      b.attackReason = ar>0 ? ar : 12;
+      b.chaseLimit = g3::rules::chaseGiveUp(std::max(0,n.species),false,aiModeCP);   // (the player's sprint is not tracked: false)
+      b.foeSwimming = heroSwimming && cs.target(s.id)==F.hero;
+      b.selfTalking = talkNpc==int(s.npc);
+      if(n.giveUpT>0.f) n.giveUpT = std::max(0.f,n.giveUpT-dt);
+      if(b.endAttack) {
+        // FUN_1001a4d0 (the end of WaitForFlee / WaitOnShore): AIMode 1 (Reaction), the fight against the player Cancel (3),
+        // ContinueRoutine - the port: out of that fight, the foe not taken up again for a while (ours: 10 s)
+        b.endAttack = false;
+        const combat::FighterId foeId = cs.target(s.id);
+        n.giveUpFoe = foeId; n.giveUpT = 10.f;
+        cs.setTarget(s.id,combat::kNone);
+        cs.clearInput(s.id);
+        b.active = false; b.mv = g3::rules::AttackMove::Loop;
+        if(foeId==F.hero) setNpcLastFight(s.npc,3);
+        if(onLog) onLog("fight: " + n.e.name + " ZS_Attack_End after giving up the chase of " + F.nameOf(foeId) + " (FUN_1001a4d0: AIMode 1, ContinueRoutine); it does not take it up again for 10 s (ours)");
+        }
+      if(!b.shout.empty()) { F.shout(s.id,b.shout); b.shout.clear(); }
+      if(dt>0.f && n.ch && n.fid!=combat::kNone) {
+        // CanEvade (Game.dll gCNavigationMap::CanEvade, the nav mesh): GUESSED - a clear way of 2 m at the knee
+        auto clear = [&](float ang) {
+          const float a = n.yaw+ang;
+          float t = 0; Float3 nn;
+          return !raycast(n.pos+Float3{0,50.f,0},Float3{std::sin(a),0,std::cos(a)},200.f,t,&nn);
+          };
+        b.canBack = clear(3.14159265f);
+        b.canRight = clear(1.5707963f);
+        b.canLeft = clear(-1.5707963f);
+        }
+    }
     cs.setData(s.id,d);
     cs.setWeapon(s.id,F.weaponOf(n));
     if(s.guarded!=combat::kNone &&
@@ -1547,6 +1750,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     float floorDifference = 0.f;
     auto consider = [&](combat::FighterId id, const combat::Vec3& p, float range) {
       if(id==s.guarded) return;
+      if(n.giveUpT>0.f && id==n.giveUpFoe) return;      // it ended that attack (WaitForFlee / WaitOnShore): not at once again
       const auto target = cs.view(id);
       if(target.hp<=0.f || target.state==combat::State::Dead || target.state==combat::State::KnockDown) return;
       const float dd = combat::length(combat::flat(p-cv(n.pos)));
@@ -1657,15 +1861,50 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
                       std::to_string(int(ring)) + " cm" : " gets the attack token"));
       }
     if(sv.state==combat::State::Idle) {
+      using AM = g3::rules::AttackMove;
+      auto& br = *s.brain;
       const Float3 before = n.pos;
       const float speedFull = n.e.kind.empty() || n.e.kind=="orc" ? 450.f : 500.f;   // run 450, beasts 500 (GUESSED)
+      // the state of ZS_Attack that carries the movement (the extended A.I.): Goto / Sprint chase at the pace of their
+      // mode (GetCombatWalkMode: walk the stance's step, run speedFull, sprint 1.4 x - GUESSED), GoBack / Strafe / Turn go
+      // away from the foe, aside or round it at the step of the motion of walking that way (Move_Walk_N_Back/Left/Right
+      // of the stance; 150 cm/s when the motion names none - GUESSED); Wait and the waits stand
+      AM mv = br.extended && br.active ? br.mv : AM::Loop;
+      float chaseSpeed = speedFull;
+      if(mv==AM::Goto || mv==AM::Sprint) {
+        const int mode = mv==AM::Sprint ? 3 : br.walkMode;
+        chaseSpeed = mode==1 ? br.stepSpeed(0) : mode==3 ? speedFull*1.4f : speedFull;
+        }
       float wantStep = 0;
-      if(n.detourT>0.f && dist<=ring) {
+      const bool sideState = mv==AM::GoBack || mv==AM::StrafeLeft || mv==AM::StrafeRight || mv==AM::TurnLeft || mv==AM::TurnRight;
+      if(sideState && !waiting && dist>1.f) {
+        const float ux = dx/dist, uz = dz/dist;
+        float sx = 0, sz = 0, sp = 150.f;
+        if(mv==AM::GoBack)                                  { sx = -ux; sz = -uz; sp = br.stepSpeed(1); }
+        else if(mv==AM::StrafeLeft || mv==AM::TurnLeft)     { sx = -uz; sz = ux; sp = br.stepSpeed(2); }
+        else                                                { sx = uz; sz = -ux; sp = br.stepSpeed(3); }
+        if(mv==AM::TurnLeft || mv==AM::TurnRight) {
+          // round the foe: a little out when too near, in when far (the point of Goto type 3/4 lies on the side)
+          const float out = dist<want-40.f ? -0.4f : dist>want+80.f ? 0.4f : 0.f;
+          sx += ux*out; sz += uz*out;
+          const float l = std::sqrt(sx*sx+sz*sz);
+          if(l>1e-3f) { sx /= l; sz /= l; }
+          }
+        wantStep = sp*dt;
+        if(!stepNpc(n,sx,sz,wantStep)) {
+          br.mvT = 99.f;           // blocked: the state is over (OnAttack_* would not see the end - ours)
+          if(onLog && br.logged<80) onLog("fight: " + n.e.name + " " + g3::rules::attackMoveName(mv) + " blocked by the world, back to ZS_Attack_Loop");
+          }
+        }
+      else if(mv==AM::Wait || mv==AM::WaitForFlee || mv==AM::WaitOnShore) {
+        // stands (sAIWaitInstr / the waiting states)
+        }
+      else if(n.detourT>0.f && dist<=ring) {
         wantStep = 150.f*dt;
         moveTo(n,tp,wantStep);
         }
       else if(dist>ring) {
-        const float speed = speedFull*(dist<350.f ? 0.5f : 1.f);
+        const float speed = chaseSpeed*(dist<350.f ? 0.5f : 1.f);
         wantStep = std::min(speed*dt,dist-ring);
         moveTo(n,tp,wantStep);
         }
@@ -1678,12 +1917,13 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
         wantStep = 150.f*dt;
         if(sl>1e-3f && !stepNpc(n,sx/sl,sz/sl,wantStep)) n.fOrbit = -n.fOrbit;
         }
+      if(mv==AM::Goto || mv==AM::Sprint) br.atGoal = dist<=ring+2.f;
       float g = 0;
       if(groundHeight(n.pos.x,n.pos.z,n.pos.y+60.f,g) && g>n.pos.y-80.f) n.pos.y = g;
       // stuck in a narrow place (a wall, a fence, another body): it walks round with a normal step (startDetour),
       // never a jump
       const float moved = std::hypot(n.pos.x-before.x,n.pos.z-before.z);
-      if(wantStep>1.f && moved<wantStep*0.25f && n.detourT<=0.f) n.fStuckT += dt; else n.fStuckT = 0;
+      if(wantStep>1.f && moved<wantStep*0.25f && n.detourT<=0.f && !sideState) n.fStuckT += dt; else n.fStuckT = 0;
       if(raid && F.raidDefender(n) && n.raidTarget>=0 && size_t(n.raidTarget)<npcs.size() &&
          npcs[size_t(n.raidTarget)].fid==best) {
         if(dist>ring && wantStep>1.f && moved<wantStep*0.25f)
@@ -1864,6 +2104,29 @@ void World::fightNpcMotion(Npc& n, NpcChar& c, float dt) {
     }
   const MotionSet* ms = c.person ? &personFight : setOf(c);
   int m = 0;
+  // going away from the foe or aside while facing it (GoBack, Strafe, Turn of ZS_Attack): the steps of the stance's
+  // Move_Walk_N_<Back|Left|Right>, as the one walking holding the parade; forward at a walking pace the walk
+  if(ms && n.moveSpd>20.f) {
+    const float fx = std::sin(n.yaw), fz = std::cos(n.yaw);
+    const float along = n.moveVx*fx+n.moveVz*fz, aside = n.moveVx*fz-n.moveVz*fx;
+    const int way = std::fabs(along)>=std::fabs(aside) ? (along>=0 ? 0 : 1) : (aside>0 ? 3 : 2);
+    if(way!=0) {
+      const auto& sw = ms->moves.stanceWalk[size_t(way)];
+      if(sw.valid && size_t(sw.clip)<motions.size()) {
+        if(c.cur!=sw.clip) { c.cur = sw.clip; c.t = 0; }
+        const float rate = sw.speed>0.f ? std::clamp(n.moveSpd/sw.speed,0.5f,1.6f) : 1.f;
+        c.t += dt*(rate-1.f);
+        c.t = std::fmod(std::max(0.f,c.t),std::max(0.05f,motions[size_t(sw.clip)]->duration));
+        return;
+        }
+      }
+    else if(n.moveSpd<260.f && ms->walk>=0 && size_t(ms->walk)<motions.size()) {
+      m = ms->walk;
+      if(c.cur!=m) { c.cur = m; c.t = 0; }
+      c.t = std::fmod(std::max(0.f,c.t),std::max(0.05f,motions[size_t(m)]->duration));
+      return;
+      }
+    }
   if(ms && n.moveSpd>40.f && ms->run>=0) m = ms->run;
   else if(ms && ms->stand2>=0)          m = ms->stand2;
   if(size_t(m)>=motions.size()) m = 0;

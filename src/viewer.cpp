@@ -6835,6 +6835,29 @@ void Viewer::scriptSelfTest() {
       rc(0x10107468,rcst.fireMin,0.01f,1.5f,"fireMin");
       log("scriptdll: PS_Ranged constants:" + rl);
     }
+    // ZS_Attack (docs/walka.md "Maszyna stanów ZS_Attack"): the same way; what this build does not show keeps the
+    // value of the port (GUESSED ones marked in g3::rules::AttackConst)
+    {
+      auto& ac = world->attackConst;
+      std::string al;
+      auto rc = [&](uint32_t addr, float& v, float lo, float hi, const char* what) {
+        const double d = scriptDll->constant(addr,true,0);
+        const double f = scriptDll->constant(addr,false,0);
+        char nb[24];
+        std::snprintf(nb,sizeof(nb),"0x%08x",unsigned(addr));
+        if(d>=lo && d<=hi)      { v = float(d); al += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " double)"; }
+        else if(f>=lo && f<=hi) { v = float(f); al += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " float)"; }
+        else                    { al += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " not sensible: the port's value)"; }
+        };
+      rc(0x10107420,ac.nearRange,100.f,2000.f,"nearRange");
+      rc(0x10107450,ac.goBackCheck,0.05f,5.f,"goBackCheck");
+      rc(0x10107488,ac.moveTime,0.1f,10.f,"moveTime");
+      rc(0x1010746c,ac.farRange,100.f,3000.f,"farRange");
+      rc(0x10107588,ac.shoreRange,200.f,5000.f,"shoreRange");
+      rc(0x10107480,ac.fleeRange,500.f,10000.f,"fleeRange");
+      rc(0x10107468,ac.fleeCheck,0.1f,2.f,"fleeCheck");
+      log("scriptdll: ZS_Attack constants:" + al);
+    }
     char b[200];
     std::snprintf(b,sizeof(b),"scriptdll: zone reaction times: TaskTime %.2f s (0x101073ec), second warning %.2f s (0x10107534, as double %.2f), far %.0f cm (0x101074c4), near %.0f cm (0x10107420)",
                   double(z.task),double(z.second),d2,double(z.far),double(z.near));

@@ -583,6 +583,24 @@ int main() {
     duel.canParade = false;
     expect(g3::rules::duelMove(duel,first)==0,"defensive scoring does not choose unavailable moves");
   }
+  std::printf("-- ZS_Attack states (GetCombatWalkMode, FUN_10010240, CanHit, the turns)\n");
+  {
+    using namespace g3::rules;
+    expect(combatWalkMode(0,12)==2 && combatWalkMode(2,12)==1 && combatWalkMode(11,12)==3 && combatWalkMode(0,14)==3,
+           "GetCombatWalkMode: a human runs, a zombie walks, a boar and Prey sprint");
+    expect(chaseGiveUp(0,false,true)==5.f && chaseGiveUp(10,false,true)==20.f && chaseGiveUp(10,true,true)==15.f &&
+           chaseGiveUp(11,false,true)==9.f && chaseGiveUp(11,false,false)==5.f,
+           "the chase lasts 5 s (a wolf 20 s / 15 s, the extended A.I.: 9 s for a beast)");
+    expect(canHit(0,6,6.f) && !canHit(0,5,6.f) && !canHit(100,103,6.f) && canHit(100,106,6.f) && canHit(100,101,6.f,true) && canHit(100,101,6.f,false,false),
+           "PSNpc::CanHit: the stamp plus the duration; the arena and the classic A.I. always");
+    auto first = [](int) { return 0; };
+    DuelChoice duel;
+    duel.canAttack = false; duel.canPower = false; duel.canQuick = false; duel.canParade = false; duel.canMove = true;
+    const int m = duelMove(duel,first);
+    expect(m==7 || m==8 || m==52 || m==53,"against a blow with no parade it goes round the foe (+65 the turns)");
+    duel.canSide = false; duel.canBack = false; duel.mistake = 15;
+    expect(duelMove(duel,first)!=7 && duelMove(duel,first)!=8 && duelMove(duel,first)!=53,"no turn and no step back where CanEvade says the way is shut");
+  }
   std::printf("-- separate floors and footing\n");
   {
     Duel d;

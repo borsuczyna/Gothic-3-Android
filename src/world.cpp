@@ -8100,6 +8100,11 @@ void World::readGameIni(const std::string& dir, int quality) {
                     double(hdrExposure),double(hdrGamma),double(hdrVignette),double(hdrBSThreshold),double(hdrBSIntensity));
       onLog(b);
       }
+    {
+      // PSNpc::CanHit(+0x1ec): MinHitDuration of [Game] - the game seconds between the blows of one that fights (PSNpc::CanHit)
+      const std::string mh = ge3.get("Game","MinHitDuration","");
+      if(!mh.empty()) { const float v = float(std::atof(mh.c_str())); if(v>0.f && v<600.f) attackConst.minHit = v; }
+      }
     if(onLog)
       onLog("ge3.ini: version " + ge3.get("Engine.Setup","Version","?") + ", Entity.ROI " + std::to_string(int(roi)) +
             " cm, AIMode " + (aiModeCP ? "on" : "off") + ", ExtendedContent " +

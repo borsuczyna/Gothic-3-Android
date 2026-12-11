@@ -2453,6 +2453,88 @@ Nazwa pliku ruchu: `<Aktor>_<AniState>_<UseType L>_<UseType R>_<poza startowa>_<
 - uniki akrobatyczne;
 - pozy P1–P3 (port stoi w P0).
 
+## Maszyna stanów ZS_Attack (Fix 760–764)
+
+Odczytane ze `Script_Game.dll` (dekompilacja Ghidry, wersja oryginalna): `ZS_Attack` (0x10014480), `OnAttack` (0x100147c0),
+`ZS_Attack_Loop` (0x10014d70), stany 0x100154e0–0x1001a380, `GetCombatWalkMode` (0x1001b060), `FUN_10010240`
+(czas pościgu), `SelectCombatMove` (0x1004ec30) i `FAI_Active` (0x1004ee00). Z `Game.dll`: `sAIGotoStart` (0x10169b30).
+Implementacja: `FightImpl::Brain` w `src/fight.cpp` (`select`, `act`, `loopStep`), pomocnicze wzory w `g3::rules`
+(`combatWalkMode`, `chaseGiveUp`, `canHit`, `AttackMove`, `AttackConst`).
+
+### Ruchy `SelectCombatMove` i stany, do których prowadzą (`ZS_Attack_Loop`)
+
+| Ruch (`gEAction`) | Stan | Co robi |
+|---|---|---|
+| 1, 2, 3 | `_Attack`, `_PowerAttack`, `_QuickAttack` | `_AI_Attack` / `_AI_PowerAttack` / `_AI_QuickAttack`, potem `SetLastHit` i `Loop` |
+| 6, 10, 11, 14 | `_SimpleWhirl`, `_WhirlAttack`, `_PierceAttack`, `_HackAttack` | te trzy ostatnie najpierw `_AI_Parade`; **nie ma ich w porcie** (brak ruchów w `CombatSystem`) |
+| 9 | `_Sprint` albo `_PowerAttack` | ustawia akcję 9; `GetAttackRange(9)` mniejsze od odległości → `Sprint`, inaczej `PowerAttack` |
+| 16 | `_Parade` | `_AI_Parade`; gdy akcja celu to cios (1–6, 9–11, 14) – `sAIWaitInstr` 2000 ms (parada trzyma co najmniej tyle) |
+| 41 (0x29), 44 (0x2c), 49 (0x31) | `_Shoot`, `_Cast`, `_DrinkPotion` | **nie ma ich w porcie** |
+| 50 (0x32) | `_Wait` | `sAIWaitInstr` 100 ms, `Loop` |
+| 51 (0x33) | `_JumpBack` | `_AI_JumpBack` (odskok, w porcie `Action::Dodge`) |
+| 52 (0x34) | `_Goto` | `sAIGotoInstr` typ 1 (do celu), tryb z `GetCombatWalkMode`; wywołanie `OnAttack_Goto` |
+| 53 (0x35) | `_GoBack` | typ 2 (od celu), tryb 2; tylko gdy `CanEvade(cel, 2)`; wywołanie `OnAttack_GoBack` |
+| 54, 55 (0x36, 0x37) | `_StrafeLeft`, `_StrafeRight` | typ 7 / 8, tryb 2; `OnAttack_Strafe` |
+| 7, 8 | `_TurnLeft`, `_TurnRight` | typ 3 / 4 (wokół celu), tryb 2; `OnAttack_Turn` |
+| 56 (0x38) | `_Sprint` | typ 1, tryb 3, zeruje `TaskTime` |
+
+`sAIGotoInstr` (struktura: encja celu, tryb, typ): typ 1 – cel to encja (idzie do niej), 2 – od niej (odwrócony kierunek),
+3 i 4 – punkt z boku (iloczyn wektorowy kierunku do celu i pionu), 5–8 – boczne punkty względem celu i postaci. Tryb:
+0, 1, 2, 3 → tryb ruchu postaci 2, 3, 4, 5 (`SetMovementMode`; z `GetCombatWalkMode`: 1 chód, 2 bieg, 3 sprint).
+`ZS_Attack_ChangePosition` (typ 1, tryb 2, wywołanie `OnAttack_Positioning`: dalej niż 500 cm (`0x10107420`) trwa
+najwyżej 1 s, bliżej – `TurnLeft` / `TurnRight`, gdy `CanEvade(3 / 4)` i ruch 7 / 8 dostępny) **nie jest przeniesiony**: nie
+woła go żaden ruch z `SelectCombatMove`, tylko inne funkcje (0x100b47b0).
+
+### Wywołania zwrotne
+
+- `OnAttack_Goto` (0x100158c0): najpierw `OnAttack`; potem, gdy powód ataku ≠ 11 (Intruder) i `GetTaskTime` > `FUN_10010240` →
+  `ZS_Attack_WaitForFlee`; inaczej `SelectCombatMove` i przejście według tabeli wyżej (ruchy 0, 52–55 nic nie zmieniają, 56
+  zostaje w `Sprint`, 50 wraca do `Loop`).
+- `OnAttack_GoBack` (0x100165b0): po `StateTime` > `0x10107450` pyta `SelectCombatMove`; wynik 53 zeruje czas stanu, inaczej `Loop`.
+- `OnAttack_Strafe` (0x10016a10), `OnAttack_Turn` (0x10016e50): po `StateTime` > `0x10107488` `Loop`; do tego czasu bez nowego wyboru.
+- `OnAttack` (0x100147c0): cel w trybie 9 / 8 albo brak celu – `ZS_Attack_End`; `AIMode` 6 (rozmowa) – `ZS_Attack_WaitForDialog`
+  (stoi, dopóki trwa rozmowa); cel pływa albo nurkuje – `ZS_Attack_WaitOnShore`; powód 15 (Prey) – `ZS_EatBody` przy celu
+  dalej niż `0x101075b0`; atak na kogoś trzeciego (`FUN_1000e3b0`, `FUN_1000a070`) – nowy cel i `StartSayAttackReason`.
+
+### Porzucenie pościgu (`ZS_Attack_WaitForFlee`, 0x1001a230 i `_Loop` 0x1001a380)
+
+- `FUN_10010240` (czas, który wolno gonić): wilk (gatunek 10) 20 s (15 s, gdy gracz sprintuje), przy rozszerzonej SI
+  (bajt opcji +0x1eb, `AIMode`) każdy, kto nie jest człowiekiem ani orkiem, 9 s, reszta 5 s. Powód ataku 11 nigdy nie
+  porzuca. `TaskTime` liczy od początku `Goto` / `Sprint`.
+- Stan: zeruje `LastDistToTarget`, człowiek i ork mówią `StandStill` (z powodem 11 `YesGetLost`), potem co `0x10107468` (0,5 s):
+  cel w zasięgu `0x10107480` i dalej niż poprzednio → patrzy dalej; w zasięgu, ale nie oddala się → `ZS_Attack_Loop` (walka trwa);
+  poza zasięgiem → `FUN_1001a4d0` (koniec ataku: `AIMode` 1, walka z graczem Cancel 3, `ContinueRoutine`).
+- `ZS_Attack_WaitOnShore` (0x1001a0f0): co sekundę – cel dalej w wodzie i w zasięgu `0x10107588` (1000 cm) → czeka dalej; dalej →
+  `FUN_1001a4d0`; cel wyszedł z wody → `Loop`.
+
+### `FAI_Active` (0x1004ee00), rozszerzona SI – co przeniesione
+
+- Gatunki 0, 1, 2, 4, 5, 8, 41, 50, 51: pełny zestaw punktowany (0x100067c0, wcześniej Fix 438–440), gdy nic – `Wait` (50).
+  Teraz dla **każdego** celu (dotąd tylko dla bohatera z bliska) i z ruchami: `Goto` (52) przy braku zasięgu, obroty (7, 8) +65 przy
+  nadchodzącym ciosie (rozdział „Punktowany wybór ruchu”), krok w tył (53) tylko gdy `CanEvade`.
+- Cel to gracz, a postać nie jest z gatunków punktowanych: ruch 9 (`SprintAttack`), gdy jej bieżąca akcja to 9 albo
+  `GetLastHitTimestamp` > 0x77 (to **znacznik czasu zegara gry w sekundach**, nie czas od trafienia: warunek jest spełniony
+  po drugiej minucie gry, jeśli postać kiedykolwiek trafiła) i tryb walki (+0x48) ≠ 1. Dalej niż zasięg akcji 9 – `Sprint`, w
+  zasięgu – `PowerAttack`.
+- `CanHit` (`Script.dll` 0x1000bd00): zegar gry (sekundy) ≥ znacznik ostatniego trafienia + argument; argument to `MinHitDuration`
+  z `ge3.ini` (6) albo 30 w punktacji (−35 do ataków). Zegar gry biegnie 12× szybciej od rzeczywistego (`kClockFactor`), więc
+  6 → 0,5 s, 30 → 2,5 s. Zawsze prawda przy powodzie ataku 18 (Arena) i bez rozszerzonej SI. `SetLastHit` woła koniec każdego
+  stanu ciosu.
+- `FAI_Ranged` (0x10050370): cel w zasięgu `0x10107480` z wolną linią wzroku → ruch 41 (`Shoot`); bez linii wzroku – inny cel
+  (`FUN_1000a070`); poza zasięgiem – 52. **Nieprzeniesione** (łucznicy NPC).
+
+### Co w porcie jest zgadywane (Fix 760–764)
+
+- Stałe wywołań zwrotnych `0x10107450` (0,5 s), `0x10107488` (1 s), `0x10107480` (2000 cm) – wartości w wersji Community Patch
+  nie zostały znalezione (tamta wersja ma inny układ stanów); port czyta je z DLL gracza przy starcie (log
+  `scriptdll: ZS_Attack constants`) i zostawia swoje, gdy odczyt jest niesensowny. `0x10107420` (500), `0x10107468` (0,5),
+  `0x10107588` (1000) – wartości z innych funkcji, tej samej stałej.
+- Tempo wywołań zwrotnych (co 0,1 s), prędkości ruchu: chód = krok ruchu `Move_Walk_N_Fwd` (nazwa pliku), wstecz i na boki =
+  krok `Move_Walk_N_Back/Left/Right` postawy (150 cm/s, gdy nazwa nie podaje), bieg 450 / 500 cm/s, sprint 1,4 × bieg.
+- `Entity::CanEvade` (nawigacja) – czysta droga 2 m promieniem na wysokości kolan; „tryb walki” (+0x48) – cel nie walczy z postacią
+  (jego `target` to nie ona); zegar gry zaczyna od 0 przy starcie sesji; sprint gracza nieśledzony (zawsze 20 s dla wilka).
+- Po `FUN_1001a4d0` postać przez 10 s nie bierze tego celu na nowo (nasze: w grze wróci ją percepcja i `AssessTarget`).
+
 ## Percepcja NPC, skradanie i reakcje (Fix 643–648)
 
 Odczytane ze `Script_Game.dll` (dekompilacja Ghidry), wartości wyliczeń z rejestracji w `Game.dll`.

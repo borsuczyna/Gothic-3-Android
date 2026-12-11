@@ -307,6 +307,7 @@ class World {
 
     // ---- the bow and the crossbow of the hero (src/ranged.cpp: the player states PS_Ranged_* of Script_Game.dll) ----
     g3::rules::RangedConst rangedConst;    // PS_Ranged's constants (the viewer reads them from Script_Game.dll)
+    g3::rules::AttackConst attackConst;    // the constants of the ZS_Attack states (the viewer reads them from Script_Game.dll)
     // an arrow or a bolt of the bag (its template: the model of the projectile, DamageAmount, damage type, quality)
     struct Ammo { std::string name, mesh; int damage = 0, damageType = 3, useType = 4, count = 0; uint32_t quality = 0; };
     // FUN_10002af0: the ammunition of the bag that fits the weapon, in the game's order (the viewer); false: none
@@ -1099,6 +1100,8 @@ class World {
       bool                                  deathHitKnown = false;
       int                                   avoidFoe = -2;      // one it could not get to lately
       float                                 avoidT = 0;         // how long it rather takes another (s)
+      combat::FighterId                     giveUpFoe = combat::kNone;   // the foe it ended the attack on (ZS_Attack_WaitForFlee / WaitOnShore)
+      float                                 giveUpT = 0;        // how long it does not take that one up again (s) - ours
       Float3                                detourDir;
       int                                   detourSide = 0;
       size_t                                pathAt = 0;
