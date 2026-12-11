@@ -80,6 +80,7 @@ struct HitEvent {
   int       strength = 0;             // rules::hitStrength of the blow (the effect of a parade: 02 below 3, else 03)
   bool      fist = false;             // struck with the fists (no effect of metal on a parade)
   bool      knockedOut = false;       // the last life taken without a deadly blow: ZS_Unconscious (the shout DOWN)
+  bool      missile = false;          // struck by a projectile (an arrow, a bolt: CombatSystem::missileHit)
   };
 
 // What happens, for the sound (sfx_col_fight_*, the shouts), the pictures (the motions are already played through

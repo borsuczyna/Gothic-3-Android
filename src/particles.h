@@ -73,6 +73,8 @@ class Particles {
     uint32_t start(const g3::ParticleTemplate& t, int texture, const V3& p, uint32_t seed, float delay = 0.f,
                    bool persistent = false);
     void stop(uint32_t id);            // gone with its particles (OnExitProcessingRange: the entity's effect killed)
+    // an emitter carried along (a runtime effect of an entity that walks: its new particles start at p)
+    void moveTo(uint32_t id, const V3& p);
 
     void update(float dt, const Ground& ground);
 

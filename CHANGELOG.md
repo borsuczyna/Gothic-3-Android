@@ -13,6 +13,50 @@
 
 ## Historia
 
+- Fix 662: tempo zegara gry odczytane z Game.dll (`gCClock_PS::SetFactor` z 12,0) – czasy ognia, zamrożenia i trucizny
+  z Fix 657 nie są już zgadywane; log podaje `clock x12, Game.dll`.
+- Fix 661: amunicja łuku i kuszy z ekwipunku jak `FUN_10002af0`: najpierw stos wybrany w ekwipunku (strzały i bełty nie
+  są już zakładane jako broń, tylko trafiają do slotu prawej ręki), potem pierwsza z kolejności gry; każdy strzał zdejmuje
+  jedną sztukę. Stałe `PS_Ranged` (czas naciągu, prędkość strzału, tłumienie, rozmiar celownika, perki kuszy, próg
+  ognia) czytane z `Script_Game.dll` gracza, z wartościami CP w razie braku.
+- Fix 660: pociski łuku i kuszy: lot z prędkością mnożnik × 200 (przyjęte m/s), grawitacją i tłumieniem z gry, kolizja
+  ze światem i postaciami, wbijanie na 60 s. Trafienie wg `AssessHit` z pociskiem: obrażenia (strzała + łuk) × mnożnik
+  naciągu, × 2 w głowę, bohater + połowa zręczności; paruje tylko tarcza (cały cios w wytrzymałości), tępa strzała
+  człowieka tylko ogłusza; strzała zatruta truje, ognista podpala przy naciągu ≥ 0,5. Trafiony NPC wchodzi do walki.
+- Fix 659: cykl strzelania bohatera wg stanów `PS_Ranged_*` ze `Script_Game.dll`: przytrzymanie ataku podnosi łuk
+  i naciąga (mnożnik 0,2 → 1,0 w 1,95 s, `OnPowerAim_Loop`), puszczenie strzela, łuk sam nakłada następną strzałę, kusza
+  napina się szybciej z `Perk_Crossbow_2`/`_3`. Celownik `g3_hud_crossshair` na środku ekranu, mniejszy z odległością
+  celu; bohater obraca się z kamerą. Brak strzał – okrzyk `MissingItem`, ostatnia zużyta – `LastOneGone` i schowanie broni.
+- Fix 658: łuk i kusza mają własne ruchy gry: chodzenie z łukiem/kuszą, dobycie lewą ręką ze `Slot_Bow`/`Slot_CrossBow`,
+  nakładki celowania, naciągu, odprężenia i przeładowania na górną część ciała (Fwd/Up/Down wg kąta celowania). Tarcza
+  zostaje na plecach, strzała widoczna w prawej ręce. Wcześniej łuk był trzymany i używany jak miecz.
+
+- Fix 657: czasy statusów liczone w sekundach zegara gry przeliczanych na rzeczywiste (12 : 1, zgadywane – skrypty mnożą
+  sekundy przez 12, a stała zegara z Game.dll nie jest odczytana). Trucizna z broni trwa teraz max(10, 60 − (poziom
+  maks. + poziom)/2) s zamiast dwunastokrotności.
+- Fix 656: płonięcie i zamrożenie od broni bohatera wręcz wg `CanBurn` (0x1002d530) i `CanFreeze` (0x1002d7b0): broń
+  ognista podpala, gdy życiu ofiary zostaje mniej niż 100 (−5 życia na sekundę, gaśnie po 121 s zegara gry albo
+  w głębokiej wodzie, efekt `eff_magic_firespell_target_01`); lodowa zamraża przy mniej niż 50 życia na max(5,
+  cios/20) × 12 s zegara gry (`ZS_Freeze`, efekty `eff_magic_icespell_target/burst`). Golemy, demony, trolle, smoki
+  i duże stworzenia odporne. Głębokość wody z DLL. Ślad w logu.
+- Fix 655: jakość przedmiotu z szablonu (`gCItem_PS.Quality`): miecze ognia i lodu oraz błogosławione bronie mają ją od
+  początku (premia +10 błogosławionych, odmowa ostrzenia i nakładania trucizny na broń magiczną), wcześniej tylko to,
+  co nałożono w grze.
+
+- Fix 654: trucizna z broni wg `CanBePoisoned` (Script_Game.dll 0x1002d180): nie działa na nieumarłych, a broń z jakością
+  0x4 zatruwa tylko łukiem/kuszą, bronią o obrażeniach innych niż ostrze albo pchnięciem (PierceAttack) i rąbaniem
+  (HackAttack); wcześniej każdy cios. Ślad w logu z powodem.
+- Fix 653: ochrona dobierana do rodzaju obrażeń jak w `GetProtection` (pocisk → ochrona przed pociskami, brak typu →
+  obuch; wcześniej pocisk brał ochronę przed ostrzem). Alternatywny balans odejmuje ochronę jako liczbę tylko bohaterowi
+  trafionemu wręcz, z minimum 1–2 % ciosu przy ciosie > 39 albo HackAttack/PowerAttack/SprintAttack (`AssessHit`
+  0x1002c21f); NPC zawsze procentowo. Linia trafienia w logu podaje użytą ochronę.
+- Fix 652: ochrona bohatera jak w `GetProtection` (0x1002de50) i `GetProtection<rodzaj>` (0x10034560…): cała wartość
+  `PROT_*` (własna + pancerz + tarcza + biżuteria) × 0,4 (alternatywnie /5), najwyżej 80, ogień/lód +10 z
+  `Perk_ResistHeat`/`Perk_ResistCold`, potem `Perk_LightArmor` ×2 / `Perk_HeavyArmor` +¼ i limit 90; w alternatywnym
+  balansie perki dodają PROT pancerza /5 i /20. Wcześniej własna ochrona bohatera była dodawana poza wzorem, a tarcza i
+  biżuteria pomijane. Karta postaci pokazuje wartości z `GetProtectionForHUD` (0x1002ea60) dla wszystkich sześciu
+  rodzajów (wcześniej procenty, ogień/lód/energia zawsze 0). Linia `hero protection …` w logu.
+
 - Fix 651: pulpity jak w Script_Game.dll: kolejność `PS_Interact` (0x1006da40: użyty → `BS_NothingNew`) →
   `PS_Interact_Bookstand` (0x10073030: puste `ScriptUseFunc` → `BS_NothingNew`, `zdarzenie#` → `SetGameEvent`) → stan.
   Nowy `BS_Chronicles` (0x10066190): bez zdarzenia `Dargoth_Chronicles` tylko `NotReadyYet` (pulpit zostaje nieużyty),

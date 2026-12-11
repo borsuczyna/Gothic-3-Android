@@ -3082,7 +3082,7 @@ void Viewer::paintInventory(Painter& p) {
     const char* fall[6] = {"Ochrona przed ostrzami","Ochrona przed uderzeniami","Ochrona przed pociskami",
                            "Ochrona przed ogniem","Ochrona przed lodem","Ochrona przed energią"};
     for(int i=0; i<6; ++i)
-      row(tops[i],text(keys[i],fall[i]),i<3 ? std::to_string(heroProtection(i)) + "%" : std::string("0%"));
+      row(tops[i],text(keys[i],fall[i]),std::to_string(heroProtectionHud(i)));   // GetProtectionForHUD: a number
   }
 
   if(invPage==1 || invPage==2) {
@@ -4322,6 +4322,18 @@ bool Viewer::canEquip(const g3::ItemTemplate& t) {
   }
 
 void Viewer::equipWeapon(const std::string& name) {
+  // arrows and bolts (gEUseType 4, 7) are no weapon: taken into the slot of the right hand (the stack FUN_10002af0
+  // uses first), the bow or crossbow stays
+  for(auto& e:inventory)
+    if(!name.empty() && e.tmpl.name==name && (e.tmpl.useType==4 || e.tmpl.useType==7)) {
+      ammoSlot = ammoSlot==name ? std::string() : name;
+      toast = e.title + (ammoSlot.empty() ? " -" : " +");
+      toastUntil = Application::tickCount()+2000;
+      if(world!=nullptr && world->onLog)
+        world->onLog("ranged: " + name + (ammoSlot.empty() ? " out of" : " into") + " the slot of the right hand (gEUseType " +
+                     std::to_string(e.tmpl.useType) + ")");
+      return;
+      }
   weapon.clear();
   std::string mesh;
   const g3::ItemTemplate* t = nullptr;
@@ -4329,6 +4341,35 @@ void Viewer::equipWeapon(const std::string& name) {
     if(!name.empty() && e.tmpl.name==name) { weapon = name; mesh = e.tmpl.mesh; t = &e.tmpl; }
   if(world!=nullptr)
     world->setHeroWeapon(mesh);
+  // a bow (gEUseType 5) or a crossbow (6): PS_Ranged (src/ranged.cpp) with the ammunition of the bag
+  if(world!=nullptr) {
+    World::RangedWeapon rw;
+    if(t!=nullptr && (t->useType==5 || t->useType==6)) { rw.kind = t->useType==6 ? 2 : 1; rw.damage = t->damage; rw.name = t->name; }
+    world->pickAmmo = [this](bool crossbow, World::Ammo& out) {
+      // FUN_10002af0: the stack in the slot when it fits (FUN_10002d80: an arrow - 4 - for a bow, a bolt - 7 - for a
+      // crossbow), else the first of the game's names the bag has
+      auto take = [&](const InvItem& e) {
+        out.name = e.tmpl.name; out.mesh = e.tmpl.mesh; out.damage = e.tmpl.damage;
+        out.damageType = e.tmpl.damageType>0 ? e.tmpl.damageType : 3; out.useType = e.tmpl.useType; out.count = e.count;
+        out.quality = e.quality | uint32_t(e.tmpl.quality);
+        return true;
+        };
+      const int fits = crossbow ? 7 : 4;
+      if(!ammoSlot.empty())
+        for(auto& e:inventory)
+          if(e.tmpl.name==ammoSlot && e.count>0 && e.tmpl.useType==fits) return take(e);
+      for(auto& want:g3::rules::ammoOrder(crossbow))
+        for(auto& e:inventory)
+          if(e.count>0 && g3::lowerName(e.tmpl.name)==g3::lowerName(want)) return take(e);
+      return false;
+      };
+    world->spendAmmo = [this](const std::string& n) {
+      giveItem(n,-1);
+      if(itemCount(n)<=0 && ammoSlot==n) ammoSlot.clear();
+      if(world->onLog) world->onLog("ranged: " + n + " taken off the bag, " + std::to_string(itemCount(n)) + " left");
+      };
+    world->setHeroRanged(rw);
+    }
   if(world!=nullptr) {
     world->setHeroWeaponDamageType(t!=nullptr ? t->damageType : -1);
     if(world->onLog && t!=nullptr) world->onLog("weapon of the hero: " + t->name + ", damage type " + std::to_string(t->damageType) +
@@ -4366,17 +4407,48 @@ void Viewer::equipArmour(const std::string& name) {
     }
   }
 
+// PROT_<kind> of the hero's player memory (gCPlayerMemory_PS::GetValue): his own and the ModAttrib PROT_<kind> of
+// what he wears (the armour, the shield, the jewellery - added to the value while worn); the armour's own too
+int Viewer::heroProtTotal(int type, int* armourProt, bool* robe) const {
+  static const char* tags[6] = {"PROT_BLADE","PROT_IMPACT","PROT_MISSILE","PROT_FIRE","PROT_ICE","PROT_LIGHTNING"};
+  if(armourProt) *armourProt = 0;
+  if(robe) *robe = false;
+  if(type<0 || type>5) return 0;
+  int total = attr.prot[type];
+  auto modsOf = [&](const std::string& name, bool isArmour) {
+    if(name.empty()) return;
+    for(auto& e:inventory) {
+      if(e.tmpl.name!=name) continue;
+      int v = 0;
+      for(auto& m:e.tmpl.mods) if(m.tag==tags[type] && m.op==0) v += m.value;
+      total += v;
+      if(isArmour) { if(armourProt) *armourProt = v; if(robe) *robe = e.tmpl.robe; }
+      return;
+      }
+    };
+  modsOf(armour,true);
+  modsOf(shield,false);
+  for(auto& j:jewels) modsOf(j,false);
+  return total;
+  }
+
+// GetProtection (Script_Game.dll 0x1002de50) of the hero: rules::heroProtection
 int Viewer::heroProtection(int type) const {
-  if(type<0 || type>2)
-    return 0;
-  // the hero's own protection (PROT_* of his player memory) and the armour's on top of it
-  if(armour.empty())
-    return attr.prot[type];
-  for(auto& e:inventory)
-    if(e.tmpl.name==armour)
-      return attr.prot[type] + g3::rules::heroProtection(e.tmpl.prot[type],e.tmpl.robe,itemCount("Perk_LightArmor")>0,itemCount("Perk_HeavyArmor")>0,
-                                       settings.altBalance!=0);
-  return attr.prot[type];
+  if(type<0 || type>5) return 0;
+  int arm = 0; bool robe = false;
+  const int total = heroProtTotal(type,&arm,&robe);
+  return g3::rules::heroProtection(total,arm,type,!armour.empty(),robe,itemCount("Perk_LightArmor")>0,
+                                   itemCount("Perk_HeavyArmor")>0,itemCount("Perk_ResistHeat")>0,
+                                   itemCount("Perk_ResistCold")>0,settings.altBalance!=0);
+  }
+
+// GetProtectionForHUD (0x1002ea60): what the character view shows
+int Viewer::heroProtectionHud(int type) const {
+  if(type<0 || type>5) return 0;
+  int arm = 0; bool robe = false;
+  const int total = heroProtTotal(type,&arm,&robe);
+  return g3::rules::heroProtectionHud(total,arm,!armour.empty(),robe,itemCount("Perk_LightArmor")>0,
+                                      itemCount("Perk_HeavyArmor")>0,settings.altBalance!=0);
   }
 
 // Jewellery: amulets (It_Am_*) and rings (It_Ring_*, the artefact rings) - gEItemCategory 2 without protection
@@ -4776,6 +4848,32 @@ void Viewer::paintHud(Painter& p) {
   const Color goldC(0.92f,0.80f,0.52f,1.f), light(0.95f,0.92f,0.85f,1.f);
   fontItem.setPixelSize(H*0.042f*uiScale());
   fontSmall.setPixelSize(H*0.030f*uiScale());
+  // PS_Ranged: the cross-hair of the game (g3_hud_crossshair.ximg) in the middle of the screen while he aims
+  // (GUI2::ShowCrossHair), its size by OnGetAimAngle (SetCrossHairSize: 1 near .. 0 far). The two sizes the GUI
+  // resource sizes it between are not read: half to the whole size of the picture (at 768 lines) - GUESSED
+  if(walk && world!=nullptr) {
+    float chs = 0;
+    if(world->rangedCrosshair(chs)) {
+      const Texture2d* t = world->uiTexture("g3_hud_crossshair");
+      static bool logged = false;
+      if(!logged && world->onLog) {
+        logged = true;
+        world->onLog(std::string("ranged: cross-hair g3_hud_crossshair ") + (t ? std::to_string(t->w()) + "x" + std::to_string(t->h()) : std::string("missing: a drawn cross")));
+        }
+      const float k = (0.5f+0.5f*std::clamp(chs,0.f,1.f))*H/768.f;
+      if(t!=nullptr) {
+        const float cw = float(t->w())*k, ch = float(t->h())*k;
+        p.setBrush(Brush(*t,Color(1.f,1.f,1.f,1.f),PaintDevice::Alpha,ClampMode::ClampToEdge));
+        p.drawRect((W-cw)*0.5f,(H-ch)*0.5f,cw,ch, 0.f,0.f,float(t->w()),float(t->h()));
+        }
+      else {
+        const float a = 24.f*k*2.f, b = std::max(1.f,2.f*H/768.f);
+        p.setBrush(Brush(Color(0.95f,0.92f,0.85f,0.9f)));
+        p.drawRect(int(W*0.5f-a*0.5f),int(H*0.5f-b*0.5f),int(a),int(b));
+        p.drawRect(int(W*0.5f-b*0.5f),int(H*0.5f-a*0.5f),int(b),int(a));
+        }
+      }
+    }
   // the life of the enemy fighting him: a red bar at the top of the screen, its name red over its head (as before
   // Fix 400, now from the HUD state of src/combat: CombatSystem::hud)
   bool enemyShown = false;
@@ -6497,6 +6595,42 @@ void Viewer::scriptSelfTest() {
     z.far    = float(scriptDll->constant(0x101074c4,false,700));
     z.near   = float(scriptDll->constant(0x10107420,true,500));
     world->zoneTimes = z;
+    // Fix 656: the burning ends in water deeper than DAT_101073e0 (0x100b0890, compared as a float cast of a double)
+    const double wd = scriptDll->constant(0x101073e0,true,0);
+    const float  wf = float(scriptDll->constant(0x101073e0,false,0));
+    world->burnWaterDepth = wd>1.0 && wd<1000.0 ? float(wd) : wf>1.f && wf<1000.f ? wf : 0.f;
+    log("scriptdll: burning ends in water deeper than " + std::to_string(int(world->burnWaterDepth)) +
+        " cm (0x101073e0: double " + std::to_string(wd) + ", float " + std::to_string(wf) + (world->burnWaterDepth>0.f ? ")" : "; not sensible - no water check)"));
+    // PS_Ranged (src/ranged.cpp): the constants of OnPowerAim_Loop, Shoot, OnGetAimAngle, FUN_100042a0 and CanBurn; each
+    // read as a double, else as a float, else - nothing sensible at the address (another build of the DLL) - the value
+    // of the Community Patch build
+    {
+      auto& rcst = world->rangedConst;
+      std::string rl;
+      auto rc = [&](uint32_t addr, float& v, float lo, float hi, const char* what) {
+        const double d = scriptDll->constant(addr,true,0);
+        const double f = scriptDll->constant(addr,false,0);
+        char nb[24];
+        std::snprintf(nb,sizeof(nb),"0x%08x",unsigned(addr));
+        if(d>=lo && d<=hi)      { v = float(d); rl += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " double)"; }
+        else if(f>=lo && f<=hi) { v = float(f); rl += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " float)"; }
+        else                    { rl += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " not sensible: CP value)"; }
+        };
+      rc(0x101076d0,rcst.powerTime,0.2f,10.f,"powerTime");
+      rc(0x10107508,rcst.powerScale,0.05f,2.f,"powerScale");
+      rc(0x101076c8,rcst.powerBase,0.01f,1.f,"powerBase");
+      rc(0x101073e8,rcst.crossbowMult,0.1f,5.f,"crossbow");
+      rc(0x100fcee8,rcst.bowStart,0.01f,1.f,"bowStart");
+      rc(0x10107418,rcst.shootVelocity,10.f,2000.f,"ShootVelocity");
+      rc(0x101074f8,rcst.damping,0.0001f,1.f,"damping");
+      rc(0x100fcf04,rcst.muzzle,1.f,500.f,"muzzle");
+      rc(0x10107440,rcst.aimNear,1.f,1000.f,"aimNear");
+      rc(0x10107510,rcst.aimFar,100.f,100000.f,"aimFar");
+      rc(0x10107518,rcst.xbowPerk3,0.5f,5.f,"Perk_Crossbow_3");
+      rc(0x10107638,rcst.xbowPerk2,0.5f,5.f,"Perk_Crossbow_2");
+      rc(0x10107468,rcst.fireMin,0.01f,1.5f,"fireMin");
+      log("scriptdll: PS_Ranged constants:" + rl);
+    }
     char b[200];
     std::snprintf(b,sizeof(b),"scriptdll: zone reaction times: TaskTime %.2f s (0x101073ec), second warning %.2f s (0x10107534, as double %.2f), far %.0f cm (0x101074c4), near %.0f cm (0x10107420)",
                   double(z.task),double(z.second),d2,double(z.far),double(z.near));
@@ -6841,6 +6975,7 @@ void Viewer::fightTick(float dt) {
   World::HeroFight hf;
   hf.level    = attr.level;
   hf.strength = attr.str;
+  hf.dexterity = attr.dex;
   // his talent with the weapon in his hand: the fighting level of OnHit (0x1002afc0: _3 -> 2, _2 -> 1, else 0).
   // Which perks go with which weapon (gEUseType of the right hand: 2 1H -> Perk_1H_*, 3 2H, 51 Halberd, 52 Axe ->
   // Perk_Axe_*, 12 Staff -> Perk_Staff_*) as GetPlayerSkillDamageBonus (0x1002e410) groups them; that 0x1002afc0
@@ -6855,6 +6990,21 @@ void Viewer::fightTick(float dt) {
                                   (weapon.empty() ? std::string("none") : weapon) + " useType " + std::to_string(ut) + ")");
     }
   for(int k=0; k<3; ++k) hf.protection[k] = heroProtection(k);
+  {
+    // the hero's protection as the scripts give it, once per change (GetProtection 0x1002de50 for the blows,
+    // GetProtectionForHUD 0x1002ea60 for the view)
+    static std::string lastProt;
+    std::string line;
+    static const char* nm[6] = {"blade","impact","missile","fire","ice","lightning"};
+    for(int k=0; k<6; ++k)
+      line += std::string(k ? ", " : "") + nm[k] + " " + std::to_string(heroProtTotal(k)) + " -> " +
+              std::to_string(heroProtection(k)) + "% (HUD " + std::to_string(heroProtectionHud(k)) + ")";
+    if(line!=lastProt && world->onLog) {
+      lastProt = line;
+      world->onLog("hero protection (PROT total -> GetProtection 0x1002de50, armour " + (armour.empty() ? std::string("none") : armour) +
+                   (settings.altBalance ? ", alternative balance" : "") + "): " + line);
+      }
+  }
   hf.hp = stats.hp; hf.hpMax = stats.hpMax; hf.sp = stats.sta; hf.spMax = stats.staMax;
   hf.invulnerable = conGod;
   hf.armed  = world->heroArmed();
@@ -6864,14 +7014,25 @@ void Viewer::fightTick(float dt) {
     if(!weapon.empty() && e.tmpl.name==weapon) {
       // GetQualityBonus (0x1006af10) is added to the blow in AssessHit; here to the damage of the weapon (the game adds it
       // to the blow after its multiplier - not read how that differs)
-      hf.weaponDamage = e.tmpl.damage+qualityBonus(e.quality,e.tmpl.damage); hf.damageType = e.tmpl.damageType>0 ? e.tmpl.damageType : 2;
+      // (PSItem::GetQuality: the item's Quality - its template's gCItem_PS Quality, fire and ice swords 8 / 0x10, blessed
+      // 0x40 -, with what was put on it since)
+      const uint32_t q = e.quality | uint32_t(e.tmpl.quality);
+      hf.weaponDamage = e.tmpl.damage+qualityBonus(q,e.tmpl.damage); hf.damageType = e.tmpl.damageType>0 ? e.tmpl.damageType : 2;
       hf.useType = std::max(0,e.tmpl.useType);
-      hf.weaponPoisoned = (e.quality&0x4)!=0;
+      hf.weaponPoisoned = (q&0x4)!=0;
+      hf.weaponQuality = q;
       hf.weaponMesh = e.tmpl.mesh; hf.bladeKnown = e.tmpl.blade;
       hf.bladeFrom = {e.tmpl.bladeFrom[0],e.tmpl.bladeFrom[1],e.tmpl.bladeFrom[2]};
       hf.bladeTo = {e.tmpl.bladeTo[0],e.tmpl.bladeTo[1],e.tmpl.bladeTo[2]};
       }
   world->fightUpdate(dt,heroPos,heroYaw,hf);
+  // PS_Ranged (src/ranged.cpp): aiming at the middle of the screen, the draw, the shot, the projectiles in flight
+  {
+    World::RangedTick rt;
+    rt.camPos = camPos; rt.camDir = forward(); rt.camYaw = yaw;
+    rt.perk2 = itemCount("Perk_Crossbow_2")>0; rt.perk3 = itemCount("Perk_Crossbow_3")>0;
+    world->rangedUpdate(dt,rt,heroYaw);
+  }
   world->setHero(true,heroPos,heroYaw);
   stats.hp  = hf.hp;
   stats.sta = hf.sp;
@@ -9978,7 +10139,7 @@ bool Viewer::useOnWeapon(size_t at) {
   if(target>=inventory.size()) return deny("Nie masz broni","no weapon",false);
   InvItem* it=&inventory[target];
   if(it->count>1 && world->onLog) world->onLog("quality: "+it->tmpl.name+" is a stack of "+std::to_string(it->count)+" - the port gives the quality to all of them (the game: one copy)");
-  if(it->quality&0x18) return deny(text("HUD_AlreadyMagic","Ta broń jest już magiczna"),"quality 8/0x10",true);
+  if((it->quality|uint32_t(it->tmpl.quality))&0x18) return deny(text("HUD_AlreadyMagic","Ta broń jest już magiczna"),"quality 8/0x10",true);
   if(it->quality&flag)
     return deny(poison ? text("HUD_AlreadyPoisoned","Broń jest już zatruta") : text("HUD_AlreadyBlessed","Broń jest już pobłogosławiona"),
                 "already has it",true);
@@ -9990,7 +10151,7 @@ bool Viewer::useOnWeapon(size_t at) {
   world->startEffect(poison ? "eff_inv_poison_01" : "eff_inv_bless_01",heroPos,"weapon quality");
   toast=(poison ? "Zatruto: " : "Pobłogosławiono: ")+it->title; toastUntil=Application::tickCount()+3000;
   if(world->onLog) world->onLog("use on weapon: "+it->tmpl.name+" quality "+std::to_string(it->quality)+" by "+inventory[at].tmpl.name+
-                                (poison ? " (its blows poison)" : ", damage +"+std::to_string(qualityBonus(it->quality,it->tmpl.damage))));
+                                (poison ? " (its blows poison)" : ", damage +"+std::to_string(qualityBonus(it->quality|uint32_t(it->tmpl.quality),it->tmpl.damage))));
   if(!rune) {
     auto& used=inventory[at];
     if(--used.count<=0) {
@@ -10013,7 +10174,7 @@ void Viewer::sharpenWeapon() {
   if(target>=inventory.size()) { refuse("Nie masz broni","no weapon"); return; }
   InvItem* it=&inventory[target];
   if(it->count>1 && world->onLog) world->onLog("quality: "+it->tmpl.name+" is a stack of "+std::to_string(it->count)+" - the port gives the quality to all of them (the game: one copy)");
-  if(it->quality&0x28 || it->quality&0x10) { refuse(it->quality&0x20 ? text("HUD_AlreadySharp","Broń jest już naostrzona") : "Tej broni nie da się ulepszyć","quality"); return; }
+  if((it->quality|uint32_t(it->tmpl.quality))&0x38) { refuse(it->quality&0x20 ? text("HUD_AlreadySharp","Broń jest już naostrzona") : "Tej broni nie da się ulepszyć","quality"); return; }
   if(itemCount("Perk_SharpenBlade")<=0 && !talkState.known.count("G3A_Skill_perk_sharpenblade")) {
     refuse(text("HUD_MissingSkill","Brakuje umiejętności: $(name)"),"Perk_SharpenBlade missing");
     return;
@@ -10023,7 +10184,7 @@ void Viewer::sharpenWeapon() {
   playSfx("sfx_inv_sharpen_",heroPos);   // inventory/sfx_inv_sharpen_01..06 (which one the game plays is not read)
   toast="Naostrzono: "+it->title; toastUntil=Application::tickCount()+3000;
   if(world->onLog) world->onLog("grindstone: "+it->tmpl.name+" sharpened, quality "+std::to_string(it->quality)+", damage "+
-                                std::to_string(it->tmpl.damage)+" -> +"+std::to_string(qualityBonus(it->quality,it->tmpl.damage)));
+                                std::to_string(it->tmpl.damage)+" -> +"+std::to_string(qualityBonus(it->quality|uint32_t(it->tmpl.quality),it->tmpl.damage)));
   }
 
 void Viewer::craftSmithing() {

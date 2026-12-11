@@ -426,6 +426,81 @@ nie nasze przybliżenie. Log przy ciosie w ostatnie życie, raz dla pary i wynik
 `scriptdll: IsDeadlyDamage A -> B (damage type …, use …) = 0/1 (Script_Game.dll, used; ours 0/1: …) [DIFFERENT]`.
 W walce `fight: AssessHit: … IsDeadlyDamage false (Script_Game.dll IsDeadlyDamage false, ours …)`.
 
+## Ochrona, statusy i obrażenia (Fix 652–657)
+
+**Ochrona bohatera – `GetProtection` (0x1002de50).** Rodzaj z `gEDamageType` broni zadającego (typ − 1):
+1 Impact → `GetProtectionImpact` (0x10034690), 2 Blade → `…Blade` (0x10034560), 3 Missile → `…Missile` (0x100347c0),
+4 Fire → `…Fire` (0x100348c0), 5 Ice → `…Ice` (0x10034a10), 6 Lightning → `…Lightning` (0x10034b60), inne (0 None) → Impact.
+`GetProtection<rodzaj>` bohatera: `PSPlayerMemory::GetProtection<rodzaj>` (Script.dll 0x10011290: `gCPlayerMemory_PS::GetValue("PROT_<rodzaj>")` –
+wartość atrybutu: własna i dodatki noszonych rzeczy) × 0,4 (double 0x1020be78; alternatywny balans: /5), najwyżej 80;
+ogień +10 z `Perk_ResistHeat`, lód +10 z `Perk_ResistCold` (po limicie 80). NPC: `LevelMax` (z poprawką trudności,
+0x10036db0) × 1,5 (0x1020be68), najwyżej 80. Potem `GetProtection` (bohater, pancerz ze slotu 0x11):
+
+| Balans | Szata + `Perk_LightArmor` | Nie szata (także bez pancerza) + `Perk_HeavyArmor` | Limit |
+|---|---|---|---|
+| zwykły | ×2 | + 1/4 | 90 |
+| alternatywny (bajt 0x1ea) | + PROT pancerza / 5 | + PROT pancerza / 20 (tylko z pancerzem) | brak |
+
+**Karta postaci – `GetProtectionForHUD` (0x1002ea60):** wartość `PROT_<rodzaj>` pamięci gracza bez × 0,4 i bez
+limitu; zwykły balans: szata + LightArmor ×2, inaczej HeavyArmor + 1/4; alternatywny: + PROT pancerza (szata) albo
++ 1/4 PROT pancerza (HeavyArmor). Liczba, bez procentów.
+
+**Obrażenia po ochronie – `AssessHit` (0x1002b580, 0x1002c21f):** cios − ochrona × cios / 100. Wyjątek w alternatywnym
+balansie: trafiony to bohater (nie przemieniony), broń nie łuk/kusza (`FUN_1002af70`) ani czar – ochrona odejmowana jako
+liczba; gdy zostaje < 1, a cios > 39 albo ruch to HackAttack (14), PowerAttack (2), SprintAttack (9): (`GetRandomNumber(2)`
++ 1) % ciosu. Dalej w alternatywnym balansie: `AttackReason` Arena (18) trafionego nie-bohatera → połowa (port nie zna
+walk areny); pociski na trudnym poziomie – mnożnik nieodczytany (port nie ma pocisków w walce).
+`OnDamage` (0x100ab220) tylko woła `AssessHit`. Łuk to `gEUseType` 5, kusza 6 (szablony gry), ich obrażenia Missile.
+
+**Statusy po ciosie, który zabrał życie i zostawił je (`AssessHit` 0x1002c75c–0x1002c8f0):**
+
+| Funkcja | Adres | Warunek | Skutek |
+|---|---|---|---|
+| `CanBurn` | 0x1002d530 | nie gatunki 3, 4, 7, 0x30, 0x31, 0x34; bohater bez `Perk_ResistHeat`; wręcz: broń z jakością 0x8 i życie − cios < 100; pocisk: typ Fire albo jakość 0x8 z mnożnikiem ≥ stałej 0x10107468, albo tor 3 | status 1, `eff_magic_firespell_target_01` |
+| `CanBePoisoned` | 0x1002d180 | nie nieumarły (0x10010aa0); bohater bez `Perk_ImmuneToPoison`; NPC tylko bronią bohatera; jakość 0x4 i (łuk/kusza, obrażenia nie Blade, albo ruch PierceAttack 11 / HackAttack 14) | status 4 |
+| `CanBeDiseased` | 0x1002d370 | jak wyżej, `Perk_ImmuneToDisease`, jakość 0x2 | status 8 |
+| `CanFreeze` | 0x1002d7b0 | te same gatunki wyłączone, `Perk_ResistCold`, jakość 0x10 i życie − cios < 50; pocisk typu Ice | `ZS_Freeze` na max(5, cios/20) × 12 |
+
+PierceAttack w człowieka/orka (0x10010f20) → `ZS_PierceStumble`. Statusy w procesie NPC: ogień gaśnie po 121 s zegara
+gry albo w wodzie (0x100b0890), trucizna po `max(10, 60 − (LevelMax+Level)/2) × 12` s (bohater 30 × 12; 0x100b0930);
+regeneracja życia −5 przy truciźnie i przy ogniu (0x100b0360). Sekundy to `gCClock_PS::GetTimeStampInSeconds` (zegar gry).
+
+**Kolejność w `AssessHit`:** życie ofiary (`GetHitPoints` 0x10035560) czytane przed ustawieniem ciosu; `CanBurn` dla
+każdego ciosu (też zabójczego); dalej tylko gdy ofiara przeżyła: siła reakcji < 1 → koniec; trucizna; PierceAttack
+w humanoida → `ZS_PierceStumble`; choroba; `CanFreeze` → `ZS_Freeze` **zamiast** zachwiania (`ZS_QuickStumble`/`ZS_Stumble`/
+`ZS_SitKnockDown`).
+
+**Gatunki:** `IsBig` (0x10057de0) = 7, 21, 52 (nie zamarzają); `IsLarge` (0x10057ec0) = 8, 12–16, 20; `IsHumanoid`
+(0x10010f20) = 0, 5; `IsAmbientCreature` (0x10010140) = 24–28, 30–32, 35–37, 42–47.
+
+**`ZS_Freeze` (0x10058fd0):** `AIMode` 7, efekt `eff_magic_icespell_target_01` (humanoid albo stworzenie otoczenia),
+`_03` (duży), inaczej `_02`; `EnableFrozen`, `SetTimeScale(0)`. **`ZS_Freeze_Loop` (0x10059160):** gdy minie
+`TaskPosition` s od `TimeStampFrozen` – efekt zatrzymany, `eff_magic_icespell_burst_0N` (ten sam wybór),
+`SetTimeScale(1.0)`, stan `ZS_Smalltalk_Partner_Loop`.
+
+**Płonięcie (status 1):** `EnableStatusEffects(1)` + `StartRuntimeEffect eff_magic_firespell_target_01`; koniec
+(0x100b0890) po 0x79 = 121 s zegara gry albo gdy `WaterY − FloorY` > `DAT_101073e0` (double, port czyta go z DLL przy
+starcie) – `EnableStatusEffects(1,false)`, `StopRuntimeEffect`.
+
+**Choroba (status 8):** `CanBeDiseased` – bohater bez `Perk_ImmuneToDisease`; NPC tylko od rzeczy bohatera; nie
+nieumarły; jakość 0x2 broni albo nieodczytana właściwość zadającego (pole Entity +0x94). Skutki: regeneracja 0x100b0520
+1 zamiast 10, prędkość ruchu w walce × `DAT_101075e0`; leczy `EnableDiseased(false)`. Żaden szablon broni nie ma jakości
+0x2 (wartości `Quality` w grze: 0x40, 0x8, 0x4, 0x10) – port choroby nie ma.
+
+**Jakość przedmiotu:** `PSItem::GetQuality` – właściwość `gCItem_PS.Quality` (long) przedmiotu, przy stworzeniu z szablonu;
+w porcie: szablon | to, co nałożono (trucizna, błogosławieństwo, ostrzenie).
+
+**Zegar:** `gCClock_PS::SetFactor` jest w Game.dll wywoływane raz, z wartością 12,0 (odczytane z Game.dll gry, Fix 662):
+12 s zegara gry na sekundę, więc ogień ≈ 10 s, zamrożenie max(5, cios/20) s, trucizna max(10, 60 − (LevelMax+Level)/2) s.
+
+Port: ochrona bohatera i karta (Fix 652), rodzaj ochrony i alternatywny balans (Fix 653), trucizna wg `CanBePoisoned`
+(Fix 654), jakość z szablonu (Fix 655), płonięcie i zamrożenie od broni bohatera wręcz (Fix 656), czasy statusów przez
+zegar ×12 (Fix 657). Ślad w logu: `hero protection (PROT total -> GetProtection 0x1002de50, …): blade N -> M% (HUD K), …`,
+przy ciosie `…, protection blade N% (damage type 2)`, przy truciźnie `fight: X poisoned … (CanBePoisoned: …)` albo
+`fight: X not poisoned: …`, `fight: X (species S, life left L) set burning …` / `not set burning (…)`, `… frozen (CanFreeze …)`
+/ `not frozen …`, `fight: X no longer burning: …`, `fight: X thawed …`, przy starcie
+`scriptdll: burning ends in water deeper than N cm (0x101073e0 …)`.
+
 ## Kradzież: `SendPerceptionTakeItem` (`Script_Game.dll` 0x10032840, Fix 562)
 
 Silnik woła ją, gdy ktoś bierze przedmiot (self = biorący, other = przedmiot; cel biorącego = przedmiot):
@@ -1553,7 +1628,7 @@ wszystkich tych wyjątków ani fizyki PhysX.
   `0x100057d0`, wybór `0x100063c0`): dostępny zwykły, mocny i szybki atak lub parada zależnie od sytuacji.
   Log `fight: SelectCombatMove: … chose …` podaje numer, odległość i próg błędu. Dotychczasowe żetony ataku
   i odstępy decyzji pozostają **przybliżeniem**, podobnie jak wykrywanie zagrożenia i grupowanie zachwiań.
-  Nie zaimplementowano jeszcze `CanHit` z zegarem gry, wszystkich punktowanych ruchów, trybu dystansowego,
+  Nie zaimplementowano jeszcze `CanHit` z zegarem gry, wszystkich punktowanych ruchów, łuczników NPC,
   magii, linii wzroku ani pełnej SI dla walk między NPC; te przypadki zachowują dotychczasowe zachowanie.
 - Skok używa już wczytanego ruchu `jump_stand` dla aktualnej postawy lub zapasowego bez broni. Poza walką przycisk
   skoku działa także z dobytą bronią; podczas walki oznacza dotychczasowy odskok. Log podaje klip i czas skoku.
@@ -2470,3 +2545,107 @@ Kolejność gałęzi:
   - `AssessFightSound` / `CheerFight` (`SendPerceptionFightSound` 0x100322f0);
   - `ZS_ObserveZonePlayer`, `ZS_ReactToFootsteps`, `AssessDefeat`;
   - `HasImportantInfo` / `HasCommentInfo` zwracają 0.
+
+## Walka dystansowa: łuk i kusza bohatera (Fix 658–662)
+
+Źródło: `PS_Ranged.cpp` w `Script_Game.dll` (stany gracza `PS_Ranged_*`, `Shoot`, `OnGetAimAngle`, `OnPowerAim_Loop`),
+`AssessHit` (0x1002b580) z pociskiem, `gCProjectile_PS` i `gCGUIManager::SetCrossHairSize` w Game.dll. Port:
+`src/ranged.cpp`, `CombatSystem::missileHit`, `World::missileStrike` (fight.cpp), `g3::rules::RangedConst` (rules.h).
+
+### Stany gracza
+
+| Stan | Adres | Co robi |
+|---|---|---|
+| `PS_Ranged` | 0x100837e0 | AIMode 6, kamera tryb 2, `LastWeaponConfig` 1; amunicja w ręce: kusza → mnożnik 1,0, celownik, `Aim_Loop`; łuk → 0,2; bez niej: kusza `PS_Ranged_Aim` / łuk `PS_Ranged_Reload` |
+| `PS_Ranged_Walk(_Loop)` | 0x10083f80 / 0x10084080 | celownik wył.; akcja 0x27 → `Reload`, 0x28 → `Aim`, 0x29 → kusza `Shoot` / łuk `Aim`, 0x2a → `Reload`, 0x4d → `Sneak` |
+| `PS_Ranged_Aim` | 0x100844a0 | akcja 0x28, AniState 2; pusty slot → `StartSay MissingItem` → `Walk`; celownik, faza `Raise` (`sAIPlayAimInstr`, szybkość `FUN_100042a0`); kusza → `Aim_Loop`, łuk → `PowerAim` |
+| `PS_Ranged_PowerAim` | 0x10084830 | lokalny callback `OnPowerAim_Loop`, efekt `eff_ani_fight_bow_raise_01`, animacja cięciwy na przedmiocie, faza `PowerRaise`; potem `Aim_Loop` |
+| `OnPowerAim_Loop` | 0x10084b90 | `HitMultiplier = min(1, czas/DAT_101076d0) × DAT_10107508 + DAT_101076c8`; 0x27 → `Reload`, 0x29 → `Shoot` |
+| `PS_Ranged_Aim_Loop` | 0x10084d60 | 0x27 → `Reload`, 0x29 → `Shoot`, 0x4d (kusza) → `Sneak`, szybkie sloty 0x83–0x8f |
+| `PS_Ranged_Shoot` | 0x100850e0 | akcja 0x29, faza `Hit`, `Shoot()`, faza `Recover`; brak amunicji (`FUN_10002af0` < 0) → `StartSay LastOneGone`, `LastWeaponConfig` 0, ręce opróżnione, `PS_Normal`; kusza → `Walk`, łuk → `Aim_Reload` |
+| `PS_Ranged_Aim_Reload` | 0x10085550 | łuk: akcja 0x2a; brak strzał → `Reload`; faza `Begin`, `HoldRightStack` (mnożnik 0,2), faza `End`; potem 0x28 → `PowerAim`, 0x29 → `Shoot`, inaczej `Walk` |
+| `PS_Ranged_Reload` | 0x100859a0 | kusza z bełtem (gEUseType 7): akcja 0x2b (napinanie) z szybkością `FUN_100042a0`; `_AI_HoldInventoryItems`; kusza → 1,0 i `PS_Ranged_Aim`, łuk → 0,2 i `Walk` |
+| `Shoot` | 0x10086450 | pocisk z szablonu amunicji w slocie; szczegóły niżej |
+| `OnGetAimAngle` | 0x10083300 | kąt celowania i rozmiar celownika; szczegóły niżej |
+
+Fazy (`g_pstrPhaseString`, Game.dll): 0 Raise, 1 Hit, 2 Aim, 3 Recover, 4 Begin, 5 Loop, 6 End, 7 Full. Ruchy bohatera
+(pliki `.xmot`): `Hero_Stand_Bow_Arrow_P0_Aim_Raise/_PowerRaise/_Aim_O_{Fwd,Up,Down}`, `…_Bow_None_P0_Aim_Recover_O_*`,
+`…_Reload_Begin_O_*` (pusta ręka), `…_Bow_Arrow_P0_Reload_End_O_*`, `…_CrossBow_None_P0_Cock_Begin_O_Fwd`, dobycie lewą ręką
+`…_None_P0_HoldLeft_Begin/_End_N_Fwd`, chodzenie `…_Bow_Arrow_P0_Move_*` / `…_CrossBow_Bolt_P0_Move_*`. Fazy `Hit` dla łuku
+gra nie ma (brak pliku). `_O_` to nakładki górnej części ciała; port kładzie je na nogi chodzenia i miesza Fwd z Up/Down
+wg kąta celowania. Sloty szkieletu: `Slot_Bow`, `Slot_CrossBow` (plecy), `Slot_LeftHand_Weapon` (w ręce),
+`Slot_RightHand_Weapon` (strzała).
+
+### Akcje (gEAction)
+
+0x27 przeładuj (z `FUN_10002e50(-1,-1)`), 0x28 Aim, 0x29 Shoot, 0x2a Reload, 0x2b napinanie kuszy. Port: wciśnięcie
+ataku = 0x28, puszczenie = 0x29. Typ broni: `FUN_100032b0` = gEUseType broni w ręce przy konfiguracji 5 (dystansowa):
+5 łuk, 6 kusza; amunicja 4 strzała, 7 bełt.
+
+### Stałe (adresy wersji zdekompilowanej; wartość CP w nawiasie)
+
+| Adres | Znaczenie | CP |
+|---|---|---|
+| `DAT_101076d0` | czas pełnego naciągu (s) | 1,95 |
+| `DAT_10107508` | skala mnożnika naciągu | 0,8 |
+| `DAT_101076c8` | mnożnik bazowy naciągu | 0,2 |
+| `DAT_101073e8` | mnożnik kuszy | 1,0 |
+| `DAT_100fcee8` | mnożnik świeżo nałożonej strzały | 0,2 |
+| `DAT_10107418` | `ShootVelocity` = mnożnik × to | 200 |
+| `DAT_101074f8` | tłumienie liniowe i kątowe pocisku | 0,01 |
+| `DAT_100fcf04` | przesunięcie startu wzdłuż osi Z przedmiotu (cm) | 100 |
+| `DAT_10107440` / `DAT_10107510` | odległość punktu celowania obcięta do [100, 4000] | 100 / 4000 |
+| `DAT_10107518` / `DAT_10107638` | szybkość napinania kuszy z `Perk_Crossbow_3` / `_2` (NPC zawsze `_2`) | 2,0 / 1,5 |
+| `DAT_10107468` | najmniejszy mnożnik, przy którym strzała ognista podpala (`CanBurn`) | 0,5 |
+
+Port czyta je z `Script_Game.dll` gracza przy starcie (najpierw jako double, potem float, w rozsądnym zakresie; inaczej
+wartość CP) – log `scriptdll: PS_Ranged constants: …`.
+
+### Celowanie (`OnGetAimAngle`)
+
+Gracz: punkt `PSCamera::GetScreenCenterPickPoint`, kierunek od (poza przedmiotu − oś Z × 100) do niego, znormalizowany;
+kąt celowania = `dot(góra, kierunek)`. `GUI2::SetCrossHairSize(1 − clamp(odległość, 100, 4000) / 4000)`; w Game.dll
+(`gCGUIManager::SetCrossHairSize` 0x1007d9b0 → 0x100a6bf0) rozmiar okna celownika między dwoma wartościami zasobu GUI.
+NPC: cel = środek wysokości ramki celu × `DAT_10107508` albo pozycja + (0, `DAT_10107500`, 0); bez przedmiotu kąt
+`DAT_10107518`.
+
+### Strzał (`Shoot`) i pocisk (`gCProjectile_PS`)
+
+- zatrzymuje `eff_ani_fight_bow_raise_01`, cofa animację łuku, tworzy pocisk z szablonu amunicji w slocie, efekt
+  `eff_ani_fight_bow_shoot_01`, właściciel = strzelający, `CollisionShape(7,5)`, `TouchBehavior` 3;
+- gracz: `PathStyle` 2 (ciało PhysX, balistyczny lot), `ShootVelocity` = mnożnik × 200, tłumienie 0,01, kierunek do
+  punktu celowania; NPC: kierunek pozy i `SetTarget` (ścieżka 0, naprowadzanie na kość kręgosłupa celu);
+- `ManaUsed` 0, `Quality` = jakość stosu, `DamageAmount` = obrażenia pocisku + `DamageAmount` broni; NPC: amunicja +1;
+- zdejmuje jedną sztukę ze slotu, przy reszcie `EquipStackToSlot(następny, 0xe)`; zwraca, czy zostało więcej niż jedna;
+- `OnTouch`: wbija się (`AddAttachment` na 60000 ms, gdy nie w gracza ani głowę i mniej niż 8 przyczepionych), kolizja
+  wyłączona; orientacja wzdłuż przesunięcia (`LookAt`).
+
+Wybór amunicji `FUN_10002af0`: stos w slocie 0xe, gdy pasuje (`FUN_10002d80` > 0); inaczej pierwszy z listy: łuk
+`Arrow`, `PoisonArrow`, `FireArrow`, `ExplosiveArrow`, `BluntArrow`, `SharpArrow`; kusza `Bolt`, `Bolt_Sharp`.
+Szybkość ruchu `FUN_100042a0`: zwykły balans – napinanie kuszy (0x2b) gracza: `Perk_Crossbow_3` → 2,0, `_2` → 1,5, inaczej
+1,0; NPC 1,5; inne akcje 1,0; chory NPC × `DAT_101075e0`, arena na trudnym × `DAT_101075d8`. Alternatywny balans: 0x28 i
+0x2a → 1, 0x2b jak wyżej, reszta wg wytrzymałości.
+
+### Trafienie (`AssessHit` z pociskiem)
+
+- cios = `DamageAmount × HitMultiplier` (ftol); × 2, gdy `FUN_10007250 == 2` (nieodczytane, czego dotyczy); × 2, gdy
+  trafiona kość ma w nazwie `_Head`;
+- bohater: + premia jakości + premia umiejętności (`GetPlayerSkillDamageBonus` 0x1002e410) + połowa zręczności, gdy
+  zadającym jest przedmiot (`FUN_1002af70`; inaczej połowa siły); czary ze ścieżką 3 × 2;
+- parada pocisku: tylko z tarczą (`FUN_100040f0(9,2)`), parada trzymana (`FUN_1000d870`), strzelający w polu widzenia
+  (`FUN_1000de80`); koszt wytrzymałości = cały cios (z `Perk_Shield_2` połowa), potem `ParadeStumble`;
+- `IsDeadlyDamage`: pocisk-przedmiot zabija, pocisk typu Impact (strzała tępa) człekokształtnego tylko ogłusza;
+- ochrona: Missile (gEDamageType 3) procentowo, także w alternatywnym balansie;
+- `CanBePoisoned`: pocisk dystansowy zatruwa przy jakości 0x4 (`PoisonArrow`); `CanBurn`: jakość 0x8 i
+  `HitMultiplier ≥ DAT_10107468`.
+
+Port (Fix 658–662):
+- Fix 658: zestawy ruchów łuku i kuszy, dobycie lewą ręką na `Slot_Bow`/`Slot_CrossBow` ↔ `Slot_LeftHand_Weapon`,
+  nakładki faz na górną część ciała;
+- Fix 659: maszyna stanów `PS_Ranged_*`, celownik HUD, `MissingItem`/`LastOneGone`, szybkość napinania z perkami;
+- Fix 660: pocisk z lotem (prędkość × 100 cm/s, grawitacja 981 cm/s², tłumienie, wbijanie), `CombatSystem::missileHit`
+  (wzór ciosu, głowa, zręczność, parada tarczą, `IsDeadlyDamage`), trucizna i ogień ze strzał;
+- Fix 661: amunicja z ekwipunku w kolejności `FUN_10002af0` i wybór stosu do slotu, stałe z DLL;
+- Fix 662: tempo zegara 12 odczytane z Game.dll.
+
+Zgadywane i brakujące rzeczy: `DoIT.md`, sekcja „Łuk i kusza”.

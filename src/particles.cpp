@@ -63,6 +63,10 @@ uint32_t Particles::start(const g3::ParticleTemplate& t, int texture, const V3& 
   return list.back().id;
   }
 
+void Particles::moveTo(uint32_t id, const V3& p) {
+  for(auto& e:list) if(e.id==id) { e.pos = p; return; }
+  }
+
 void Particles::stop(uint32_t id) {
   list.erase(std::remove_if(list.begin(),list.end(),[id](const Emitter& e) { return e.id==id; }),list.end());
   }

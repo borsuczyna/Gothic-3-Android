@@ -58,6 +58,8 @@ bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& file
         }
       else if(pr.name=="UseType" && pr.size==6 && out.useType<0)
         out.useType = int(pr.enumValue());
+      else if(pr.name=="Quality" && pr.size==4)
+        std::memcpy(&out.quality,pr.data,4);
       else if(pr.name=="Category" && pr.size==6)
         out.category = pr.enumValue();
       else if(pr.name=="Craft" && pr.size==6)

@@ -13,18 +13,99 @@ namespace g3::rules {
 
 enum DamageType { Blade = 0, Impact = 1, Missile = 2 };
 
-// The protection of the hero against a kind of damage, in percent (GetProtection): from the armour he wears
-// (ModAttrib PROT_*), x0.4 (alternative: /5), at most 80; a robe with the skill LightArmor x2, another armour with
-// HeavyArmor + 1/4; at most 90.
-inline int heroProtection(int armour, bool robe, bool lightArmorSkill, bool heavyArmorSkill, bool alt) {
-  int p = alt ? armour/5 : int(float(armour)*0.4f);
+// The protection of the hero against a kind of damage, in percent (Script_Game.dll GetProtection 0x1002de50 and
+// GetProtectionBlade/Impact/Missile/Fire/Ice/Lightning 0x10034560..0x10034b60). total: the PROT_<kind> of his player
+// memory (PSPlayerMemory::GetProtectionBlades... = gCPlayerMemory_PS::GetValue: his own and what the worn things
+// add); armour: the PROT_<kind> of the armour worn (stack slot 0x11; 0 none); type: 0 blade, 1 impact, 2 missile,
+// 3 fire, 4 ice, 5 lightning.
+//  - total x 0.4 (double at 0x1020be78; the alternative balance: / 5), at most 80; fire +10 with Perk_ResistHeat,
+//    ice +10 with Perk_ResistCold (after the 80);
+//  - the usual balance: a robe and Perk_LightArmor x2, else (not a robe - no armour too) Perk_HeavyArmor + 1/4;
+//    at most 90;
+//  - the alternative balance: a robe and Perk_LightArmor + armour / 5, an armour and Perk_HeavyArmor + armour / 20
+//    (only with an armour worn), no upper limit.
+inline int heroProtection(int total, int armour, int type, bool hasArmour, bool robe, bool lightArmorSkill,
+                          bool heavyArmorSkill, bool resistHeat, bool resistCold, bool alt) {
+  int p = alt ? total/5 : int(float(total)*0.4f);
   p = std::min(p,80);
-  if(robe && lightArmorSkill)
-    p *= 2;
-  else if(!robe && heavyArmorSkill)
-    p += p/4;
-  return std::clamp(p,0,90);
+  if(type==3 && resistHeat) p += 10;
+  if(type==4 && resistCold) p += 10;
+  if(!alt) {
+    if(robe && lightArmorSkill)       p *= 2;
+    else if(!robe && heavyArmorSkill) p += p/4;
+    return std::min(p,90);
+    }
+  if(hasArmour && robe && lightArmorSkill)       p += armour/5;
+  else if(hasArmour && !robe && heavyArmorSkill) p += armour/20;
+  return p;
   }
+
+// What the character view shows (GetProtectionForHUD 0x1002ea60): the PROT_<kind> of the player memory as it is
+// (no x 0.4, no limit); the usual balance: a robe and Perk_LightArmor x2, else Perk_HeavyArmor + 1/4; the
+// alternative: a robe and Perk_LightArmor + the armour's own, an armour and Perk_HeavyArmor + a quarter of it.
+inline int heroProtectionHud(int total, int armour, bool hasArmour, bool robe, bool lightArmorSkill, bool heavyArmorSkill,
+                             bool alt) {
+  int p = total;
+  if(!alt) {
+    if(robe && lightArmorSkill)       p *= 2;
+    else if(!robe && heavyArmorSkill) p += p/4;
+    return p;
+    }
+  if(hasArmour && robe && lightArmorSkill)       p += armour;
+  else if(hasArmour && !robe && heavyArmorSkill) p += armour/4;
+  return p;
+  }
+
+// The protection against the damage of a weapon (GetProtection: gEDamageType - 1 picks it): 1 Impact, 2 Blade,
+// 3 Missile, 4 Fire, 5 Ice, 6 Lightning; anything else (0 None) Impact. Returns 0 blade .. 5 lightning
+inline int protectionKind(int damageType) {
+  switch(damageType) {
+    case 2: return 0;
+    case 3: return 2;
+    case 4: return 3;
+    case 5: return 4;
+    case 6: return 5;
+    default: return 1;
+    }
+  }
+
+// The status effects of a magic weapon (AssessHit 0x1002b580 after the blow is set). Species (gESpecies) that neither
+// burn (CanBurn 0x1002d530) nor freeze (CanFreeze 0x1002d7b0): 3 Golem, 4 Demon, 7 Troll, 48 FireGolem, 49 IceGolem,
+// 52 Dragon. CanFreeze also refuses the big ones (0x10057de0: 7, 21, 52).
+inline bool burnFreezeImmune(int species) {
+  return species==3 || species==4 || species==7 || species==48 || species==49 || species==52;
+  }
+inline bool isBig(int species) { return species==7 || species==21 || species==52; }
+// ZS_Freeze picks eff_magic_icespell_target_0N / _burst_0N: 1 for humanoids (0x10010f20: 0 human, 5 orc) and the
+// ambient creatures (0x10010140), else 3 for the large ones (0x10057ec0), else 2
+inline int freezeEffectKind(int species) {
+  switch(species) {
+    case 0: case 5:
+    case 24: case 25: case 26: case 27: case 28: case 30: case 31: case 32: case 35: case 36: case 37:
+    case 42: case 43: case 44: case 45: case 46: case 47:
+      return 1;
+    case 8: case 12: case 13: case 14: case 15: case 16: case 20:
+      return 3;
+    default:
+      return 2;
+    }
+  }
+// CanBurn / CanFreeze of a blow by a melee weapon: its quality has 0x8 (fire) / 0x10 (ice) and the victim's life
+// before the blow less the blow is below 100 / 50 (GetHitPoints 0x10035560 - DamageAmount)
+inline bool meleeBurns(uint32_t quality, int species, int lifeLeft)   { return (quality&0x8)!=0 && !burnFreezeImmune(species) && lifeLeft<100; }
+inline bool meleeFreezes(uint32_t quality, int species, int lifeLeft) {
+  return (quality&0x10)!=0 && !burnFreezeImmune(species) && !isBig(species) && lifeLeft<50;
+  }
+// How long: the scripts count the game clock (GetTimeStampInSeconds: game seconds). Burning ends at 121 of them
+// (0x100b0890); ZS_Freeze lasts max(5, blow/20) x 12 (AssessHit -> TaskPosition, ZS_Freeze_Loop 0x10059160); the poison
+// max(10, 60 - (LevelMax+Level)/2) x 12 (0x100b0930). The factor of the clock: Game.dll calls gCClock_PS::SetFactor
+// once, with 12.0 (read from the Game.dll of the game: 12 game seconds to a real one - the x 12 the scripts put on the
+// seconds they mean)
+inline constexpr float kClockFactor = 12.f;
+inline constexpr float kClockFactorGuess = kClockFactor;   // (the name of Fix 657)
+inline float gameSecondsToReal(float gameSeconds) { return gameSeconds/kClockFactor; }
+inline int   freezeGameSeconds(int blow) { return std::max(5,blow/20)*12; }
+inline constexpr int kBurnGameSeconds = 0x79;
 
 // A blow of the hero (AssessHit, the hero hitting): the damage of the weapon x its hit multiplier (doubled at the
 // head), plus the bonus of the quality and of his skills, plus half his strength (half his dexterity with a bow).
@@ -59,12 +140,18 @@ inline StaminaSpeed combatStaminaSpeed(int action, int useType, float sp) {
   return r;
   }
 
-// What the protection of the one hit leaves of a blow (AssessHit): in percent (alternative: the protection is
-// taken off as a number; a blow it stops wholly still does 1 or 2 % with a strong or power attack).
-inline int afterProtection(int damage, int protection, bool alt) {
-  if(!alt)
+// What the protection of the one hit leaves of a blow (AssessHit 0x1002b580, 0x1002c21f..0x1002c25a): in percent,
+// blow - protection x blow / 100. With the alternative balance, when the hero is struck by a blow not from afar
+// (not a bow or a crossbow - FUN_1002af70 -, he not transformed): the protection taken off as a number; a blow it stops wholly
+// (under 1) still does (1 or 2) % (Entity::GetRandomNumber(2) + 1) when it was over 39 or a HackAttack (14),
+// PowerAttack (2) or SprintAttack (9). roll: 0 or 1.
+inline int afterProtection(int damage, int protection, bool altOnHero, int action = 0, int roll = 0) {
+  if(!altOnHero)
     return std::max(0,damage - damage*protection/100);
-  return std::max(0,damage - protection);
+  int left = damage - protection;
+  if(left<1 && (damage>39 || action==14 || action==2 || action==9))
+    left = (roll+1)*damage/100;
+  return std::max(0,left);
   }
 
 // The characters (GetLevel, GetLevelMax, GetCurrentLevel, GetHitPointsMax, GetStrength, GetProtection* of the
@@ -311,5 +398,61 @@ inline int blowByMove(int damage, int action, bool lastPhase = true, bool twoWea
     default:                break;
     }
   return std::max(0,damage);
+  }
+
+// ---- Ranged fight (PS_Ranged.cpp of Script_Game.dll) ----
+// The constants of the player's states PS_Ranged_* and of Shoot / OnGetAimAngle. The viewer reads them from the
+// Script_Game.dll of the player at runtime (the addresses of the version decompiled); the values here are those of
+// the Community Patch build (the CP decompile), used when the DLL gives nothing sensible.
+struct RangedConst {
+  float powerTime    = 1.95f;  // 0x101076d0 OnPowerAim_Loop: the draw is full after this long in PS_Ranged_PowerAim (s)
+  float powerScale   = 0.8f;   // 0x10107508 OnPowerAim_Loop: HitMultiplier = min(1, t/powerTime) x powerScale + powerBase
+  float powerBase    = 0.2f;   // 0x101076c8
+  float crossbowMult = 1.f;    // 0x101073e8 PS_Ranged / PS_Ranged_Reload: the HitMultiplier of a cocked crossbow
+  float bowStart     = 0.2f;   // 0x100fcee8 PS_Ranged / PS_Ranged_Aim_Reload: the HitMultiplier of an arrow just nocked
+  float shootVelocity = 200.f; // 0x10107418 Shoot: gCProjectile_PS ShootVelocity = HitMultiplier x this
+  float damping      = 0.01f;  // 0x101074f8 Shoot: LinearDamping and AngularDamping of the projectile's body
+  float muzzle       = 100.f;  // 0x100fcf04 Shoot / OnGetAimAngle: the start, the item's pose less its Z axis x this (cm)
+  float aimNear      = 100.f;  // 0x10107440 OnGetAimAngle: the distance of the pick point clamped to [aimNear, aimFar]
+  float aimFar       = 4000.f; // 0x10107510 (and 0x101074c8)
+  float xbowPerk3    = 2.f;    // 0x10107518 FUN_100042a0: the speed of cocking a crossbow with Perk_Crossbow_3
+  float xbowPerk2    = 1.5f;   // 0x10107638 FUN_100042a0: with Perk_Crossbow_2 (an NPC always this)
+  float fireMin      = 0.5f;   // 0x10107468 CanBurn (0x1002d530): a fire arrow sets on fire from this HitMultiplier on
+  };
+// OnPowerAim_Loop (0x10084b90): the HitMultiplier of the bow by the time drawn
+inline float powerAimMultiplier(float t, const RangedConst& c) {
+  return std::min(1.f,std::max(0.f,t)/std::max(0.01f,c.powerTime))*c.powerScale + c.powerBase;
+  }
+// OnGetAimAngle (0x10083300) for the player: GUI2::SetCrossHairSize(1 - clamp(distance, near, far) / far) - near 1,
+// far 0. (gCGUIManager::SetCrossHairSize, Game.dll 0x1007d9b0, sizes the window of the cross-hair by it between two
+// sizes of its GUI resource, which are not read.)
+inline float crosshairSize(float dist, const RangedConst& c) {
+  return 1.f - std::clamp(dist,c.aimNear,c.aimFar)/std::max(1.f,c.aimFar);
+  }
+// FUN_100042a0: the speed of the motion of an action. Cocking a crossbow (gEAction 0x2b) of the player: Perk_Crossbow_3
+// 2.0, Perk_Crossbow_2 1.5, else 1.0; of an NPC 1.5. Other actions 1.0 (the normal balance).
+inline float crossbowCockSpeed(bool hero, bool perk2, bool perk3, const RangedConst& c) {
+  if(!hero) return c.xbowPerk2;
+  return perk3 ? c.xbowPerk3 : perk2 ? c.xbowPerk2 : 1.f;
+  }
+// FUN_10002af0: the ammunition taken, when the stack in the slot of the right hand does not fit the weapon: the first
+// the bag has of these, in this order (bow: gEUseType 5, crossbow 6)
+inline const std::vector<std::string>& ammoOrder(bool crossbow) {
+  static const std::vector<std::string> bow  = {"Arrow","PoisonArrow","FireArrow","ExplosiveArrow","BluntArrow","SharpArrow"};
+  static const std::vector<std::string> xbow = {"Bolt","Bolt_Sharp"};
+  return crossbow ? xbow : bow;
+  }
+// AssessHit (0x1002b580) with a projectile as the damager: its DamageAmount (Shoot: the projectile's own plus the
+// DamageAmount of the bow) x its HitMultiplier (ftol), x2 when the bone touched has "_Head" in its name; the hero adds
+// the bonus of his skills and half his dexterity (the damager an item: FUN_1002af70)
+inline int missileBlow(int damageAmount, float hitMultiplier, bool head, bool hero, int skillBonus, int dexterity) {
+  int d = int(float(damageAmount)*hitMultiplier);
+  if(head) d *= 2;
+  if(hero) d += skillBonus + std::max(0,dexterity/2);
+  return std::max(0,d);
+  }
+// CanBurn (0x1002d530) for a projectile: an item of quality 0x8 (FireArrow, ExplosiveArrow) shot with at least fireMin
+inline bool missileBurns(uint32_t quality, float hitMultiplier, int species, const RangedConst& c) {
+  return (quality&0x8)!=0 && hitMultiplier>=c.fireMin && !burnFreezeImmune(species);
   }
 }

@@ -1418,6 +1418,50 @@ int main() {
     d.run(1.f);
     expect(!d.saw(Outcome::Blocked) && d.saw(Outcome::Hit),"the fists do not hold a weapon");
   }
+  std::printf("-- a projectile of the hero (AssessHit with a missile, Fix 660)\n");
+  {
+    Duel d;
+    FighterData h; h.name = "PC_Hero"; h.hero = true; h.level = 5; h.strength = 40; h.dexterity = 30; h.hpMax = 200;
+    d.cs.setData(d.hero,h);
+    FighterData o; o.name = "Orc"; o.kind = "orc"; o.species = 5; o.level = 10; o.strength = 60; o.hpMax = 400; o.team = 1; o.attitudeToHero = 4;
+    d.cs.setData(d.orc,o);
+    d.cs.setResources(d.orc,400.f,400.f,100.f,100.f);
+    WeaponData arrow; arrow.fist = false; arrow.damage = 60; arrow.damageType = 3; arrow.useType = 5;
+    float before = d.cs.resources(d.orc)->hp();
+    Outcome out = d.cs.missileHit(d.hero,d.orc,arrow,0.5f,false,Vec3{0,100,0},Vec3{0,0,1});
+    // 60 x 0.5 = 30, + DEX/2 = 15: 45
+    std::printf("  an arrow at half draw: %.0f\n",before-d.cs.resources(d.orc)->hp());
+    expect(out==Outcome::Hit && std::fabs(before-d.cs.resources(d.orc)->hp()-45.f)<0.5f,"an arrow: DamageAmount x HitMultiplier + DEX/2");
+    before = d.cs.resources(d.orc)->hp();
+    out = d.cs.missileHit(d.hero,d.orc,arrow,1.f,true,Vec3{0,170,0},Vec3{0,0,1});
+    // 60 x 1.0 x 2 (head) + 15 = 135
+    std::printf("  an arrow in the head at full draw: %.0f\n",before-d.cs.resources(d.orc)->hp());
+    expect(std::fabs(before-d.cs.resources(d.orc)->hp()-135.f)<0.5f,"an arrow in the head: x2");
+  }
+  {
+    Duel d;
+    FighterData h; h.name = "PC_Hero"; h.hero = true; h.level = 5; h.strength = 40; h.dexterity = 30; h.hpMax = 200;
+    d.cs.setData(d.hero,h);
+    FighterData o; o.name = "Orc"; o.kind = "orc"; o.species = 5; o.level = 10; o.strength = 60; o.hpMax = 200; o.team = 1; o.attitudeToHero = 4;
+    d.cs.setData(d.orc,o);
+    Tuning t = d.cs.tuning(); t.regenPerSec = 0.f; d.cs.setTuning(t);
+    d.cs.input(d.orc,Action::BlockPress);
+    d.run(0.6f);
+    WeaponData arrow; arrow.fist = false; arrow.damage = 40; arrow.damageType = 3; arrow.useType = 5;
+    Outcome out = d.cs.missileHit(d.hero,d.orc,arrow,1.f,false,Vec3{0,100,0},Vec3{0,0,1});
+    expect(out==Outcome::Hit,"an arrow: the parade without a shield does not stop it");
+    o.shield = true;
+    d.cs.setData(d.orc,o);
+    // (the arrow staggered it: the parade raised again)
+    d.run(1.5f);
+    d.cs.input(d.orc,Action::BlockPress);
+    d.run(0.6f);
+    const float sp = d.cs.resources(d.orc)->sp();
+    out = d.cs.missileHit(d.hero,d.orc,arrow,1.f,false,Vec3{0,100,0},Vec3{0,0,1});
+    // with a shield: the whole blow (40 + 15 = 55) in stamina
+    std::printf("  stamina for an arrow on the shield: %.0f\n",sp-d.cs.resources(d.orc)->sp());
+    expect(out==Outcome::Blocked && std::fabs(sp-d.cs.resources(d.orc)->sp()-55.f)<0.5f,"an arrow on a shield: the whole blow in stamina");
+  }
   std::printf(failures ? "%d failed\n" : "all passed\n",failures);
   return failures ? 1 : 0;
   }

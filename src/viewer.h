@@ -162,6 +162,9 @@ class Viewer final : public Tempest::Window {
     // the quick bar: 10 slots with items of the inventory (by template name)
     std::array<std::string,10> quick;
     std::string              weapon;               // template of the weapon he wears (empty: none)
+    // the stack of arrows or bolts in the slot of his right hand (gESlot 0xe; FUN_10002af0 takes it first when it
+    // fits the weapon): chosen in the inventory, else the first of the game's order the bag has
+    std::string              ammoSlot;
     std::string              armour;               // template of the armour he wears (empty: none)
     std::string              shield;               // template of the shield he carries (empty: none)
     static bool              isShield(const g3::ItemTemplate& t);
@@ -172,7 +175,9 @@ class Viewer final : public Tempest::Window {
     void                     wearJewel(const std::string& name);
     void                     jewelMods(const g3::ItemTemplate& t, int sign);
     void                     equipArmour(const std::string& name);
-    int                      heroProtection(int type) const;   // percent (g3::rules), 0 blade, 1 impact, 2 missile
+    int                      heroProtection(int type) const;   // percent (g3::rules), 0 blade, 1 impact, 2 missile, 3 fire, 4 ice, 5 lightning
+    int                      heroProtectionHud(int type) const;  // the number of the character view (GetProtectionForHUD)
+    int                      heroProtTotal(int type, int* armourProt = nullptr, bool* robe = nullptr) const;
     void                     equipWeapon(const std::string& name);
     int                      quickAssign = -1;     // inventory: the entry being put on the bar
     float                    quickSlot() const;    // size of a slot (pixels)
