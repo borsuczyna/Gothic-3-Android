@@ -455,6 +455,10 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     int      logged = 0, selLogged = 0;
     float rnd() { rng = rng*1664525u+1013904223u; return float(rng>>8)/float(1u<<24); }
     bool  has(int kind, int c = 0) const { return moves && moves->blows[size_t(kind)][size_t(c)].hit.valid; }
+    // special blows: the engine part comes from prompt-05; until then CombatSystem plays them as an Attack, so they
+    // need the plain Attack motion. (HackAttack / SimpleWhirl have no motion in the archives; the DLL decides by the
+    // command failing - kept selectable here only when the engine reports them.)
+    bool  hasSpecial(int act) const { return act!=0 && has(1); }
     // the speed (cm/s) of walking this way (0 fwd, 1 back, 2 left, 3 right) as the motion of the stance names it
     float stepSpeed(int way) const {
       if(moves && moves->stanceWalk[size_t(way)].valid && moves->stanceWalk[size_t(way)].speed>10.f)
@@ -494,11 +498,13 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
         c.canParade = parades; c.canAttack = canAttack;
         c.canPower = canAttack && has(1); c.canQuick = canAttack && has(2);
         c.canMove = true; c.canBack = canBack; c.canSide = canLeft || canRight; c.mistake = mistake;
+        for(int a:{6,10,11,14}) c.canSpecial[a] = hasSpecial(a);
         return g3::rules::duelMove(c,roll);
         }
       g3::rules::FreeChoice c;
       c.reach = near; c.recovering = recovering; c.lastMove = lastMove; c.canAttack = canAttack;
       c.canPower = canAttack && has(1); c.canQuick = canAttack && has(2); c.canMove = true; c.canBack = canBack; c.canSide = canLeft || canRight; c.mistake = mistake;
+      for(int a:{6,10,11,14}) c.canSpecial[a] = hasSpecial(a);
       if(foe.state==combat::State::Block) c.foe = g3::rules::FoeDoes::Parries;
       else if(foe.state==combat::State::Stagger) c.foe = g3::rules::FoeDoes::ReelsHard;
       else if(foe.state!=combat::State::Idle) c.foe = g3::rules::FoeDoes::Other;
@@ -520,6 +526,13 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
           // case 9: the action 9 is set, GetAttackRange(9) under the distance - ZS_Attack_Sprint, else ZS_Attack_PowerAttack
           if(dist>sprintReach) { if(mv!=AM::Sprint) { walkMode = 3; go(AM::Sprint,why); } return Action::None; }
           lastMove = has(1) ? 2 : 1; go(AM::Loop,why); return has(1) ? Action::PowerAttack : Action::Attack;   // (no power blow in its motions: the plain one)
+        case 6:  go(AM::Loop,why); return Action::SimpleWhirl;
+        case 10: case 11: case 14: case 15: {
+          // ZS_Attack_WhirlAttack / _PierceAttack / _HackAttack (0x10017600, 0x10018100, 0x100184b0), _FinishingAttack (0x10018860)
+          go(AM::Loop,why);
+          const Action a = move==10 ? Action::WhirlAttack : move==11 ? Action::PierceAttack : move==14 ? Action::HackAttack : Action::FinishingAttack;
+          return a;
+          }
         case 16: go(AM::Loop,why); holdT = 0; return Action::BlockPress;
         case 51: go(AM::Loop,why); return Action::Dodge;
         case 52: walkMode = g3::rules::combatWalkMode(species,attackReason); go(AM::Goto,why); return Action::None;
@@ -664,7 +677,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
         }
       if(log && move!=0 && move!=52 && move!=50 && selLogged<240) {
         ++selLogged;
-        log("SelectCombatMove: " + selfName + " chose " + std::to_string(move) + (coming ? " against attack" : " against state " +
+        log("SelectCombatMove: " + selfName + " chose " + (move==11 ? std::string("PierceAttack") : move==14 ? std::string("HackAttack") : move==6 ? std::string("SimpleWhirl") : move==10 ? std::string("WhirlAttack") : move==15 ? std::string("FinishingAttack") : std::to_string(move)) + (coming ? " against attack" : " against state " +
             std::string(combat::stateName(foe.state))) + ", distance " + std::to_string(int(dist)) + " cm, mistake " +
             std::to_string(g3::rules::combatMistake(level,heroParty)) + ", CanHit " + (canHit(ac.minHit) ? "yes" : "no"));
         }

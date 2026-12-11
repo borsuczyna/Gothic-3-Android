@@ -3014,3 +3014,11 @@ o nazwie szablonu (albo `<nazwa>_NN`), inaczej `G3_<Słowo>_Body_01`.
   - ruch rzucania wybierany po nazwie;
   - sen jako powalenie, ogłuszenie jako bezruch;
   - stuknięcie zawsze daje Cast (brak przytrzymania na PowerCast).
+
+## Ruchy specjalne w SI NPC (Fix 765)
+
+`FAI_Active` (0x1004ee00) zwraca także ruchy 6 (`SimpleWhirl`), 10 (`WhirlAttack`), 11 (`PierceAttack`), 14 (`HackAttack`),
+15 (`FinishingAttack`). Port: punktacja w `g3::rules::duelMove`/`freeMove`, wysyłka `combat.input(id, Action::X)`.
+Silnik ciosów (ruchy `*_Parade_*`, koszty, obrażenia) należy do prompt-05; tymczasowo `CombatSystem::input` zamienia je
+na `Attack`. Nie zrobione w tej paczce: łucznicy/magowie, `DrinkPotion`, `ChangePosition`, `GetUp*`, `ZS_Evade*`, gałąź
+klasyczna `FAI_Active` i „rolki” zwierząt.

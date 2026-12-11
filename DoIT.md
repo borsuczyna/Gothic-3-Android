@@ -32,8 +32,8 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 - **[częściowo] Walka NPC (`ZS_Attack`, Fix 760–764).** Przeniesione: maszyna stanów ruchu (`Goto`, `Sprint`, `GoBack`,
   `StrafeLeft/Right`, `TurnLeft/Right`, `Wait`, `WaitForFlee`, `WaitOnShore`, `WaitForDialog`), wywołania zwrotne
   `OnAttack_*`, `GetCombatWalkMode`, porzucenie pościgu po 5 / 9 / 20 s, parada trzymana 2 s przy ciosie celu, `CanHit` z zegarem
-  gry, ruch 9 (SprintAttack) zwierząt przeciw graczowi. **Brak:** ciosy `PierceAttack`, `HackAttack`, `SimpleWhirl`,
-  `WhirlAttack`, `FinishingAttack` (wymagają ruchów w `CombatSystem`), `ZS_Attack_ChangePosition` (nie woła go żaden ruch
+  gry, ruch 9 (SprintAttack) zwierząt przeciw graczowi. **Fix 765:** SI wybiera `PierceAttack`/`HackAttack`/`SimpleWhirl`/`WhirlAttack`/`FinishingAttack`, ale silnik
+  tych ciosów jest w prompt-05 (do czasu scalenia grane jako `Attack`). **Brak:** `ZS_Attack_ChangePosition` (nie woła go żaden ruch
   `SelectCombatMove`), `ZS_Attack_DrinkPotion` (NPC nie mają ekwipunku), łucznicy i magowie (`ZS_Attack_Shoot`, `_Cast`,
   `FAI_Ranged`, `FAI_Magic`, `FAI_Misted`, `_AI_Shoot`, `_AI_Reload`), `_AI_GetUpAttack` / `_AI_GetUpParade`,
   `ZS_Evade*`, gałąź klasyczna `FAI_Active` (bajt +0x1eb wyłączony) i gałąź „rolek” 51 / 70 / 40 dla zwierząt (port

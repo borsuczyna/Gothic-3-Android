@@ -275,6 +275,7 @@ inline int combatMistake(int level, bool heroParty) {
 struct DuelChoice {
   bool reach = true, recovering = false, canParade = true, canAttack = true, canPower = true, canQuick = true;
   bool canMove = true, canBack = true, canSide = true;   // CanEvade (the way back / to the sides is free)
+  bool canSpecial[16] = {};     // by gEAction: 6 SimpleWhirl, 10 WhirlAttack, 11 PierceAttack, 14 HackAttack (it has the motion)
   int lastMove = 0, mistake = 15;
   };
 // An attack among the gEActions (0x10004f50): 1..6, 9..11 and 14 (not the turns 7, 8, JumpAttack 12, RamAttack 13)
@@ -309,18 +310,19 @@ template<class Score, class Rnd> int pickScored(const int* order, size_t n, Scor
   }
 
 template<class Rnd> int duelMove(const DuelChoice& c, Rnd&& rnd) {   // rnd(n): 0..n-1
-  static const int order[] = {52,7,8,2,1,3,16,51,54,55,53};
+  static const int order[] = {52,7,8,11,2,10,14,6,1,3,16,51,54,55,53};
   auto score = [&](int a) {
     if(a==16 && !c.canParade) return 0;
     if((a==52 || a==53) && !c.canMove) return 0;
     if(a==53 && !c.canBack) return 0;
     if((a==7 || a==8) && !(c.canMove && c.canSide)) return 0;
     if((a==1 && !c.canAttack) || (a==2 && !c.canPower) || (a==3 && !c.canQuick)) return 0;
+    if((a==6 || a==10 || a==11 || a==14) && !(c.canAttack && c.canSpecial[a])) return 0;
     const bool attack = isAttack(a);
     int s = attack && (c.recovering || a==c.lastMove) ? -35 : 0;
     switch(a) {
-      case 1: case 3: if(c.reach) s += 65; break;
-      case 2:         if(c.reach) s += c.mistake; break;
+      case 1: case 3: case 6: case 10: if(c.reach) s += 65; break;
+      case 2: case 11: case 14:        if(c.reach) s += c.mistake; break;
       case 52:        s += c.mistake; break;
       case 16:        s += 65; break;
       case 7: case 8: s += 65; break;      // the turns (round the foe) 0x100057d0: +65 like the parade
@@ -350,12 +352,13 @@ struct FreeChoice {
   FoeDoes foe = FoeDoes::Stands;
   bool reach = true, recovering = false, canAttack = true, canPower = true, canQuick = true, canMove = true;
   bool canBack = true, canSide = true;     // CanEvade: the way back / to the sides is free
+  bool canSpecial[16] = {};                // as DuelChoice
   int lastMove = 0, mistake = 15;
   };
 template<class Rnd> int freeMove(const FreeChoice& c, Rnd&& rnd) {
   // the order of the full set (0x100067c0): Fwd, the turns, Pierce, Power, Whirl, Hack, SimpleWhirl, Attack, Quick,
   // Parade, JumpBack, Left, Right, Back (those it cannot do left out)
-  static const int order[] = {52,7,8,2,1,3,53};
+  static const int order[] = {52,7,8,11,2,10,14,6,1,3,53};
   if(!c.reach) return c.canMove ? 52 : 0;
   const int B = c.mistake;
   auto score = [&](int a) {
@@ -363,14 +366,16 @@ template<class Rnd> int freeMove(const FreeChoice& c, Rnd&& rnd) {
     if(a==53 && !c.canBack) return 0;
     if((a==7 || a==8) && !c.canSide) return 0;
     if((a==1 && !c.canAttack) || (a==2 && !c.canPower) || (a==3 && !c.canQuick)) return 0;
+    if((a==6 || a==10 || a==11 || a==14) && !(c.canAttack && c.canSpecial[a])) return 0;
     const bool attack = isAttack(a);
     int s = attack && (c.recovering || a==c.lastMove) ? -35 : 0;
     const bool turn = a==7 || a==8;
     switch(c.foe) {
-      case FoeDoes::Stands:     s += attack ? 75 : (turn || a==53) ? B : 0; break;
-      case FoeDoes::Parries:    s += attack || turn ? 45+B : a==52 ? B : 0; break;
-      case FoeDoes::ReelsLight: s += (a==1 || a==3) ? 70 : attack ? 45+B : (turn || a==53) ? B : 0; break;
-      case FoeDoes::ReelsHard:  s += (a==1 || a==2) ? 75 : attack ? 45+B : (turn || a==52) ? B : 0; break;
+      // (the table of 0x100057d0: the blows named in each row score the first value, the other blows the second)
+      case FoeDoes::Stands:     s += (a==1 || a==2 || a==3 || a==10 || a==11 || a==14) ? 75 : attack ? 65+B : (turn || a==53) ? B : 0; break;
+      case FoeDoes::Parries:    s += (a==11 || a==14) ? 75 : attack || turn ? 45+B : a==52 ? B : 0; break;
+      case FoeDoes::ReelsLight: s += (a==1 || a==3 || a==6 || a==10) ? 70 : attack ? 45+B : (turn || a==53) ? B : 0; break;
+      case FoeDoes::ReelsHard:  s += (a==1 || a==2 || a==11 || a==14) ? 75 : attack ? 45+B : (turn || a==52) ? B : 0; break;
       case FoeDoes::Other:      s += attack ? 65 : (turn || a==52) ? B : 0; break;
       }
     return s;

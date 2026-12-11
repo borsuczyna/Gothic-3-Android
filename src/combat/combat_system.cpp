@@ -132,6 +132,8 @@ FighterId CombatSystem::target(FighterId id) const { const auto* f = find(id); r
 void CombatSystem::input(FighterId id, Action a) {
   auto* f = find(id);
   if(!f || f->state==State::Dead) return;
+  // TEMPORARY fallback: the special blows are played as a plain Attack (the engine comes from prompt-05)
+  if(isSpecialBlow(a)) { log("fight: " + f->data.name + " " + specialName(a) + " played as Attack (engine part pending)"); a = Action::Attack; }
   // the player's next command while a blow plays: the game keeps one, the newest (FUN_10007940 clears the list of
   // the player's commands and puts the new one in); PS_Melee_Loop takes it when the blow's Hit is over
   if(id==player_ && (isAttack(a) || a==Action::Dodge) &&

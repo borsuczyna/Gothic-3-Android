@@ -34,7 +34,21 @@ enum class Action : uint8_t {
   BlockPress,     // the parade raised (held)
   BlockRelease,   // let go
   Dodge,          // a jump back (the game: the move back, gEAction of the parade side steps)
+  // special melee blows chosen by the NPC fight AI (gEAction 11, 14, 6, 10, 15). The engine part (motions, costs,
+  // damage, parade rules) comes from prompt-05; until it is merged CombatSystem::input treats them as Action::Attack.
+  PierceAttack, HackAttack, SimpleWhirl, WhirlAttack, FinishingAttack,
   };
+inline bool isSpecialBlow(Action a) { return a>=Action::PierceAttack; }
+inline const char* specialName(Action a) {
+  switch(a) {
+    case Action::PierceAttack: return "PierceAttack";
+    case Action::HackAttack: return "HackAttack";
+    case Action::SimpleWhirl: return "SimpleWhirl";
+    case Action::WhirlAttack: return "WhirlAttack";
+    case Action::FinishingAttack: return "FinishingAttack";
+    default: return "";
+    }
+  }
 inline int gameAction(Action a) {
   switch(a) {
     case Action::Attack:      return 1;
