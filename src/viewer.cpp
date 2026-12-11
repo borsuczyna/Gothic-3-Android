@@ -4552,7 +4552,8 @@ bool Viewer::useItem(size_t at) {
       // the effect scripts of the spells (FuncOnTargetHit ...) in Script_Game.dll: self the hero, other the target
       world->spellScript = [this](const std::string& func, int target) {
         if(!scriptDll) return false;
-        const uint32_t ho = target==-1 ? ScriptDll::kHero : target>=0 ? ScriptDll::npcHandle(size_t(target)) : ScriptDll::kNone;
+        const uint32_t ho = target==-1 ? ScriptDll::kHero : target>=0 ? ScriptDll::npcHandle(size_t(target)) :
+                            target==-3 ? ScriptDll::kLock : ScriptDll::kNone;
         int r = 0;
         scriptActs = true;           // (SetTask of the script carried out: ZS_MagicSleep, ZS_Stunned, ZS_Flee ...)
         const bool ok = scriptDll->callFunction(func,ScriptDll::kHero,ho,0,r);
@@ -4561,11 +4562,12 @@ bool Viewer::useItem(size_t at) {
         for(auto& d:scriptDll->did) did += (did.empty() ? "" : ", ") + d;
         if(world->onLog)
           world->onLog("scriptdll: " + func + " (hero -> " + (target==-1 ? std::string("hero") : target>=0 ? world->npcEntity(size_t(target)) :
-                       std::string("none")) + ") = " + std::to_string(r) + (ok ? (scriptDll->missingInCall.empty() ? "" : ", missing " + scriptDll->missingInCall) :
+                       target==-3 ? std::string("the lock") : std::string("none")) + ") = " + std::to_string(r) + (ok ? (scriptDll->missingInCall.empty() ? "" : ", missing " + scriptDll->missingInCall) :
                        ", stopped") + (did.empty() ? "" : "; did: " + did));
         return ok;
         };
       }
+    world->setCastLock(focus);       // the chest in focus (MagicOpenLocks aims at its lock)
     if(!world->heroCastStart(e.tmpl.name,e.tmpl.spell,int(e.tmpl.category),e.tmpl.permanent,focusNpc,why)) {
       if(world->onLog) world->onLog("magic: " + e.tmpl.name + " not cast: " + why);
       toast = e.title + ": " + why;
@@ -6454,6 +6456,8 @@ void Viewer::scriptSelfTest() {
         case 2: return int(stats.sta);  case 3: return int(stats.staMax);
         case 4: return int(stats.mana); case 5: return int(stats.manaMax);
         case 6: return attr.level;
+        case 7: return attr.intel;             // GetIntelligence (Fix 700: CanControl, MagicCallAnimals ...)
+        case 8: return attr.level;             // PropertyLevelMax (the hero's level is his most)
         }
       return 0;
       }
@@ -6461,12 +6465,15 @@ void Viewer::scriptSelfTest() {
       if(which==0) return int(world->npcHp(n));
       if(which==1) return int(world->npcHpMax(n));
       if(which==6) return world->npcLevel(n);
+      if(which==8) return world->npcLevelMax(n);
       }
     return 0;
     };
   // (changes of the hero's points only; those of people stay with our fight)
   host.setStat       = [this](uint32_t h, int which, int v) {
-    if(h!=ScriptDll::kHero) return;
+    size_t n;
+    // a person: its life (MagicHealOther, MagicCure through PSDamageReceiver HitPoints - Fix 703)
+    if(h!=ScriptDll::kHero) { if(which==0 && ScriptDll::isNpc(h,n) && scriptActs) world->setNpcHitPoints(n,v); return; }
     if(which==0) stats.hp   = std::clamp(float(v),0.f,stats.hpMax);
     if(which==2) stats.sta  = std::clamp(float(v),0.f,stats.staMax);
     if(which==4) stats.mana = std::clamp(float(v),0.f,stats.manaMax);
@@ -6546,6 +6553,39 @@ void Viewer::scriptSelfTest() {
     if(!k.empty()) talkState.nums["comment."+k+"."+std::to_string(type)] = v;
     };
   host.gender = [this](size_t n) { return world->npcGender(n); };
+  // Fix 700-703: the spell scripts of Script_Game.dll (MagicAdanos / MagicBeliar / MagicInnos / MagicMisc.cpp)
+  host.npcClass    = [this](size_t n) { return world->npcClass(n); };
+  host.areaSpells  = [this,v3]() {
+    std::vector<std::pair<ScriptDll::V3,int>> out;
+    for(auto& a:world->areaSpellList()) out.push_back({v3(a.first),a.second});
+    return out;
+    };
+  host.decayArea   = [this](size_t i) { if(scriptActs) world->decayAreaSpell(i); };
+  host.partyType   = [this](size_t n) { return world->npcPartyType(n); };
+  host.partyAdd    = [this,log](size_t n) { log("scriptdll: PSParty::Add " + world->npcEntity(n) + " to the party of the hero"); };
+  host.setPartyType = [this](size_t n, int t) { if(scriptActs) world->setNpcPartyType(n,t); };
+  host.setWaiting  = [](size_t, bool) {};
+  host.spellActive = [this]() { return world!=nullptr && world->spellActive(); };
+  host.spellTargetEffect = [this]() { return world ? world->spellTargetEffect() : std::string(); };
+  // EffectSystem::StartEffect on a person (the EffectTargetCast of the spell: MagicHypnosis, MagicWordOfControl ...)
+  host.effectOn    = [this,log](const std::string& name, uint32_t h) {
+    size_t n;
+    if(!scriptActs) return;
+    if(h==ScriptDll::kHero) world->startEffect(name,heroPos,"spell effect on the hero",false);
+    else if(ScriptDll::isNpc(h,n) && n<world->npcCount()) world->startEffect(name,world->npcPos(n),"spell effect on " + world->npcEntity(n),false);
+    else log("scriptdll: StartEffect " + name + ": no place for the entity");
+    };
+  host.lockInfo    = [this](int& st, int& df, std::string& key) { return world && world->lockInfo(st,df,key); };
+  host.setLockStatus = [this](int v) { if(scriptActs && world) world->setLockStatus(v); };
+  // MagicSpeedUp 0x10058a30 / MagicKeepStamina 0x10058b70: the timers the scripts of the engine tick down (0x100b0dc0). What
+  // they do to the hero's speed and stamina is in Game.dll (not read): the port keeps the timers and logs them
+  host.setHeroTimer = [this,log](const std::string& what, float v) {
+    if(!scriptActs) return;
+    if(what=="transform") heroSpellTimer = v;
+    else if(what=="speedup") heroSpeedUp = v>0.f;
+    else if(what=="keepstamina") heroKeepStaminaT = v;
+    log("scriptdll: the hero's spell timer " + what + " = " + std::to_string(v) + " (PSPlayerMemory / PSInteraction / PSNpc property; its effect is not in the port yet)");
+    };
   // Fix 563: AniState (the port has no sneaking, nobody sits in the fight's view: Stand 2 - GUESSED for the others),
   // AttackReason (as the scripts set it), the hero's focus, his things by their slots, the alternative balancing
   // Fix 644: the hero sneaking 3 (Sneak), holding the parade 4 (Parade); in water 27 Wade / 28 Swim (Game.dll
@@ -6598,6 +6638,12 @@ void Viewer::scriptSelfTest() {
       auto it = scriptDll->targetsSet.find(ScriptDll::npcHandle(n));
       if(it!=scriptDll->targetsSet.end() && it->second!=ScriptDll::kHero && it->second!=ScriptDll::kNone) {
         size_t t;
+        // Fix 702: MagicBloodlust (0x10055cb0) sends the victim against the nearest person: the fight takes that foe
+        if(task=="ZS_Attack" && world->spellActive() && ScriptDll::isNpc(it->second,t)) {
+          world->npcForceFoe(n,t);
+          log("scriptdll: " + world->npcEntity(n) + " ZS_Attack towards " + world->npcEntity(t) + " (MagicBloodlust: the fight takes that foe)");
+          return;
+          }
         log("scriptdll: " + world->npcEntity(n) + " " + task + " towards " +
             (ScriptDll::isNpc(it->second,t) ? world->npcEntity(t) : std::string("a thing")) + ": left to the port's fight");
         return;
@@ -6610,6 +6656,16 @@ void Viewer::scriptSelfTest() {
       }
     else if(task=="ZS_MagicSleep" || task=="ZS_Stunned") {
       world->spellTaskOnNpc(n,task);
+      }
+    // Fix 701: MagicWordOfControl / MagicTameAnimal (0x10054c00, 0x10054e70): the one controlled follows the hero
+    // (ZS_FollowPlayer); the summoned ones are dismissed by 0x10054770 (ZS_RagDollDead: they fall dead)
+    else if(task=="ZS_FollowPlayer") {
+      world->npcCalm(n);
+      world->setFollow(n,1);
+      log("scriptdll: " + world->npcEntity(n) + " ZS_FollowPlayer: follows the hero (PartyMemberType " + std::to_string(world->npcPartyType(n)) + ")");
+      }
+    else if(task=="ZS_RagDollDead") {
+      world->dismissSummon(n);
       }
     else if(task=="ZS_Flee") {
       // RunRevolution when the town of the person rises (PSNpc::GetEnclave, PSEnclave Status 2)
@@ -6710,6 +6766,21 @@ void Viewer::scriptSelfTest() {
     scriptDll.reset();
     return;
     }
+  // Fix 700: the numbers the spell scripts compare against (the interpreter reads them itself from .rdata; written down
+  // here so docs/walka.md can name their values): square radii of MagicDispel (0x10107694), MagicCallAnimals
+  // (0x10107764), MagicBloodlust (0x10107680); the range of MagicHypnosis (0x10107480); Telekinesis (0x1010779c,
+  // 0x10107798, 0x10107560); the timers of MagicSpeedUp / MagicKeepStamina (0x101074f0) and their tick (0x101074d8);
+  // the soul-travel ghost (0x10107558, 0x10107554, 0x10107550)
+  {
+    std::string c;
+    for(uint32_t a:{0x10107694u,0x10107764u,0x10107680u,0x10107480u,0x1010779cu,0x10107798u,0x10107560u,0x101074f0u,0x101074d8u,
+                    0x10107558u,0x10107554u,0x10107550u}) {
+      char b[48];
+      std::snprintf(b,sizeof(b)," 0x%08x=%g",a,scriptDll->constant(a,false,0.0));
+      c += b;
+      }
+    log("scriptdll: constants of the spell scripts (floats):" + c);
+  }
   // IsDeadlyDamage of the game for the fight: the damager is the weapon in the hand of the striker (its gCDamage_PS
   // DamageType, gCInteraction_PS UseType, its owner); used unless the script stopped or called an engine function we
   // do not have (then ours); each pair of names and answers once in the log
@@ -7237,6 +7308,9 @@ void Viewer::fightTick(float dt) {
     rt.camPos = camPos; rt.camDir = forward(); rt.camYaw = yaw;
     rt.perk2 = itemCount("Perk_Crossbow_2")>0; rt.perk3 = itemCount("Perk_Crossbow_3")>0;
     world->magicUpdate(dt,heroPos,heroYaw);      // the hero's cast (src/magic.cpp), before the projectiles fly
+    // the timers MagicSpeedUp / MagicKeepStamina set (Fix 704; the engine's script 0x100b0dc0 ticks them down)
+    if(heroSpellTimer>0.f) { heroSpellTimer -= dt; if(heroSpellTimer<=0.f && world->onLog) world->onLog("magic: the hero's SecondsTransformRemain ran out (MagicSpeedUp)"); }
+    if(heroKeepStaminaT>0.f) { heroKeepStaminaT -= dt; if(heroKeepStaminaT<=0.f && world->onLog) world->onLog("magic: the hero's keep-stamina timer ran out (MagicKeepStamina)"); }
     world->rangedUpdate(dt,rt,heroYaw);
   }
   world->setHero(true,heroPos,heroYaw);

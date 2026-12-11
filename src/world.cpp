@@ -2697,8 +2697,9 @@ bool World::openChest(const Focus& f, const std::function<int(const std::string&
     return at==std::string::npos ? t + " " + name : t.replace(at,7,name);
     };
   auto has = [&](const char* name) { return count(name)>0 || count(std::string("It_")+name)>0; };
-  bool canOpen = o.lockStatus!=0;
-  std::string how = canOpen ? "no lock" : "";
+  const bool bySpell = o.lockStatus==0 && spellUnlocked.count(ch.id)>0;     // MagicOpenLocks set its Status (Fix 703)
+  bool canOpen = o.lockStatus!=0 || bySpell;
+  std::string how = bySpell ? "unlocked by MagicOpenLocks" : canOpen ? "no lock" : "";
   bool asked = false;                  // SendPerceptionUseInteractObject done (the lockpick branch)
   // CanOpen (Script_Game.dll 0x1006cfe0) has the hero say why it stays shut (StartSaySVM, voice Player): NeedKey,
   // Impossible (difficulty above 3), NeedLockpick / NeedKeyOrLockpick, NotEnoughLP (no Perk_LockPick_1, string at
@@ -4188,6 +4189,7 @@ void World::armNpc(Npc& n) {
   n.voice = g3::templateText(tdata,"Voice");
   if(n.alignment<0) n.alignment = g3::npcTemplateEnum(tdata,"PoliticalAlignment");
   if(n.species<0) n.species = g3::npcTemplateEnum(tdata,"Species");
+  if(n.cls<0) n.cls = g3::npcTemplateEnum(tdata,"Class","gEClass");
   if(n.gender<0) n.gender = g3::npcTemplateEnum(tdata,"Gender");
   if(n.tradeCategory<0) n.tradeCategory = g3::npcTemplateEnum(tdata,"TradeCategory","gETradeCategory");
   if(n.npcType<0) n.npcType = g3::npcTemplateEnum(tdata,"Type","gENPCType");

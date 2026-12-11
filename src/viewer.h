@@ -370,6 +370,9 @@ class Viewer final : public Tempest::Window {
     std::map<size_t,int>     attackReasons;      // PSNpc AttackReason the scripts set (gEAttackReason)
     std::set<std::string>    crimeLogged;        // GetPlayerCrime of the script: the answers already in the log
     bool                     scriptActs = false;
+    // Fix 704: the timers MagicSpeedUp / MagicKeepStamina set on the hero (seconds; ticked down by the frame)
+    float                    heroSpellTimer = 0.f, heroKeepStaminaT = 0.f;
+    bool                     heroSpeedUp = false;
     std::set<std::string>    deadlyLogged;       // IsDeadlyDamage of the script: the pairs already in the log
     uint64_t                 chestPending = 0;  // a chest opened: when (its window waits for the kneeling and the lid)
     std::map<std::string,uint64_t> guardTalkAt;   // guard/info: when it last began the talk itself (20 s apart)

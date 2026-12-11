@@ -17,14 +17,27 @@ są w `docs/prompty/` (00 – jak używać i kolejność). Część z nich port 
 praca NPC przez `planDay`, sterowanie bohaterem bez `OnPlayerGameKeyPressed`), więc lista niżej to systemy, których
 nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych systemów – w sekcjach dalej.
 
-- **[brak] Magia – dalsze części (Fix 691–699 dały rzucanie z paska, pociski, MagicInstant w interpreterze,
-  przywołania i czary obszarowe).** Brak: `ZS_Mist` / `ZS_Misted`, `ZS_Light`, `ZS_Timebubble`, pogody `Wth_Hailstorm`,
+- **[brak] Magia – dalsze części (Fix 691–704: rzucanie z paska, pociski, MagicInstant w interpreterze, przywołania,
+  czary obszarowe, efekty czarów).** Brak: `ZS_Mist` / `ZS_Misted`, `ZS_Light`, `ZS_Timebubble`, pogody `Wth_Hailstorm`,
   przemian (`MagicTransform`, `MagicAnimalForm`), wędrówki duszy, `PS_Magic` z dobyciem runy, PowerCast przez
   przytrzymanie (0,7 s), rzucania z księgi zaklęć, `PS_Magic_Reload`, czarów NPC (`ZS_Attack_Cast`, `FAI_Magic`),
   `GetTransformDuration` liczbowo, ruchu snu (akcja 0x7a) i ogłuszenia.
   **[zgad]**: `ShootVelocity` x100 cm/s (bez niej 2000), wymóg many >= MinManaCost, ruch rzucania po nazwie;
   `FindSpawnPose` (miejsce przywołania: 2 m od bohatera, kilku w kole); stan `ZS_*` encji czaru szukany wśród napisów
   jej szablonu; ciało przywołańca z postaci świata o tej nazwie albo `G3_<Słowo>_Body_01`.
+- **[brak] Efekty czarów (Fix 700–704, `docs/walka.md`):** skrypty `MagicPoison`, `MagicDisease`, `MagicFear`, `MagicCharm`,
+  `MagicBloodlust`, `MagicWordOfControl`, `MagicTameAnimal`, `MagicHealOther`, `MagicOpenLocks`, `MagicRefresh`, `MagicDispel`,
+  `MagicCallAnimals`, `MagicHypnosis` i `MagicSpeedUp` / `MagicKeepStamina` biegną w interpreterze – nie sprawdzone w grze
+  (a w teście na zestawie z Community Patch dały sensowne zmiany). Braki: `MagicTelekinesis`; skutek liczników
+  `MagicSpeedUp` / `MagicKeepStamina` (szybkość i wytrzymałość – w `Game.dll`, nieodczytane; port tylko liczy czas);
+  `MagicBloodlust` – walka wymuszona przez `npcForceFoe` jest w pętli walki bez sprawdzenia drużyn (w grze: `ZS_Attack`
+  z `AttackReason` 0x11); odblokowanie skrzyni czarem (`spellUnlocked`) nie jest zapisywane; `MagicHypnosis`,
+  `MagicSummonArmyOfCuteness`, `MagicSpeedUp`, `MagicKeepStamina` nie mają szablonu czaru w grze (woła je inny skrypt lub
+  przedmiot) – port wywoła je tylko natywnie (króliki) albo gdy któryś przedmiot ich zażąda.
+  **[zgad]**: `CanGoto` (prawda, gdy oba miejsca znane), lista encji `GetEntitiesByDistance` (osoby do 40 m od bohatera, bohater
+  i czary obszarowe), odliczanie liczników co klatkę, `PartyMemberType` 1 dla każdego idącego z bohaterem. Wartości stałych
+  (`DAT_10107694`, `DAT_10107764`, `DAT_10107680` …) czyta interpreter; port zapisuje je w logu przy wczytaniu DLL (linia
+  `scriptdll: constants of the spell scripts`) – do wpisania do `docs/walka.md`.
 - **[brak] Przywołańce i przemiana:** przywołańce (Fix 698) idą za bohaterem i walczą jak drużyna, ale bez własnych
   stanów `ZS_Summoned` (37 funkcji), bez zapisu w stanie gry (po wczytaniu ich nie ma) i bez `GO_ControlDismiss`
   (sterowane, typ 4). `MagicTransform` / `MagicAnimalForm` / `TransformBack`, wędrówka duszy (`PS_Ghost`,
@@ -289,7 +302,8 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 - **[brak]** Kradzież kieszonkowa: przy zrównoważeniu alternatywnym `GiveXP` po udanej kradzieży (ilość
   nieodczytana); `AddEnclaveTheftCount` przy przekazaniu przedmiotu tylko w opisie; komunikat `PSInfoManager::Give`
   – port daje przedmiot przez `giveItem`. Postać przemieniona (`IsTransformed`) – inna gałąź `GetTheft` pominięta.
-- **[brak]** `MagicTelekinesis` (0x10056170) też woła `SendPerceptionTakeItem` – port nie ma tego czaru.
+- **[brak]** `MagicTelekinesis` (0x10056170): cel przedmiot (`HoverTo` nad bohatera) albo mechanizm (`PSMover::Toggle`) – port
+  nie ma celu innego niż osoba i zamek skrzyni; woła też `SendPerceptionTakeItem` (kradzież), gdy zabierze cudzy przedmiot.
 - **[brak]** `PS_Normal_Loop`: skrzynia nie otwiera się w walce (`HUD_NotDuringBattle`; warunek liczby wrogów
   nieodczytany).
 - **[zgad]** `gCSVMManager::GetStringID` zwraca sam klucz (używa go tylko `_AI_Say`); `FormatSampleName` składa
@@ -634,8 +648,8 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
   robią, a co robi silnik z członkami daleko – nieodczytane. Od Fix 686 nie dzieje się to w zasięgu wzroku.
 - **[zgad]** Członkowie drużyny dołączeni przez historię portu (bez `partytype`) są traktowani jak typ 1 Party
   (limit jednego w `CanJoinPlayerParty`, czekanie po teleporcie).
-- **[brak]** Przywołańce (typ 5 Summoned): `DismissPlayerParty` → `ZS_RagDollDead`; kontrolowani (typ 4,
-  `HandleControlledReturnHome` 0x10042bc0: u celu typ 0) – port nie ma czarów przywołania ani kontroli.
+- **[brak]** `DismissPlayerParty` przywołańców i `HandleControlledReturnHome` (0x10042bc0: u celu typ 0) – kontrolowani (typ 4,
+  Fix 701) i przywołani (5) mają typ w `World::npcPartyType`, ale kontrolowany nie wraca sam do domu, gdy odejdzie daleko.
 - **[brak]** `ZS_FollowNPC` (postać idzie za inną postacią) i `ZS_TravelToDestination` (`AIMode` 0, `_AI_Goto_Ext` do
   celu) – port ich nie woła.
 - **[zgad]** Wiadomość `WaitPlayerParty` to `GO_SlaveDismiss` – taki klucz podaje DLL, choć nazwa sugeruje niewolnika.

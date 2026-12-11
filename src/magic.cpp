@@ -118,7 +118,8 @@ bool World::heroCastStart(const std::string& item, const std::string& spellGuid,
   heroCast.usesMana = usesMana;
   heroCast.consume = !permanent && usesMana;
   heroCast.action = action;
-  heroCast.target = s->t.spellTarget==0 ? -1 : (focusNpc>=0 ? focusNpc : -2);
+  // (the target of SpellTarget 1: the person in focus; else the lock of a chest in focus, -3 - MagicOpenLocks aims at it)
+  heroCast.target = s->t.spellTarget==0 ? -1 : (focusNpc>=0 ? focusNpc : castLockValid ? -3 : -2);
   // phase 2 Load: ManaUsed = MinManaCost, paid; the Load effects
   heroCast.manaUsed = s->t.minMana;
   if(usesMana && heroManaAdd) heroManaAdd(-s->t.minMana);
@@ -135,7 +136,7 @@ bool World::heroCastStart(const std::string& item, const std::string& spellGuid,
     onLog("magic: the hero casts " + s->t.name + " (" + item + "): GetCastAction " + std::to_string(action) + ", Load ManaUsed " +
           std::to_string(heroCast.manaUsed) + (usesMana ? " (mana " + std::to_string(mana) + " -> " + std::to_string(mana-s->t.minMana) + ")" :
           std::string(" (a potion: no mana)")) + ", target " + (heroCast.target==-1 ? std::string("himself") : heroCast.target>=0 ?
-          npcs[size_t(heroCast.target)].e.name : std::string("none")) + ", motion " + (heroCast.motions.empty() ? std::string("none") :
+          npcs[size_t(heroCast.target)].e.name : heroCast.target==-3 ? std::string("the lock in focus") : std::string("none")) + ", motion " + (heroCast.motions.empty() ? std::string("none") :
           heroCast.motions.front() + (heroCast.motions.size()>1 ? " +" + std::to_string(heroCast.motions.size()-1) : std::string())));
   return true;
   }
@@ -363,6 +364,14 @@ bool World::magicSummonFunc(const std::string& func, const SpellInfo& s, std::st
     for(int k=0; k<n; ++k) list.push_back("SlaveZombie");
     res = "INT " + std::to_string(intel) + " -> " + std::to_string(n) + " + " + std::to_string(n) + "; ";
     }
+  if(func=="MagicSummonArmyOfCuteness") {
+    // (0x10056950) 0x10054770 first, then N rabbits (Template "Rabbit"; 0x10055210 with the effect off): INT under 250: 6,
+    // 250..299: 7, 300 and more: 8
+    const int intel = heroIntelligence ? heroIntelligence() : 0;
+    const int n = intel>=300 ? 8 : intel>=250 ? 7 : 6;
+    for(int k=0; k<n; ++k) list.push_back("Rabbit");
+    res = "INT " + std::to_string(intel) + " -> " + std::to_string(n) + " rabbits; ";
+    }
   if(func=="MagicSummonCompanion") {
     // (0x10055b90) the Spawn template of the spell
     if(!s.spawnName.empty()) list.push_back(s.spawnName);
@@ -534,4 +543,92 @@ void World::areaSpellStep(AreaSpell& a, float dt, const Float3& hero) {
                   " cm from its centre: DoDamage " + std::to_string(dmg) + " type " + std::to_string(a.damageType) +
                   (a.wave ? ", the ring now " + std::to_string(int(a.inner)) + " cm" : ", " + std::to_string(c.size()) + " in reach"));
   areaHit(i,a,dmg);
+  }
+
+// ---- what the spell scripts ask of the world (Fix 700-703) ----
+
+// PartyMemberType of a person (gEPartyMemberType of Game.dll: 0 None, 1 Party, 2 Mob, 3 Slave, 4 Controlled, 5 Summoned)
+int World::npcPartyType(size_t i) const {
+  if(i>=npcs.size()) return 0;
+  const auto& n = npcs[i];
+  if(n.summoned) return 5;
+  if(n.controlled) return 4;
+  return npcPartyMember(i) ? 1 : 0;
+  }
+
+// PSParty::PropertyPartyMemberType set by a script: 4 after MagicWordOfControl / MagicTameAnimal (0x10054c00, 0x10054e70
+// add the target to the hero's party as Controlled, Waiting false, then ZS_FollowPlayer); 5 for the summoned (the port
+// sets it when it spawns them); the others are kept as the port has them
+void World::setNpcPartyType(size_t i, int type) {
+  if(i>=npcs.size()) return;
+  auto& n = npcs[i];
+  if(type==4) {
+    n.controlled = true;
+    if(onLog) onLog("magic: " + n.e.name + " PartyMemberType 4 (Controlled)");
+    }
+  else if(type==5) n.summoned = true;
+  else if(type==0 || type==1) n.controlled = false;
+  }
+
+// ZS_Attack towards a person (MagicBloodlust 0x10055cb0: FullStop, then the attack reason 0x11 Bloodlust against the
+// nearest one): the fight takes the foe whatever the teams (Fix 702)
+void World::npcForceFoe(size_t i, size_t foe) {
+  if(i>=npcs.size() || foe>=npcs.size() || i==foe) return;
+  npcs[i].spellFoe = int(foe);
+  npcs[i].hostile = true;
+  if(onLog) onLog("magic: " + npcs[i].e.name + " ZS_Attack towards " + npcs[foe].e.name + " (the spell's foe)");
+  }
+
+void World::dismissSummon(size_t i) {
+  if(i>=npcs.size() || !npcs[i].summoned || npcs[i].down()) {
+    if(onLog && i<npcs.size()) onLog("magic: " + npcs[i].e.name + " ZS_RagDollDead: not a summoned one, left alone");
+    return;
+    }
+  auto& n = npcs[i];
+  n.follow = 0; n.ally = false;
+  killNpc(i);
+  if(onLog) onLog("magic: " + n.e.name + " ZS_RagDollDead (0x10054770): dismissed");
+  }
+
+std::vector<std::pair<Float3,int>> World::areaSpellList() const {
+  std::vector<std::pair<Float3,int>> out;
+  for(auto& a:areaSpells) out.push_back({a.pos,a.damageType});
+  return out;
+  }
+
+// Entity::Decay of an area spell's entity (MagicDispel 0x10053460): it ends now (ZS_Decay)
+void World::decayAreaSpell(size_t i) {
+  if(i>=areaSpells.size()) return;
+  if(onLog) onLog("magic: MagicDispel: " + areaSpells[i].name + " (" + areaSpells[i].state + ") decays");
+  areaSpells[i].t = -1.f;
+  }
+
+void World::setCastLock(const Focus& f) {
+  castLockFocus = f;
+  castLockValid = f.valid && f.chest;
+  }
+
+// PSLock of the chest in focus: Status (gELockStatus: 0 Locked), Difficulty, the template of its key
+bool World::lockInfo(int& status, int& difficulty, std::string& key) {
+  if(!castLockValid) return false;
+  auto ci = cells.find(castLockFocus.cell);
+  if(ci==cells.end() || !ci->second.loaded || castLockFocus.item>=ci->second.chests.size()) return false;
+  const auto& ch = ci->second.chests[castLockFocus.item];
+  const auto& o  = ci->second.locations[ch.loc];
+  if(o.lockStatus<0) return false;                       // no gCLock_PS
+  status     = o.lockStatus==0 && spellUnlocked.count(ch.id) ? 1 : o.lockStatus;
+  difficulty = o.lockDifficulty;
+  key.clear();
+  if(!o.key.empty()) { auto k = itemsByGuid.find(o.key); if(k!=itemsByGuid.end()) key = k->second.name; }
+  return true;
+  }
+
+void World::setLockStatus(int status) {
+  if(!castLockValid) return;
+  auto ci = cells.find(castLockFocus.cell);
+  if(ci==cells.end() || castLockFocus.item>=ci->second.chests.size()) return;
+  const auto& ch = ci->second.chests[castLockFocus.item];
+  if(status!=0) spellUnlocked.insert(ch.id);
+  if(onLog) onLog("magic: MagicOpenLocks: the lock of " + ci->second.locations[ch.loc].mesh + " Status " + std::to_string(status) +
+                  (status!=0 ? " (unlocked, no lockpick used)" : ""));
   }

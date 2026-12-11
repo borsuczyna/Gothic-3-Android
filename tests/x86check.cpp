@@ -31,6 +31,14 @@ int main(int argc, char** argv) {
   h.npcsNear      = []() { return std::vector<size_t>{0,1}; };
   h.aniState      = [](uint32_t who) { const char* e = std::getenv("X86_ANISTATE"); return who==ScriptDll::kHero && e ? std::atoi(e) : 2; };
   h.standing      = [](uint32_t) { return std::getenv("X86_MOVING")==nullptr; };
+  // (a spell being cast: X86_SPELL=1; the area spells standing: X86_AREA="type,type"; a lock aimed at: X86_LOCK=difficulty)
+  h.spellActive       = []() { return std::getenv("X86_SPELL")!=nullptr; };
+  h.spellTargetEffect = []() { return std::string("eff_test_target"); };
+  h.areaSpells        = []() { std::vector<std::pair<ScriptDll::V3,int>> a; if(const char* e=std::getenv("X86_AREA")) for(const char* p=e; *p; ++p) if(*p>='0' && *p<='9') a.push_back({ScriptDll::V3{100,0,0},*p-'0'}); return a; };
+  h.lockInfo          = [](int& st, int& df, std::string& key) { const char* e = std::getenv("X86_LOCK"); if(!e) return false; st = 0; df = std::atoi(e); key.clear(); return true; };
+  h.npcSpecies        = [](size_t) { const char* e = std::getenv("X86_SPECIES"); return e ? std::atoi(e) : 0; };
+  h.npcClass          = [](size_t) { const char* e = std::getenv("X86_CLASS"); return e ? std::atoi(e) : 0; };
+  h.stat              = [](uint32_t, int w) { return w==7 ? (std::getenv("X86_INT") ? std::atoi(std::getenv("X86_INT")) : 100) : w==0||w==1 ? 100 : w==8 ? 10 : w==6 ? 5 : 0; };
   if(!d.load(argv[1],h))
     return 1;
   // x86check <dll> --trace NAME[:SELF[:OTHER[:PARAM]]] ... (NAME or 0xADDRESS): each script once, dry; self a person, other the hero unless
@@ -48,6 +56,9 @@ int main(int argc, char** argv) {
       if(w=="weapon") return ScriptDll::weaponHandle(0);
       if(w=="heroweapon") return ScriptDll::kHeroWeapon;
       if(w=="none") return ScriptDll::kNone;
+      if(w=="lock") return ScriptDll::kLock;
+      if(w=="spell") return ScriptDll::kSpell;
+      if(w=="area") return ScriptDll::areaHandle(0);
       return def;
       };
     for(int k=3; k<argc; ++k) {
@@ -55,6 +66,12 @@ int main(int argc, char** argv) {
       for(int q=0; q<4; ++q) { const size_t c = a.find(':'); parts[q] = a.substr(0,c); a = c==std::string::npos ? "" : a.substr(c+1); }
       d.traceFunction(parts[0],handle(parts[1],ScriptDll::npcHandle(0)),handle(parts[2],ScriptDll::kHero),parts[3].empty() ? 0 : std::stoi(parts[3]));
       }
+    return 0;
+    }
+  // x86check <dll> --unbound: the imports of the DLL without a host function of ours
+  if(argc>2 && std::string(argv[2])=="--unbound") {
+    for(const auto& i:d.m.importList())
+      if(!i.fn && !i.data) std::printf("%s\n",i.name.c_str());
     return 0;
     }
   int bad = 0;
