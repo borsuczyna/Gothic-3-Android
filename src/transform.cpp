@@ -1,0 +1,539 @@
+// Hero forms of the magic of Script_Game.dll and the pose search of Script.dll:
+//   Entity::FindSpawnPose (Script.dll 0x1001a180): a free place for a new body near a reference
+//   MagicTransform (0x10057880) / MagicAnimalForm (0x10053bb0): the hero becomes the spell's animal (Entity::StartTransform
+//     of Script.dll: the player's entity is the animal, the hero disabled; status 0x10 transformed)
+//   GetTransformDuration (0x100582a0), CanTransformInto (0x1005ea30), CanTameAnimal (0x1005e800), IsAnimal (0x10057bd0),
+//     IsLarge (0x10057ec0), SendPerceptionTransform (0x10053f40)
+//   TransformBack (0x10058610), ReturnToBody (0x10058470), OnPlayerConfirm (0x10064340: which of the two)
+//   MagicSoulTravel (0x10056440) with PS_Ghost (0x100673f0) / PS_GhostSummoner (0x10067c80): the hero is a ghost and
+//     leaves his body behind
+//   PS_DuskToDawn (0x10066fc0) / PS_DuskToDawn_Loop (0x100671d0): the clock runs fast until 9 o'clock, then the hero rests
+// In the port the hero keeps his own body for the movement and the fight. A hero form is shown by a "puppet": a body of
+// its kind (World::addSpawnedNpc) with no AI of its own, put at the hero's pose each frame (Npc::puppet).
+
+#include "world.h"
+#include "g3/items.h"
+#include "g3/genome.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <cstdio>
+#include <sstream>
+
+namespace {
+// IsAnimal (0x10057bd0): gESpecies 8..0x12, 0x13, 0x14, 0x16, 0x17, 0x1d, 0x21, 0x22, 0x27
+bool isAnimalSpecies(int s) {
+  return (s>=8 && s<=0x14) || s==0x16 || s==0x17 || s==0x1d || s==0x21 || s==0x22 || s==0x27;
+  }
+// IsLarge (0x10057ec0): gESpecies 8, 0xc, 0xd, 0xe, 0xf, 0x10, 0x14
+bool isLargeSpecies(int s) {
+  return s==8 || (s>=0xc && s<=0x10) || s==0x14;
+  }
+const char* fmtSpecies(int s) {
+  static char b[16];
+  std::snprintf(b,sizeof(b),"%d",s);
+  return b;
+  }
+}
+
+// Entity::FindSpawnPose (Script.dll 0x1001a180; the loop and the table of the nine candidates read from the code of the
+// original and of the Community Patch build, which agree):
+//   - slot (the last argument; > 8 -> minus 8) is the first of nine candidates; the candidate k is the reference place
+//     moved by d along the axes A and B of its matrix and by a lift L up:
+//       0 the pose the body has now;  1 +A;  2 +B;  3 -A;  4 -B;  5 +A+B;  6 +A-B;  7 -A-B;  8 -A+B
+//     (the case table of the function; which of the matrix axes A and B are - ahead or to the side - is GUESSED:
+//     A ahead, B right, so it goes ahead, right, back, left, then the diagonals); after the eighth the next ring begins at 0
+//   - d: the larger side of the body's box, at least 150 (DAT_10036b90); after each ring d widens by that size x 1.5
+//     (DAT_10036b98); six rings; then the pass is over: d is back to 100 (DAT_10034274), the lift L grows by 100 and the
+//     rings begin again; three passes (the lift 1, 101, 201 cm, the first at 1 = DAT_100813b4 of the CP build); none free: false
+//   - the candidate is free when a ray from the reference to it hits nothing (TraceRayFirstHit, flag 1) and, for a body
+//     with no character movement HasEntityFreePlace of the physics scene, with the movement CanStandAtGoal and
+//     FindFloorWaterCeiling; the floor under it is then found by a ray down (the y of the pose)
+// The constants were read from the .rdata of the ORIGINAL Script.dll (150 at 0x10036b90, 1.5 double at 0x10036b98, 100 at
+// 0x10034274, box pad 10 at 0x10036ba0, 0.95 at 0x10036b8c, ray -100000 at 0x10036b88); the lift 1 and +100 are the CP build's
+// (not found in the original's table). The port does not read Script.dll at run time (its interpreter has only Script_Game.dll). In the port the test of the place is its own (GUESSED): floor within 150 cm below / above the lifted
+// point, a clear line at chest height, no person (the puppets of hero forms do not count). radius <= 0: a body with no
+// size (the spawned entity of an area spell): its own pose. radius: half of the larger side of the box (see spawnBodyRadius)
+bool World::findSpawnPose(const Float3& ref, float yaw, float radius, int slot, Float3& out, std::string& why) const {
+  if(radius<=0.f) { out = ref; return true; }
+  const auto& c = transformConst;
+  const int s0 = std::clamp(slot>8 ? slot-8 : slot,0,8);
+  const float ext = radius*2.f;
+  const float step = ext*c.spawnStep;
+  int tried = 0;
+  float d = std::max(ext,c.spawnMin);
+  float lift = c.spawnLift;
+  int k = s0;
+  static const int sa[9] = {0, 1, 0,-1, 0, 1, 1,-1,-1};      // along A (ahead), the cases 1..8
+  static const int sb[9] = {0, 0, 1, 0,-1, 1,-1,-1, 1};      // along B (right)
+  for(int pass=0; pass<3; ++pass) {
+    for(int ring=0; ring<6; ++ring, d+=step) {
+      for(; k<=8; ++k) {
+        Float3 p = ref;
+        if(k>0) {
+          const float sn = std::sin(yaw), cs = std::cos(yaw);
+          p.x += (sn*float(sa[k]) + cs*float(sb[k]))*d;
+          p.z += (cs*float(sa[k]) - sn*float(sb[k]))*d;
+          }
+        ++tried;
+        if(k>0 || pass>0) {
+          float gy = 0;
+          if(!groundHeight(p.x,p.z,ref.y+150.f+lift,gy) || std::fabs(gy-ref.y)>150.f+lift) continue;
+          p.y = gy;
+          if(k>0 && !clearLine(ref+Float3{0,80.f,0},p+Float3{0,80.f,0})) continue;
+          }
+        if(npcBlocks(p,radius)) continue;
+        out = p;
+        return true;
+        }
+      k = 0;
+      }
+    d = c.spawnReset;
+    lift += c.spawnLiftStep;
+    }
+  char b[112];
+  std::snprintf(b,sizeof(b),"no free place for a body of %d cm in 3 passes (%d tried)",int(ext),tried);
+  why = b;
+  return false;
+  }
+
+// The radius of the body of a template to be spawned (half the larger side of its box in the game): the port has no
+// boxes of the entities; it uses what it uses for the people it has: personRadius from the kind of the body (GUESSED
+// tables of the port, not the DLL). tpl empty: the hero (a human)
+float World::spawnBodyRadius(const std::string& tpl) const {
+  Npc t;
+  t.scale = 1.f;
+  if(!tpl.empty()) {
+    const std::string lt = g3::lowerName(tpl);
+    const Npc* src = nullptr;
+    for(auto& n:npcs) {
+      if(n.e.body.empty() && n.e.kind.empty()) continue;
+      const std::string ln = g3::lowerName(n.e.name);
+      if(ln==lt || (!src && ln.size()>lt.size()+1 && ln.rfind(lt+"_",0)==0 && std::isdigit(uint8_t(ln[lt.size()+1])))) { src = &n; if(ln==lt) break; }
+      }
+    if(src) { t.e.kind = src->e.kind; t.scale = src->scale; }
+    else    t.e.kind = g3::lowerName(tpl.substr(0,tpl.find('_')));
+    }
+  return personRadius(t);
+  }
+
+// IsAnimal, then CanTransformInto (0x1005ea30): a focus that is an animal and not species 0x21
+bool World::canTransformInto(int species, std::string& why) const {
+  if(species<0) { why = "no species read"; return false; }
+  if(!isAnimalSpecies(species)) { why = std::string("species ") + fmtSpecies(species) + " is no animal (IsAnimal 0x10057bd0): 'Impossible'"; return false; }
+  if(species==0x21) { why = "species 0x21 is not allowed (0x1005ea30): 'Impossible'"; return false; }
+  return true;
+  }
+
+// CanTameAnimal (0x1005e800): an animal; those of species 8, 0xc, 0xd, 0x10, 0x14 only with INT >= 100 ('TooHard' otherwise)
+bool World::canTameAnimal(int species, std::string& why) const {
+  if(species<0 || !isAnimalSpecies(species)) { why = "no animal: 'Impossible'"; return false; }
+  if(species==8 || species==0xc || species==0xd || species==0x10 || species==0x14) {
+    const int intel = heroIntelligence ? heroIntelligence() : 0;
+    if(intel<100) { why = "INT " + std::to_string(intel) + " under 100: 'TooHard'"; return false; }
+    }
+  return true;
+  }
+
+// GetTransformDuration (0x100582a0): (INT - 60, not under 0) + DAT_101074f0 seconds, x0.5 (0x10107408) for a large
+// species of the target (IsLarge); for the player x 1.0 (0x101073e8), x 2.0 (0x10107518) with Perk_Druid, + 0.5 with
+// Perk_Watermage
+int World::getTransformDuration(int targetSpecies) const {
+  const int intel = heroIntelligence ? heroIntelligence() : 0;
+  float t = float(std::max(intel-60,0)) + transformConst.durationBase;
+  if(isLargeSpecies(targetSpecies)) t *= transformConst.halfLarge;
+  float f = transformConst.perkOne;
+  if(heroHasPerk && heroHasPerk("Perk_Druid")) f = transformConst.perkDruid;
+  if(heroHasPerk && heroHasPerk("Perk_Watermage")) f += transformConst.halfLarge;
+  return int(t*f);
+  }
+
+// SendPerceptionTransform (0x10053f40): for each NPC that perceives the caster (0x10031c80): the alignment target, the
+// current target and the alternative target that were the caster become the new body. In the port the hero and his
+// animal are one body (the enemies' target is the hero fighter, which the animal's fighter works through), so no target
+// has to be moved: the people who fight him now are counted and logged
+void World::sendPerceptionTransform(const std::string& what) const {
+  int aimed = 0;
+  for(auto& n:npcs)
+    if(n.fight>0 && !n.ally && !n.summoned && !n.puppet && !n.off && !n.down()) ++aimed;
+  if(onLog) onLog("transform: SendPerceptionTransform (0x10053f40): " + what + " - " + std::to_string(aimed) +
+                  " people fight him, their targets (alignment, current, alternative) are the new body at once: the hero and his form are one body in the port");
+  }
+
+// The dispatcher of the transformation scripts (from magicSummonFunc). false: not one of them
+bool World::magicTransformFunc(const std::string& func, const SpellInfo& s, std::string& res) {
+  if(func=="MagicDuskToDawn") {
+    res = "MagicDuskToDawn: an empty script (0x10056a80); PS_Magic starts PS_DuskToDawn at the end of the cast (Spl_DuskToDawn, 0x1007c2f0)";
+    duskToDawnStart(res);
+    return true;
+    }
+  if(func=="MagicSoulTravel") {
+    soulTravelStart(res);
+    return true;
+    }
+  const bool animalForm = func=="MagicAnimalForm";
+  if(func!="MagicTransform" && !animalForm) return false;
+  res = func + ": ";
+  const int tgt = heroCast.target;
+  const bool tgtNpc = tgt>=0 && size_t(tgt)<npcs.size();
+  const int tgtSpecies = tgtNpc ? npcs[size_t(tgt)].species : 0;     // (the hero: human, species 0)
+  std::string tpl = s.spawnName;
+  if(animalForm) {
+    // MagicAnimalForm: the focus: CanTransformInto; its template is spawned
+    std::string why;
+    if(!tgtNpc) {
+      startEffect("CAST_FAIL",heroNow_,"transform fail",false);
+      res += "no focus entity -> CAST_FAIL";
+      return true;
+      }
+    if(!canTransformInto(tgtSpecies,why)) {
+      startEffect("CAST_FAIL",heroNow_,"transform fail",false);
+      res += "CanTransformInto " + npcs[size_t(tgt)].e.name + ": " + why + " -> CAST_FAIL";
+      return true;
+      }
+    tpl = npcs[size_t(tgt)].e.name;
+    }
+  if(tpl.empty()) { res += "the spell has no Spawn template"; return true; }
+  transformStart(tpl,heroCast.category,tgtSpecies,res);
+  return true;
+  }
+
+// MagicTransform / MagicAnimalForm: FindSpawnPose for the new body near the hero, the animal spawned there,
+// SendPerceptionTransform, Entity::StartTransform(hero, animal, duration, false): the duration GetTransformDuration,
+// -1 (until Confirm) when the item is of gEItemCategory 3 (a rune or scroll; a potion is timed)
+bool World::transformStart(const std::string& tpl, int category, int targetSpecies, std::string& res) {
+  if(form.active || soul.active) { res += "already transformed (Confirm ends it, OnPlayerConfirm 0x10064340)"; return false; }
+  Float3 at;
+  std::string why;
+  const float yaw = heroNowYaw_;
+  if(!findSpawnPose(heroNow_,yaw,spawnBodyRadius(tpl),0,at,why)) {
+    startEffect("CAST_FAIL",heroNow_,"transform fail",false);
+    res += "FindSpawnPose failed (" + why + ") -> CAST_FAIL";
+    return false;
+    }
+  std::string how;
+  const int i = spawnCreature(tpl,at,yaw,how);
+  if(i<0) {
+    res += tpl + " not spawned (" + how + ")";
+    return false;
+    }
+  auto& n = npcs[size_t(i)];
+  n.summoned = false; n.puppet = true; n.ally = n.startAlly = false; n.hostile = n.startHostile = false;
+  n.e.partyMemberType.reset();
+  const bool permanent = category==3;
+  const int dur = getTransformDuration(targetSpecies);
+  form = HeroForm{};
+  form.active = true;
+  form.npc = i;
+  form.tpl = tpl;
+  form.remain = permanent ? -1.f : float(dur);
+  form.total = form.remain;
+  sendPerceptionTransform("hero -> " + tpl);
+  if(heroTeleport) heroTeleport(at,yaw);
+  heroNow_ = at;
+  res += tpl + " (" + how + ") at " + std::to_string(int(at.x)) + "," + std::to_string(int(at.z)) + ", SecondsTransformRemain " +
+         (permanent ? std::string("-1 (item category 3: until Confirm)") : std::to_string(dur) + " s (GetTransformDuration: INT " +
+          std::to_string(heroIntelligence ? heroIntelligence() : 0) + ", base " + std::to_string(int(transformConst.durationBase)) +
+          (isLargeSpecies(targetSpecies) ? ", large target x" + std::to_string(transformConst.halfLarge).substr(0,4) : std::string()) + ")");
+  if(onLog) onLog("transform: the hero is " + tpl + " now: " + res + "; his fight and weapon drawing stay his own (the animal's fight motions are not in the port)");
+  return true;
+  }
+
+// TransformBack (0x10058610): the hero is put at a free place by FindSpawnPose at the animal's pose; none: it stays
+// (the script returns 0 and the timer asks again). The animal decays, the timer is 0, status 0x10 off
+bool World::transformBack(const std::string& why0) {
+  if(!form.active) return false;
+  Float3 at;
+  std::string why;
+  if(!findSpawnPose(heroNow_,heroNowYaw_,spawnBodyRadius(std::string()),0,at,why)) {
+    if(onLog) onLog("transform: TransformBack (0x10058610) found no place for the hero (" + why + "): stays " + form.tpl + "; " + why0);
+    return false;
+    }
+  sendPerceptionTransform(form.tpl + " -> hero");
+  if(form.npc>=0 && size_t(form.npc)<npcs.size()) {
+    auto& n = npcs[size_t(form.npc)];
+    n.off = true; n.ch.reset(); n.puppet = false; n.fight = 0;
+    }
+  if(heroTeleport) heroTeleport(at,heroNowYaw_);
+  heroNow_ = at;
+  if(onLog) onLog("transform: TransformBack: the hero is himself again at " + std::to_string(int(at.x)) + "," + std::to_string(int(at.z)) +
+                  " (was " + form.tpl + "; " + why0 + ")");
+  form = HeroForm{};
+  return true;
+  }
+
+// MagicSoulTravel (0x10056440): PC_Hero_Ghost spawned at the hero (alpha DAT_10107558, collision group 0x10, no
+// collision with the body, status 0x80), the body gets status 0x200 and stays (PS_GhostSummoner: AIMode 10, hands empty,
+// stands up), eff_magic_soultravel_screenfx_01 and _ghost_01 start; Entity::StartTransform(hero, ghost, DAT_10107550,
+// true: the body is not disabled); the ghost's state is PS_Ghost: AIMode 6, camera mode 2, hands empty (HoldInventoryItems
+// -1, -1), focus cleared, StandUp; its loop watches the jump key (0x39 -> PS_Ghost_Jump: _AI_Jump)
+bool World::soulTravelStart(std::string& res) {
+  res = "MagicSoulTravel: ";
+  if(form.active || soul.active) { res += "already transformed"; return false; }
+  g3::NpcEntry e;
+  for(int k=0; k<16; ++k) e.m[k] = (k%5==0) ? 1.f : 0.f;
+  e.name = "PC_Hero";
+  e.body = "G3_Hero_Body_Player.fxa";
+  e.head = "G3_Head_Hero_Hero_01.fxa";
+  e.headAnim = "G3_Head_Hero_Animated_01.fxa";
+  const int i = addSpawnedNpc(std::move(e),heroNow_,heroNowYaw_,-1,std::string());
+  auto& n = npcs[size_t(i)];
+  n.summoned = false; n.puppet = true; n.ally = n.startAlly = false; n.hostile = n.startHostile = false;
+  n.e.partyMemberType.reset();
+  n.species = 0;
+  soul = SoulTravel{};
+  soul.active = true;
+  soul.body = i;
+  soul.bodyPos = heroNow_;
+  soul.bodyYaw = heroNowYaw_;
+  soul.remain = transformConst.soulSeconds;
+  // PS_Ghost: the hands empty
+  const bool sheathed = heroArmed() && heroToggleWeapon();
+  startEffect("eff_magic_soultravel_screenfx_01",heroNow_,"soul travel",false);
+  startEffect("eff_magic_soultravel_ghost_01",heroNow_,"soul travel",false);
+  sendPerceptionTransform("hero -> PC_Hero_Ghost");
+  res += "the body PC_Hero stays at " + std::to_string(int(heroNow_.x)) + "," + std::to_string(int(heroNow_.z)) +
+         " (PS_GhostSummoner), the hero is the ghost for " + std::to_string(int(soul.remain)) + " s (DAT_10107550, -1 = until Confirm)" +
+         (sheathed ? ", weapon put away (PS_Ghost: hands empty)" : "");
+  if(onLog) onLog("soul travel: PS_Ghost (0x100673f0): AIMode 6, _AI_HoldInventoryItems(-1,-1), focus / look-at / alignment target cleared, _AI_StandUp, then PS_Ghost_Loop (0x10067900); "
+                  "PSCamera::SetMode(2): the camera mode 2 = CamModeRanged of PC_Camera (Viewer applies its distance, height and FOV, see the camera: lines); the body's status 0x200 is its target flag (a blow brings the ghost back)");
+  if(onLog) onLog("soul travel: " + res + "; the ghost is the hero's model (alpha DAT_10107558 as dither, SetTimeScale DAT_10107554 on its animation, no push by people = group 0x10)");
+  return true;
+  }
+
+// ReturnToBody (0x10058470): the ghost is put away (EndTransform, species 0x28, AIMode 9, Decay), the player is the body
+// again, eff_magic_soultravel_end_01 at him, status 0x200 off. The hero goes to where the body stands
+bool World::returnToBody(const std::string& why) {
+  if(!soul.active) return false;
+  if(soul.body>=0 && size_t(soul.body)<npcs.size()) {
+    auto& n = npcs[size_t(soul.body)];
+    n.off = true; n.ch.reset(); n.puppet = false;
+    }
+  const Float3 from = heroNow_;
+  if(heroTeleport) heroTeleport(soul.bodyPos,soul.bodyYaw);
+  heroNow_ = soul.bodyPos;
+  startEffect("eff_magic_soultravel_end_01",soul.bodyPos,"soul travel end",false);
+  if(onLog) onLog("soul travel: ReturnToBody (0x10058470): the hero is back in his body at " + std::to_string(int(soul.bodyPos.x)) + "," +
+                  std::to_string(int(soul.bodyPos.z)) + " from " + std::to_string(int(from.x)) + "," + std::to_string(int(from.z)) + " (" + why + ")");
+  soul = SoulTravel{};
+  return true;
+  }
+
+// OnPlayerConfirm (0x10064340): a transformed hero: with status 0x80 (the ghost) ReturnToBody, else TransformBack
+bool World::transformConfirm() {
+  if(soul.active) { returnToBody("Confirm, OnPlayerConfirm 0x10064340"); return true; }
+  if(form.active) { transformBack("Confirm, OnPlayerConfirm 0x10064340"); return true; }
+  return false;
+  }
+
+// PS_DuskToDawn (0x10066fc0): AIMode 6, camera mode 2, focus cleared, movement constraints (_DAT_101074cc: the hero
+// does not move - heroBusy), PSClock::SetFactor(_DAT_10107530), the hour kept (DuskToDawnStartHour), the console command
+// "timer.fTimeScale=0.3" (the speed of the engine's own timer: NOT applied in the port), then PS_DuskToDawn_Loop
+void World::duskToDawnStart(std::string& res) {
+  if(dusk.active) { res += "; already running"; return; }
+  const float hour = heroHourNow ? heroHourNow() : hourNow;
+  dusk = DuskToDawn{};
+  dusk.active = true;
+  dusk.startHour = int(std::floor(hour));
+  if(setClockFactor) setClockFactor(transformConst.duskFactor);
+  if(setTimeScale) setTimeScale(transformConst.duskTimeScale);
+  res += "; PS_DuskToDawn: hour " + std::to_string(hour).substr(0,5) + ", clock factor " + std::to_string(transformConst.duskFactor).substr(0,5) +
+         " (0x10107530), the hero rests until 9 o'clock";
+  if(onLog) onLog("dusk to dawn: PSCamera::SetMode(2): camera mode 2 = CamModeRanged of PC_Camera (see the camera: lines)");
+  if(onLog) onLog("dusk to dawn: " + res + "; timer.fTimeScale=0.3 applied to the port's frame time (SetMovementConstraints only stores a float; the hero resting is our addition)");
+  }
+
+// each frame: the hero's pose for the forms, the puppets, the timers and PS_DuskToDawn_Loop
+void World::transformUpdate(float dt, const Float3& hero, float yaw) {
+  heroNow_ = hero; heroNowYaw_ = yaw;
+  if(pendingForm_) {
+    // a saved game: the form begins again at the hero's pose
+    pendingForm_ = false;
+    std::string res;
+    form.active = false;
+    if(transformStart(pendingFormTpl_,pendingFormRemain_<0.f ? 3 : 4,-1,res) && pendingFormRemain_>=0.f) form.remain = pendingFormRemain_;
+    if(onLog) onLog("transform: restored from the saved game: " + res);
+    }
+  if(form.active) {
+    if(form.npc>=0 && size_t(form.npc)<npcs.size()) {
+      auto& n = npcs[size_t(form.npc)];
+      n.pos = hero; n.yaw = n.yawTarget = yaw; n.turning = false;
+      placeNpc(n);
+      }
+    if(form.remain>=0.f) {
+      // 0x100b0a10: the time runs down (one a second in the game, here by the frame); at 0: the script TransformBack
+      form.remain = std::max(0.f,form.remain-dt);
+      if(form.remain<=0.f) {
+        form.retryT -= dt;
+        if(form.retryT<=0.f) { form.retryT = 1.f; transformBack("SecondsTransformRemain 0 (0x100b0a10)"); }
+        }
+      }
+    }
+  if(soul.active) {
+    if(soul.remain>=0.f) {
+      soul.remain = std::max(0.f,soul.remain-dt);
+      if(soul.remain<=0.f) {
+        soul.retryT -= dt;
+        if(soul.retryT<=0.f) {
+          soul.retryT = 1.f;
+          // TransformBack of a ghost (0x10058610): PC_Hero is moved to the ghost's pose (FindSpawnPose from there)
+          Float3 at;
+          std::string why;
+          if(findSpawnPose(heroNow_,heroNowYaw_,spawnBodyRadius(std::string()),0,at,why)) {
+            if(soul.body>=0 && size_t(soul.body)<npcs.size()) { auto& n = npcs[size_t(soul.body)]; n.off = true; n.ch.reset(); n.puppet = false; }
+            if(heroTeleport) heroTeleport(at,heroNowYaw_);
+            heroNow_ = at;
+            startEffect("eff_magic_soultravel_end_01",at,"soul travel end",false);
+            if(onLog) onLog("soul travel: the time is up (0x100b0a10): TransformBack (0x10058610) put the body where the ghost is, " +
+                            std::to_string(int(at.x)) + "," + std::to_string(int(at.z)));
+            soul = SoulTravel{};
+            }
+          else if(onLog) onLog("soul travel: TransformBack found no place (" + why + "): the ghost stays");
+          }
+        }
+      }
+    }
+  if(dusk.active) {
+    dusk.t += dt;
+    const float hour = heroHourNow ? heroHourNow() : hourNow;
+    const int h = int(std::floor(hour));
+    if(dusk.startHour<9) {
+      if(h>8) {
+        // PS_DuskToDawn_Loop: the clock back at its speed (0x100fcef4), timer.fTimeScale=1.0, HP / stamina / mana full
+        if(setClockFactor) setClockFactor(transformConst.duskBackFactor);
+        if(setTimeScale) setTimeScale(1.f);
+        if(heroRestoreAll) heroRestoreAll();
+        if(onLog) onLog("dusk to dawn: 9 o'clock (hour " + std::to_string(hour).substr(0,5) + ") after " + std::to_string(int(dusk.t)) +
+                        " s: PS_DuskToDawn_Loop ends - clock factor " + std::to_string(transformConst.duskBackFactor).substr(0,4) +
+                        ", life, stamina and mana restored (GetHitPointsMax, GetStaminaPointsMax, GetManaPointsMax)");
+        dusk = DuskToDawn{};
+        }
+      }
+    else if(h<8) dusk.startHour = h;       // past midnight: now it waits for 9
+    }
+  }
+
+// ---- the saved game and its loading ----
+
+std::vector<std::string> World::magicSaveLines() const {
+  std::vector<std::string> out;
+  char b[256];
+  for(auto& n:npcs) {
+    if(!n.summoned || n.off || n.down() || n.puppet) continue;
+    std::snprintf(b,sizeof(b),"summon=%s %.1f %.1f %.1f %.4f %.1f %.1f",n.e.name.c_str(),n.pos.x,n.pos.y,n.pos.z,n.yaw,n.hp,n.hpMax);
+    // its inventory (guid amount pairs, spaces in a guid not possible); the port gives a summoned creature none of its own
+    // (addSpawnedNpc: the weapons come from its template's treasure sets when it fights), so the list is empty unless
+    // something puts items into it - the save keeps whatever is there
+    std::string line = b;
+    for(auto& [g,amount]:n.e.inventory) if(!g.empty() && g.find(' ')==std::string::npos && amount>0) line += " " + g + " " + std::to_string(amount);
+    out.emplace_back(line);
+    }
+  if(form.active) {
+    std::snprintf(b,sizeof(b),"form=%.2f %s",form.remain,form.tpl.c_str());
+    out.emplace_back(b);
+    }
+  if(soul.active) {
+    std::snprintf(b,sizeof(b),"soul=%.2f %.1f %.1f %.1f %.4f",soul.remain,soul.bodyPos.x,soul.bodyPos.y,soul.bodyPos.z,soul.bodyYaw);
+    out.emplace_back(b);
+    }
+  return out;
+  }
+
+void World::magicRestore(const std::string& key, const std::string& v) {
+  if(key=="summon") {
+    std::istringstream ss(v);
+    std::string tpl; Float3 p; float y = 0;
+    if(!(ss >> tpl >> p.x >> p.y >> p.z >> y)) return;
+    std::string how;
+    const int i = spawnCreature(tpl,p,y,how);
+    if(i<0) { if(onLog) onLog("load: summoned " + tpl + " not made (" + how + ")"); return; }
+    setFollow(size_t(i),1);
+    // the life of a game saved since Fix 736 (hp, hpMax); older saves: the creature comes with its full life
+    float hp = 0, hpMax = 0;
+    std::string lifeNote = ", full life (an old save)";
+    if((ss >> hp >> hpMax) && hpMax>0.f && hp>0.f) {
+      auto& n = npcs[size_t(i)];
+      n.hpMax = hpMax; n.hp = std::min(hp,hpMax);
+      lifeNote = ", life " + std::to_string(int(n.hp)) + "/" + std::to_string(int(n.hpMax));
+      std::string g; int amount = 0, kinds = 0;
+      while(ss >> g >> amount) { if(amount>0) { n.e.inventory.emplace_back(g,amount); ++kinds; } }
+      lifeNote += ", inventory " + std::to_string(kinds) + " kinds of items";
+      }
+    if(onLog) onLog("load: summoned " + tpl + lifeNote + " back at " + std::to_string(int(p.x)) + "," + std::to_string(int(p.z)) + " (" + how + "), ZS_FollowPlayer");
+    }
+  else if(key=="form") {
+    std::istringstream ss(v);
+    float remain = -1.f; std::string tpl;
+    if(ss >> remain >> tpl) { pendingForm_ = true; pendingFormTpl_ = tpl; pendingFormRemain_ = remain; }
+    }
+  else if(key=="soul") {
+    std::istringstream ss(v);
+    float remain = -1.f; Float3 p; float y = 0;
+    if(!(ss >> remain >> p.x >> p.y >> p.z >> y)) return;
+    const Float3 hero = heroNow_;
+    const float hy = heroNowYaw_;
+    heroNow_ = p; heroNowYaw_ = y;
+    std::string res;
+    if(soulTravelStart(res)) soul.remain = remain;
+    heroNow_ = hero; heroNowYaw_ = hy;
+    }
+  }
+
+// a game loaded or a new one: no summoned creatures, no forms, the clock at its speed
+void World::magicReset() {
+  for(auto& n:npcs) {
+    if(!n.summoned && !n.puppet) continue;
+    n.off = true; n.ch.reset(); n.follow = 0; n.ally = false; n.fight = 0; n.summoned = false; n.puppet = false;
+    }
+  if(dusk.active && setClockFactor) setClockFactor(transformConst.duskBackFactor);
+  if(setTimeScale) setTimeScale(1.f);
+  form = HeroForm{}; soul = SoulTravel{}; dusk = DuskToDawn{};
+  pendingForm_ = false;
+  }
+
+// ---- the camera modes (gCCameraAI_PS) ----
+
+// The parameters of a camera mode: the template of PC_Camera holds one gCCameraModeParams object per mode (the property
+// CamModeNormal, CamModeMelee ...). Read once from the game's files, nothing guessed: the values are the file's
+bool World::cameraMode(int mode, CamMode& out) const {
+  static const char* names[] = {"CamModeNormal","CamModeMelee","CamModeRanged","CamModeMagic","CamModeDialog","CamModeInventory",
+                                "CamModeSwim","CamModeDive","CamModeInteraction","CamModeFall","CamModeDeath"};
+  out = CamMode{};
+  if(mode<0 || mode>=int(std::size(names))) return false;
+  if(camModes_.empty()) {
+    camModes_.resize(std::size(names));
+    std::string file;
+    for(auto& f:vfs.find("_pc_camera.tple")) if(f.ends_with("_pc_camera.tple")) { file = f; break; }
+    std::vector<uint8_t> d;
+    std::vector<std::string> S;
+    size_t end = 0;
+    if(!file.empty()) d = vfs.read(file);
+    if(!d.empty() && g3::readStringTable(d,S,end)) {
+      g3::scanPropertyBlocks(d,S,14,d.size(),[&](size_t, const std::vector<g3::Property>& props) {
+        for(auto& p:props) {
+          for(size_t k=0; k<std::size(names); ++k) {
+            if(p.name!=names[k] || camModes_[k].ok) continue;
+            std::vector<uint8_t> raw(p.data,p.data+p.size);
+            g3::scanPropertyBlocks(raw,S,0,raw.size(),[&](size_t, const std::vector<g3::Property>& in) {
+              auto& m = camModes_[k];
+              auto f = [&](const char* n, float& v) {
+                for(auto& q:in) if(q.name==n && q.size==4) { std::memcpy(&v,q.data,4); return; }
+                };
+              f("BestRange",m.best); f("MinRange",m.minR); f("MaxRange",m.maxR); f("BestElev",m.bestElev);
+              f("TargetOffsetYMinRange",m.tgtYMin); f("TargetOffsetYMaxRange",m.tgtYMax);
+              f("FOVMinRange",m.fovMin); f("FOVMaxRange",m.fovMax);
+              m.ok = m.best>0.f; m.name = names[k]; m.src = file;
+              });
+            }
+          }
+        });
+      }
+    if(onLog) {
+      int n = 0; for(auto& m:camModes_) if(m.ok) ++n;
+      onLog("camera: " + std::to_string(n) + " camera modes read from " + (file.empty() ? std::string("(no *_PC_Camera.tple)") : file));
+      }
+    }
+  out = camModes_[size_t(mode)];
+  return out.ok;
+  }

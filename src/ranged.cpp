@@ -214,7 +214,7 @@ bool World::heroAmmoInstance(Instance& out) const {
     out.radius = heroRuneMesh->radius;
     return true;
     }
-  if(heroAmmoMesh==nullptr || !heroVisible || !heroAnim || !ranged.nocked || !heroRangedDrawn())
+  if(heroAmmoMesh==nullptr || !heroVisible || form.active || !heroAnim || !ranged.nocked || !heroRangedDrawn())
     return false;
   // (Reload_Begin: the hand reaches for the next one - not yet in it)
   if((ranged.phase==RPhase::AimReload || ranged.phase==RPhase::Reload) && ranged.step==0)

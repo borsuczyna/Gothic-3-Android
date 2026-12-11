@@ -41,10 +41,34 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
   **[zgad]**: jednostka prędkości `PSRigidBody::HoverTo` (przyjęte cm/s); koszt sprintu liczony jako ciągły na sekundę,
   a gra odejmuje go raz na sekundę (`OnTick`); `PartyMemberType` 1 dla członka drużyny bez zapisu ze skryptów fabuły;
   `CanGoto` to własne `findPath` (nie `gCNavigationMap`).
-- **[brak] Przywołańce i przemiana:** przywołańce (Fix 698) idą za bohaterem i walczą jak drużyna, ale bez własnych
-  stanów `ZS_Summoned` (37 funkcji), bez zapisu w stanie gry (po wczytaniu ich nie ma) i bez `GO_ControlDismiss`
-  (sterowane, typ 4). `MagicTransform` / `MagicAnimalForm` / `TransformBack`, wędrówka duszy (`PS_Ghost`,
-  `PS_GhostSummoner`, `MagicSoulTravel`, `ReturnToBody`), `PS_DuskToDawn` – brak.
+- **[zgad]** `Entity::FindSpawnPose` (Fix 724, 730, 736): pętla, tabela dziewięciu kandydatów, trzy przebiegi (podniesienie
+  1, 101, 201 cm), stałe 150 / ×1,5 / 100 odczytane z oryginalnego `Script.dll`. Nadal zgadywane: który z dwóch poziomych
+  kierunków macierzy jest „przed”, a który „w bok” (przyjęte: A przed, B w prawo), podniesienie 1 / +100 (wartości z wydania
+  CP), promień ciała z `personRadius` portu zamiast pudełka encji, test „wolnego miejsca” (podłoga + czysta linia + brak
+  osoby, nie `HasEntityFreePlace` fizyki).
+- **[zgad]** Przemiana (Fix 725–726, 731, 736): `DAT_101074f0` = 60 s (oryginał: odczytane); czas liczony co klatkę
+  (gra: co sekundę, 0x100b0a10); Confirm = przycisk akcji bez fokusu. Walka zwierzęcia (Fix 730): osobny bojownik z ruchami
+  i bronią zwierzęcia, życie w proporcji `StartTransform` / `EndTransform` (Fix 736: obrażenia liczone od maksimum zwierzęcia;
+  gdy szablon nie podaje maksimum, bierzemy je z poziomu jak dla każdego stwora), poziom bohatera, doświadczenie z zabójstw
+  trafia do bohatera. Ochrona początkującego wyłączona przez `IsTransformed` (Fix 736, `CanBeKilled` 0x1002da00, wiązanie
+  `PSNpc::IsTransformed`). Gatunek 0x17 (`SetTreatWaterAsSolid`, Fix 736): powierzchnia wody jest podłogą, bohater nie pływa –
+  **[zgad]** odczyt flagi; gałąź `TransformBack` z tą flagą w dekompilacji jest przesłonięta (zerowana przed użyciem), nie
+  przeniesiona. Kamera przy dużych gatunkach (Fix 742): gra nie ma osobnej reguły – skrypty (`Script_Game.dll`) wołają tylko `PSCamera::SetMode`, a tryby mają stałe parametry z `Camera_PC_Camera.tple`; rozmiar ciała wpływa tylko na pozycję głowy w kamerze pierwszej osoby (`GetHeadMat`), której port nie ma. `SendPerceptionTransform` (Fix 736): bohater i zwierzę są jednym ciałem,
+  cele wrogów nie wymagają przepięcia (liczone w logu).
+  Oswajanie: `World::canTameAnimal` (`CanTameAnimal` 0x1005e800) jest publiczne jako zaczep dla `MagicTameAnimal` (czar
+  z prompta 01); samego czaru tu nie ma.
+- **Wędrówka duszy (Fix 727, 732, 736):** czas −1 (do Confirm), przezroczystość 0,2 i `SetTimeScale` 0,55 – wartości z
+  oryginalnego `Script_Game.dll` (0x10107550/54/58). Duch półprzezroczysty (rastrowanie), animacja 0,55×, nie jest
+  odpychany przez ludzi (grupa 0x10). Ciało (status 0x200) jest celem dla wrogów, cios w nie = `ReturnToBody`
+  (0x100b4f50). `PS_Ghost_Jump` jako stan: skok ducha to ten sam wzlot co zwykły (log). Kamera tryb 2 (Fix 742): z
+  `Camera_PC_Camera.tple`, tryb `CamModeRanged` – odległość 300, punkt celu +50…120, FOV 60…65 (wartości pliku); **[zgad]** FOV jako kąt pionowy, odległość bezwzględna.
+- **Świt do zmierzchu (Fix 728, 733):** współczynnik zegara 3840 / 12 = 320 (oryginał potwierdzony), `timer.fTimeScale=0,3`
+  mnoży czas klatki. `SetMovementConstraints(_DAT_101074cc)` zapisuje 360, nie zatrzymuje – stanie bohatera (`heroBusy`) jest
+  naszym dodatkiem. Kamera tryb 2 jak u ducha (Fix 742).
+- **[brak] Przywołańcy:** zapis niesie pozycję, szablon, życie (Fix 736) i listę przedmiotów `e.inventory` (Fix 743; port nie daje przywołańcom własnych przedmiotów, broń bierze z zestawów skarbu szablonu przy walce, więc lista jest dziś pusta). Odwołanie (Fix 734,
+  0x10054770): `ZS_RagDollDead` (upadek), poza zasięgiem `AIMode 9`, sterowani (typ 4, pole `Npc::controlled` – ustawia
+  czar sterowania z prompta 01) – `GO_ControlDismiss`. Stany `ZS_Summoned` (37 funkcji) dotyczą encji czarów
+  obszarowych (Fix 699); przywołańcy-ludzie używają zwykłych stanów drużyny.
 - **[brak] Walka NPC (`ZS_Attack`: z 38 funkcji przeniesionych 5).** Port ma własną walkę (`src/combat/`), bez:
   krążenia (`ZS_Attack_StrafeLeft/Right`, `TurnLeft/Right`, `ChangePosition`), doskoku (`Sprint`, `Goto`), wycofania
   (`GoBack`, `JumpBack`), specjalnych ciosów (`PowerAttack`, `QuickAttack`, `SimpleWhirl`, `WhirlAttack`,
@@ -223,7 +247,6 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 - **[zgad]** Boss = `gENPCType` 2 + miasto postaci (zamiast enklawy).
 - **[zgad]** Nieprzytomny ma 1 punkt życia (w porcie 0 = martwy; w grze 0).
 - **[zgad]** Po śmierci bohatera po 6 s otwiera się wybór zapisu – jak robi to oryginał, nie odczytano.
-- **[brak]** Przemiana bohatera (`IsTransformed`) – wyłącza ochronę początkującego.
 - **[nasze]** Ochrona towarzyszy i pokojowych ludzi przed orkami (Fix 450) – ostatni cios orka ich tylko ogłusza.
 - **[nasze]** Pierwsze trafienie pokojowego człowieka przez bohatera zgłasza `Attack` bez sprawdzania zasłonięcia.
 

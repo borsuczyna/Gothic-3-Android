@@ -89,6 +89,8 @@ class Viewer final : public Tempest::Window {
     std::array<Tempest::UniformBuffer<SceneUbo>,MaxFramesInFlight> sceneUbo;
     float                    clock = 0;   // seconds, for the waves
     float                    hour  = 9.f; // time of day (0..24): one hour of the game per minute
+    float                    engineTimeScale = 1.f;   // timer.fTimeScale (PS_DuskToDawn sets 0.3)
+    float                    clockFactor = 1.f;   // PSClock::SetFactor: PS_DuskToDawn runs the clock fast
     int                      gameDay = 1; // the day of the game (saved games: "6. dzień")
     // the profile log: where the time of a frame goes (sums over the window of profileFrames, microseconds): the wait
     // for the GPU (fence: the GPU is behind), the people and the game (updateNpcs, fight...), the recording of the
@@ -764,6 +766,10 @@ class Viewer final : public Tempest::Window {
     float    fallSpeed = 0;       // > 0: down
     bool     onGround  = false;
     float    camEyeY   = 0;       // the height the camera follows (smoothed: steps of stairs do not jolt it)
+    float    camDistWanted = -1;  // the distance the camera mode asks for (eased)
+    float    camUpS = 0.f;        // the raise of the point looked at (TargetOffsetY of the camera mode), eased
+    float    camFov = 1.0f;       // vertical field of view, radians (the port's 1.0; the camera mode's in a ghost / dusk to dawn)
+    int      camModeLogged = -2;
     float    camDistS  = -1;      // the distance of the camera (smoothed: it comes back slowly after a wall)
     bool     runToggle = false;   // the run button
     // sneaking (Fix 644, gEAniState 3 Sneak): the walk button goes walking -> sneaking -> off; the scripts see the

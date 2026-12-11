@@ -1232,6 +1232,8 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     return;
   auto& a = *heroAnim;
   dt = std::clamp(dt,0.f,0.1f);
+  if(soul.active)
+    dt *= transformConst.ghostTimeScale;   // MagicSoulTravel: SetTimeScale of the ghost (DAT_10107554)
   auto rnd  = [&]() { a.rng = a.rng*1664525u+1013904223u; return float(a.rng>>8)/float(1u<<24); };
   auto dur  = [&](int m) { return a.motions[size_t(m)]->duration; };
   auto done = [&]() { return a.cur>=0 && a.t>=dur(a.cur); };
@@ -3307,7 +3309,7 @@ void World::setHeroShield(const std::string& meshName) {
   }
 
 bool World::heroShieldInstance(Instance& out) const {
-  if(heroShield==nullptr || !heroVisible || !heroAnim || !heroAnim->shieldBackOk)
+  if(heroShield==nullptr || !heroVisible || form.active || !heroAnim || !heroAnim->shieldBackOk)
     return false;
   out.mesh   = heroShield;
   out.model  = heroAnim->shieldLocal*heroModel;
@@ -3317,7 +3319,7 @@ bool World::heroShieldInstance(Instance& out) const {
   }
 
 bool World::heroWeaponInstance(Instance& out) const {
-  if(heroWeapon==nullptr || !heroVisible || !heroAnim)
+  if(heroWeapon==nullptr || !heroVisible || form.active || !heroAnim)
     return false;
   out.mesh   = heroWeapon;
   out.model  = heroAnim->weaponLocal*heroModel;
@@ -7072,7 +7074,7 @@ bool World::shove(Npc& n, float dx, float dz) {
 void World::separateNpcs(const Float3& hero) {
   std::vector<Npc*> near;
   for(auto& n:npcs) {
-    if(!n.ch || n.off || n.down()) continue;
+    if(!n.ch || n.off || n.down() || n.puppet) continue;    // (a hero form's body is no one to push: src/transform.cpp)
     const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z;
     if(dx*dx+dz*dz<2500.f*2500.f) near.push_back(&n);
     }
@@ -7107,7 +7109,8 @@ void World::separateNpcs(const Float3& hero) {
       if(wq>0 && shove(q, dx/d*pmax*wq, dz/d*pmax*wq)) placeNpc(q);
       }
     // the hero: pushed off him
-    if(weight(p)>0 && std::fabs(p.pos.y-hero.y)<170.f) {
+    // (the ghost of a soul travel is in collision group 0x10, MagicSoulTravel: he passes through people)
+    if(!soul.active && weight(p)>0 && std::fabs(p.pos.y-hero.y)<170.f) {
       float dx = p.pos.x-hero.x, dz = p.pos.z-hero.z;
       const float r = radius(p)+40.f, d2 = dx*dx+dz*dz;
       if(d2<r*r && d2>1.f) {
@@ -7672,7 +7675,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       else n.yaw += diff>0 ? step : -step;
       placeNpc(n);
       }
-    if(n.flee!=0 && !n.knocked && n.fight==0 && !n.down() && int(&n-npcs.data())!=talkNpc && dt>0)
+    if(n.puppet) {}      // a hero form's body: no day, no flight, no fight - its pose is World::transformUpdate's
+    else if(n.flee!=0 && !n.knocked && n.fight==0 && !n.down() && int(&n-npcs.data())!=talkNpc && dt>0)
       fleeStep(n,dt,hero,n.ch && d<=roi);
     else if(n.zone!=0 && !n.knocked && n.fight==0 && !n.down() && int(&n-npcs.data())!=talkNpc && dt>0)
       zoneStep(n,dt,hero,n.ch && d<=roi);
@@ -7811,6 +7815,15 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     else if(n.fight>=1) {
       // dying: the fall and the dying held at their end, lying dead looped
       if(n.fight==6) c.t = std::fmod(c.t,std::max(dur,0.05f));
+      }
+    else if(n.puppet && fs) {
+      // the animal of a hero form: the walk or the run of its kind by the gait the hero's own motion has (gait 0 walk,
+      // 1 run, 2 sprint: heroStepGait), while he really moves
+      int m = 0;
+      if(n.moveSpd>((c.cur==fs->walk || c.cur==fs->run) ? 20.f : 40.f))
+        m = (heroStepGait()>=1 && fs->run>=0) ? fs->run : (fs->walk>=0 ? fs->walk : std::max(fs->run,0));
+      if(c.cur!=m) { c.cur = m; c.t = 0; }
+      c.t = std::fmod(c.t,std::max(motions[size_t(m)]->duration,0.05f));
       }
     else if(c.person && (n.walk==1 || n.walk==3 ||
                          // (talking to the hero: the work at its point waits - standing with the gestures of talks;
@@ -7994,7 +8007,7 @@ bool World::bodyInWay(const Float3& from, const Float3& to, float radius, Float3
 
 bool World::npcBlocks(const Float3& p, float radius) const {
   for(auto& n:npcs) {
-    if(!n.ch || n.down()) continue;
+    if(!n.ch || n.down() || n.puppet) continue;
     const float dx = n.pos.x-p.x, dz = n.pos.z-p.z;
     const float r = radius+personRadius(n);
     if(dx*dx+dz*dz<r*r && std::fabs(n.pos.y-p.y)<180.f)
@@ -9825,7 +9838,7 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
       if(in.maxDist<=0)    // grass and small plants: no shadow (too many, too small)
         one(in);
     }
-  if(heroVisible && heroMesh) {
+  if(heroVisible && !form.active && heroMesh) {
     Instance h;
     h.mesh   = heroDraw();
     h.model  = heroModel;
@@ -9939,6 +9952,7 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
       push.model[15] = part.water ? 1.f : part.blend ? (part.blend==3 ? 7.f : 4.f+float(part.blend)) :
                        (part.tex2!=nullptr ? 2.f : (part.sway ? 2.f+float(part.sway) :
                        (!in.noRelief && reliefOn && part.normal!=nullptr && dxt5Textures.count(&normal)>0 ? -1.f : 0.f)));
+      if(in.ghost>=0.f) push.model[15] += 100.f+std::clamp(in.ghost,0.f,0.99f);   // (mesh.vert: the mode + 100 + the alpha)
       push.model[7] = drawDistance;
       push.model[11] = part.uvScale;
       enc.setBinding(0,*part.tex);
@@ -9985,12 +9999,13 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
       enc.setBinding(4,*sceneDepth,shadowSampler);
     drawCells();
     drawList(horizon,true);
-    if(!waterPass && heroVisible && heroMesh) {
+    if(!waterPass && heroVisible && !form.active && heroMesh) {
       Instance h;
       h.mesh   = heroDraw();
       h.model  = heroModel;
       h.center = heroModel.transformPoint(heroMesh->center);
       h.radius = heroMesh->radius;
+      if(soul.active) h.ghost = transformConst.ghostAlpha;   // Entity::SetAlpha(DAT_10107558) of MagicSoulTravel
       drawList({h},false);
       if(Instance wpn; heroWeaponInstance(wpn))
         drawList({wpn},false);

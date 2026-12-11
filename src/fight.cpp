@@ -525,6 +525,20 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
   HeroBody                  heroBody;
   HeroDrv                   heroDrv;
   combat::FighterId         hero = combat::kNone;
+  // a hero form (src/transform.cpp): the animal the hero was changed into fights as a fighter of its own kind (its
+  // MoveSet, its natural weapon) on the hero's body: it takes the inputs the hero's fighter takes otherwise
+  combat::FighterId         puppet = combat::kNone;
+  std::unique_ptr<NpcDrv>   puppetDrv;
+  size_t                    puppetNpc = 0;
+  float                     puppetHpMax = 0.f;   // the animal's own maximum life (its template), for the life proportion of StartTransform
+  float                     puppetPrevHp = -1.f; // the hero's life at the last frame of the form
+  // the body left behind on a soul travel (status 0x200): a fighter of the hero's team that the enemies can strike; a blow
+  // on it brings the ghost back (0x100b4f50 -> ReturnToBody 0x10058470)
+  combat::FighterId         bodyF = combat::kNone;
+  std::unique_ptr<NpcBody>  bodyBody;
+  std::unique_ptr<NpcDrv>   bodyDrv;
+  size_t                    bodyNpc = 0;
+  combat::FighterId         control() const { return puppet!=combat::kNone ? puppet : hero; }
   bool                      heroDead = false;
   // the projectile of the hero striking now (World::missileStrike): its quality and the draw (CanBePoisoned, CanBurn)
   struct MissileNow { bool on = false; uint32_t quality = 0; float mult = 1.f; std::string name; } missile;
@@ -1074,17 +1088,105 @@ void World::fightReset() {
   if(heroAnim) heroAnim->fightClip = -1;
   }
 
+// A hero form's animal as a fighter (Entity::StartTransform of Script.dll: the animal gets the hero's level and his life in
+// proportion, and the player's entity - now the animal - fights with its own PS_Melee, 0x10057880 SetTask "PS_Melee"): the
+// fighter of the animal's own kind (its MoveSet, its natural weapon and values from dataOf) on the hero's body, in the
+// hero's team, not a target of its own (the enemies go for the hero's fighter, whose life it is), its kills give the hero
+// experience (partyMember). Made when the form begins, removed when it ends
+// The body of a soul travel as a target (status 0x200 of PS_GhostSummoner): the people who fight the hero may strike it;
+// the first blow (its life under the maximum) is ReturnToBody - in the game AssessHit's caller 0x100b4f50 sees the status
+// 0x200 and calls ReturnToBody(PC_Hero_Ghost) instead of AssessHit
+void World::bodyFightSync(const HeroFight& hf) {
+  auto& F = *fightImpl;
+  auto& cs = *F.cs;
+  const bool want = soul.active && soul.body>=0 && size_t(soul.body)<npcs.size() && npcs[size_t(soul.body)].ch;
+  if(!want || (F.bodyF!=combat::kNone && F.bodyNpc!=size_t(soul.body))) {
+    if(F.bodyF!=combat::kNone) {
+      cs.remove(F.bodyF);
+      if(F.bodyNpc<npcs.size()) { auto& bn = npcs[F.bodyNpc]; bn.fid = combat::kNone; bn.fClip = -1; }
+      F.bodyF = combat::kNone; F.bodyDrv.reset(); F.bodyBody.reset();
+      }
+    if(!want) return;
+    }
+  if(F.bodyF==combat::kNone) {
+    if(F.hero==combat::kNone) return;
+    auto& n = npcs[size_t(soul.body)];
+    combat::FighterData d = F.dataOf(size_t(soul.body));
+    d.team = 0; d.hero = false; d.targetable = true; d.partyMember = true; d.invulnerable = false; d.summoned = false;
+    d.level = d.levelMax = hf.level; d.hpMax = int(hf.hpMax); d.spMax = int(hf.spMax);
+    n.hpMax = hf.hpMax; n.hp = hf.hp;
+    F.bodyBody = std::make_unique<FightImpl::NpcBody>(*this,size_t(soul.body));
+    F.bodyDrv  = std::make_unique<FightImpl::NpcDrv>(*this,size_t(soul.body));
+    F.bodyNpc  = size_t(soul.body);
+    static const combat::MoveSet none;
+    F.bodyF = cs.add(d,F.weaponOf(n),none,F.bodyBody.get(),F.bodyDrv.get(),nullptr);
+    cs.setResources(F.bodyF,hf.hp,hf.hpMax,hf.sp,hf.spMax);
+    if(onLog) onLog("soul travel: the body is a target now (status 0x200, life " + std::to_string(int(hf.hp)) + "/" + std::to_string(int(hf.hpMax)) +
+                    "): a blow on it is ReturnToBody (0x100b4f50)");
+    return;
+    }
+  if(const auto* r = cs.resources(F.bodyF); r && r->hp()<hf.hp-0.5f) {
+    if(onLog) onLog("soul travel: the body was struck (life " + std::to_string(int(r->hp())) + "/" + std::to_string(int(r->hpMax())) +
+                    "): ReturnToBody (0x100b4f50 -> 0x10058470) instead of AssessHit");
+    returnToBody("the body was struck (status 0x200)");
+    cs.remove(F.bodyF);
+    if(F.bodyNpc<npcs.size()) { auto& bn = npcs[F.bodyNpc]; bn.fid = combat::kNone; bn.fClip = -1; }
+    F.bodyF = combat::kNone; F.bodyDrv.reset(); F.bodyBody.reset();
+    }
+  }
+
+void World::formFightSync(const HeroFight& hf) {
+  auto& F = *fightImpl;
+  auto& cs = *F.cs;
+  const bool want = form.active && form.npc>=0 && size_t(form.npc)<npcs.size() && npcs[size_t(form.npc)].ch;
+  if(!want || (F.puppet!=combat::kNone && F.puppetNpc!=size_t(form.npc))) {
+    if(F.puppet!=combat::kNone) {
+      cs.remove(F.puppet);
+      if(F.puppetNpc<npcs.size()) { auto& pn = npcs[F.puppetNpc]; pn.fid = combat::kNone; pn.fClip = -1; if(pn.fight==1) pn.fight = 0; }
+      F.puppet = combat::kNone;
+      F.puppetPrevHp = -1.f;
+      F.puppetDrv.reset();
+      if(onLog) onLog("transform: the animal's fighter removed (PS_Melee of the hero again)");
+      }
+    if(!want) return;
+    }
+  if(F.puppet!=combat::kNone || F.hero==combat::kNone) return;
+  auto& n = npcs[size_t(form.npc)];
+  // the animal's own maximum life, as the fight gives it to any creature (from its level) when its template has none
+  F.puppetHpMax = n.hpMax>0.f ? n.hpMax : float(g3::rules::npcHitPointsMax(std::max({1,n.level,n.levelMax})));
+  n.level = n.levelMax = hf.level;              // StartTransform: the hero's level (gCNPC_PS SetLevel)
+  // StartTransform / EndTransform (Script.dll 0x1001afe0 / 0x1001b230): the animal's life is its maximum x the hero's
+  // life / his maximum, and back; so a damage D takes D / (the animal's maximum) of the whole life, not D / (the hero's)
+  F.puppetPrevHp = hf.hp;
+  n.hpMax = hf.hpMax; n.hp = hf.hp;
+  const combat::MoveSet* moves = nullptr;
+  if(n.ch->person) moves = &personFight.moves;
+  else if(auto* ms = setOf(*n.ch)) moves = &ms->moves;
+  static const combat::MoveSet none;
+  combat::FighterData d = F.dataOf(size_t(form.npc));
+  d.team = 0; d.hero = false; d.targetable = false; d.partyMember = true; d.invulnerable = true; d.summoned = false;
+  d.level = d.levelMax = hf.level; d.hpMax = int(hf.hpMax); d.spMax = int(hf.spMax);
+  d.strength = hf.strength; d.dexterity = hf.dexterity;
+  F.puppetDrv = std::make_unique<FightImpl::NpcDrv>(*this,size_t(form.npc));
+  F.puppetNpc = size_t(form.npc);
+  F.puppet = cs.add(d,F.weaponOf(n),moves ? *moves : none,&F.heroBody,F.puppetDrv.get(),nullptr);
+  cs.setResources(F.puppet,hf.hp,hf.hpMax,hf.sp,hf.spMax);
+  if(onLog)
+    onLog("transform: PS_Melee of " + n.e.name + ": its fighter on the hero's body, level " + std::to_string(hf.level) +
+          ", life " + std::to_string(int(hf.hp)) + "/" + std::to_string(int(hf.hpMax)) + (moves ? ", its own fight motions" : ", no fight motions of its kind"));
+  }
+
 void World::heroFightInput(combat::Action a) {
   // a bow or a crossbow drawn: PS_Ranged takes the attack button (heroFightAttackHeld), no blow, no parade
   if(heroRangedDrawn()) return;
-  if(fightImpl && fightImpl->hero!=combat::kNone) fightImpl->cs->input(fightImpl->hero,a);
+  if(fightImpl && fightImpl->control()!=combat::kNone) fightImpl->cs->input(fightImpl->control(),a);
   }
 
 void World::heroFightAttackHeld(bool held) {
   // PS_Ranged: pressed gEAction 0x28 (Aim), let go 0x29 (Shoot) - src/ranged.cpp
   heroRangedAttack(held);
   if(heroRangedDrawn()) return;
-  if(fightImpl && fightImpl->hero!=combat::kNone) fightImpl->cs->setAttackHeld(fightImpl->hero,held);
+  if(fightImpl && fightImpl->control()!=combat::kNone) fightImpl->cs->setAttackHeld(fightImpl->control(),held);
   }
 
 // gCProjectile_PS OnTouch -> AssessHit (Script_Game.dll 0x1002b580) of an arrow or a bolt of the hero in a person:
@@ -1165,12 +1267,12 @@ bool World::areaHit(size_t i, const AreaSpell& a, int dmg) {
 bool World::heroFightBusy() const {
   if(!fightImpl || fightImpl->hero==combat::kNone) return false;
   using combat::State;
-  const auto s = fightImpl->cs->view(fightImpl->hero).state;
+  const auto s = fightImpl->cs->view(fightImpl->control()).state;
   return s!=State::Idle && s!=State::Block;
   }
 
 bool World::heroFightBlocking() const {
-  return fightImpl && fightImpl->hero!=combat::kNone && fightImpl->cs->view(fightImpl->hero).state==combat::State::Block;
+  return fightImpl && fightImpl->hero!=combat::kNone && fightImpl->cs->view(fightImpl->control()).state==combat::State::Block;
   }
 
 // Walking holding the parade: the speed of its walking motion (the number in the name of the file), else that of the
@@ -1296,7 +1398,8 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   hd.hpMax = int(hf.hpMax); hd.spMax = int(hf.spMax);
   // CanBeKilled (Script_Game.dll 0x1002da00): the player cannot be killed on Easy or Medium below level 3
   hd.humanoid = true;
-  hd.canBeKilled = !(difficulty<=1 && hf.level<3);
+  // CanBeKilled (0x1002da00): the protection of a beginner is off while the hero is transformed (IsTransformed)
+  hd.canBeKilled = !(difficulty<=1 && hf.level<3 && !heroTransformed());
   hd.unconsciousTime = 5.f;                                   // FUN_10007790: the player 5 s
   hd.canParade = hf.armed && !heroRangedDrawn(); hd.shield = hf.shield; hd.shieldPerk2 = hf.shieldPerk2; hd.radius = 40.f; hd.height = 180.f; hd.team = 0;
   if(F.heroMass<0.f) {
@@ -1319,6 +1422,8 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     cs.setPlayer(F.hero);
     }
   else { cs.setData(F.hero,hd); cs.setWeapon(F.hero,hw); }
+  formFightSync(hf);
+  bodyFightSync(hf);
   // dead is dead (ZS_RagDollDead of the player: the game is over until one is loaded; fightReset on loading)
   const float heroHp = F.heroDead ? 0.f : hf.hp;
   if(const auto* r = cs.resources(F.hero))
@@ -1735,6 +1840,14 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   // the hero's foe: chosen by the fight itself (the soft lock, CombatSystem::softLock - in the cone of his aim, the
   // one fighting him kept), so the bar at the top is always the one his blows go to
   cs.update(dt);
+  // the animal of a hero form: in a blow or a parade its fight motions play (n.fight 1: fightNpcMotion), else it walks
+  if(F.puppet!=combat::kNone && F.puppetNpc<npcs.size()) {
+    auto& pn = npcs[F.puppetNpc];
+    const auto pv = cs.view(F.puppet);
+    const bool busy = pv.state!=combat::State::Idle;
+    if(busy) pn.fight = 1;
+    else if(pn.fight==1) { pn.fight = 0; pn.fClip = -1; if(pn.ch) { pn.ch->cur = 0; pn.ch->t = 0; } }
+    }
 
   for(auto& s:F.slots) {
     auto& n = npcs[s.npc];
@@ -1842,6 +1955,20 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   heroPos = F.heroBody.pos;
   heroYaw = F.heroBody.ang;
   if(const auto* r = cs.resources(F.hero)) { hf.hp = r->hp(); hf.sp = r->sp(); }
+  if(F.puppet!=combat::kNone) {
+    // the life of the form (StartTransform / EndTransform keep the proportion life / maximum): a change of D points
+    // (a blow, a potion) is D of the animal's maximum, so the hero's share changes by D x his maximum / the animal's
+    if(F.puppetPrevHp>=0.f && F.puppetHpMax>1.f && hf.hpMax>1.f && std::fabs(F.puppetPrevHp-hf.hp)>0.01f) {
+      const float scaled = std::clamp(F.puppetPrevHp+(hf.hp-F.puppetPrevHp)*hf.hpMax/F.puppetHpMax,0.f,hf.hpMax);
+      if(onLog && std::fabs(scaled-hf.hp)>1.f && F.logT<=0.f)
+        onLog("transform: life proportion (StartTransform 0x1001afe0): " + std::to_string(int(hf.hp-F.puppetPrevHp)) + " points of the animal (max " +
+              std::to_string(int(F.puppetHpMax)) + ") = " + std::to_string(int(scaled-F.puppetPrevHp)) + " of the hero's " + std::to_string(int(hf.hpMax)));
+      hf.hp = scaled;
+      cs.setResources(F.hero,hf.hp,hf.hpMax,hf.sp,hf.spMax);
+      }
+    F.puppetPrevHp = hf.hp;
+    cs.setResources(F.puppet,hf.hp,hf.hpMax,hf.sp,hf.spMax);
+    }
 
   F.logT -= dt;
   if(onLog && F.logT<=0.f && !F.slots.empty() && cs.fightingPlayer()) {

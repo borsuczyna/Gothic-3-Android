@@ -526,7 +526,7 @@ void Viewer::logGammaRamp() const {
 void Viewer::drawSky(Encoder<CommandBuffer>& enc, float aspect) {
   struct { float right[4], up[4], fwd[4], sun[4], horizon[4], zenith[4], sunColor[4], ramp[4]; } push = {};
   static_assert(sizeof(push)<=128, "push constants");
-  const float ty = std::tan(0.5f), tx = ty*aspect;   // vertical field of view: 1 radian (as in render)
+  const float ty = std::tan(0.5f*camFov), tx = ty*aspect;   // vertical field of view: 1 radian (as in render), the camera mode's in a ghost / dusk to dawn
   Float3 f = forward();
   Float3 r = normalize(cross(Float3{0,1,0},f));
   Float3 u = cross(f,r);
@@ -864,8 +864,19 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     // the water over his feet (swimming they hang under it)
     float wy = 0;
     const float swimDepth = heroMove.swimDepth;
-    const bool inWater = world->waterHeight(heroPos.x,heroPos.z,heroPos.y+swimDepth+50.f,wy) && wy>heroPos.y+1.f;
-    const bool hasGround = world->groundHeight(heroPos.x,heroPos.z,heroWater==2 && inWater ? wy+10.f : heroPos.y+kStepHeight,g);
+    const bool inWater0 = world->waterHeight(heroPos.x,heroPos.z,heroPos.y+swimDepth+50.f,wy) && wy>heroPos.y+1.f;
+    // a water animal (species 0x17, SetTreatWaterAsSolid): the surface is his floor, he does not swim (GUESSED reading of the flag)
+    const bool waterSolid = inWater0 && world->heroWaterSolid();
+    const bool inWater = inWater0 && !waterSolid;
+    bool hasGround = world->groundHeight(heroPos.x,heroPos.z,heroWater==2 && inWater ? wy+10.f : heroPos.y+kStepHeight,g);
+    if(waterSolid && (!hasGround || g<wy)) {
+      g = wy; hasGround = true;
+      static uint64_t lastSolidLog = 0;
+      if(world->onLog && Application::tickCount()-lastSolidLog>5000) {
+        lastSolidLog = Application::tickCount();
+        world->onLog("transform: SetTreatWaterAsSolid (species 0x17): the water surface carries the hero, no swimming");
+        }
+      }
     // CheckChangedMovementStates (Game.dll 0x100e5cd0): swimming (7) in water at least SwimDepth deep, and one who
     // swims goes on while it is SwimDepth - 10 (0x10308188 = 10); wading (10) from StepHeight on. (The depth here: of
     // the water over the floor under him; what the game measures, an entity of the water at +0x18c, a reading.)
@@ -926,6 +937,9 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       heroJumped = true;
       if(world->onLog) world->onLog("hero jump: takeoff, speed " + std::to_string(int(kJumpSpeed)) + " cm/s");
       world->heroMagicEvent("jump");
+      // the ghost (PS_Ghost_Loop 0x10067900 sees the jump action 0x39): SetState PS_Ghost_Jump (0x10067a70) = _AI_Jump, then
+      // back to PS_Ghost_Loop; it is the same take-off as PS_Jump here
+      if(world->heroGhost() && world->onLog) world->onLog("PS_Ghost_Jump (0x10067a70): _AI_Jump of the ghost, back to PS_Ghost_Loop when it lands");
       }
     jumpReq = false;
     // on the ground: follows steps up and slopes down - down a step of stairs too (up to 65 cm, after a jump 40):
@@ -1008,8 +1022,40 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
   const float eyeFeet = heroWater==2 ? std::max(heroPos.y,heroWaterY+30.f-kEyeHeight) : heroPos.y;
   if(std::fabs(eyeFeet-camEyeY)>150.f || !placed) camEyeY = eyeFeet;
   else camEyeY += (eyeFeet-camEyeY)*std::min(1.f,dt*12.f);
-  const Float3 target = Float3{heroPos.x,camEyeY+kEyeHeight,heroPos.z};
-  const float dist = std::max(40.f,cameraClearance(*world,target,f*-1.f,kCamDistance));
+  // PSCamera::SetMode(2) of PS_Ghost (0x100673f0) and PS_DuskToDawn (0x10066fc0): the camera mode 2 = CamModeRanged of
+  // PC_Camera (Camera_PC_Camera.tple): the distance BestRange, the point looked at raised by TargetOffsetY and the field of
+  // view FOV, the two of those lerped from the range's place between MinRange and MaxRange. Eased in and out (our 3/s)
+  float wantDist = kCamDistance, wantUp = 0.f, wantFov = 1.0f;
+  {
+    World::CamMode cm;
+    const int mode = world->cameraModeNow();
+    if(mode>=0 && world->cameraMode(mode,cm)) {
+      const float t = cm.maxR>cm.minR ? std::clamp((cm.best-cm.minR)/(cm.maxR-cm.minR),0.f,1.f) : 0.f;
+      wantDist = cm.best;
+      wantUp   = cm.tgtYMin+(cm.tgtYMax-cm.tgtYMin)*t;
+      wantFov  = (cm.fovMin+(cm.fovMax-cm.fovMin)*t)*0.0174532925f;
+      if(camModeLogged!=mode && world->onLog) {
+        world->onLog("camera: mode " + std::to_string(mode) + " (" + cm.name + ") from " + cm.src + ": distance " + std::to_string(int(wantDist)) +
+                     " cm (BestRange, MinRange " + std::to_string(int(cm.minR)) + ", MaxRange " + std::to_string(int(cm.maxR)) + "), target +" +
+                     std::to_string(int(wantUp)) + " cm (TargetOffsetY), FOV " + std::to_string(int(wantFov/0.0174532925f)) +
+                     " degrees (read as the vertical angle - GUESSED); the port's own camera distance " + std::to_string(int(kCamDistance)) + " cm otherwise");
+        }
+      }
+    else if(camModeLogged>=0 && world->onLog)
+      world->onLog("camera: mode " + std::to_string(camModeLogged) + " ended, the port's camera again");
+    camModeLogged = mode>=0 && cm.ok ? mode : -1;
+  }
+  {
+    const float k = camDistWanted<0 ? 1.f : std::min(1.f,dt*3.f);
+    if(camDistWanted<0) { camDistWanted = wantDist; camUpS = wantUp; camFov = wantFov; }
+    else {
+      camDistWanted += (wantDist-camDistWanted)*k;
+      camUpS += (wantUp-camUpS)*k;
+      camFov += (wantFov-camFov)*k;
+      }
+  }
+  const Float3 target = Float3{heroPos.x,camEyeY+kEyeHeight+camUpS,heroPos.z};
+  const float dist = std::max(40.f,cameraClearance(*world,target,f*-1.f,camDistWanted));
   // in before a wall at once, out again slowly (on stairs the ray behind him touched the steps every other frame:
   // the camera jumped in and out)
   if(camDistS<0 || dist<camDistS) camDistS = dist;
@@ -1090,7 +1136,7 @@ void Viewer::render() {
     const uint64_t frameMs = lastTick!=0 && now>=lastTick ? now-lastTick : 0;
     // the fast-forward button: the whole game runs faster (movement, motions, the day; option "Przewijanie"),
     // sounds as they are
-    const float    dt  = std::clamp(float(now-lastTick)/1000.f,0.f,0.1f)*(fastTime && screen==Screen::Game ? fastFactor() : 1.f);
+    const float    dt  = std::clamp(float(now-lastTick)/1000.f,0.f,0.1f)*(fastTime && screen==Screen::Game ? fastFactor() : 1.f)*engineTimeScale;
     if(screen==Screen::Game && profilePreviousGame && lastTick!=0) {
       profileFrames.frame(frameMs);
       if(frameMs>5000 && world && world->onLog)
@@ -1145,7 +1191,9 @@ void Viewer::render() {
       talkUpdate(dt);
     updateBookSpeech(std::clamp(float(frameMs)/1000.f,0.f,0.1f));
     // one hour of the game per real minute (faster with the whole game when fast-forwarded)
-    const float rate = settings.day==0 ? 1.f/60.f : (settings.day==1 ? 1.f/120.f : 0.f);
+    // (PS_DuskToDawn: PSClock::SetFactor; with the time of day stopped in the settings it still runs for that spell)
+    const float baseRate = settings.day==0 ? 1.f/60.f : (settings.day==1 ? 1.f/120.f : (clockFactor>1.f ? 1.f/60.f : 0.f));
+    const float rate = baseRate*clockFactor;
     if(screen==Screen::Game || screen==Screen::Main || screen==Screen::Dialog) {
       const float nh = hour + dt*rate;
       if(nh>=24.f && screen!=Screen::Main)
@@ -1315,7 +1363,7 @@ void Viewer::render() {
     profSplit.logic += usSince(tPhase); tPhase = pclk::now();
     const float aspect = float(std::max(1,w()))/float(std::max(1,h()));
     Mat4 view = Mat4::lookTo(camPos,forward(),Float3{0,1,0});
-    Mat4 proj = Mat4::perspective(1.0f,aspect,20.f,drawDistance()*1.5f);
+    Mat4 proj = Mat4::perspective(camFov,aspect,20.f,drawDistance()*1.5f);
     Mat4 vp   = view*proj;
     lastVp    = vp;
 
@@ -1391,7 +1439,7 @@ void Viewer::screenshot(const std::string& file, int width, int height, const Fl
   auto depth  = device.zbuffer(TextureFormat::Depth32F,uint32_t(width),uint32_t(height));
   auto depthW = device.zbuffer(TextureFormat::Depth32F,uint32_t(width),uint32_t(height));
   const float aspect = float(width)/float(height);
-  Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(1.0f,aspect,20.f,drawDistance()*1.5f);
+  Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(camFov,aspect,20.f,drawDistance()*1.5f);
   CommandBuffer cmd;
   {
   auto enc = cmd.startEncoding(device);
@@ -1771,6 +1819,13 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       } else if(t.button==BtnTime) {
       fastTime = !fastTime;   // the game runs faster until tapped again (see render)
       } else if(t.button==BtnAction) {
+      // OnPlayerConfirm (0x10064340): a transformed hero returns to his body / his own shape with the Confirm key
+      // (ours: the action button with nothing in the focus)
+      if(world!=nullptr && world->heroTransformed() && !focus.valid) {
+        world->transformConfirm();
+        for(auto& tt:touches) tt = Touch{};
+        return;
+        }
       // PS_Interact (Script_Game.dll 0x1006da40): with enemies on him the use of a thing (a chest, a bookstand, an
       // anvil, a statue) is refused - HUD_NotDuringBattle and StartSayDoesntWork (0x1006f660: DoesntWork_00..02 at
       // random, voice Player)
@@ -3872,6 +3927,9 @@ bool Viewer::saveGame(int i) {
       if(world!=nullptr)
         for(auto& [town,st]:world->battleStates())
           out << "battle=" << st << " " << town << "\n";
+      if(world!=nullptr)
+        for(auto& l:world->magicSaveLines())     // summoned creatures, a hero form, the soul travel (src/transform.cpp)
+          out << l << "\n";
       out << "stats=" << stats.hp << " " << stats.hpMax << " " << stats.mana << " " << stats.manaMax << " "
           << stats.sta << " " << stats.staMax << "\n";
       for(auto& e:inventory)
@@ -4197,6 +4255,7 @@ bool Viewer::loadGame(int i) {
   std::array<std::string,3> jw;      // worn jewellery (its attributes are in the saved ones already)
   std::vector<std::pair<std::string,int>> battlesSaved;
   std::vector<std::pair<std::string,std::string>> routinesSaved;   // person, routine
+  std::vector<std::pair<std::string,std::string>> magicSaved;      // summon, form, soul lines
   Stats st;
   while(std::getline(in,line)) {
     auto eq = line.find('=');
@@ -4276,6 +4335,7 @@ bool Viewer::loadGame(int i) {
       std::string r, e;
       if(ss >> r >> e) routinesSaved.emplace_back(e,r);
       }
+    if(k=="summon" || k=="form" || k=="soul") magicSaved.emplace_back(k,v);
     if(k=="taken")  taken.insert(std::strtoull(v.c_str(),nullptr,10));
     if(k=="end")    complete = true;
     if(k=="weapon") wpn = v;
@@ -4352,6 +4412,10 @@ bool Viewer::loadGame(int i) {
         }
       else       world->stayAt(size_t(i),p);
       }
+  for(auto& [k,v]:magicSaved)
+    world->magicRestore(k,v);        // the summoned creatures, a hero form, the soul travel
+  clockFactor = 1.f;
+  engineTimeScale = 1.f;
   storyAt = 0;
   stopBookSpeech(true);
   gathered = false;
@@ -4593,6 +4657,12 @@ bool Viewer::useItem(size_t at) {
     const int focusNpc = focus.valid && focus.talk ? int(focus.npc) : -1;
     if(!world->heroManaNow) {
       world->heroManaNow = [this]() { return int(stats.mana); };
+      // hero forms, the soul travel, PS_DuskToDawn (src/transform.cpp)
+      world->setClockFactor = [this](float f) { clockFactor = f; };
+      world->setTimeScale   = [this](float f) { engineTimeScale = f; };
+      world->heroHourNow = [this]() { return hour; };
+      world->heroRestoreAll = [this]() { stats.hp = stats.hpMax; stats.sta = stats.staMax; stats.mana = stats.manaMax; };
+      world->heroTeleport = [this](const Float3& p, float y) { heroPos = p; heroYaw = y; fallSpeed = 0; };
       world->heroHasPerk = [this](const std::string& p) { return itemCount(p)>0; };
       world->heroIntelligence = [this]() { return attr.intel; };
       world->heroManaAdd = [this](int d) { stats.mana = std::clamp(stats.mana+float(d),0.f,stats.manaMax); };
@@ -6403,6 +6473,7 @@ void Viewer::scriptSelfTest() {
   host.npcType       = [this](size_t n) { return world->npcType(n); };
   host.npcAlignment  = [this](size_t n) { return world->npcAlignment(n); };
   host.npcSpecies    = [this](size_t n) { return world->npcSpecies(n); };
+  host.heroTransformed = [this]() { return world->heroTransformed(); };
   host.gameEvent     = [this](const std::string& e) { return talkState.known.count(e)>0; };
   host.questState    = [this](const std::string& q) { return talkState.quest(q); };
   host.playingTime   = [this]() { return float(gameDay-1)*24.f*60.f+hour*60.f; };   // (one hour of the game: a minute)
@@ -7021,6 +7092,40 @@ void Viewer::scriptSelfTest() {
       rc(0x10107638,rcst.xbowPerk2,0.5f,5.f,"Perk_Crossbow_2");
       rc(0x10107468,rcst.fireMin,0.01f,1.5f,"fireMin");
       log("scriptdll: PS_Ranged constants:" + rl);
+    }
+    // Fix 725-735: the constants of GetTransformDuration (0x100582a0), MagicSoulTravel (0x10056440), PS_DuskToDawn
+    // (0x10066fc0 / 0x100671d0): each read as a double, else a float, else - nothing sensible at the address
+    // (another build of the DLL) - the value in World::TransformConst (some of them GUESSED there)
+    {
+      auto& tcst = world->transformConst;
+      std::string tl;
+      auto tc = [&](uint32_t addr, float& v, float lo, float hi, const char* what) {
+        const double d = scriptDll->constant(addr,true,0);
+        const double f = scriptDll->constant(addr,false,0);
+        char nb[24];
+        std::snprintf(nb,sizeof(nb),"0x%08x",unsigned(addr));
+        if(d>=lo && d<=hi)      { v = float(d); tl += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " double)"; }
+        else if(f>=lo && f<=hi) { v = float(f); tl += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " float)"; }
+        else                    { tl += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " not sensible: GUESSED/known value)"; }
+        };
+      tc(0x101074f0,tcst.durationBase,1.f,3600.f,"transform seconds base");
+      tc(0x10107408,tcst.halfLarge,0.1f,1.f,"large x");
+      tc(0x10107518,tcst.perkDruid,1.1f,10.f,"Perk_Druid x");
+      tc(0x101073e8,tcst.perkOne,0.5f,2.f,"no perk x");
+      tc(0x10107550,tcst.soulSeconds,-1.5f,3600.f,"soul travel seconds");
+      tc(0x10107558,tcst.ghostAlpha,0.02f,0.95f,"ghost alpha");
+      tc(0x10107554,tcst.ghostTimeScale,0.1f,1.f,"ghost time scale");
+      {
+        // the dusk-to-dawn clock factors are absolute in the DLL: only their ratio is used (normal clock = 1)
+        float up = 0, back = 0;
+        tc(0x10107530,up,1.5f,100000.f,"dusk to dawn clock factor");
+        tc(0x100fcef4,back,0.5f,1000.f,"clock factor after");
+        if(up>1.5f && back>=0.5f && up/back>1.5f) {
+          tcst.duskFactor = up/back;
+          tcst.duskBackFactor = 1.f;
+          }
+      }
+      log("scriptdll: transform constants:" + tl);
     }
     char b[200];
     std::snprintf(b,sizeof(b),"scriptdll: zone reaction times: TaskTime %.2f s (0x101073ec), second warning %.2f s (0x10107534, as double %.2f), far %.0f cm (0x101074c4), near %.0f cm (0x10107420)",
@@ -8950,7 +9055,7 @@ void Viewer::saveThumbnail(int i) {
     auto depth  = device.zbuffer(TextureFormat::Depth32F,tw,th);
     auto depthW = device.zbuffer(TextureFormat::Depth32F,tw,th);
     const float aspect = float(tw)/float(th);
-    Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(1.0f,aspect,20.f,drawDistance()*1.5f);
+    Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(camFov,aspect,20.f,drawDistance()*1.5f);
     CommandBuffer cmd;
     {
     auto enc = cmd.startEncoding(device);

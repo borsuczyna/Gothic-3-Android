@@ -492,7 +492,7 @@ class World {
     // armour: the body of an armour template (G3_Hero_Body_Paladin.fxa) with its texture variant; empty: his own
     bool           setHeroBody(const std::string& body, int materialSwitch);
     // the fallen (indices of npcs, the same order on every load): kept in saves
-    std::vector<size_t> deadNpcs() const { std::vector<size_t> v; for(size_t i=0; i<npcs.size(); ++i) if(npcs[i].down()) v.push_back(i); return v; }
+    std::vector<size_t> deadNpcs() const { std::vector<size_t> v; for(size_t i=0; i<npcs.size(); ++i) if(npcs[i].down() && !npcs[i].summoned && !npcs[i].puppet) v.push_back(i); return v; }
     void           setNpcDead(size_t i) { if(i<npcs.size()) { npcs[i].fight = 6; npcs[i].hp = 0; npcs[i].hpMax = 1; npcs[i].knocked = npcs[i].knockedInCombat = false; npcs[i].knockPhase = 0; npcs[i].knockTimer = 0; } }
     bool           npcLooted(size_t i) const { return i<npcs.size() && npcs[i].looted; }
     void           setNpcLooted(size_t i) { if(i<npcs.size()) { npcs[i].looted = true; npcs[i].weapon = nullptr; } }
@@ -508,6 +508,7 @@ class World {
       }
     float          npcYaw(size_t i) const { return i<npcs.size() ? npcs[i].yaw : 0.f; }
     void           reviveAll() {
+      magicReset();           // summoned creatures, hero forms, ghost, dusk to dawn (src/transform.cpp)
       fightReset();
       freed = false;
       freedKnown = false;
@@ -665,8 +666,8 @@ class World {
     int  heroKneelPhase() const;     // 0 none, 1 going down, 2 in the middle (lying, kneeling), 3 getting up
     void holdBookstand(bool hold) { bookstandHeld = hold; }
     bool focusIsPlant(const Focus& f) const;
-    bool heroBusy() const { return heroAnim && (heroAnim->taking!=0 || heroAnim->drawing!=0 || heroAnim->kneel!=0 ||
-                                                 !heroAnim->seq.empty()); }
+    bool heroBusy() const { return (heroAnim && (heroAnim->taking!=0 || heroAnim->drawing!=0 || heroAnim->kneel!=0 ||
+                                                 !heroAnim->seq.empty())) || dusk.active; }
     // swimming: how fast the motion of swimming (1) or wading (0) of the way is made (cm/s from the end of its
     // name; 0: no such motion) and how deep his feet hang under the surface while he swims (the head node of the
     // swimming pose at the surface; 0: unknown)
@@ -746,6 +747,7 @@ class World {
       bool           noRelief = false;
       int8_t         material = 0;  // eEShapeMaterial of its entity's collision shape (0 None)
       bool           shaped = false; // its entity has an eCCollisionShape_PS: its masked parts are solid too
+      float          ghost = -1.f;   // >= 0: seen through a screen pattern with that alpha (the ghost of a soul travel)
       };
 
     const GpuMesh*            mesh(const std::string& name);
@@ -1079,6 +1081,10 @@ class World {
       bool                                  controlled = false; // MagicWordOfControl / MagicTameAnimal: PartyMemberType 4 (Controlled)
       int                                   cls = -1;           // gEClass of its template (1 Mage)
       int                                   spellFoe = -1;      // MagicBloodlust: the person it must fight (ZS_Attack towards it)
+      bool                                  ragdollDead = false; // the task ZS_RagDollDead was set on it (a dismissed summoned creature)
+      // the body of a hero form (src/transform.cpp): an animal the hero was changed into (it mirrors his pose), or the
+      // body he left behind on a soul travel. Its AI is skipped; its pose is set by World::transformUpdate
+      bool                                  puppet = false;
       std::vector<Float3>                   path;               // the way it goes (findPath)
       Float3                                prevPos;            // where it was the frame before (its real speed)
       bool                                  prevSet = false;
@@ -1287,6 +1293,62 @@ class World {
     std::function<void(const std::string&)>               spellItemUsedUp;
     std::function<bool(const std::string&)>               heroHasPerk;     // It_Perk_* / Perk_* learned
     std::function<int()>                                  heroIntelligence;   // INT (MagicSummonArmyOfDarkness)
+    // ---- hero forms (src/transform.cpp): MagicTransform / MagicAnimalForm / TransformBack, the soul travel
+    // (MagicSoulTravel / ReturnToBody) and PS_DuskToDawn of Script_Game.dll; FindSpawnPose of Script.dll ----
+    // the constants of the scripts read from the DLL by the viewer (a guess where the DLL gave nothing sensible: logged)
+    struct TransformConst {
+      float durationBase = 60.f;        // 0x101074f0, added to (INT - 60) in GetTransformDuration (GUESSED)
+      float halfLarge = 0.5f;           // 0x10107408: a large species halves the time
+      float perkDruid = 2.f;            // 0x10107518: the factor with Perk_Druid
+      float perkOne = 1.f;              // 0x101073e8: the factor without it
+      float soulSeconds = -1.f;         // 0x10107550: the soul travel lasts; -1 = until Confirm (the original's 0x10107550 = -1.0)
+      float duskFactor = 320.f;         // 0x10107530 / 0x100fcef4: PSClock::SetFactor of PS_DuskToDawn relative to the normal one (CP: 3840 / 12)
+      float duskBackFactor = 1.f;       // the factor when it ends (relative)
+      float spawnMin = 150.f, spawnStep = 1.5f, spawnReset = 100.f, spawnLift = 1.f, spawnLiftStep = 100.f; // FindSpawnPose: original Script.dll 0x10036b90 / b98 / 0x10034274; the lift: CP build
+      float ghostAlpha = 0.2f;          // 0x10107558: the ghost's transparency (0.2: the original's 0x10107558)
+      float ghostTimeScale = 0.55f;
+      float duskTimeScale = 0.3f;       // the literal timer.fTimeScale=0.3 of PS_DuskToDawn (also in the CP build)     // 0x10107554: SetTimeScale of the ghost (0.55: the original's 0x10107554)
+      std::string source;               // where each came from (logged)
+      };
+    TransformConst transformConst;
+    // set by the viewer: the clock factor (PSClock::SetFactor), the hour of the day, HP / stamina / mana to their
+    // maxima (PS_DuskToDawn_Loop), the hero put at a place (his pose after a transformation or the soul's return)
+    std::function<void(float)>                            setClockFactor;
+    std::function<void(float)>                            setTimeScale;   // timer.fTimeScale of PS_DuskToDawn
+    std::function<float()>                                heroHourNow;
+    std::function<void()>                                 heroRestoreAll;
+    std::function<void(const Float3&, float)>             heroTeleport;
+    // HOOK for MagicTameAnimal (prompt 01 owns that spell; not implemented here): CanTameAnimal (0x1005e800) for the
+    // species of the focus - an animal (IsAnimal), and for species 8, 0xc, 0xd, 0x10, 0x14 only with INT >= 100. false:
+    // `why` names the game message ('Impossible' / 'TooHard'). The caller passes the hero's INT through heroIntelligence
+    bool canTameAnimal(int species, std::string& why) const;
+    bool heroTransformed() const { return form.active || soul.active; }
+    // PSCharacterMovement::SetTreatWaterAsSolid for a form of species 0x17 (the water animal; the DLL resets it for any other species,
+    // 0x10080cc0 / 0x100adbf0): the hero in it does not swim, the surface of the water carries him
+    bool heroWaterSolid() const { return form.active && form.npc>=0 && size_t(form.npc)<npcs.size() && npcs[size_t(form.npc)].species==0x17; }
+    // The camera modes of PC_Camera (gCCameraAI_PS, template Essentials/Camera/Camera_PC_Camera.tple): gECameraMode 0..10 =
+    // CamModeNormal, Melee, Ranged, Magic, Dialog, Inventory, Swim, Dive, Interaction, Fall, Death (the case table of
+    // gCCameraAI_PS::SetMode in Game.dll, 0x1002c4b0). cameraModeNow: the mode a hero state asks for with PSCamera::SetMode:
+    // 2 for PS_Ghost and PS_DuskToDawn, -1 none (the port's own camera)
+    struct CamMode {
+      bool ok = false;
+      std::string name, src;
+      float best = 0, minR = 0, maxR = 0, bestElev = 0, tgtYMin = 0, tgtYMax = 0, fovMin = 0, fovMax = 0;
+      };
+    bool cameraMode(int mode, CamMode& out) const;
+    int  cameraModeNow() const { return soul.active || dusk.active ? 2 : -1; }
+    bool heroGhost() const { return soul.active; }   // PS_Ghost: the hero is the ghost of a soul travel
+    bool duskToDawnActive() const { return dusk.active; }
+    // OnPlayerConfirm (0x10064340): the Confirm key of a transformed hero: ReturnToBody when he is a ghost (status
+    // 0x80), else TransformBack. false: he is not transformed
+    bool transformConfirm();
+    // the saved game: lines "key=value" of the summoned creatures and hero forms; magicReset on loading
+    std::vector<std::string> magicSaveLines() const;
+    void magicRestore(const std::string& key, const std::string& value);
+    void magicReset();
+    // Entity::FindSpawnPose (Script.dll 0x1001a180): a free place for a body near ref
+    float spawnBodyRadius(const std::string& tpl) const;
+    bool findSpawnPose(const Float3& ref, float yaw, float radius, int slot, Float3& out, std::string& why) const;
   private:
     Focus castLockFocus;
     bool  castLockValid = false;
@@ -1303,6 +1365,7 @@ class World {
       bool  usesMana = true, consume = false;
       int   action = 44;               // gEAction of GetCastAction
       int   manaUsed = 0;
+      int   category = 0;              // gEItemCategory of the item cast (3 magic: runes, scrolls; 4 alchemy: potions)
       int   target = -2;               // -1 the hero, -2 none, else a person
       float t = 0, dur = 0;
       // GetCastAction 45 PowerCast of a Cast spell: the key is held 0.7 s (0x101076d8) or the cast turns into a Cast (44)
@@ -1329,7 +1392,51 @@ class World {
     void magicSummon(const SpellInfo& s, int target, int manaUsed, bool perk, std::string& res);
     bool magicSummonFunc(const std::string& func, const SpellInfo& s, std::string& res);
     int  spawnCreature(const std::string& tpl, const Float3& at, float yaw, std::string& how);
+    int  addSpawnedNpc(g3::NpcEntry e, const Float3& at, float yaw, int src, const std::string& title);
     void dismissSummons(std::string& res);
+    // hero forms (src/transform.cpp)
+    struct HeroForm {
+      bool   active = false;
+      int    npc = -1;                 // the animal that shows him
+      std::string tpl;
+      float  remain = -1.f;            // SecondsTransformRemain: seconds left, -1 until Confirm (a rune or a scroll)
+      float  total = 0.f;
+      float  retryT = 0.f;
+      };
+    struct SoulTravel {
+      bool   active = false;
+      int    body = -1;                // the body he left behind (PS_GhostSummoner)
+      Float3 bodyPos;
+      float  bodyYaw = 0.f;
+      float  remain = -1.f;
+      float  retryT = 0.f;
+      };
+    struct DuskToDawn {
+      bool   active = false;
+      int    startHour = 0;            // PropertyDuskToDawnStartHour
+      float  t = 0.f;
+      };
+    HeroForm   form;
+    SoulTravel soul;
+    DuskToDawn dusk;
+    Float3     heroNow_;               // the pose the hero had at the last transformUpdate
+    float      heroNowYaw_ = 0.f;
+    bool        pendingForm_ = false;   // a form of a saved game, begun at the first frame
+    std::string pendingFormTpl_;
+    mutable std::vector<CamMode> camModes_;   // the camera modes read from PC_Camera's template (empty until the first use)
+    float       pendingFormRemain_ = -1.f;
+    bool magicTransformFunc(const std::string& func, const SpellInfo& s, std::string& res);
+    int  getTransformDuration(int targetSpecies) const;
+    bool canTransformInto(int species, std::string& why) const;
+    bool transformStart(const std::string& tpl, int category, int targetSpecies, std::string& res);
+    bool transformBack(const std::string& why);
+    bool soulTravelStart(std::string& res);
+    bool returnToBody(const std::string& why);
+    void duskToDawnStart(std::string& res);
+    void transformUpdate(float dt, const Float3& hero, float yaw);
+    void sendPerceptionTransform(const std::string& what) const;
+    void formFightSync(const HeroFight& hf);
+    void bodyFightSync(const HeroFight& hf);      // fight.cpp: the animal of a form as a fighter
     // the area spells: the spawned entity in its routine state (ZS_Meteor, ZS_Firerain, ZS_Hailstorm ...) ticking
     // MagicAreaDamageTick (0x1005a0a0) with the parameters of its state
     // a weather zone spawned by a spell: Wth_Hailstorm, kept at the hero's pose while ZS_Hailstorm lasts

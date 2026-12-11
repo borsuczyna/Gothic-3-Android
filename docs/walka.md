@@ -2851,7 +2851,7 @@ miasta liczy się w `GetRevolutionAttitude`, gdzie postać jest porównywana ze 
   - pocisk Fire 4 / Ice 5 z `PathStyle` 3, czyli tylko PowerCast;
   - obrażenia nie-pocisku Fire / Ice;
   - odporne gatunki 3, 4, 7, 48, 49, 52; bohater z `Perk_ResistHeat` / `Perk_ResistCold`.
-- **`GetPlayerSpellDurationBonus` (0x100580c0):** tylko dla gracza: z perkiem bóstwa czaru zwraca `czas × 0,5` (0x10107408), który dolicza się do czasu (deszcz ognia, grad). **`GetTransformDuration` (0x100582a0):** `Perk_Druid`, `Perk_Watermage` – jeszcze nie odczytano liczbowo.
+- **`GetPlayerSpellDurationBonus` (0x100580c0):** tylko dla gracza: z perkiem bóstwa czaru zwraca `czas × 0,5` (0x10107408), który dolicza się do czasu (deszcz ognia, grad). **`GetTransformDuration` (0x100582a0):** wzór niżej w „Przemiany, wędrówka duszy, Świt do zmierzchu”.
 
 ### Stany ofiar
 
@@ -3239,3 +3239,206 @@ Puste w DLL (0x10056a80, zwracają 1): `MagicHeatWave`, `MagicFrostWave`, `Magic
 | 0x101074f0 | double | 60 | `MagicSpeedUp` / `MagicKeepStamina`: stały dodatek do czasu (s) |
 | 0x101074d8 | double | 1,0 | `OnTick`: ubytek liczników na tyknięcie |
 | 0x10107558 / 0x10107554 / 0x10107550 | float | 0,2 / 0,55 / −1 | duch wędrówki duszy: alfa, skala czasu, czas przemiany |
+## Przemiany, wędrówka duszy, Świt do zmierzchu (Fix 724–729)
+
+Funkcje `Script_Game.dll` (adresy z dekompilacji zwykłego wydania) i `Script.dll` (`Entity::…`). Kod portu: `src/transform.cpp`
+(`FindSpawnPose`, przemiany, dusza, Świt do zmierzchu, zapis), podpięcie w `src/magic.cpp` (`magicSummonFunc` woła
+`magicTransformFunc`), rysowanie i AI w `src/world.cpp` (`Npc::puppet`).
+
+### `Entity::FindSpawnPose` (`Script.dll` 0x1001a180)
+
+Szuka wolnego miejsca dla nowego ciała (argumenty: macierz wyniku, encja odniesienia, `bool`, `ushort` miejsce):
+
+- ostatni argument (miejsce, `> 8` → minus 8) to pierwszy z dziewięciu kandydatów: 0 = własna poza ciała, 1..8 = osiem miejsc
+  dookoła; po dojściu do 8 kolejny pierścień zaczyna od 0;
+- pierścień to odległość od odniesienia: rozmiar ciała (większy bok pudełka encji) nie mniej niż minimum (`DAT_10036b90`),
+  powiększana po każdym pierścieniu o rozmiar × `DAT_10036b98`; sześć pierścieni, całość powtarzana do trzech razy
+  (odległość wraca do `DAT_10034274`); nic wolnego → `false`;
+- kandydat jest dobry, gdy scena fizyki ma dla ciała wolne miejsce (`HasEntityFreePlace`), dla postaci chodzącej da się na
+  podłodze stanąć (`CanStandAtGoal`, `FindFloorWaterCeiling`), a przy encji odniesienia promień do miejsca nie trafia w przeszkodę;
+  odniesienie `None` (`MagicSummon`) pomija promień;
+- `MagicSummon` (0x100530e0) wołaną z odniesieniem `None` i miejscem 0, przywołania `0x10055210` z miejscem k = 1, 2, …
+  kolejnych przywołańców (stąd osiem miejsc), `MagicTransform` / `TransformBack` z miejscem 0.
+
+**Pętla i tabela (odczytane z kodu, oryginał i CP zgodne, Fix 736):** kandydat k to miejsce odniesienia przesunięte o d wzdłuż
+osi A i B jego macierzy i o podniesienie L w górę: 0 – własna poza; 1 +A; 2 +B; 3 −A; 4 −B; 5 +A+B; 6 +A−B; 7 −A−B;
+8 −A+B. d = większy bok pudełka ciała, nie mniej niż 150; po każdym pierścieniu d += rozmiar × 1,5; sześć pierścieni;
+potem d wraca do 100, L rośnie o 100 (1, 101, 201 cm) i znów sześć pierścieni, razem trzy przebiegi; potem `false`.
+Stałe z oryginalnego `Script.dll` (`.rdata`): 0x10036b90 = 150,0 (float), 0x10036b98 = 1,5 (double), 0x10034274 = 100,0,
+0x10036ba0 = 10,0 (dopełnienie pudełka pozycji), 0x10036b8c = 0,95 (argument `HasEntityFreePlace`), 0x10036b88 = −100000
+(długość promienia w dół). Podniesienie 1,0 i krok 100 – z wydania CP (w tabeli oryginału nieodnalezione).
+Test kandydata: promień od odniesienia do kandydata nie trafia w nic (`TraceRayFirstHit`, flaga 1), potem dla ciała bez
+ruchu postaci `HasEntityFreePlace`, dla postaci `CanStandAtGoal` + `FindFloorWaterCeiling`, na koniec promień w dół ustala wysokość.
+
+**W porcie** (`World::findSpawnPose`): wszystkie liczby jak wyżej. **ZGADYWANE**: która z osi poziomych (A, B) jest „przed”,
+a która „w bok” (przyjęto A przed, B w prawo: przód, prawo, tył, lewo, potem przekątne); test miejsca własny: podłoga w 150 cm
+od odniesienia (`groundHeight`), czysta linia na wysokości piersi (`clearLine`), brak osoby (`npcBlocks`; ciała przemian
+się nie liczą). Rozmiar ciała: `personRadius` portu (z rodzaju modelu), nie pudełko encji.
+Ślad w logu: `FindSpawnPose failed: …`, w przywołaniach `not spawned (FindSpawnPose: …)`.
+
+### Rozpoznanie zwierząt
+
+- **`IsAnimal` (0x10057bd0)**: `gESpecies` 8–0x14, 0x16, 0x17, 0x1d, 0x21, 0x22, 0x27.
+- **`IsLarge` (0x10057ec0)**: gatunki 8, 0xc, 0xd, 0xe, 0xf, 0x10, 0x14.
+- **`CanTransformInto` (0x1005ea30)**: jest cel, jest zwierzęciem (`IsAnimal`) i nie jest gatunkiem 0x21; inaczej bohater mówi
+  `Impossible`, zwraca 0 (`MagicAnimalForm` wtedy pokazuje efekt `CAST_FAIL`).
+- **`CanTameAnimal` (0x1005e800)**: jest cel; nie-zwierzę → `Impossible`; gatunki 8, 0xc, 0xd, 0x10, 0x14 tylko z INT ≥ 100
+  (inaczej `TooHard`); reszta zwierząt bez warunku. Port: funkcja w `World::canTameAnimal`, nikt jej jeszcze nie woła
+  (oswajanie to osobny system).
+
+### Przemiana: `MagicTransform` (0x10057880), `MagicAnimalForm` (0x10053bb0)
+
+Czary `Spl_Transform_*` (18: alligator, bison, bloodfly, boar, firewaran, lion, lurker, meatbug, minecrawler, rhino, ripper,
+sabertooth, scavenger, shadowbeast, snapper, swamplurker, waran, wolf): `FuncOnCast` `MagicInstant`, `FuncOnTargetHit`
+`MagicTransform`, `CastType` 2 (akcja Summon), `SpellTarget` 0, `Spawn` = zwierzę. `MagicAnimalForm` – jeden czar, cel to
+encja w fokusie, a zwierzę to szablon fokusa. Kolejność:
+
+1. tylko dla gracza; `FindSpawnPose` ciała zwierzęcia przy bohaterze, porażka → efekt `CAST_FAIL`, zwraca 0;
+2. zwierzę spawnowane tam, `GetTransformDuration`; przy `MagicTransform` przedmiot kategorii 3 (runa, zwój) daje `-1`
+   (do Confirm), mikstura (kategoria 4) czas; `MagicAnimalForm` zawsze czas;
+3. `SendPerceptionTransform` (0x10053f40): każdy, kto może dostać percepcję od bohatera (`CanReceivePerceptionFrom`
+   0x10031c80), a miał go za cel (cel sojuszu, bieżący, alternatywny), dostaje zwierzę;
+4. `Entity::StartTransform(bohater, zwierzę, czas, false)` (`Script.dll` 0x1001afe0): bohater wyłączony (`Enable` i kolizja
+   `false`), `SecondsTransformRemain` = czas, zwierzę przejmuje sterowanie (`StartTakeOver`), dostaje status 0x10 (przemieniony),
+   poziom bohatera i życie w tej samej proporcji (życie zwierzęcia × życie / maksimum bohatera); ekwipunek wstrzymany
+   (`HoldStacks(-1,-1)`), zadanie zwierzęcia `PS_Melee`.
+
+**`GetTransformDuration` (0x100582a0):** `t = max(INT − 60, 0) + DAT_101074f0` sekund, × 0,5 (0x10107408) gdy cel to gatunek
+duży (`IsLarge`); dla gracza × 1,0 (0x101073e8), × 2,0 (0x10107518) z `Perk_Druid`, plus 0,5 (0x10107408) z `Perk_Watermage`
+(czynnik mnoży czas). Zwraca liczbę całkowitą. `DAT_101074f0` – **ZGADYWANE** 60 s, gdy z DLL telefonu nic sensownego
+(`scriptdll: transform constants:` w logu pokazuje, co przeczytano).
+
+**Koniec przemiany:** `0x100b0a10` (co sekundę): gdy `SecondsTransformRemain` ≠ −1, zmniejsza o `DAT_101074d8` (1 s), przy 0
+woła skrypt `TransformBack`. Klawisz Confirm (`OnPlayerConfirm`, 0x10064340): przy przemienionym (`IsTransformed`) status 0x80
+(duch) → `ReturnToBody`, inaczej `TransformBack`. **`TransformBack` (0x10058610):** `FindSpawnPose` dla bohatera przy zwierzęciu
+(porażka → zostaje zwierzęciem, zwraca 0), `SendPerceptionTransform`, `SecondsTransformRemain` 0, `Entity::EndTransform`
+(status 0x10 i 0x200 zdjęte, bohater włączony, życie w proporcji), zwierzę ma gatunek 0x28 i tryb AI 9 i jest usuwane (`Decay`);
+doświadczenie zdobyte w przemianie wraca na poziom (przy przekroczeniu progu poziom + 1, +10 PN); gatunek 0x17 w wodzie
+wraca bez szukania miejsca.
+
+**W porcie:** zwierzę to „kukła” (`Npc::puppet`, brak AI, poza walką): ustawiana co klatkę na poza bohatera, ruch chód albo bieg
+rodzaju (progi prędkości 300 i 450 cm/s – nasze), bohater (ukryty) steruje nią i walczy własnym ciałem (ruchy walki
+zwierzęcia nieprzeniesione). `FindSpawnPose` z kandydatem 0 = poza bohatera, więc zwykle bez skoku. Konfirm = przycisk akcji
+bez fokusu (nasze). Czas liczony co klatkę, nie co sekundę. Ślad: `transform:` w logu.
+
+### Wędrówka duszy: `MagicSoulTravel` (0x10056440), `ReturnToBody` (0x10058470), `PS_Ghost`, `PS_GhostSummoner`
+
+Czar `Spl_SoulTravel` (`FuncOnTargetHit` `MagicSoulTravel`, efekt celu `eff_magic_soultravel_ghost_01`). Skrypt (tylko gracz):
+szablon `PC_Hero_Ghost` w pozie bohatera, `SetAlpha` (`DAT_10107558`), `SetTimeScale` (`DAT_10107554`), grupa kolizji 0x10,
+kolizja z ciałem wyłączona, status ducha 0x80, status 0x200 na ciele, `StartTransform(ciało, duch, DAT_10107550, true)` (ciało
+**nie** jest wyłączane), efekty `eff_magic_soultravel_screenfx_01` i `_ghost_01`, zadanie ducha `PS_Ghost`. Po zakończeniu
+rzucania `PS_Magic` (0x1007c2f0, po `LastSpell` = `Spl_SoulTravel`) daje ciału `FullStop` i zadanie `PS_GhostSummoner`.
+
+- **`PS_Ghost` (0x100673f0):** tryb AI 6, kamera tryb 2, `_AI_ChangeAction`, `_AI_HoldInventoryItems(-1,-1)` (puste ręce), fokus
+  wyczyszczony, `_AI_StandUp`, stan `PS_Ghost_Loop`. **`PS_Ghost_Loop` (0x10067900):** ustawia fokus i cel, klawisz skoku
+  (0x39) → `PS_Ghost_Jump` (0x10067a70: `_AI_Jump`).
+- **`PS_GhostSummoner` (0x10067c80):** ciało: tryb AI 10, `_AI_HoldInventoryItems(-1,-1)`, `_AI_StandUp`, `PS_GhostSummoner_Loop`
+  (0x10067fa0, pusta pętla: stoi).
+- **`ReturnToBody` (0x10058470, Confirm):** duch przestawiony (`EndTransform`, gatunek 0x28, tryb AI 9, `Decay`), gracz = ciało
+  (`Entity::GetPlayer`), efekt `eff_magic_soultravel_end_01`, status 0x200 zdjęty, `PS_Normal`. Po upływie czasu woła się
+  `TransformBack` (0x10058610) i to **ciało** idzie do ducha (`FindSpawnPose` przy nim).
+
+`DAT_10107550` (czas duszy), `DAT_10107558` (przezroczystość ducha) i `DAT_10107554` nieczytelne w tej wersji: **czas ZGADYWANY**
+60 s (z DLL telefonu, jeśli sensowny). Port: bohater jest duchem (własny model; **bez przezroczystości i przenikania ludzi**),
+ciało to kukła z ciałem bohatera (`G3_Hero_Body_Player`, głowa `G3_Head_Hero_Hero_01`) stojąca na miejscu rzucenia, broń schowana;
+Confirm → bohater wraca do ciała; po czasie ciało idzie do ducha. Ślad: `soul travel:` w logu.
+
+### `PS_DuskToDawn` (0x10066fc0) i `PS_DuskToDawn_Loop` (0x100671d0)
+
+Czar `Spl_DuskToDawn` (`FuncOnTargetHit` `MagicDuskToDawn` – skrypt **pusty**, 0x10056a80 zwraca 1); po rzucaniu `PS_Magic` daje
+bohaterowi zadanie `PS_DuskToDawn`: tryb AI 6, kamera tryb 2, fokus wyczyszczony, `SetMovementConstraints(_DAT_101074cc)`
+(bohater stoi), `PSClock::SetFactor(_DAT_10107530)` (zegar świata biegnie szybciej), godzina zapamiętana
+(`DuskToDawnStartHour`), komenda konsoli `timer.fTimeScale=0.3`, stan `PS_DuskToDawn_Loop`. Pętla: gdy zapamiętana godzina
+< 9: kończy, gdy godzina > 8 (czyli o 9:00); gdy ≥ 9 (rzucone wieczorem): po północy (godzina < 8) zapamiętuje tę godzinę i dalej
+czeka na 9:00. Koniec: współczynnik zegara `_DAT_100fcef4` (1,0), `timer.fTimeScale=1.0`, życie (`GetHitPointsMax` → `SetHitPoints`),
+wytrzymałość (`GetStaminaPointsMax` → `SetStaminaPoints`) i mana (`GetManaPointsMax` → `SetManaPoints`) do maksimum,
+`ContinueRoutine`.
+
+**W porcie:** `World::duskToDawnStart` / `transformUpdate`: zegar `Viewer::clockFactor` (mnożnik szybkości doby), bohater nie
+chodzi (`heroBusy`), po 9:00 życie, wytrzymałość i mana pełne. **ZGADYWANE:** `_DAT_10107530` (współczynnik) = 30; `timer.fTimeScale`
+(zwolnienie silnika do 0,3) **nieprzeniesione**; kamera i ograniczenia ruchu (`_DAT_101074cc`) pominięte.
+
+### `OnPlayerTransformStack` (0x1006a8d0)
+
+Mimo nazwy to nie przemiana magiczna: obsługa przeciągania stosu w oknie ekwipunku (`GUI2::GetActivePage` 0xe → 0x1006a740,
+inaczej 0x10068040, potem `ArrangeStacks`). Należy do HUD i ekwipunku (prompt 11), tu nieprzeniesiona.
+
+### Przywołańce: zapis i wczytanie (Fix 729)
+
+Zapis gry: linie `summon=<szablon> x y z yaw` (żyjący przywołańcy, `Npc::summoned`), `form=<pozostało s> <szablon>` (przemiana),
+`soul=<pozostało s> x y z yaw` (wędrówka duszy, poza ciała). Wczytanie (`World::magicReset` przy `reviveAll`, potem
+`magicRestore`): przywołańcy znów idą za bohaterem (`setFollow 1`, ZS_FollowPlayer), przemiana zaczyna się od nowa w pozie bohatera
+z zapisanym czasem. Martwi przywołańcy i kukły nie wchodzą do `dead=` / `story=` (indeksy nie istnieją po wczytaniu).
+
+
+### Dodatki do przemian (Fix 730–735)
+
+- **Walka w postaci zwierzęcia (Fix 730):** zwierzę ma w `FightImpl` własnego bojownika (`puppet`, `World::formFightSync`), na
+  ciele bohatera, bez `Brain`; klawisze walki kieruje do niego (`control()`), ruchy i broń bierze z jego szablonu
+  (`PS_Melee` zwierzęcia). Wrogowie nadal celują w bohatera, życie jest wspólne (w grze `StartTransform` ustawia życie
+  zwierzęcia proporcjonalnie – nieprzeniesione), poziom = poziom bohatera. Ślad: `transform: PS_Melee of …`.
+- **Chód zwierzęcia (Fix 731):** zamiast progów 300/450 cm/s zwierzę używa chodu bohatera (`heroStepGait`).
+- **Duch (Fix 732):** `MagicSoulTravel` – przezroczystość `DAT_10107558` (CP: 0,2) jako rastrowanie w `shader/mesh.frag`
+  (tryb modelu 100 + alfa), `SetTimeScale` `DAT_10107554` (CP: 0,55) mnoży krok animacji bohatera, grupa kolizji 0x10 =
+  duch nie jest odpychany przez ludzi (`separateNpcs`). Czas `DAT_10107550` (CP: −1 = do Confirm).
+- **Świt do zmierzchu (Fix 733):** `PSClock::SetFactor` `_DAT_10107530` / `_DAT_100fcef4` jako stosunek (CP: 3840 / 12 = 320),
+  `timer.fTimeScale` = 0,3 (literał w kodzie) mnoży czas klatki (`Viewer::engineTimeScale`), po 9:00 wraca 1,0.
+  `SetMovementConstraints(_DAT_101074cc)` zapisuje tylko liczbę (CP: 360) – nie jest zatrzymaniem.
+- **Odwołanie przywołańców (Fix 734, 0x10054770):** typ 4 – komunikat `GO_ControlDismiss`, lider brak, rutyna trwa;
+  typ 5 – `FullStop`, zadanie `ZS_RagDollDead` (0x1001c4a0, `SetMovementMode 0xe`), lider brak, `Waiting` fałsz, poza zasięgiem
+  przetwarzania `AIMode 9` (zanik). Ślad: `summon: ZS_RagDollDead for …`, `summon: GO_ControlDismiss for …`.
+- **Oswajanie (Fix 735):** `World::canTameAnimal` publiczne (gatunek zwierzęcia, 8/0xc/0xd/0x10/0x14 wymaga INT ≥ 100,
+  komunikaty „Impossible” / „TooHard”) jako zaczep dla `MagicTameAnimal` z prompta 01.
+
+### Dodatki do przemian, część druga (Fix 736–743)
+
+- **Stałe oryginału (odczyt z `.rdata` oryginalnego `Script_Game.dll`):** 0x10107550 = −1,0 (czas wędrówki duszy: do Confirm),
+  0x10107554 = 0,55 (`SetTimeScale` ducha), 0x10107558 = 0,2 (przezroczystość ducha), 0x10107530 = 3840,0 i 0x100fcef4 = 12,0
+  (`PSClock::SetFactor` Świtu do zmierzchu i powrót: stosunek 320), 0x101074f0 = 60,0 (double; podstawa `GetTransformDuration`),
+  0x101074cc = 360,0 (argument `SetMovementConstraints`), 0x10107748 = 7000,0, 0x10107400 / 0x10107404 = 100000 / −220000.
+  Wartości z wydania CP były takie same. Port czyta je też w czasie działania (z awaryjnymi tymi samymi liczbami).
+- **`StartTransform` / `EndTransform` (`Script.dll` 0x1001afe0 / 0x1001b230):** zapamiętują życie bohatera i jego maksimum;
+  zwierzę dostaje poziom bohatera i życie = maksimum zwierzęcia × życie bohatera / maksimum bohatera; po powrocie odwrotnie.
+  W porcie życie jest jedno (bohatera), ale zmiana o D punktów zwierzęcia to D / maksimum zwierzęcia całego życia (Fix 736).
+  `EndTransform` wyłącza statusy 0x10 (przemieniony) i 0x200 (ciało duszy).
+- **`IsTransformed`:** wyłącza ochronę początkującego w `CanBeKilled` (0x1002da00): bohater przemieniony w postać zwierzęcia
+  lub ducha może zginąć na łatwym i średnim poniżej poziomu 3.
+- **`SendPerceptionTransform` (0x10053f40):** dla każdego NPC, który postrzega rzucającego: cel dopasowania, cel bieżący i
+  alternatywny, gdy był rzucającym, zamieniany na nowe ciało. W porcie bohater i zwierzę to jedno ciało – nic nie trzeba
+  przepinać, log liczy walczących.
+- **`TransformBack` (0x10058610):** doświadczenie zebrane jako zwierzę wraca do bohatera; gdy przekracza próg następnego poziomu
+  (`FUN_1004e800`), +1 poziom, +10 punktów nauki (+5 życia przy zrównoważonej grze, +1 przy `Perk_Learn`). Port liczy
+  doświadczenie jednym licznikiem, więc poziom rośnie przy zdobyciu.
+- **Status 0x200 (ciało duszy):** `MagicSoulTravel` ustawia go na ciele, `ReturnToBody` zdejmuje; w 0x100b4f50 trafione ciało
+  z 0x200 wywołuje `ReturnToBody(PC_Hero_Ghost)` zamiast `AssessHit`. Port: ciało jest celem (zawodnik drużyny gracza),
+  jego pierwsza strata życia kończy wędrówkę.
+- **`PS_Ghost` (0x100673f0), `PS_Ghost_Loop` (0x10067900), `PS_Ghost_Jump` (0x10067a70):** `AIMode` 6, kamera tryb 2, puste
+  ręce, wyczyszczone cele, `_AI_StandUp`; pętla przechodzi w `PS_Ghost_Jump` (`_AI_Jump`) przy akcji 0x39. Kamera tryb 2 – patrz niżej (Fix 742).
+- **`SetTreatWaterAsSolid` (gatunek 0x17):** `0x10080cc0` i `0x100adbf0` zerują flagę dla innych gatunków; w porcie przemiana w
+  gatunek 0x17 daje wodę jako podłogę (odczyt flagi ZGADYWANY).
+- **Zapis przywołańców:** linia `summon=` niesie też życie i maksimum (Fix 736).
+
+### Tryby kamery (Fix 742–743)
+
+- **`gCCameraAI_PS::SetMode(gECameraMode,…)` (`Game.dll` 0x1002c4b0):** tabela skoków wybiera parametry trybu z właściwości
+  `PC_Camera`: 0 `CamModeNormal`, 1 `Melee`, 2 `Ranged`, 3 `Magic`, 4 `Dialog`, 5 `Inventory`, 6 `Swim`, 7 `Dive`, 8 `Interaction`,
+  9 `Fall`, 10 `Death`, dalej tryby pierwszej osoby i rozmowy. Tryb 5 (`PS_HUD`, ekwipunek) potwierdza kolejność.
+- **Parametry (`Essentials/Camera/Camera_PC_Camera.tple`, szablon `GENOMETP`, 29 obiektów `gCCameraModeParams` po 470 B):**
+  `VeloTrans`, `VeloRot`, `BestRange`, `MinRange`, `MinRangeOnMove`, `MaxRange`, kąty `Azi` i `Elev` (najlepszy, min, max),
+  `RotOffset*`, `TargetOffset{X,Y,Z}{Min,Max}Range`, `CamOffset*`, `FOVMinRange`, `FOVMaxRange`, `TargetOrientationIsRelevant`,
+  `IsDialogPreset`. Wartości trybu 2 (`CamModeRanged`): `BestRange` 300, `MinRange` 200, `MinRangeOnMove` 300, `MaxRange` 1500,
+  `BestElev` 30°, `TargetOffsetY` 50 (blisko) … 120 (daleko), `RotOffsetX` 0 … −3, `FOV` 60 … 65. Dla porównania `CamModeNormal`:
+  `BestRange` 150, FOV 65 … 55; `CamModeMelee`: 450, FOV 60 … 65; `CamModeMagic`: 150, FOV 45.
+- **Kto prosi o tryb 2:** `PS_Ghost` (0x100673f0) i `PS_DuskToDawn` (0x10066fc0) wołają `PSCamera::SetMode(2, true, true)`
+  (jest też tryb 2 w 0x10079e20, 0x1007e280, 0x10080cc0, 0x100837e0 – innych stanach, nieprzeniesionych tu).
+- **Port:** `World::cameraMode` czyta te wartości z pliku, `Viewer` (w `tickWalk`) przy duchu i Świcie do zmierzchu ustawia
+  odległość = `BestRange`, punkt celu podniesiony o `TargetOffsetY` interpolowane od miejsca `BestRange` między `MinRange` a
+  `MaxRange` (jak FOV) i FOV (kąt pionowy; ZGADYWANE, że to pion – 1 radian portu leży między 55° i 65° trybu normalnego), z
+  łagodnym przejściem 3/s (nasze). Poza tym trybem kamera portu zostaje własna (330 cm, 1 radian) – jej odległość nie jest
+  odczytana z `CamModeNormal` (150), nie zmieniamy. Ślad w logu: `camera: mode 2 (CamModeRanged) from …`, `camera: N camera modes read`.
+- **Kamera przy dużych gatunkach:** skrypty (`Script_Game.dll`) wołają z kamery tylko `PSCamera::SetMode`,
+  `IsInFirstPerson`, `EnableTempFirstPerson`, `EnableSpecialBowMode`, `GetScreenCenterPickPoint` – żadnej reguły dla gatunku.
+  Silnik używa stałych parametrów trybu; rozmiar ciała (`GetWorldNodeBoundary`) liczy się tylko w `GetHeadMat` (kamera
+  pierwszej osoby). Więc w trzeciej osobie duże zwierzę ma taką samą kamerę jak człowiek – port nic nie zmienia.
+- **Zapis przywołańców (Fix 743):** `summon=` niesie też listę przedmiotów (`guid ilość` po życiu). Port nie daje przywołańcom
+  własnych przedmiotów (broń z zestawów skarbu szablonu przy `armNpc`), więc lista jest dziś pusta; zapis i odczyt są gotowe.

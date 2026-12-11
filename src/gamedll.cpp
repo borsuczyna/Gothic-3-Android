@@ -513,7 +513,10 @@ void ScriptDll::bindEngine() {
     size_t n; int v = isNpc(entityOf(c.self()),n) && host.npcSpecies ? host.npcSpecies(n) : 0;
     c.ret(uint32_t(std::max(v,0)));            // the hero: 0 human
     });
-  M.bind("?IsTransformed@PSNpc@@QBE_NXZ", [](Machine& c) { c.ret(0); });   // (no transformation spells yet)
+  M.bind("?IsTransformed@PSNpc@@QBE_NXZ", [this](Machine& c) {
+    // only the hero changes into something (Entity::StartTransform of the transformation spells)
+    c.ret(entityOf(c.self())==kHero && host.heroTransformed && host.heroTransformed() ? 1u : 0u);
+    });
 
   // --- memory: the engine's allocator (operator new of SharedBase, bCMemoryAdmin) and the Windows heap ---
   M.bind("_new@8", [this](Machine& c) { c.ret(m.heapAlloc(std::max<uint32_t>(c.arg(0),1))); });

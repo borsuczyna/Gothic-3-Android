@@ -83,6 +83,7 @@ class ScriptDll {
       std::function<bool(size_t)>             followsHero;     // in the party of the hero
       std::function<int(size_t)>              npcType;         // gENPCType
       std::function<int(size_t)>              npcAlignment;    // gEPoliticalAlignment (-1 not known)
+      std::function<bool()>                   heroTransformed; // PSNpc::IsTransformed of the hero (an animal form or the ghost)
       std::function<int(size_t)>              npcSpecies;      // gESpecies (-1 not known)
       std::function<bool(const std::string&)> gameEvent;       // SetGameEvent of the infos (the known events)
       // towns (PSEnclave): where, gEEnclaveStatus (0 Routine, 1 Attack, 2 Flee), gEPoliticalAlignment, Switched
