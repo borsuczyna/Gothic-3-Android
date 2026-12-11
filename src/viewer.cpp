@@ -343,6 +343,7 @@ void Viewer::updateWeather() {
     std::string zoneMusic;
     for(auto& [z,m]:zones) {
       float b = z->blendFactor(pos,m);
+      b *= z->fade;
       // the music location (eCWeatherAdmin::Process): a zone over 0.5 (DAT_104884d8) with its MusicLocation; a later
       // one (larger) overwrites it
       if(b>0.5f && !z->musicLocation.empty()) zoneMusic = z->musicLocation;
@@ -598,7 +599,7 @@ void Viewer::tick(float dt) {
       }
     // (standing and walking it comes back by the fight of src/combat: World::fightUpdate, 18/s after 0.8 s)
     stats.mana = std::min(stats.manaMax,stats.mana+0.5f*dt);
-    tickWalk(dt,mx,mz,sprintOn || keys[6]);
+    tickWalk(dt*(world!=nullptr ? world->heroTimeScale : 1.f),mx,mz,sprintOn || keys[6]);
     return;
     }
   if(sprintOn)
@@ -909,6 +910,7 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       onGround   = false;
       heroJumped = true;
       if(world->onLog) world->onLog("hero jump: takeoff, speed " + std::to_string(int(kJumpSpeed)) + " cm/s");
+      world->heroMagicEvent("jump");
       }
     jumpReq = false;
     // on the ground: follows steps up and slopes down - down a step of stairs too (up to 65 cm, after a jump 40):
@@ -1722,6 +1724,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       if(!runToggle && !sneakOn) runToggle = true;
       else if(runToggle) { runToggle = false; sneakOn = true; }
       else sneakOn = false;
+      if(sneakOn && world) world->heroMagicEvent("sneak");
       if(world && world->onLog)
         world->onLog(std::string("hero gait: ") + (sneakOn ? "sneak (gEAniState 3)" : runToggle ? "walk" : "run") +
                      (sneakOn && !world->heroHasSneakMotions() ? " - no Hero_Sneak motions found: the walk is shown" : ""));
@@ -2514,6 +2517,19 @@ void Viewer::menuAction(int a) {
       }
     else if(a>=1500 && a<1510) { skillGroup = a-1500; skillSel = -1; }
     else if(a>=1510 && a<1520) { spellGroup = a-1510; spellSel = -1; }
+    else if(a>=1600 && a<1800 && invPage==2 && spellSel==a-1600 && spellSel>=0 && !spellSelItem.empty() && world!=nullptr) {
+      // casting from the spell book: a second tap on the chosen spell casts it - the rune of the spell (It_<name>) from the
+      // bag, as the quick bar does (PS_Magic of the rune in the hand). OURS: the PC game casts from the quick slots only
+      bool done = false;
+      for(size_t k=0; k<inventory.size() && !done; ++k)
+        if(g3::lowerName(inventory[k].tmpl.name)==g3::lowerName(spellSelItem)) {
+          screen = Screen::Game;
+          done = useItem(k);
+          if(world->onLog) world->onLog("magic: spell book - " + spellSelItem + (done ? " cast from the book" : " could not be cast"));
+          }
+      if(!done && world->onLog) world->onLog("magic: spell book - no rune " + spellSelItem + " in the bag (not learned)");
+      if(!done) { toast = "Nie znasz tego zaklęcia"; toastUntil = Application::tickCount()+1500; }
+      }
     else if(a>=1600 && a<1800) { if(invPage==2) spellSel = a-1600; else skillSel = a-1600; }
     else if(a>=1800 && a<1960) docSel = a-1800;
     else if(a>=1960 && a<1965) { docTab = a-1960; docSel = -1; docScroll = 0; }
@@ -3250,6 +3266,7 @@ void Viewer::paintInventory(Painter& p) {
     // tag>, HUD_Req_Skill, HUD_Req_MP - the rows of the item view of Game.dll)
     if(sel>=0 && world!=nullptr) {
       const auto& t = *flat[size_t(sel)];
+      if(spells) spellSelItem = "It_"+t.name;
       const float dx0 = spells ? PX(0.552f) : PX(331), dx1 = spells ? PX(0.911f) : PX(590);
       const float dy  = spells ? PY(0.504f) : PY(470);
       const Color tc = spells ? ink : head, bc = spells ? ink : light;
@@ -4359,6 +4376,7 @@ bool Viewer::canEquip(const g3::ItemTemplate& t) {
   }
 
 void Viewer::equipWeapon(const std::string& name) {
+  if(world!=nullptr && !name.empty()) world->heroMagicLeave("a weapon taken");
   // arrows and bolts (gEUseType 4, 7) are no weapon: taken into the slot of the right hand (the stack FUN_10002af0
   // uses first), the bow or crossbow stays
   for(auto& e:inventory)

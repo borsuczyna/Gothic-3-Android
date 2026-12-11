@@ -48,6 +48,7 @@ struct WeatherZone {
   int         mode[FieldCount] = {};       // eEWeatherZoneOverwrite of each value
   float       value[FieldCount][3] = {};   // its value (colours r g b; the others in [0])
   bool        any = false;                 // a block of eCWeatherZone_PS was found
+  float       fade = 1.f;                  // 0..1: a zone that fades in or out (the spawned Wth_Hailstorm), multiplies its blend factor
   // GetBlendFactor (0x10296db0): p in the world, m: the matrix of its entity (row vectors, translation in m[12..14])
   float blendFactor(const float p[3], const float m[16]) const;
   // DoOverwrites (0x10296ed0)
@@ -57,6 +58,9 @@ struct WeatherZone {
   float volume() const;
   static const char* fieldName(int f);
   };
+
+// the eCWeatherZone_PS of a template file (Wth_Hailstorm: spawned by ZS_Hailstorm_FadeIn 0x1005a700); false: it has none
+bool loadWeatherZoneTemplate(const std::vector<uint8_t>& data, WeatherZone& out);
 
 // eCWeatherStates (version 7): offsets of Engine.dll in the comments
 struct WeatherStates {

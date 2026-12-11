@@ -720,6 +720,13 @@ void CombatSystem::idleFor(FighterId id, float seconds) {
   f->freeze = std::max(0.f,seconds);
   }
 
+bool CombatSystem::stumble(FighterId id) {
+  Fighter* f = find(id);
+  if(f==nullptr || f->state==State::Dead || f->state==State::KnockDown) return false;
+  stagger(*f,Reel::Stumble,{},'L');
+  return f->state==State::Stagger;
+  }
+
 void CombatSystem::setTimeScale(FighterId id, float scale) {
   Fighter* f = find(id);
   if(f!=nullptr) f->timeScale = std::clamp(scale,0.05f,1.f);

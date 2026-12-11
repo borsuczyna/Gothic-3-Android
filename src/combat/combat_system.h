@@ -74,6 +74,8 @@ class CombatSystem {
     // it does nothing for so long (no thinking, no blows) but its animation runs on: the sleeping and stunned of
     // ZS_MagicSleep_Loop / ZS_Stunned_Loop (0x10059720 / 0x1005e300), which play the ambient motion (0: let go now)
     void      idleFor(FighterId id, float seconds);
+    // _AI_Stumble (0x1004aaf0, action 0x1a, AniState 2): the fighter reels with its StumbleL/R motion (ZS_Stunned of a humanoid)
+    bool      stumble(FighterId id);
     // the time of a time bubble (gCTimeZone_PS TimeScale): its thinking, blows and steps run at this pace (1: its own)
     void      setTimeScale(FighterId id, float scale);
     // down for so long (ZS_MagicSleep: 30 s an NPC, 5 s the player), then up again; false: it cannot go down

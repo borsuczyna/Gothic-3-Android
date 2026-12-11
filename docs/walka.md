@@ -2984,10 +2984,35 @@ o nazwie szablonu (albo `<nazwa>_NN`), inaczej `G3_<Słowo>_Body_01`.
   `magic: PS_Magic_FlameSword …`, `magic: … (ZS_Mist_Loop …)`, `magic: MagicMistTick: … in the mist`, `fight: … is misted (FAI_Misted …)`,
   `magic: ZS_Timebubble: N people in the time zone`, `magic: … lies asleep … motion N`, `magic: … is out of ZS_MagicSleep_Loop`.
 
-**ZGADYWANE (Fix 740–749):**
-- promień mgły: kwadrat odległości `DAT_10107680` jest czytany z DLL w czasie działania; bez niego 1000 cm;
-- tor światła (promień 50 cm, 220 cm nad bohaterem; stałe 0x10107548 / 0x10107540 nie odczytane);
-- bańka czasu: dotyka postaci (nie bohatera), skala rośnie liniowo od `MinDistance` do `MaxDistance` (bool `Recognizes*` szablonu i `MaxDistType` nieodczytane);
+**Dalsze części (Fix 747–753):**
+- `Wth_Hailstorm` (szablon `eCWeatherZone_PS`: koło 200..400 cm, środowisko Myrtana, `LightIntensity` i `AmbientIntensity` tryb 2 x0,4, nadpisane Fog / Sky / Haze / Cloud, `CloudThickness` 3):
+  `ZS_Hailstorm_FadeIn` (0x1005a700) tworzy go w pozycji gracza, `FadeIn_Loop` (0x1005a860) przesuwa go za graczem. Port: `World::dynZones`
+  (`loadWeatherZoneTemplate` w `items.cpp`), `WeatherZone::fade` (0..1: 3 s wejścia, 3 s wyjścia) mnoży współczynnik mieszania w `viewer.cpp`.
+- `PS_Magic` (0x10079e20): AIMode 6, kamera 2, ostrość wyczyszczona, `LastWeaponConfig` 2, `_AI_StandUp`, AIMode 3, `PS_Magic_Reload` → `PS_Magic_Loop`
+  (0x1007a590). `PS_Magic_Jump` (0x1007cf80: `_AI_Jump`, z powrotem do pętli), `PS_Magic_Sneak` (0x1007d190: AniState 3, a dla humanoida 4, `SetMovementMode(3)`).
+  Port: `World::heroMagicEnter` przy pierwszym rzucie, `heroMagicEvent("jump" / "sneak")` z viewera, `heroMagicLeave` przy dobyciu broni.
+  Same stany i log – port nie rysuje runy w dłoni.
+- `PS_Magic_Summon_Abort` (0x1007c2f0): `_AI_StartCastPhase(3)` (0x10039760, case 3: oddaje `ManaUsed`, zdejmuje czar i cel, zatrzymuje efekty Hold / Load),
+  potem `PS_Magic_Reload`. Port: `World::heroCastAbort`.
+- `CanCast` (0x100798d0): `Spl_AnimalForm` – gatunek celu (`PSNpc::PropertySpecies`) 8..0x14, 0x16, 0x17, 0x1a, 0x27 przechodzi, inny: `StartSayDoesntWork` bez efektu
+  fizzle; `Spl_DuskToDawn` – nie, gdy `Entity::GetWorldTime` leży ściśle między `DAT_101073fc` a `DAT_101073f8` (dzień). Same warunki; czary robi prompt 02.
+- `ZS_Stunned` (0x1005dd70): humanoid `_AI_Stumble` (0x1004aaf0, akcja 0x1a, AniState 2, ruch StumbleL/R), inny: akcja 0x1d; `ZS_Stunned_End` (0x1005e4d0):
+  `_AI_StandUp`, potem `ZS_Attack` na obecnego napastnika, gdy żyje, inaczej wraca rutyna. Sen: `WhatWasThat` i `ZS_FetchWeapon` (0x1001fe70).
+  Port: `CombatSystem::stumble`, `npcAttackHero` po ogłuszeniu, linia logu po śnie.
+- Bańka czasu a bohater: `Smn_Timebubble` ma `IsEnabled` 1, `RecognizesPlayers` 1, `RecognizesNPCs` 1 (czytane przez `templateBool`), więc czas bohatera
+  też płynie wolniej (`World::heroTimeScale`, `tickWalk(dt*...)`).
+- Promień mgły: `MagicMistTick` w wersji Community Patch czyta kwadrat 1000,0 (adres CP 0x10208bcc) – 1000 cm potwierdzone.
+- Przypisane promptowi 05 (nie ruszane tutaj): `CanParadeMagic`, `HasStaffMagicParade`, `PS_Magic_StaffParade`.
+- Log: `magic: PS_Magic 0x10079e20`, `PS_Magic_Jump`, `PS_Magic_Sneak`, `PS_Magic_Summon_Abort`, `magic: spell book - …`, `magic: Spl_DuskToDawn …`,
+  `magic: CanCast … Spl_AnimalForm`, `magic: … ZS_Stunned_End`, `magic: … WhatWasThat + ZS_FetchWeapon`, `Smn_Timebubble time zone: IsEnabled …`.
+
+**ZGADYWANE (Fix 740–753):**
+- tor światła (promień 50 cm, 220 cm nad bohaterem); stałe 0x10107548 i 0x10107540 nie dały się odczytać z wersji CP (inna budowa funkcji), z oryginalnej DLL czytane w czasie działania, gdy są;
+- skala bańki rośnie liniowo od `MinDistance` do `MaxDistance` (`MaxDistType` nieodczytane);
 - `CanReceivePerceptionFrom` w `MagicMistTick` = żywa postać bez snu i ogłuszenia; `AIMode` 3 / 4 / 7 z nazw stanów (4 = walka);
 - czas hipnozy 0x101074f0 i czasy snu / ogłuszenia z .rdata, gdy DLL jej nie podaje: 30 s i 8 s z dokumentacji;
-- pozycja przywołania mgły i światła: jak inne przywołania (`FindSpawnPose` zgadywany).
+- pozycja przywołania mgły i światła: jak inne przywołania (`FindSpawnPose` zgadywany);
+- `Spl_DuskToDawn`: jednostka `GetWorldTime` i stałych 0x101073fc / 0x101073f8 – jako godziny, gdy obie mieszczą się w 0..24, inaczej sprawdzenie pominięte;
+- `PS_Magic_Summon_Abort`: co go wywołuje w oryginale – nie znaleziono; port przerywa ładowanie czaru, gdy bohater oberwie, upadnie lub zginie;
+- `PS_Magic` bez widocznej runy: stan trwa od pierwszego rzutu do dobycia broni; rzucanie z księgi zaklęć (drugie dotknięcie wybranego) to nasz dodatek;
+- `_AI_Stumble` w ogłuszeniu gra tylko u humanoidów z ruchami StumbleL/R (reszta bez ruchu).

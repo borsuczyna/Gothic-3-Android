@@ -1628,6 +1628,9 @@ std::vector<std::pair<const g3::WeatherZone*,const float*>> World::loadedWeather
     for(auto& z:c.weatherZones)
       out.push_back({&z.z,z.m});
     }
+  // the zones spawned by spells (Wth_Hailstorm of ZS_Hailstorm_FadeIn 0x1005a700)
+  for(auto& d:dynZones)
+    if(d.live) out.push_back({&d.z,d.m});
   return out;
   }
 

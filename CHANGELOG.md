@@ -13,6 +13,13 @@
 
 ## Historia
 
+- Fix 753: bańka czasu działa też na bohatera: szablon `Smn_Timebubble` ma `IsEnabled`, `RecognizesPlayers` i `RecognizesNPCs` ustawione na 1 (czytane nowym `templateBool`), więc czas bohatera płynie z tą samą skalą (`World::heroTimeScale`). Promień mgły 1000 cm potwierdzony w wersji CP.
+- Fix 752: ogłuszenie `ZS_Stunned` zaczyna się potknięciem `_AI_Stumble` (0x1004aaf0, ruch StumbleL/R), a po nim `ZS_Stunned_End` (0x1005e4d0) rusza postać na napastnika; po śnie w logu `WhatWasThat` i `ZS_FetchWeapon` (0x1001fe70).
+- Fix 751: `CanCast` zna `Spl_AnimalForm` (dozwolone gatunki celu 8..0x14, 0x16, 0x17, 0x1a, 0x27, inaczej bohater mówi „nie działa”) i `Spl_DuskToDawn` (nie w dzień, między `DAT_101073fc` a `DAT_101073f8`). Same warunki, czary wprowadza prompt 02.
+- Fix 750: rzucanie z księgi zaklęć: drugie dotknięcie wybranego zaklęcia rzuca jego runę z plecaka jak z paska (nasz dodatek, oryginał rzuca tylko ze slotów).
+- Fix 749: `PS_Magic_Summon_Abort` (0x1007c2f0): `_AI_StartCastPhase(3)` oddaje many, zatrzymuje efekty i przechodzi do `PS_Magic_Reload`; port przerywa ładowanie, gdy bohater oberwie, upadnie lub zginie.
+- Fix 748: stan bohatera z runą w ręce: `PS_Magic` (0x10079e20), `PS_Magic_Loop` (0x1007a590), `PS_Magic_Jump` (0x1007cf80) i `PS_Magic_Sneak` (0x1007d190) jako stan w logu i w kodzie; wychodzi przy dobyciu broni.
+- Fix 747: pogoda burzy gradowej: `ZS_Hailstorm` tworzy strefę pogody `Wth_Hailstorm` (`eCWeatherZone_PS`) przy bohaterze, wchodzi w 3 s, podąża za nim i znika w 3 s po końcu czaru.
 - Fix 746: sen i ogłuszenie z ruchem z gry: `ZS_MagicSleep` (0x10059350, `_Loop` 0x10059720) i `ZS_MagicHypnosis` (0x100599d0) kładą postać w pozie `sleepground` z ruchem Ambient (akcja 0x7a) na 30 s (0x10107688, czytane z DLL), a nie w powaleniu; `ZS_Stunned_Loop` (0x1005e300) to bezczynność z animacją Ambient przez 8 s (0x10107534), nie zamrożony obraz (`CombatSystem::idleFor`). Koniec stanu zostawia linię w logu
 - Fix 745: `ZS_Timebubble` (0x1005c4e0, `_Loop` 0x1005c690): bańka czasu to właściwość `gCTimeZone_PS` szablonu `Smn_Timebubble` (`TimeScale` 0,2, `MinDistance` 400, `MaxDistance` 1400); postacie w niej żyją wolniej (dt w `updateNpcs`, `CombatSystem::setTimeScale`), czas (8 + los(4)) × 10 s, +50% z perkiem. Zgadywane: skala liniowo między odległościami, bohater poza bańką
 - Fix 744: `ZS_Light` (0x1005c020, `_Loop` 0x1005c190): światło (`Smn_Light`) podąża za bohaterem przez (8 + los(4)) × 10 s (+50% z perkiem) i znika (`ZS_Decay`); nowe zaklęcie zabija poprzednie. Tor w powietrzu zgadywany (stałe 0x10107548 / 0x10107540 nieodczytane)

@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "genome.h"
+#include "weather.h"
 
 bool g3::loadItemTemplate(const std::vector<uint8_t>& d, const std::string& fileName, ItemTemplate& out) {
   std::vector<std::string> S;
@@ -307,6 +308,19 @@ bool g3::templateFloat(const std::vector<uint8_t>& d, const char* name, float& o
         std::memcpy(&out,pr.data,4);
         found = true;
         }
+    });
+  return found;
+  }
+
+bool g3::templateBool(const std::vector<uint8_t>& d, const char* name, bool& out) {
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return false;
+  bool found = false;
+  scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props){
+    for(auto& pr:props)
+      if(!found && pr.name==name && pr.type=="bool" && pr.size==1) { out = pr.data[0]!=0; found = true; }
     });
   return found;
   }
@@ -617,4 +631,41 @@ std::vector<std::pair<std::string,std::string>> g3::templateStrings(const std::v
 float g3::templateFloatOr(const std::vector<uint8_t>& d, const char* name, float def) {
   float v = 0;
   return templateFloat(d,name,v) ? v : def;
+  }
+
+// The properties of eCWeatherZone_PS as the world files hold them (the same names as the placed zones: assets.cpp)
+bool g3::loadWeatherZoneTemplate(const std::vector<uint8_t>& d, WeatherZone& z) {
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return false;
+  z = WeatherZone{};
+  static const char* ow[WeatherZone::FieldCount] = {"LightIntensityOverwrite","LightDiffuseOverwrite",
+    "LightSpecularOverwrite","AmbientBackLightOverwrite","AmbientGeneralOverwrite","AmbientIntensityOverwrite",
+    "FogColorOverwrite","FogStartrOverwrite","FogEndrOverwrite","SkyColorOverwrite","HazeColorOverwrite",
+    "CloudColorOverwrite","CloudThicknessrOverwrite"};
+  static const char* val[WeatherZone::FieldCount] = {"LightIntensity","LightDiffuseColor","LightSpecularColor",
+    "AmbientBackLightColor","AmbientGeneralColor","AmbientIntensity","FogColor","FogStart","FogEnd","SkyColor",
+    "HazeColor","CloudColor","CloudThickness"};
+  scanPropertyBlocks(d,S,14,end,[&](size_t, const std::vector<Property>& props) {
+    for(auto& pr:props) {
+      uint16_t id = 0;
+      const bool zoneType = pr.type.find("eEWeatherZone")!=std::string_view::npos;
+      if(pr.name=="Shape" && zoneType) { z.shape = int(pr.enumValue()); z.any = true; }
+      if(pr.name=="WeatherEnvironment" && pr.type=="bCString" && pr.u16(id) && id<S.size()) { z.environment = S[id]; z.any = true; }
+      if(pr.name=="InnerRadius" && pr.type=="float" && pr.size==4) std::memcpy(&z.innerRadius,pr.data,4);
+      if(pr.name=="OuterRadius" && pr.type=="float" && pr.size==4) std::memcpy(&z.outerRadius,pr.data,4);
+      if(pr.name=="InnerExtends" && pr.type=="bCVector" && pr.size>=12) std::memcpy(z.innerExtends,pr.data+(pr.size-12),12);
+      if(pr.name=="OuterExtends" && pr.type=="bCVector" && pr.size>=12) std::memcpy(z.outerExtends,pr.data+(pr.size-12),12);
+      if(pr.name=="MusicLocation" && pr.type=="bCString" && pr.u16(id) && id<S.size()) z.musicLocation = S[id];
+      for(int f=0; f<WeatherZone::FieldCount; ++f) {
+        if(pr.name==ow[f] && zoneType) z.mode[f] = int(pr.enumValue());
+        if(pr.name==val[f]) {
+          if(pr.type=="float" && pr.size==4) std::memcpy(&z.value[f][0],pr.data,4);
+          else if(pr.type=="bCFloatColor" && pr.size>=12) std::memcpy(z.value[f],pr.data+(pr.size-12),12);
+          }
+        }
+      }
+    });
+  return z.any;
   }

@@ -290,6 +290,8 @@ class World {
     std::function<bool(size_t, int, int)> attackStarted;
     // the gEAttackReason a person has (the viewer keeps them; 18 Arena from SendToArena) - Fix 683
     std::function<int(size_t)> npcAttackReason;
+    void           heroMagicLeave(const char* why);
+    void           heroMagicEvent(const char* what);   // "jump", "sneak" (PS_Magic_Jump / PS_Magic_Sneak)
     bool           heroSwimming = false;   // IsSwimming / IsDiving of the player (the viewer sets it) - Fix 686
     void           npcAttackHero(size_t i) {
       if(i<npcs.size() && !npcs[i].down()) {
@@ -1262,6 +1264,11 @@ class World {
     float    heroCastReloadLeft = 0;
     Float3   heroCastAt;
     float    heroCastYaw = 0;
+    bool heroMagic = false;          // PS_Magic: the rune in the hand
+    void heroMagicEnter(const std::string& spell);
+    void heroCastAbort(const char* why);
+    bool animalFormAllowed(int npc) const;
+    bool duskToDawnBlocked(std::string& why) const;
     void heroCastFire();
     void heroCastMotion(const std::string& action, const std::vector<std::string>& phases);
     void loadHeroCastMotions(const std::function<int(const std::string&)>& add);
@@ -1273,7 +1280,12 @@ class World {
     void dismissSummons(std::string& res);
     // the area spells: the spawned entity in its routine state (ZS_Meteor, ZS_Firerain, ZS_Hailstorm ...) ticking
     // MagicAreaDamageTick (0x1005a0a0) with the parameters of its state
+    // a weather zone spawned by a spell: Wth_Hailstorm, kept at the hero's pose while ZS_Hailstorm lasts
+    struct DynZone { g3::WeatherZone z; float m[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1}; bool live = false; };
+    std::deque<DynZone> dynZones;
     struct AreaSpell {
+      bool  recPlayers = true, recNpcs = true, recEnabled = true;   // gCTimeZone_PS IsEnabled, RecognizesPlayers / NPCs
+      int   dynZone = -1;              // its weather zone (dynZones)
       std::string name, state;
       int   damageType = 0;
       bool  wave = false;              // the nearest outside a growing ring (else: rain, a random one)
@@ -1303,6 +1315,9 @@ class World {
     void spellEntityStep(AreaSpell& a, float dt, const Float3& hero);
     void mistTick(AreaSpell& a);
     bool timeScaleDirty = false;
+  public:
+    float heroTimeScale = 1.f;       // the pace of the hero inside a time bubble (RecognizesPlayers); the viewer scales his time
+  private:
     bool areaHit(size_t npc, const AreaSpell& a, int dmg);   // fight.cpp
     const GpuMesh*            heroAmmoMesh = nullptr;   // the arrow or the bolt in his right hand
     bool                      heroAmmoInstance(Instance& out) const;

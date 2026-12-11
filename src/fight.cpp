@@ -1781,6 +1781,11 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
         const int kind = n.spellKind;
         n.spellKind = 0; n.spellClip = -1; n.spellLeft = 0;
         if(!dead) cs.idleFor(s.id,0.f);
+        // ZS_Stunned_End (0x1005e4d0): _AI_StandUp, then ZS_Attack on the current attacker when it lives (the hero here), else
+        // the routine goes on. WhatWasThat / ZS_FetchWeapon (0x1001fe70) after sleep: it looks round, then fights on if it
+        // was attacked (the port's fight loop picks the hero up again by itself)
+        if(!dead && kind==2 && true) { npcAttackHero(size_t(s.npc)); if(onLog) onLog("magic: " + n.e.name + " ZS_Stunned_End: ZS_Attack on the attacker"); }
+        else if(!dead && kind!=2 && onLog) onLog("magic: " + n.e.name + " WhatWasThat + ZS_FetchWeapon (0x1001fe70): weapon in hand, back to its routine");
         if(onLog) onLog("magic: " + n.e.name + (dead ? " died in" : " is out of") + (kind==2 ? " ZS_Stunned (ZS_Stunned_End 0x1005e300: up, ZS_Attack on the attacker)" :
                         kind==3 ? " ZS_MagicHypnosis_Loop (WhatWasThat, ZS_FetchWeapon)" : " ZS_MagicSleep_Loop (WhatWasThat, ZS_FetchWeapon)"));
         }
@@ -1937,10 +1942,14 @@ bool World::spellTaskOnNpc(size_t i, const std::string& task) {
     // (0x1005e300) then plays the Ambient motion (0x7a) for 8 s (0x10107534) and ZS_Stunned_End: up, ZS_Attack on the
     // attacker. The port: it stands doing nothing, its ambient animation on, for the time (the stumble is not played)
     const float secs = seconds(0x10107534,8.f);
+    // _AI_Stumble (0x1004aaf0, action 0x1a): a humanoid reels with its StumbleL/R motion first
+    const bool humanoid = n.e.kind.empty() || n.e.kind=="orc";
+    const bool reeled = humanoid && F.cs->stumble(n.fid);
     F.cs->idleFor(n.fid,secs);
     n.spellKind = 2; n.spellLeft = secs; n.spellClip = -1;
     ok = true;
-    how = "stunned " + std::to_string(int(secs)) + " s, its ambient motion on (0x10107534)";
+    how = std::string("stunned ") + std::to_string(int(secs)) + " s, its ambient motion on (0x10107534); _AI_Stumble " +
+          (reeled ? "played" : "not played (no humanoid reel motion)");
     }
   if(onLog) onLog("magic: " + n.e.name + " " + task + (ok ? ": " + how : ": could not"));
   return ok;

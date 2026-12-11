@@ -107,6 +107,27 @@ void World::heroCastMotion(const std::string& action, const std::vector<std::str
   for(auto& p:phases) if(it->second.count(p)) heroCast.motions.push_back(it->first + "/" + p);
   }
 
+// CanCast (0x100798d0) for Spl_AnimalForm: the allowed gESpecies of the target (8..0x14, 0x16, 0x17, 0x1a, 0x27)
+bool World::animalFormAllowed(int npc) const {
+  if(npc<0) return false;
+  const int sp = npcSpecies(size_t(npc));
+  return (sp>=8 && sp<=0x14) || sp==0x16 || sp==0x17 || sp==0x1a || sp==0x27;
+  }
+
+// CanCast for Spl_DuskToDawn: no when Entity::GetWorldTime lies strictly between DAT_101073fc and DAT_101073f8 (the day).
+// GUESSED: the unit of the world time and of the two constants - read from the DLL and used as hours when both are 0..24,
+// else the check is skipped (and logged)
+bool World::duskToDawnBlocked(std::string& why) const {
+  if(!scriptConstant) return false;
+  const double lo = scriptConstant(0x101073fc,true,-1.0), hi = scriptConstant(0x101073f8,true,-1.0);
+  if(!(lo>=0.0 && hi<=24.0 && lo<hi)) {
+    if(onLog) onLog("magic: Spl_DuskToDawn: DAT_101073fc/f8 read as " + std::to_string(lo) + " / " + std::to_string(hi) + " - not hours, the day check is skipped");
+    return false;
+    }
+  if(hourNow>lo && hourNow<hi) { why = "Spl_DuskToDawn in the day (" + std::to_string(hourNow).substr(0,5) + " h inside " + std::to_string(lo).substr(0,5) + ".." + std::to_string(hi).substr(0,5) + ")"; return true; }
+  return false;
+  }
+
 bool World::heroCastStart(const std::string& item, const std::string& spellGuid, int itemCategory, bool permanent,
                           int focusNpc, std::string& why) {
   if(heroCasting()) { why = "casting already"; return false; }
@@ -121,6 +142,16 @@ bool World::heroCastStart(const std::string& item, const std::string& spellGuid,
   bool say = false;
   if(usesMana && mana<s->t.minMana) fizzle = "mana " + std::to_string(mana) + " under MinManaCost " + std::to_string(s->t.minMana);
   else if(s->t.spellTarget==1 && focusNpc<0 && s->t.castType!=1) { fizzle = "no target (SpellTarget 1, CastType " + std::to_string(s->t.castType) + ")"; say = true; }
+  else if(g3::lowerName(s->t.name)=="spl_animalform" && !animalFormAllowed(focusNpc)) {
+    // CanCast: Spl_AnimalForm switches on PSNpc::PropertySpecies of the entity it is cast at - species 8..0x14, 0x16, 0x17,
+    // 0x1a and 0x27 pass, anything else makes the hero say StartSayDoesntWork and no effect starts. (The spell itself is
+    // ported by prompt 02; this is only the condition, written from the DLL)
+    why = "Spl_AnimalForm: species " + std::to_string(focusNpc>=0 ? npcSpecies(size_t(focusNpc)) : -1) + " is not allowed";
+    if(heroSayDoesntWork) heroSayDoesntWork();
+    if(onLog) onLog("magic: CanCast 0x100798d0 says no for Spl_AnimalForm: " + why + " (StartSayDoesntWork, no fizzle effect)");
+    return false;
+    }
+  else if(g3::lowerName(s->t.name)=="spl_dusktodawn" && duskToDawnBlocked(fizzle)) say = true;
   else if(g3::lowerName(s->t.name)=="spl_destroyevil" && !(focusNpc>=0 && npcIsEvil && npcIsEvil(size_t(focusNpc)))) {
     fizzle = "Spl_DestroyEvil needs an evil target (IsEvil)"; say = true;
     }
@@ -138,6 +169,7 @@ bool World::heroCastStart(const std::string& item, const std::string& spellGuid,
   int action = flame ? 72 : s->t.castType==0 ? 47 : s->t.castType==2 ? 48 : 44;
   bool powerAsked = false;
   if(action==44 && usesMana && s->t.maxMana>0 && mana>=s->t.maxMana) { action = 45; powerAsked = true; }
+  heroMagicEnter(s->t.name);
   heroCast = HeroCast{};
   heroCast.phase = 2;
   heroCast.s = s;
@@ -291,11 +323,52 @@ void World::spellProjectileStep(Projectile& p, float dt) {
   for(uint32_t id:p.fx) particles.moveTo(id,{p.pos.x,p.pos.y,p.pos.z});
   }
 
+// PS_Magic (0x10079e20): the rune in the hand - AIMode 6, camera mode 2, the focus cleared, LastWeaponConfig 2, then
+// PS_Magic_Reload -> PS_Magic_Loop (0x1007a590). The port has no drawn rune: the state starts with the first cast and ends
+// with heroMagicLeave (a weapon drawn); PS_Magic_Jump (0x1007cf80, _AI_Jump, back to the loop) and PS_Magic_Sneak
+// (0x1007d190, AniState 3/4, SetMovementMode 3, the loop) are logged as the hero jumps / sneaks in it
+void World::heroMagicEnter(const std::string& spell) {
+  if(heroMagic) return;
+  heroMagic = true;
+  if(onLog) onLog("magic: PS_Magic 0x10079e20: the rune of " + spell + " in the hand - AIMode 6, camera mode 2, focus cleared, "
+                  "LastWeaponConfig 2, _AI_StandUp, AIMode 3, PS_Magic_Reload -> PS_Magic_Loop 0x1007a590");
+  }
+
+void World::heroMagicLeave(const char* why) {
+  if(!heroMagic) return;
+  heroMagic = false;
+  if(onLog) onLog(std::string("magic: PS_Magic left (") + why + "): PS_Normal");
+  }
+
+void World::heroMagicEvent(const char* what) {
+  if(!heroMagic) return;
+  const std::string w = what;
+  if(w=="jump") { if(onLog) onLog("magic: PS_Magic_Jump 0x1007cf80: _AI_Jump, then PS_Magic_Loop again"); }
+  else if(w=="sneak") { if(onLog) onLog("magic: PS_Magic_Sneak 0x1007d190: AniState 3 (4 for a humanoid), SetMovementMode 3, PS_Magic_Loop"); }
+  else if(onLog) onLog("magic: PS_Magic_Loop: " + w);
+  }
+
+// PS_Magic_Summon_Abort (0x1007c2f0): _AI_StartCastPhase(3) - ManaUsed given back (FUN_10036140 +ManaUsed), the spell and its
+// target let go, the Hold/Load effects stopped - then the summon motion (action 0x30) and PS_Magic_Reload. What drives the
+// state in the original was not found: the port aborts a loading cast when the hero is struck, knocked down or dead (GUESSED)
+void World::heroCastAbort(const char* why) {
+  if(heroCast.phase!=2 || !heroCast.s) return;
+  const int back = heroCast.manaUsed;
+  if(heroCast.usesMana && heroManaAdd && back>0) heroManaAdd(back);
+  for(uint32_t id:heroCast.fx) particles.stop(id);
+  if(heroAnim) heroAnim->fightClip = -1;
+  heroCastReloadLeft = std::max(0.f,heroCast.s->t.reloadDelay);
+  if(onLog) onLog("magic: PS_Magic_Summon_Abort 0x1007c2f0 (" + std::string(why) + "): _AI_StartCastPhase(3) - " + heroCast.s->t.name + " aborted, " +
+                  std::to_string(back) + " mana given back, effects stopped, PS_Magic_Reload");
+  heroCast = HeroCast{};
+  }
+
 void World::magicUpdate(float dt, const Float3& hero, float yaw) {
   heroCastAt = hero; heroCastYaw = yaw;
   if(timeScaleDirty) {
     // the time bubbles set each frame what they hold (ZS_Timebubble_Loop); the rest runs at its own pace
     for(auto& n:npcs) n.timeScale = 1.f;
+    heroTimeScale = 1.f;
     timeScaleDirty = false;
     }
   for(size_t k=0; k<areaSpells.size();) {
@@ -303,10 +376,12 @@ void World::magicUpdate(float dt, const Float3& hero, float yaw) {
     areaSpellStep(a,dt,hero);
     if(a.t>=0.f) { ++k; continue; }
     for(uint32_t id:a.fx) particles.stop(id);
+    if(a.dynZone>=0 && size_t(a.dynZone)<dynZones.size()) dynZones[size_t(a.dynZone)].live = false;
     areaSpells.erase(areaSpells.begin()+std::ptrdiff_t(k));
     }
   heroCastReloadLeft = std::max(0.f,heroCastReloadLeft-dt);
   if(heroCast.phase==0) return;
+  if(heroCast.phase==2 && (heroFightBusy() || heroFightDead())) { heroCastAbort(heroFightDead() ? "the hero is dead" : "the hero is struck or down"); return; }
   heroCast.t += dt;
   // GetCastAction 45 PowerCast of a Cast spell: OnMagicHandleInput (0x1007d360) turns it into a Cast (PS_Magic_Cast) when the
   // key is let go before 0.7 s (0x101076d8); held that long it stays a PowerCast
@@ -392,6 +467,13 @@ void World::magicSummon(const SpellInfo& s, int target, int manaUsed, bool perk,
       a.bubbleScale = g3::templateFloatOr(d,"TimeScale",1.f);
       a.bubbleMin   = g3::templateFloatOr(d,"MinDistance",0.f);
       a.bubbleMax   = g3::templateFloatOr(d,"MaxDistance",0.f);
+      // RecognizesPlayers / NPCs / Objects / IsEnabled: bool properties of the same template (read, not guessed)
+      bool b = false;
+      a.recPlayers = !g3::templateBool(d,"RecognizesPlayers",b) || b;
+      a.recNpcs    = !g3::templateBool(d,"RecognizesNPCs",b) || b;
+      { bool e = true; g3::templateBool(d,"IsEnabled",e); a.recEnabled = e; }
+      if(onLog) onLog(std::string("magic: ") + s.spawnName + " time zone: IsEnabled " + (a.recEnabled ? "1" : "0") + ", RecognizesPlayers " + (a.recPlayers ? "1" : "0") +
+                      ", RecognizesNPCs " + (a.recNpcs ? "1" : "0"));
       }
     if(a.kind==1) {
       // ZS_Mist (0x1005ca10): the other ZS_Mist / ZS_Mist_NoAggro entities are decayed first (ZS_Decay); who they held
@@ -414,7 +496,24 @@ void World::magicSummon(const SpellInfo& s, int target, int manaUsed, bool perk,
                      "rain, radius " + std::to_string(int(a.radius)) + ", " + std::to_string(a.base) + " + random(" + std::to_string(a.rnd) +
                      "), chance " + std::to_string(a.chance) + "% + 5 a target, " + std::to_string(int(a.duration)) + " s" +
                      (perk ? " (deity perk: +50%, 0x100580c0)" : "")) + ", ManaUsed " + std::to_string(manaUsed) + ")";
-    if(a.state=="ZS_Hailstorm") res += "; Wth_Hailstorm (an eCWeatherZone_PS: the sky and fog of the storm) is not in the port";
+    if(a.state=="ZS_Hailstorm") {
+      // ZS_Hailstorm_FadeIn (0x1005a700): the entity Wth_Hailstorm (an eCWeatherZone_PS) is spawned at the player's pose and
+      // set as the user of the state; FadeIn_Loop (0x1005a860) keeps it at the player's pose while the state lasts
+      std::string tf;
+      for(auto& f:vfs.find("wth_hailstorm.tple")) { tf = f; break; }
+      DynZone dz;
+      if(!tf.empty() && g3::loadWeatherZoneTemplate(vfs.read(tf),dz.z)) {
+        dz.z.fade = 0.f; dz.live = true;
+        dz.m[12] = heroCastAt.x; dz.m[13] = heroCastAt.y; dz.m[14] = heroCastAt.z;
+        size_t slot = dynZones.size();
+        for(size_t k=0; k<dynZones.size(); ++k) if(!dynZones[k].live) { slot = k; break; }
+        if(slot==dynZones.size()) dynZones.push_back(dz); else dynZones[slot] = dz;
+        a.dynZone = int(slot);
+        res += "; Wth_Hailstorm (" + tf + "): eCWeatherZone_PS, circle " + std::to_string(int(dz.z.innerRadius)) + ".." + std::to_string(int(dz.z.outerRadius)) +
+               " cm, environment '" + dz.z.environment + "', follows the hero, fades in " + std::to_string(int(a.fadeIn)) + " s and out " + std::to_string(int(a.fadeOut)) + " s";
+        }
+      else res += "; Wth_Hailstorm: no weather zone template found";
+      }
     areaSpells.push_back(std::move(a));
     }
   else if(!s.spawnState.empty()) res += ": its state " + s.spawnState + " is not in the port";
@@ -604,6 +703,15 @@ void World::areaSpellStep(AreaSpell& a, float dt, const Float3& hero) {
   a.t += dt;
   if(a.t<0.f) return;
   if(a.kind!=0) { spellEntityStep(a,dt,hero); return; }
+  if(a.dynZone>=0 && size_t(a.dynZone)<dynZones.size()) {
+    // the weather zone of the storm: at the hero's pose, its blend faded with the state (FadeIn_Loop / FadeOut_Loop)
+    auto& d = dynZones[size_t(a.dynZone)];
+    d.m[12] = hero.x; d.m[13] = hero.y; d.m[14] = hero.z;
+    const float start = a.delay+a.fadeIn;
+    const float endAt = start+std::max(0.f,a.duration);
+    d.z.fade = a.t<a.delay ? 0.f : a.t<start ? (a.fadeIn>0.f ? (a.t-a.delay)/a.fadeIn : 1.f) :
+               a.t<=endAt ? 1.f : a.fadeOut>0.f ? std::max(0.f,1.f-(a.t-endAt)/a.fadeOut) : 0.f;
+    }
   if(a.followHero) {
     a.pos = hero;
     for(uint32_t id:a.fx) particles.moveTo(id,{a.pos.x,a.pos.y,a.pos.z});
@@ -700,6 +808,18 @@ void World::spellEntityStep(AreaSpell& a, float dt, const Float3& hero) {
       return;
       }
     int held = 0;
+    if(a.recEnabled && a.recPlayers) {
+      // RecognizesPlayers of the time zone: the hero lives at its pace too
+      const Float3 d = hero-a.pos;
+      const float dist = std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z);
+      if(dist<a.bubbleMax) {
+        float k = a.bubbleScale;
+        if(dist>a.bubbleMin && a.bubbleMax>a.bubbleMin) k = a.bubbleScale+(1.f-a.bubbleScale)*((dist-a.bubbleMin)/(a.bubbleMax-a.bubbleMin));
+        if(heroTimeScale>=1.f && k<1.f && onLog) onLog("magic: ZS_Timebubble: the hero is in the time zone (RecognizesPlayers 1), TimeScale " + std::to_string(k).substr(0,4));
+        heroTimeScale = std::min(heroTimeScale,k);
+        }
+      }
+    if(!a.recEnabled || !a.recNpcs) return;
     for(auto& n:npcs) {
       if(n.off || !n.ch) continue;
       const Float3 d = n.pos-a.pos;
