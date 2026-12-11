@@ -1602,8 +1602,9 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
       // struck: it fights back the one who attacks it (a bystander, an orc going for a companion's blow)
       for(auto& o:F.slots) {
         const auto v = cs.view(o.id);
+        // (a person the spell of Bloodlust sent against this one defends itself whatever the teams: AssessHit -> ReactToDamage)
         if(&o!=&s && cs.target(o.id)==s.id && v.state!=combat::State::Dead &&
-           combat::canRetaliate(d.team,v.team,F.companion(n),F.companion(npcs[o.npc])))
+           (combat::canRetaliate(d.team,v.team,F.companion(n),F.companion(npcs[o.npc])) || npcs[o.npc].spellFoe==int(s.npc)))
           consider(o.id,v.pos,1500.f);
         }
       }
@@ -1632,7 +1633,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
       const auto* ts = F.slotOf(best);
       const int tgt = best==F.hero ? -1 : ts ? int(ts->npc) : -2;
       const bool said = tgt!=-2 && !n.voice.empty() && attackStarted &&
-                        attackStarted(s.npc,tgt,cs.target(best)==s.id ? 9 : 12);
+                        attackStarted(s.npc,tgt,n.spellFoe>=0 ? 0x11 : cs.target(best)==s.id ? 9 : 12);   // 0x11: Bloodlust (AssessTarget)
       if(!said && F.isOrc(n)) F.shout(s.id,"dieenemy");
       }
     if(best!=was && onLog && best!=combat::kNone)

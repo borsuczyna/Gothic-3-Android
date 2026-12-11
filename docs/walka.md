@@ -2983,9 +2983,9 @@ i `Viewer` (host). Liczby (promienie, progi) interpreter czyta sam z `.rdata`; p
 | `IsAnimal` | 0x10057bd0 | gatunki 8–20, 22, 23, 29, 33, 34, 39 (`gESpecies`) |
 | `CanAttack` | 0x10057ce0 | nie `FUN_10010140` i gatunek poza 29, 33, 34 |
 | `IsBig` / `IsLarge` / `IsGame` | 0x10057de0 / 0x10057ec0 / 0x10057fc0 | gatunki 7, 21, 52 / 8, 12–16, 20 / 11, 14, 15, 29 |
-| `MagicSpeedUp` | 0x10058a30 | tylko bohater: `PSInteraction::UsedByPlayer` prawda, `SecondsTransformRemain` = max(0, (`FUN_10036440` − 200) / 2) + `DAT_101074f0` |
-| `MagicKeepStamina` | 0x10058b70 | tylko bohater: `GuardStatus` 0, `LastDistToGuardPoint` = ten sam czas; oba liczniki odlicza skrypt silnika 0x100b0dc0 o `DAT_101074d8` na tyknięcie |
-| `MagicTelekinesis` | 0x10056170 | cel z `PSMover` → `Toggle`; przedmiot nienałożony: grupa kolizji 6, kolizja, `HoverTo` nad bohatera (**nieprzeniesione**: port nie ma tego celu) |
+| `MagicSpeedUp` | 0x10058a30 | tylko bohater: `PSInteraction::UsedByPlayer` prawda, `SecondsTransformRemain` = max(0, (`FUN_10036440` − 200) / 2) + `DAT_101074f0` (60); skutek: `FUN_100b0520` (zmiana wytrzymałości na tyknięcie) przy sprincie z `UsedByPlayer` daje −1 zamiast −10 |
+| `MagicKeepStamina` | 0x10058b70 | tylko bohater: `GuardStatus` 0, `LastDistToGuardPoint` = ten sam czas; oba liczniki odlicza `OnTick` (0x100b0ef0 → 0x100b0dc0) o `DAT_101074d8` (= 1,0) na tyknięcie; przy `GuardStatus` 0 `AddStamina` (0x10036900) bohatera nic nie zmienia (jak przy cheacie boga); po upływie czasu `GuardStatus` 3 |
+| `MagicTelekinesis` | 0x10056170 | cel z `PSMover` → `Toggle` (port nie ma ruchomych mechanizmów: **nieprzeniesione**); przedmiot nienałożony (`PSItem::IsEquipped` fałsz): w tej samej strefie co bohater `SendPerceptionTakeItem` (0x10032840: świadkowie kradzieży), grupa kolizji 6, kolizja włączona, `PSRigidBody::HoverTo` (Script.dll 0x100128e0) do punktu: pozycja bohatera + oś `at` jego pozy (wiersz 2 macierzy, `add eax,0x20` przed 0x1001d170) × `DAT_1010779c` (250) + 150 w górę (`DAT_10107560`, double) z prędkością `DAT_10107798` (220) |
 
 Puste w DLL (0x10056a80, zwracają 1): `MagicHeatWave`, `MagicFrostWave`, `MagicShockWave`, `MagicSummonLightning`,
 `MagicSummonMist`, `MagicBlessWeapon`, `MagicDestroyEvil`, `MagicMeteor`, `MagicIceBomb`, `MagicSummonFlameSword`.
@@ -3000,8 +3000,45 @@ Puste w DLL (0x10056a80, zwracają 1): `MagicHeatWave`, `MagicFrostWave`, `Magic
 - Leczenie, zamki (Fix 703): `World::setNpcHitPoints` (życie osoby), `setCastLock` / `lockInfo` / `setLockStatus` (skrzynia
   w ognisku: `Status` i `Difficulty` z pliku świata, klucz z `KeyTemplate`); odblokowana czarem skrzynia otwiera się bez
   wytrycha (`spellUnlocked`, niezapisywane w grze).
-- Liczniki (Fix 704): `heroSpellTimer`, `heroKeepStaminaT` w `Viewer` (odliczane przez klatkę – **ZGADYWANE**, skrypt silnika
-  odlicza co tyknięcie o `DAT_101074d8`); co robią z szybkością i wytrzymałością, jest w `Game.dll` – nieodczytane.
-- **Zgadywane:** `CanGoto`, `GetEntitiesByDistance` (osoby do 40 m od bohatera plus bohater i czary obszarowe, a nie wszystkie
-  encje świata), `PartyMemberType` 1 dla każdego idącego z bohaterem, miejsce królików (jak inne przywołania).
-- **Nieprzeniesione:** `MagicTelekinesis` (cel przedmiot / mechanizm), `MagicSoulTravel` i przemiany (inna paczka).
+- Liczniki i ich skutek (Fix 704, 709): `OnTick` (0x100b0ef0) biegnie dla bohatera raz na sekundę czasu rzeczywistego
+  (`gCNPCAdmin::TickNPCs` Game.dll 0x10142ab0: odstęp = float 1,0 z 0x102baf94 × double 1000 z 0x10308038 ms). Woła
+  0x100b0dc0: przy `UsedByPlayer` `SecondsTransformRemain` maleje o `DAT_101074d8` (1,0), do 0, wtedy `UsedByPlayer` fałsz;
+  przy `GuardStatus` 0 tak samo `LastDistToGuardPoint`, po 0 `GuardStatus` 3. Wytrzymałość na tyknięcie (0x100b0520, wołana
+  z `OnTick` i stosowana przez `AddStamina` 0x10036900): sprint −10 (z `Perk_Sprinter` −5; z równoważeniem alternatywnym,
+  bajt ustawień +0x1ea, −8 / −4), z `UsedByPlayer` −1; `GuardStatus` 0 – żadnej zmiany. Port: `Viewer::heroTickT` liczy
+  sekundy, sprint kosztuje tę liczbę **na sekundę** (ciągłe przybliżenie tyknięcia; wcześniej 12 na sekundę – liczba
+  wymyślona), a przy `MagicKeepStamina` wytrzymałość stoi (również w walce). Log: `stamina: sprinting costs …`.
+- Telekinezja (Fix 707): cel to przedmiot w ognisku (`Focus` bez flag osoby, skrzyni, łóżka…; cel −4 w `heroCast`), skrypt
+  w interpreterze dostaje `kItem` (z `PSItem`, `PSRigidBody`), `PSRigidBody::HoverTo` → `World::hoverCastItem`. Ruch jak
+  `eCRigidBody_PS::ProcessMovement` (Engine.dll 0x10178c10, `SetMoverGoal` 0x101794a0): prędkość ku celowi, wielkość od 0,2 ×
+  prędkość (0x10488780 = 0,2) do pełnej na 100 cm (0x10488468 = 100), powyżej 1000 cm (0x10488658) rośnie o
+  (d − 1000) / 200 + 1 do d = 3000 (0x10488778, 0x10488770, 0x10426158 = 1); cel osiągnięty, gdy przebyta droga równa się
+  odległości z początku (`GetMoverGoalReached` 0x10178f20). Log: `magic: MagicTelekinesis: … hovers to …`.
+- Droga i zasięg (Fix 708): `Entity::CanGoto` (Script.dll 0x10019700 → `gCNavigationMap::CanGoto`) – port: własne
+  `findPath` (droga kończy się w 150 cm od celu), log `magic: CanGoto (…)`; `GetEntitiesByDistance` / `IsInProcessingRange`:
+  `UpdateEntityLists` (0x10014490) bierze interakcje w ROI silnika, czyli `Entity.ROI` z `ge3.ini` (4000) – port: osoby
+  w tym zasięgu, bohater i czary obszarowe (rzeczy leżące pominięte, żaden skrypt czarów o nie nie pyta).
+  `PartyMemberType`: typ zapisany przez skrypty fabuły (`partytype.<imię>` z `partyScript`: 1, 2, 3), 4 / 5 z czarów.
+- Żądza krwi (Fix 706): `AssessTarget` (0x10031470, w interpreterze): `GetAttitude` ≠ 6 i `CanAttack` → `AttackReason` 0x11,
+  `SetCurrentTarget`, `ZS_Attack`; inaczej `ZS_Flee` (port ucieka od tej osoby). Walka bierze cel czaru, a ścigany broni się
+  niezależnie od drużyn; powód 0x11 idzie do `StartSayAttackReason`.
+- Skrzynie otwarte czarem (Fix 705): zapis `spellunlock=<id>` w pliku zapisu, wczytywany przy `loadGame`.
+- **Nadal zgadywane:** jednostka prędkości `HoverTo` (przyjęte cm/s), przybliżenie ciągłe kosztu sprintu zamiast tyknięć co
+  sekundę, `PartyMemberType` 1 dla członka bez zapisu fabuły, miejsce królików (jak inne przywołania).
+- **Nieprzeniesione:** cel telekinezy będący mechanizmem (`PSMover::Toggle`: port nie ma ruchomych mechanizmów),
+  `MagicSoulTravel` i przemiany (inna paczka).
+
+**Stałe skryptów czarów** (z oryginalnego `Script_Game.dll`, sekcja `.rdata`; typ tak, jak je czyta kod):
+
+| adres | typ | wartość | użycie |
+|---|---|---|---|
+| 0x10107694 | float | 6250000 (25 m, kwadrat) | `MagicDispel`: zasięg |
+| 0x10107764 | float | 625000000 (250 m, kwadrat) | `MagicCallAnimals`: zasięg |
+| 0x10107680 | double | 1000000 (10 m, kwadrat) | `MagicBloodlust`: odległość kandydata na wroga |
+| 0x10107480 | double | 2000 | `MagicHypnosis`: zasięg (i morderstwo: 20 m) |
+| 0x1010779c | float | 250 | `MagicTelekinesis`: odległość przed bohaterem |
+| 0x10107560 | double | 150 | `MagicTelekinesis`: wysokość nad pozycją |
+| 0x10107798 | float | 220 | `MagicTelekinesis`: prędkość `HoverTo` |
+| 0x101074f0 | double | 60 | `MagicSpeedUp` / `MagicKeepStamina`: stały dodatek do czasu (s) |
+| 0x101074d8 | double | 1,0 | `OnTick`: ubytek liczników na tyknięcie |
+| 0x10107558 / 0x10107554 / 0x10107550 | float | 0,2 / 0,55 / −1 | duch wędrówki duszy: alfa, skala czasu, czas przemiany |

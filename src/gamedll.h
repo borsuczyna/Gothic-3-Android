@@ -198,6 +198,11 @@ class ScriptDll {
       std::function<void(const std::string&, float)> setHeroTimer;
       // the spell cast now calls for these: the hero's "other" is an item or a mover (MagicTelekinesis)
       std::function<void(uint32_t, uint32_t)> telekinesis;
+      // Fix 707: PSRigidBody::HoverTo of the item MagicTelekinesis lifts (goal, speed); Fix 708: Entity::CanGoto
+      // between two places (a way on the navigation map); the processing range (Entity.ROI) in cm
+      std::function<void(V3, float)>          hoverItem;
+      std::function<bool(V3, V3)>             canGoto;
+      std::function<float()>                  processingRange;
       };
 
     // Script_Game.dll: false when it cannot be loaded (the log says why)

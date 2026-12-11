@@ -16,6 +16,7 @@
 #include "world.h"
 #include "g3/items.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cctype>
 #include <cstdlib>
@@ -119,7 +120,7 @@ bool World::heroCastStart(const std::string& item, const std::string& spellGuid,
   heroCast.consume = !permanent && usesMana;
   heroCast.action = action;
   // (the target of SpellTarget 1: the person in focus; else the lock of a chest in focus, -3 - MagicOpenLocks aims at it)
-  heroCast.target = s->t.spellTarget==0 ? -1 : (focusNpc>=0 ? focusNpc : castLockValid ? -3 : -2);
+  heroCast.target = s->t.spellTarget==0 ? -1 : (focusNpc>=0 ? focusNpc : castLockValid ? -3 : (castItemValid && s->t.funcOnTargetHit=="MagicTelekinesis") ? -4 : -2);
   // phase 2 Load: ManaUsed = MinManaCost, paid; the Load effects
   heroCast.manaUsed = s->t.minMana;
   if(usesMana && heroManaAdd) heroManaAdd(-s->t.minMana);
@@ -136,7 +137,7 @@ bool World::heroCastStart(const std::string& item, const std::string& spellGuid,
     onLog("magic: the hero casts " + s->t.name + " (" + item + "): GetCastAction " + std::to_string(action) + ", Load ManaUsed " +
           std::to_string(heroCast.manaUsed) + (usesMana ? " (mana " + std::to_string(mana) + " -> " + std::to_string(mana-s->t.minMana) + ")" :
           std::string(" (a potion: no mana)")) + ", target " + (heroCast.target==-1 ? std::string("himself") : heroCast.target>=0 ?
-          npcs[size_t(heroCast.target)].e.name : heroCast.target==-3 ? std::string("the lock in focus") : std::string("none")) + ", motion " + (heroCast.motions.empty() ? std::string("none") :
+          npcs[size_t(heroCast.target)].e.name : heroCast.target==-3 ? std::string("the lock in focus") : heroCast.target==-4 ? std::string("the item in focus") : std::string("none")) + ", motion " + (heroCast.motions.empty() ? std::string("none") :
           heroCast.motions.front() + (heroCast.motions.size()>1 ? " +" + std::to_string(heroCast.motions.size()-1) : std::string())));
   return true;
   }
@@ -245,6 +246,7 @@ void World::spellProjectileStep(Projectile& p, float dt) {
 
 void World::magicUpdate(float dt, const Float3& hero, float yaw) {
   heroCastAt = hero; heroCastYaw = yaw;
+  if(!hovers.empty()) hoverUpdate(dt);
   for(size_t k=0; k<areaSpells.size();) {
     auto& a = areaSpells[k];
     areaSpellStep(a,dt,hero);
@@ -553,7 +555,23 @@ int World::npcPartyType(size_t i) const {
   const auto& n = npcs[i];
   if(n.summoned) return 5;
   if(n.controlled) return 4;
+  // the type the story scripts set (JoinPlayerParty 1, JoinPlayerMob 2, JoinPlayerSlavery 3: partyScript); a member the
+  // port has follow the hero without such a record counts as 1 (Party) - the one value still not read
+  if(partyTypeOf) { const int t = partyTypeOf(g3::lowerName(n.e.name)); if(t>0) return t; }
   return npcPartyMember(i) ? 1 : 0;
+  }
+
+// Entity::CanGoto (Script.dll 0x10019700 -> gCNavigationAdmin::CanGoto 0x1011ec60 -> gCNavigationMap::CanGoto): is there
+// a way from one place to the other on the navigation map. Ours: the port's own way finding (findPath, the same map and
+// obstacles); the way counts when it ends within two cells (150 cm) of the goal. Not cached (the scripts ask once per
+// animal around the hero; 1500 cells of search at most per question)
+bool World::canGoto(const Float3& from, const Float3& to) const {
+  if((to-from).length()<150.f) return true;
+  const auto path = findPath(from,to,1500,true);
+  const bool ok = !path.empty() && (path.back()-to).length()<150.f;
+  if(onLog) onLog(std::string("magic: CanGoto (") + std::to_string(int(from.x)) + "," + std::to_string(int(from.z)) + " -> " +
+                  std::to_string(int(to.x)) + "," + std::to_string(int(to.z)) + "): " + (ok ? "a way" : "no way"));
+  return ok;
   }
 
 // PSParty::PropertyPartyMemberType set by a script: 4 after MagicWordOfControl / MagicTameAnimal (0x10054c00, 0x10054e70
@@ -606,6 +624,76 @@ void World::decayAreaSpell(size_t i) {
 void World::setCastLock(const Focus& f) {
   castLockFocus = f;
   castLockValid = f.valid && f.chest;
+  // a plain item (not a person, chest, bookstand ...): what MagicTelekinesis lifts
+  castItemValid = f.valid && !f.talk && !f.corpse && !f.chest && !f.bookstand && !f.anvil && !f.shrine && !f.boulder &&
+                  !f.use && !f.bed;
+  }
+
+bool World::castItemInfo(std::string& name, Float3& pos, int& useType) const {
+  if(!castItemValid) return false;
+  auto ci = cells.find(castLockFocus.cell);
+  if(ci==cells.end() || !ci->second.loaded || castLockFocus.item>=ci->second.items.size()) return false;
+  const auto& it = ci->second.items[castLockFocus.item];
+  name = it.tmpl->name; pos = it.pos; useType = std::max(it.tmpl->useType,0);
+  return true;
+  }
+
+// PSRigidBody::HoverTo (0x100128e0): eCPhysicsScene::AddHoverEntity, then eCRigidBody_PS::SetMoverGoal (Engine.dll
+// 0x101794a0): goal, speed, the distance to it. The item is moved by ProcessMovement (0x10178c10) - see hoverUpdate
+void World::hoverCastItem(const Float3& goal, float speed) {
+  if(!castItemValid) return;
+  auto ci = cells.find(castLockFocus.cell);
+  if(ci==cells.end() || !ci->second.loaded || castLockFocus.item>=ci->second.items.size()) return;
+  const auto& it = ci->second.items[castLockFocus.item];
+  const Float3 d = goal-it.pos;
+  hovers.erase(std::remove_if(hovers.begin(),hovers.end(),[&](const Hover& h) { return h.cell==castLockFocus.cell && h.id==it.id; }),hovers.end());
+  hovers.push_back({castLockFocus.cell,it.id,goal,speed,d.length(),0.f});
+  if(onLog)
+    onLog("magic: MagicTelekinesis: " + it.tmpl->name + " hovers to (" + std::to_string(int(goal.x)) + ", " + std::to_string(int(goal.y)) + ", " +
+          std::to_string(int(goal.z)) + ") at " + std::to_string(int(speed)) + " (PSRigidBody::HoverTo, " + std::to_string(int(d.length())) + " cm away)");
+  }
+
+// eCRigidBody_PS::ProcessMovement (Engine.dll 0x10178c10), as read: the velocity points at the goal; its size starts at
+// 0.2 x speed (0x10488780) and rises to the speed with the distance up to 100 cm (0x10488468, 0x1042677c); beyond 1000
+// cm (0x10488658) it grows by (d - 1000) / 200 + 1 up to d = 3000 (0x10488778, 0x10488770, 0x10426158). The goal is
+// reached when the path covered is as long as the distance at the start (GetMoverGoalReached 0x10178f20). The velocity
+// is taken in cm per second (the physics velocity; a guess for the unit of the speed of the script)
+void World::hoverUpdate(float dt) {
+  for(size_t k=0; k<hovers.size();) {
+    auto& h = hovers[k];
+    auto ci = cells.find(h.cell);
+    bool alive = false;
+    if(ci!=cells.end() && ci->second.loaded) {
+      auto& c = ci->second;
+      for(auto& it:c.items) {
+        if(it.id!=h.id) continue;
+        alive = true;
+        Float3 d = h.goal-it.pos;
+        const float dist = d.length();
+        float v = h.speed;
+        if(dist<=100.f) v = h.speed*(0.2f+0.8f*dist/100.f);
+        if(dist>1000.f) v *= (std::min(dist,3000.f)-1000.f)/200.f+1.f;
+        float step = std::min(v*dt,dist);
+        if(dist>1e-3f) {
+          const Float3 mv = d*(step/dist);
+          it.pos = it.pos+mv;
+          if(it.instance<c.instances.size()) {
+            auto& in = c.instances[it.instance];
+            in.model.m[12] += mv.x; in.model.m[13] += mv.y; in.model.m[14] += mv.z;
+            in.center = in.center+mv;
+            }
+          }
+        h.travelled += step;
+        if(h.travelled>=h.start-0.01f || dist-step<1.f) {
+          if(onLog) onLog("magic: MagicTelekinesis: " + it.tmpl->name + " reached its goal (GetMoverGoalReached)");
+          alive = false;
+          }
+        break;
+        }
+      }
+    if(alive) ++k;
+    else hovers.erase(hovers.begin()+std::ptrdiff_t(k));
+    }
   }
 
 // PSLock of the chest in focus: Status (gELockStatus: 0 Locked), Difficulty, the template of its key

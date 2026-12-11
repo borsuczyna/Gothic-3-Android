@@ -372,7 +372,10 @@ class Viewer final : public Tempest::Window {
     bool                     scriptActs = false;
     // Fix 704: the timers MagicSpeedUp / MagicKeepStamina set on the hero (seconds; ticked down by the frame)
     float                    heroSpellTimer = 0.f, heroKeepStaminaT = 0.f;
-    bool                     heroSpeedUp = false;
+    bool                     heroSpeedUp = false;      // PSInteraction UsedByPlayer of the hero (MagicSpeedUp)
+    float                    heroTickT = 0.f, heroTickDec = 1.f;   // OnTick of the hero: seconds since the last, DAT_101074d8
+    bool                     sprintCostLogged = false;
+    float                    sprintCostLast = 0.f;
     std::set<std::string>    deadlyLogged;       // IsDeadlyDamage of the script: the pairs already in the log
     uint64_t                 chestPending = 0;  // a chest opened: when (its window waits for the kneeling and the lid)
     std::map<std::string,uint64_t> guardTalkAt;   // guard/info: when it last began the talk itself (20 s apart)

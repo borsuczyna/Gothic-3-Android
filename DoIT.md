@@ -25,19 +25,17 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
   **[zgad]**: `ShootVelocity` x100 cm/s (bez niej 2000), wymóg many >= MinManaCost, ruch rzucania po nazwie;
   `FindSpawnPose` (miejsce przywołania: 2 m od bohatera, kilku w kole); stan `ZS_*` encji czaru szukany wśród napisów
   jej szablonu; ciało przywołańca z postaci świata o tej nazwie albo `G3_<Słowo>_Body_01`.
-- **[brak] Efekty czarów (Fix 700–704, `docs/walka.md`):** skrypty `MagicPoison`, `MagicDisease`, `MagicFear`, `MagicCharm`,
+- **[brak] Efekty czarów (Fix 700–709, `docs/walka.md`):** skrypty `MagicPoison`, `MagicDisease`, `MagicFear`, `MagicCharm`,
   `MagicBloodlust`, `MagicWordOfControl`, `MagicTameAnimal`, `MagicHealOther`, `MagicOpenLocks`, `MagicRefresh`, `MagicDispel`,
-  `MagicCallAnimals`, `MagicHypnosis` i `MagicSpeedUp` / `MagicKeepStamina` biegną w interpreterze – nie sprawdzone w grze
-  (a w teście na zestawie z Community Patch dały sensowne zmiany). Braki: `MagicTelekinesis`; skutek liczników
-  `MagicSpeedUp` / `MagicKeepStamina` (szybkość i wytrzymałość – w `Game.dll`, nieodczytane; port tylko liczy czas);
-  `MagicBloodlust` – walka wymuszona przez `npcForceFoe` jest w pętli walki bez sprawdzenia drużyn (w grze: `ZS_Attack`
-  z `AttackReason` 0x11); odblokowanie skrzyni czarem (`spellUnlocked`) nie jest zapisywane; `MagicHypnosis`,
-  `MagicSummonArmyOfCuteness`, `MagicSpeedUp`, `MagicKeepStamina` nie mają szablonu czaru w grze (woła je inny skrypt lub
-  przedmiot) – port wywoła je tylko natywnie (króliki) albo gdy któryś przedmiot ich zażąda.
-  **[zgad]**: `CanGoto` (prawda, gdy oba miejsca znane), lista encji `GetEntitiesByDistance` (osoby do 40 m od bohatera, bohater
-  i czary obszarowe), odliczanie liczników co klatkę, `PartyMemberType` 1 dla każdego idącego z bohaterem. Wartości stałych
-  (`DAT_10107694`, `DAT_10107764`, `DAT_10107680` …) czyta interpreter; port zapisuje je w logu przy wczytaniu DLL (linia
-  `scriptdll: constants of the spell scripts`) – do wpisania do `docs/walka.md`.
+  `MagicCallAnimals`, `MagicHypnosis`, `MagicTelekinesis` (przedmiot) i `MagicSpeedUp` / `MagicKeepStamina` biegną w
+  interpreterze (sprawdzone na oryginalnym `Script_Game.dll` w `x86check`) – w grze nie sprawdzone. Braki: telekineza na
+  mechanizm (`PSMover::Toggle`: port nie ma ruchomych mechanizmów); telekineza celuje tylko w przedmiot w ognisku (do
+  2,3 m), nie w dowolny przedmiot w polu widzenia; `MagicHypnosis`, `MagicSummonArmyOfCuteness`, `MagicSpeedUp`,
+  `MagicKeepStamina` nie mają szablonu czaru w grze (woła je inny skrypt lub przedmiot) – port wywoła je tylko natywnie
+  (króliki) albo gdy któryś przedmiot ich zażąda.
+  **[zgad]**: jednostka prędkości `PSRigidBody::HoverTo` (przyjęte cm/s); koszt sprintu liczony jako ciągły na sekundę,
+  a gra odejmuje go raz na sekundę (`OnTick`); `PartyMemberType` 1 dla członka drużyny bez zapisu ze skryptów fabuły;
+  `CanGoto` to własne `findPath` (nie `gCNavigationMap`).
 - **[brak] Przywołańce i przemiana:** przywołańce (Fix 698) idą za bohaterem i walczą jak drużyna, ale bez własnych
   stanów `ZS_Summoned` (37 funkcji), bez zapisu w stanie gry (po wczytaniu ich nie ma) i bez `GO_ControlDismiss`
   (sterowane, typ 4). `MagicTransform` / `MagicAnimalForm` / `TransformBack`, wędrówka duszy (`PS_Ghost`,
@@ -302,8 +300,6 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 - **[brak]** Kradzież kieszonkowa: przy zrównoważeniu alternatywnym `GiveXP` po udanej kradzieży (ilość
   nieodczytana); `AddEnclaveTheftCount` przy przekazaniu przedmiotu tylko w opisie; komunikat `PSInfoManager::Give`
   – port daje przedmiot przez `giveItem`. Postać przemieniona (`IsTransformed`) – inna gałąź `GetTheft` pominięta.
-- **[brak]** `MagicTelekinesis` (0x10056170): cel przedmiot (`HoverTo` nad bohatera) albo mechanizm (`PSMover::Toggle`) – port
-  nie ma celu innego niż osoba i zamek skrzyni; woła też `SendPerceptionTakeItem` (kradzież), gdy zabierze cudzy przedmiot.
 - **[brak]** `PS_Normal_Loop`: skrzynia nie otwiera się w walce (`HUD_NotDuringBattle`; warunek liczby wrogów
   nieodczytany).
 - **[zgad]** `gCSVMManager::GetStringID` zwraca sam klucz (używa go tylko `_AI_Say`); `FormatSampleName` składa

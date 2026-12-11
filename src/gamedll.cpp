@@ -216,7 +216,7 @@ uint32_t ScriptDll::callAs(const std::string& name, uint64_t maxSteps) {
 void ScriptDll::fillEntity(uint32_t addr, uint32_t handle) {
   static const uint32_t person[] = {4,8,0xc,0x18,0x1c,0x24,0x30,0x34,0x38,0x3c,0x40,0x44,0x48,0x4c,0x54,0x58,0xa0,0xa4};
   static const uint32_t weapon[] = {0x1c,0x28,0x48};
-  static const uint32_t item[]   = {0x1c,0x28};
+  static const uint32_t item[]   = {0x1c,0x28,0x3c};   // Interaction, Item, RigidBody (Telekinesis: HoverTo)
   static const uint32_t zone[]   = {0x8c};
   static const uint32_t area[]   = {0x1c,0x48};          // Fix 700: an area spell: Interaction (its owner), Damage
   static const uint32_t spell[]  = {0x1c,0x94};          // the spell being cast: Interaction, Magic
@@ -1461,7 +1461,9 @@ void ScriptDll::bindEngine() {
     });
   M.bind("?IsCheatGodEnabled@Entity@@SG_NXZ", [](Machine& c) { c.ret(0); });
   M.bind("?HasCopyCheckFailed@Entity@@SG_NXZ", [](Machine& c) { c.ret(0); });
-  // every entity near (GetEntitiesByDistance, nearest first): the people the engine runs, the hero and the area spells
+  // GetEntitiesByDistance (Script.dll 0x10014d90, nearest first): the interactions in the region of interest of the engine
+  // (UpdateEntityLists 0x10014490: gCInteractionAdmin::GetInteractionsInROI, Entity.ROI of ge3.ini) - here the people the
+  // engine runs, the hero and the area spells (the lying things are left out: no script asks for them)
   M.bind("?GetEntitiesByDistance@Entity@@QBE?AV?$bTObjArray@VEntity@@@@XZ", [this,entityArray](Machine& c) {
     std::vector<uint32_t> hs;
     if(host.npcsNear) for(size_t n:host.npcsNear()) hs.push_back(npcHandle(n));
@@ -1488,10 +1490,23 @@ void ScriptDll::bindEngine() {
     const float dx = a.x-b.x, dy = a.y-b.y, dz = a.z-b.z;
     c.retF(double(dx*dx+dy*dy+dz*dz));
     });
-  // CanGoto: a way to the other exists (the navigation of the engine: not read - true when both have a place, GUESSED)
+  // CanGoto (Script.dll 0x10019700 -> gCNavigationAdmin::CanGoto -> gCNavigationMap::CanGoto): a way on the navigation map
+  // from one to the other; here the port's own way finding (World::canGoto) when it is given, else both having a place
   M.bind("?CanGoto@Entity@@QBE_NABV1@@Z", [this](Machine& c) {
     V3 a, b;
-    c.ret(posOf(entityOf(c.self()),a) && posOf(entityOf(c.arg(0)),b));
+    if(!(posOf(entityOf(c.self()),a) && posOf(entityOf(c.arg(0)),b))) { c.ret(0); return; }
+    c.ret(host.canGoto ? host.canGoto(a,b) : true);
+    });
+  // Fix 707: MagicTelekinesis (0x10056170): a thing lying about is not equipped; its collision is the engine's;
+  // PSRigidBody::HoverTo (Script.dll 0x100128e0) floats it to a place (the item in focus; the port moves it)
+  M.bind("?IsEquipped@PSItem@@QBE_NXZ", [this,self](Machine& c) { c.ret((self(c)&0xFF000000u)==0xB2000000u ? 1u : 0u); });
+  M.bind("?EnableCollision@Entity@@QAEX_N@Z", [this,self](Machine& c) { change("EnableCollision " + who(self(c)) + " " + std::to_string(c.arg(0)&0xff)); });
+  M.bind("?HoverTo@PSRigidBody@@QAEXABVbCVector@@M@Z", [this,self](Machine& c) {
+    const uint32_t a = c.arg(0);
+    const V3 g{m.mem.rf(a),m.mem.rf(a+4),m.mem.rf(a+8)};
+    const float sp = c.argF(1);
+    change("HoverTo " + who(self(c)) + " " + num(g.x) + "," + num(g.y) + "," + num(g.z) + " speed " + num(sp));
+    if(!dry && host.hoverItem && self(c)==kItem) host.hoverItem(g,sp);
     });
   M.bind("?Decay@Entity@@QAEXXZ", [this](Machine& c) {
     const uint32_t h = entityOf(c.self());
@@ -1568,7 +1583,7 @@ void ScriptDll::bindEngine() {
   M.bind("?IsInProcessingRange@PSNavigation@@QBE_NXZ", [this](Machine& c) {
     V3 p, h;
     c.ret(posOf(entityOf(c.self()),p) && host.heroPos && ((h = host.heroPos()), true) &&
-          (p.x-h.x)*(p.x-h.x)+(p.z-h.z)*(p.z-h.z)<4000.f*4000.f);
+          (p.x-h.x)*(p.x-h.x)+(p.z-h.z)*(p.z-h.z)<(host.processingRange ? host.processingRange() : 4000.f)*(host.processingRange ? host.processingRange() : 4000.f));
     });
   // the lock a spell aims at (PS_Interact_Chest / MagicOpenLocks): Status (0 Locked, 1 Unlocked ...), Difficulty, key
   M.bind("??BPropertyStatus@PSLock@@QBE?AW4gELockStatus@@XZ", [this](Machine& c) {
@@ -1596,19 +1611,19 @@ void ScriptDll::bindEngine() {
   M.bind("??4PropertySecondsTransformRemain@PSPlayerMemory@@QAEAAV01@ABM@Z", [this](Machine& c) {
     const uint32_t b = m.mem.r32(c.arg(0)); float v; std::memcpy(&v,&b,4);
     change("SecondsTransformRemain " + num(v));
-    if(!dry && host.setHeroTimer) host.setHeroTimer("transform",v);
+    if(!dry && host.setHeroTimer && entityOf(c.self())==kHero) host.setHeroTimer("transform",v);
     c.ret(c.self());
     });
   M.bind("??4PropertyUsedByPlayer@PSInteraction@@QAEAAV01@AB_N@Z", [this](Machine& c) {
     const bool v = m.mem.r8(c.arg(0))!=0;
     change(std::string("UsedByPlayer ") + (v ? "true" : "false"));
-    if(!dry && host.setHeroTimer) host.setHeroTimer("speedup",v ? 1.f : 0.f);
+    if(!dry && host.setHeroTimer && entityOf(c.self())==kHero) host.setHeroTimer("speedup",v ? 1.f : 0.f);
     c.ret(c.self());
     });
   M.bind("??4PropertyLastDistToGuardPoint@PSNpc@@QAEAAV01@ABM@Z", [this](Machine& c) {
     const uint32_t b = m.mem.r32(c.arg(0)); float v; std::memcpy(&v,&b,4);
     change("LastDistToGuardPoint " + num(v));
-    if(!dry && host.setHeroTimer) host.setHeroTimer("keepstamina",v);
+    if(!dry && host.setHeroTimer && entityOf(c.self())==kHero) host.setHeroTimer("keepstamina",v);
     c.ret(c.self());
     });
   M.bind("??4PropertyGuardStatus@PSNpc@@QAEAAV01@ABW4gEGuardStatus@@@Z", [this](Machine& c) {

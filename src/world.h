@@ -1229,7 +1229,16 @@ class World {
     bool castLockOn() const { return castLockValid; }
     bool lockInfo(int& status, int& difficulty, std::string& key);
     void setLockStatus(int status);
-    std::set<uint64_t> spellUnlocked;     // chests opened by a spell (PSLock Status set): not kept in saved games
+    // Fix 707: the item lying before the hero that MagicTelekinesis (0x10056170) aims at: its template name, place,
+    // UseType; PSRigidBody::HoverTo (Script.dll 0x100128e0 -> eCRigidBody_PS::SetMoverGoal): it floats to the goal
+    bool castItemOn() const { return castItemValid; }
+    bool castItemInfo(std::string& name, Float3& pos, int& useType) const;
+    void hoverCastItem(const Float3& goal, float speed);
+    // Fix 708: Entity::CanGoto of the scripts (gCNavigationMap::CanGoto): a way from one place to the other
+    bool canGoto(const Float3& from, const Float3& to) const;
+    float processingRange() const { return roi; }      // Entity.ROI of ge3.ini: the people the engine runs
+    std::function<int(const std::string&)> partyTypeOf;   // PartyMemberType the story scripts set (by lower name), 0 none
+    std::set<uint64_t> spellUnlocked;     // chests opened by a spell (PSLock Status set); kept in the saved game (spellunlock=, Fix 705)
     void magicUpdate(float dt, const Float3& hero, float yaw);   // each frame, before the projectiles
     // set by the viewer: the hero's mana, its change, a script of Script_Game.dll on the hero and a target (-1 the hero,
     // -2 none; false: not run), the stack of a scroll used up
@@ -1242,6 +1251,10 @@ class World {
   private:
     Focus castLockFocus;
     bool  castLockValid = false;
+    bool  castItemValid = false;                 // the plain item in focus (Fix 707)
+    struct Hover { int64_t cell; uint64_t id; Float3 goal; float speed; float start; float travelled; };
+    std::vector<Hover> hovers;                   // the items moving to their goal (SetMoverGoal)
+    void hoverUpdate(float dt);
     std::unordered_map<std::string,SpellInfo> spells_;
     std::map<std::string,std::map<std::string,int>> heroCastClips;   // action -> phase -> clip (Hero_Stand_..._<act>_<phase>_)
     struct HeroCast {
