@@ -76,6 +76,7 @@ struct SpellTemplate {
   int  deity = 3;                       // gESpellDeity: 0 Adanos, 1 Beliar, 2 Innos, 3 None
   std::string funcOnCast, funcOnTargetHit, animActionCast;
   float reloadDelay = 0.2f;             // ReloadDelaySeconds
+  bool  autoReload = false;             // AutoReload (PS_Magic_Reload 0x1007ca40: not set -> PS_Normal, the rune put away)
   // the effects of the phases (eff_* of the effect map): the caster, the item in the hand, the target
   std::string casterLoad, casterHold, casterCast, casterPower;
   std::string itemLoad, itemHold, itemCast, itemPower;

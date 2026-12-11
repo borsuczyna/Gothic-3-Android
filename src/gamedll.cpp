@@ -1109,6 +1109,11 @@ void ScriptDll::bindEngine() {
         change(std::string(names[k]) + (on ? " on " : " off ") + (host.name ? host.name(n) : std::to_string(n)));
         if(!dry && host.setStatus) host.setStatus(n,names[k],on);
         }
+    // 0x40: Misted (MagicMistTick 0x1005c820 / ZS_Mist_End 0x1005cf40)
+    if(bits&0x40u) {
+      change(std::string("misted") + (on ? " on " : " off ") + (host.name ? host.name(n) : std::to_string(n)));
+      if(!dry && host.setStatus) host.setStatus(n,"misted",on);
+      }
     });
   M.bind("?GetPoliticalFame@PSPlayerMemory@@QAEJW4gEPoliticalAlignment@@@Z", [this](Machine& c) {
     c.ret(host.politicalFame ? uint32_t(host.politicalFame(int(c.arg(0)))) : 0u);
@@ -1147,7 +1152,11 @@ void ScriptDll::bindEngine() {
   M.bind("?IsDropped@PSItem@@QBE_NXZ", [this,self](Machine& c) { c.ret(self(c)==kItem && item.dropped); });
   M.bind("?GetQuality@PSItem@@QBEKXZ", [](Machine& c) { c.ret(0); });
   // poison, burning ...: the port has none of the status effects of the game yet
-  M.bind("?HasStatusEffects@PSNpc@@QBE_NH@Z", [](Machine& c) { c.ret(0); });
+  M.bind("?HasStatusEffects@PSNpc@@QBE_NH@Z", [this](Machine& c) {
+    // 0x40 Misted (ZS_Misted_Loop 0x1005d410); the others of the port are asked by their Is... functions
+    size_t n;
+    c.ret((c.arg(0)&0x40u) && isNpc(entityOf(c.self()),n) && host.hasStatus && host.hasStatus(n,"misted"));
+    });
   M.bind("?HasItems@PSInventory@@QBE_NABVTemplate@@H@Z", [this,self](Machine& c) {
     // the hero's own inventory; a person's is not given (false)
     c.ret(self(c)==kHero && host.heroHasItems && host.heroHasItems(str(c.arg(0)),std::max(int(c.arg(1)),1)));

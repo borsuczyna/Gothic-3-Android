@@ -961,6 +961,14 @@ class World {
       float                                 shotKeep = 0;     // struck by the hero's arrow: kept in the fight this long though far (ours)
       float                                 freezeLeft = 0;                   // ZS_Freeze: seconds it stands frozen
       int                                   freezeKind = 1;
+      // the spell states of Script_Game.dll on it (src/magic.cpp, fight.cpp): 1 ZS_MagicSleep, 2 ZS_Stunned, 3 ZS_MagicHypnosis,
+      // the time left of it, the motion it plays (the ambient one of its sleeping pose), the status Misted (0x40: ZS_Misted)
+      // and the time scale of a time bubble over it (ZS_Timebubble: gCTimeZone_PS TimeScale)
+      int                                   spellKind = 0;
+      float                                 spellLeft = 0;
+      int                                   spellClip = -1;
+      bool                                  misted = false, mistLogged = false;
+      float                                 timeScale = 1.f;
       bool                                  frozenStatus = false, diseasedStatus = false;   // PSNpc status effects set by scripts                   // eff_magic_icespell_*_0N of its size (ZS_Freeze)
       std::vector<uint32_t>                 burnFx, freezeFx;                 // emitters of its runtime effects (stopped at the end)
       int                                   fight = 0;          // 1: fighting (src/combat)
@@ -1204,6 +1212,19 @@ class World {
     bool heroCastStart(const std::string& item, const std::string& spellGuid, int itemCategory, bool permanent,
                        int focusNpc, std::string& why);
     bool heroCasting() const { return heroCast.phase!=0; }
+    // PS_Magic_Reload (0x1007ca40): after a cast the next one waits ReloadDelaySeconds of its spell
+    bool heroCastReloading() const { return heroCastReloadLeft>0.f; }
+    // OnMagicHandleInput (0x1007d360): whether the key of the cast is still held (the viewer sets it each frame)
+    void heroCastHold(bool held) { heroCastHeld = held; }
+    // PS_Magic_FlameSword (0x1007b780): It_1H_MagicFlameSword_01 put in the bag and held in the hand (set by the viewer)
+    std::function<bool(const std::string&)> heroWield;
+    // a number of the .rdata of Script_Game.dll (the interpreter: ScriptDll::constant) - what the scripts compare with
+    std::function<double(uint32_t, bool, double)> scriptConstant;
+    // GetAttitude (0x1000e3b0) of a person towards the hero (gEAttitude, -1 not known) - set by the viewer
+    std::function<int(size_t)> npcAttitudeToHero;
+    // IsEvil (0x10010aa0) of a person (Spl_DestroyEvil in CanCast); StartSayDoesntWork (0x1006f660) of the hero
+    std::function<bool(size_t)> npcIsEvil;
+    std::function<void()>       heroSayDoesntWork;
     // the states of the spells on a person (fight.cpp): ZS_MagicSleep (30 s on the ground: 0x10107688), ZS_Stunned
     // (8 s: 0x10107534); the status effects of PSNpc (burning, frozen, poisoned, diseased) for the scripts
     bool spellTaskOnNpc(size_t i, const std::string& task);
@@ -1230,10 +1251,15 @@ class World {
       int   manaUsed = 0;
       int   target = -2;               // -1 the hero, -2 none, else a person
       float t = 0, dur = 0;
+      // GetCastAction 45 PowerCast of a Cast spell: the key is held 0.7 s (0x101076d8) or the cast turns into a Cast (44)
+      bool  powerAsked = false, powerDecided = false;
+      float holdT = 0;
       std::vector<std::string> motions;    // the phases of the motion still to play
       std::vector<uint32_t> fx;
       };
     HeroCast heroCast;
+    bool     heroCastHeld = false;
+    float    heroCastReloadLeft = 0;
     Float3   heroCastAt;
     float    heroCastYaw = 0;
     void heroCastFire();
@@ -1258,6 +1284,12 @@ class World {
       float delay = 0, interval = 0;   // before the first tick; between the ticks (0: each frame)
       float fadeIn = 0, duration = -1, fadeOut = 0;   // rain: the time of the hits (-1: until no target - wave)
       bool  followHero = false;        // ZS_Hailstorm: MoveTo the player's pose each tick
+      // the entity states that are no damage: 1 ZS_Mist (MagicMistTick), 2 ZS_Light, 3 ZS_Timebubble (a gCTimeZone_PS)
+      int   kind = 0;
+      bool  aggro = true;              // ZS_Mist (AssessMist) against ZS_Mist_NoAggro (AssessMistNoAggro)
+      float mistR2 = 0;                // the squared radius of the mist (0x10107680)
+      float bubbleScale = 1.f, bubbleMin = 0, bubbleMax = 0;   // TimeScale, MinDistance, MaxDistance of the time zone
+      std::vector<size_t> inside;      // the people the mist holds now (status Misted)
       int   manaUsed = 0;
       bool  perk = false;
       float mult = 1.f;
@@ -1267,6 +1299,10 @@ class World {
     std::vector<AreaSpell> areaSpells;
     bool areaSpellFromState(const std::string& state, AreaSpell& a, bool perk) const;
     void areaSpellStep(AreaSpell& a, float dt, const Float3& hero);
+    // ZS_Mist / ZS_Light / ZS_Timebubble (ZS_Summoned.cpp) and MagicMistTick (0x1005c820), AssessMist (0x1005d040)
+    void spellEntityStep(AreaSpell& a, float dt, const Float3& hero);
+    void mistTick(AreaSpell& a);
+    bool timeScaleDirty = false;
     bool areaHit(size_t npc, const AreaSpell& a, int dmg);   // fight.cpp
     const GpuMesh*            heroAmmoMesh = nullptr;   // the arrow or the bolt in his right hand
     bool                      heroAmmoInstance(Instance& out) const;

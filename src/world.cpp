@@ -7343,9 +7343,12 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     return (ardeaRaid && n.raider) || (townBattle>=0 && n.battle==townBattle);
     };
   auto inRaid = [&](const Npc& n) { return raid && (enemyOfBattle(n) || n.ally || n.militia); };
+  const float dtWorld = dt;
   for(auto& n:npcs) {
     if(n.off)
       continue;
+    // a time bubble over it (ZS_Timebubble: gCTimeZone_PS TimeScale, src/magic.cpp): its own time runs at that pace
+    const float dt = dtWorld*n.timeScale;
     const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z, d = std::sqrt(dx*dx+dz*dz);
     // Entity.ROI of ge3.ini (40 m): people and animals within it move and fight; the fighters of the raid live
     // over the whole village
@@ -7463,6 +7466,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       fleeStep(n,dt,hero,n.ch && d<=roi);
     else if(n.zone!=0 && !n.knocked && n.fight==0 && !n.down() && int(&n-npcs.data())!=talkNpc && dt>0)
       zoneStep(n,dt,hero,n.ch && d<=roi);
+    else if(n.misted && !n.knocked && n.fight==0) {
+      // ZS_Misted (0x1005d1e0): FullStop, it stands where it is while it is misted (ZS_Misted_Loop 0x1005d410: ContinueRoutine
+      // when the status is gone); its walk is held
+      n.path.clear();
+      }
     else if(!n.knocked && n.e.kind.empty() && n.fight==0 && int(&n-npcs.data())!=talkNpc && dt>0) {
       if(ransackStep(n,dt,n.ch && d<=roi)) {}
       else if(n.follow!=0) followHero(n,hero,dt,n.ch && d<=roi);
@@ -7579,6 +7587,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
           c.t = 0;
           }
         }
+      }
+    else if(n.spellClip>0 && size_t(n.spellClip)<motions.size()) {
+      // ZS_MagicSleep_Loop (0x10059720): the motion of the Ambient action (0x7a) of its SleepGround pose, looped
+      if(c.cur!=n.spellClip) { c.cur = n.spellClip; c.t = 0; }
+      c.t = std::fmod(c.t,std::max(motions[size_t(n.spellClip)]->duration,0.05f));
       }
     else if(n.fight==1)
       fightNpcMotion(n,c,dt);       // fighting (src/combat): the motion the fight plays

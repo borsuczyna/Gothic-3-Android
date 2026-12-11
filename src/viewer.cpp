@@ -1565,6 +1565,7 @@ void Viewer::drawControls(Encoder<CommandBuffer>& enc) {
 void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
   const size_t id = size_t(std::clamp(e.mouseID,0,int(touches.size())-1));
   auto& t = touches[id];
+  if(up && int(id)==castTouch) { castTouch = -1; if(world) world->heroCastHold(false); }
   if(screen==Screen::Video) {
     if(down) nextVideo();      // a tap: the next video (or what comes after them)
     return;
@@ -1688,7 +1689,11 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
     const Point o = quickOrigin();
     const float qs = quickSlot();
     if(float(e.y)>=float(o.y) && float(e.y)<=float(o.y)+qs && float(e.x)>=float(o.x) && float(e.x)<=float(o.x)+qs*10.f) {
+      // the finger stays on the slot: a cast of the spell is held (PowerCast after 0.7 s, OnMagicHandleInput 0x1007d360)
+      castTouch = int(id);
+      world->heroCastHold(true);
       useQuick(std::clamp(int((float(e.x)-float(o.x))/qs),0,9));
+      if(!world->heroCasting()) { castTouch = -1; world->heroCastHold(false); }
       return;
       }
     }
@@ -6649,6 +6654,28 @@ void Viewer::scriptSelfTest() {
   // (Fix 645: and ZS_Threaten's 7 Angry, ZS_ReactToWeapon's 6 ReactToWeapon - the attack of AssessTarget)
   world->zoneAttack = [this](size_t n, int reason) { if(world->attackStarted) world->attackStarted(n,-1,reason); };
   world->zoneWarn   = [this](size_t n) { warnPerception(n); };
+  // Fix 740-749 (src/magic.cpp): the numbers of the spell states from the DLL, GetAttitude / IsEvil of a person, the
+  // hero's StartSayDoesntWork, PS_Magic_FlameSword's sword in the hand
+  world->scriptConstant = [this](uint32_t addr, bool isDouble, double def) { return scriptDll ? scriptDll->constant(addr,isDouble,def) : def; };
+  world->npcAttitudeToHero = [this](size_t n) {
+    int r = 0;
+    if(!scriptDll || !scriptDll->callFunction("GetAttitude",ScriptDll::npcHandle(n),ScriptDll::kHero,0,r)) return -1;
+    return r;
+    };
+  world->npcIsEvil = [this](size_t n) {
+    int r = 0;
+    return scriptDll && scriptDll->callFunction("IsEvil",ScriptDll::npcHandle(n),ScriptDll::kNone,0,r) && r!=0;
+    };
+  world->heroSayDoesntWork = [this]() {
+    shoutPick = shoutPick*1664525u+1013904223u;
+    playShout("Player","doesntwork_0"+std::to_string((shoutPick>>8)%3),heroPos,-1);
+    };
+  world->heroWield = [this](const std::string& n) {
+    if(itemCount(n)<=0) giveItem(n,1);
+    if(itemCount(n)<=0) return false;
+    equipWeapon(n);
+    return weapon==n;
+    };
   // the fight of the port turns a person against someone: ZS_Attack's StartSayAttackReason with the reason the
   // scripts would have set (once per start: a crime judged just before said it already)
   world->npcAttackReason = [this](size_t n) { auto it = attackReasons.find(n); return it==attackReasons.end() ? 0 : it->second; };

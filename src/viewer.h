@@ -773,5 +773,6 @@ class Viewer final : public Tempest::Window {
       int   x0 = 0, y0 = 0, x = 0, y = 0;
       };
     std::array<Touch,10> touches;
+    int castTouch = -1;      // the finger on the quick bar slot of a cast: held 0.7 s it is a PowerCast (OnMagicHandleInput)
     bool keys[9] = {};       // W S A D Q E Shift F Space
   };

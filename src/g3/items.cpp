@@ -574,6 +574,7 @@ bool g3::loadSpellTemplate(const std::vector<uint8_t>& d, const std::string& fil
       else if(n=="SpellTarget" && pr.type.find("gESpellTarget")!=std::string_view::npos) out.spellTarget = int(pr.enumValue());
       else if(n=="SpellDeity" && pr.type.find("gESpellDeity")!=std::string_view::npos) out.deity = int(pr.enumValue());
       else if(n=="ReloadDelaySeconds" && pr.size==4) std::memcpy(&out.reloadDelay,pr.data,4);
+      else if(n=="AutoReload" && pr.size==1) out.autoReload = pr.data[0]!=0;
       else if(n=="FuncOnCast") str(out.funcOnCast);
       else if(n=="FuncOnTargetHit") str(out.funcOnTargetHit);
       else if(n=="AnimActionCast") str(out.animActionCast);

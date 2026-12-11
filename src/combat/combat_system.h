@@ -71,6 +71,11 @@ class CombatSystem {
     // ZS_Freeze (Script_Game.dll 0x10058fd0): SetTimeScale(0) - the fighter and its animation stand still this long
     // (0: let go now, as ZS_Freeze_Loop's SetTimeScale(1.0))
     void      freezeFor(FighterId id, float seconds);
+    // it does nothing for so long (no thinking, no blows) but its animation runs on: the sleeping and stunned of
+    // ZS_MagicSleep_Loop / ZS_Stunned_Loop (0x10059720 / 0x1005e300), which play the ambient motion (0: let go now)
+    void      idleFor(FighterId id, float seconds);
+    // the time of a time bubble (gCTimeZone_PS TimeScale): its thinking, blows and steps run at this pace (1: its own)
+    void      setTimeScale(FighterId id, float scale);
     // down for so long (ZS_MagicSleep: 30 s an NPC, 5 s the player), then up again; false: it cannot go down
     bool      downFor(FighterId id, float seconds);
     bool      knockDown(FighterId id);
@@ -145,6 +150,7 @@ class CombatSystem {
       float            sinceFought = 99.f; // since it last struck or was struck (the HUD, the music)
       float            rate = 1.f;         // the speed of its blow (rules::combatStaminaSpeed)
       float            freeze = 0;         // hitstop: stands still this long (s)
+      float            timeScale = 1.f;    // a time bubble over it
       Knockback        kb;                 // the push of a blow going on
       // the step of this frame: the motion (carry) and the push (kb.vel*dt) added up, moved at once through the
       // collision (CombatSystem::commitMove)

@@ -12,6 +12,13 @@
 //     the damager's ManaUsed = the caster's
 // The effect scripts (FuncOnTargetHit: MagicHeal, MagicSleep, MagicStun, MagicFreeze ...) run in the interpreter of
 // Script_Game.dll (World::spellScript, set by the viewer).
+// Fix 740-749 (PS_Magic of Script_Game.dll, PS_Magic.cpp):
+//   CanCast (0x100798d0, the start of PS_Magic_QuickCast / Cast / PowerCast / Summon / FlameSword): the mana under
+//     MinManaCost -> eff_magic_fizzle_01 and nothing cast (PS_Magic_Loop); a spell of a target (SpellTarget 1) that is
+//     no Cast (CastType != 1) with no target -> StartSayDoesntWork + the fizzle; Spl_DestroyEvil only on an evil one
+//   PowerCast (OnMagicHandleInput 0x1007d360): the key held 0.7 s (0x101076d8), let go before it - a Cast
+//   PS_Magic_Reload (0x1007ca40): ReloadDelaySeconds before the next cast
+//   PS_Magic_FlameSword (0x1007b780): the Load phase, the motion, It_1H_MagicFlameSword_01 into the bag and the hand
 
 #include "world.h"
 #include "g3/items.h"
@@ -103,14 +110,34 @@ void World::heroCastMotion(const std::string& action, const std::vector<std::str
 bool World::heroCastStart(const std::string& item, const std::string& spellGuid, int itemCategory, bool permanent,
                           int focusNpc, std::string& why) {
   if(heroCasting()) { why = "casting already"; return false; }
+  // PS_Magic_Reload (0x1007ca40) waits GetReloadDelay of the spell (ReloadDelaySeconds) before PS_Magic_Loop takes the next
+  if(heroCastReloadLeft>0.f) { why = "PS_Magic_Reload: " + std::to_string(heroCastReloadLeft).substr(0,4) + " s of ReloadDelaySeconds left"; return false; }
   const SpellInfo* s = spellInfo(spellGuid);
   if(!s) { why = "no spell template"; return false; }
-  // GetCastAction: by the CastType; a tap is a Cast (the release before 0.7 s turns PowerCast into Cast)
-  const int action = s->t.castType==0 ? 47 : s->t.castType==2 ? 48 : 44;
   const bool usesMana = itemCategory!=4;
   const int mana = heroManaNow ? heroManaNow() : 0;
-  // (the scripts read take the mana without asking; the port does not cast with less than MinManaCost - ours)
-  if(usesMana && mana<s->t.minMana) { why = "mana " + std::to_string(mana) + " under MinManaCost " + std::to_string(s->t.minMana); return false; }
+  // CanCast (0x100798d0): the first no is the fizzle effect eff_magic_fizzle_01, the cast is dropped (PS_Magic_Loop)
+  std::string fizzle;
+  bool say = false;
+  if(usesMana && mana<s->t.minMana) fizzle = "mana " + std::to_string(mana) + " under MinManaCost " + std::to_string(s->t.minMana);
+  else if(s->t.spellTarget==1 && focusNpc<0 && s->t.castType!=1) { fizzle = "no target (SpellTarget 1, CastType " + std::to_string(s->t.castType) + ")"; say = true; }
+  else if(g3::lowerName(s->t.name)=="spl_destroyevil" && !(focusNpc>=0 && npcIsEvil && npcIsEvil(size_t(focusNpc)))) {
+    fizzle = "Spl_DestroyEvil needs an evil target (IsEvil)"; say = true;
+    }
+  if(!fizzle.empty()) {
+    why = fizzle;
+    if(say && heroSayDoesntWork) heroSayDoesntWork();
+    startEffect("eff_magic_fizzle_01",heroCastAt,"cast fizzle",false);
+    if(onLog) onLog("magic: CanCast 0x100798d0 says no for " + s->t.name + ": " + fizzle + (say ? " (StartSayDoesntWork)" : "") +
+                    "; eff_magic_fizzle_01, the cast dropped");
+    return false;
+    }
+  // GetCastAction (0x10052a10): Spl_Flamesword 72; CastType 0 QuickCast 47, 2 Summon 48; 1 Cast 44 - PowerCast 45 when the
+  // mana reaches MaxManaCost (the key then held 0.7 s decides)
+  const bool flame = g3::lowerName(s->t.name)=="spl_flamesword";
+  int action = flame ? 72 : s->t.castType==0 ? 47 : s->t.castType==2 ? 48 : 44;
+  bool powerAsked = false;
+  if(action==44 && usesMana && s->t.maxMana>0 && mana>=s->t.maxMana) { action = 45; powerAsked = true; }
   heroCast = HeroCast{};
   heroCast.phase = 2;
   heroCast.s = s;
@@ -118,6 +145,7 @@ bool World::heroCastStart(const std::string& item, const std::string& spellGuid,
   heroCast.usesMana = usesMana;
   heroCast.consume = !permanent && usesMana;
   heroCast.action = action;
+  heroCast.powerAsked = powerAsked;
   heroCast.target = s->t.spellTarget==0 ? -1 : (focusNpc>=0 ? focusNpc : -2);
   // phase 2 Load: ManaUsed = MinManaCost, paid; the Load effects
   heroCast.manaUsed = s->t.minMana;
@@ -128,12 +156,13 @@ bool World::heroCastStart(const std::string& item, const std::string& spellGuid,
   if(!s->t.targetLoad.empty() && heroCast.target>=0 && size_t(heroCast.target)<npcs.size())
     startEffect(s->t.targetLoad,npcs[size_t(heroCast.target)].pos,"cast load (target)",false,&heroCast.fx);
   // the motion: the AnimActionCast of the spell (Heal, Manipulate ...), else that of the action
-  std::string act = action==47 ? "quickcast" : action==45 ? "powercast" : action==48 ? "summon" : "cast";
+  std::string act = action==47 ? "quickcast" : action==45 ? "powercast" : action==48 ? "summon" : action==72 ? "flamesword" : "cast";
   if(!s->t.animActionCast.empty()) act = g3::lowerName(s->t.animActionCast);
   heroCastMotion(act,{"begin","raise","hit","full","cast","end","recover"});
   if(onLog)
-    onLog("magic: the hero casts " + s->t.name + " (" + item + "): GetCastAction " + std::to_string(action) + ", Load ManaUsed " +
-          std::to_string(heroCast.manaUsed) + (usesMana ? " (mana " + std::to_string(mana) + " -> " + std::to_string(mana-s->t.minMana) + ")" :
+    onLog("magic: the hero casts " + s->t.name + " (" + item + "): GetCastAction " + std::to_string(action) + (powerAsked ? " PowerCast (mana " +
+          std::to_string(mana) + " >= MaxManaCost " + std::to_string(s->t.maxMana) + ", the key held 0.7 s decides)" : std::string()) +
+          ", Load ManaUsed " + std::to_string(heroCast.manaUsed) + (usesMana ? " (mana " + std::to_string(mana) + " -> " + std::to_string(mana-s->t.minMana) + ")" :
           std::string(" (a potion: no mana)")) + ", target " + (heroCast.target==-1 ? std::string("himself") : heroCast.target>=0 ?
           npcs[size_t(heroCast.target)].e.name : std::string("none")) + ", motion " + (heroCast.motions.empty() ? std::string("none") :
           heroCast.motions.front() + (heroCast.motions.size()>1 ? " +" + std::to_string(heroCast.motions.size()-1) : std::string())));
@@ -149,6 +178,26 @@ void World::heroCastFire() {
   heroCast.fx.clear();
   const Float3 at = heroCastAt;
   const bool tgtNpc = heroCast.target>=0 && size_t(heroCast.target)<npcs.size();
+  if(heroCast.action==72) {
+    // PS_Magic_FlameSword (0x1007b780): after the motion It_1H_MagicFlameSword_01 is put in the bag (AssureItems) and held in
+    // the hand (HoldStacks); the state never starts the Cast phase 5, so FuncOnCast and the stack of the item stay
+    heroCast.manaUsed = 0;
+    const bool held = heroWield && heroWield("It_1H_MagicFlameSword_01");
+    if(onLog) onLog("magic: PS_Magic_FlameSword 0x1007b780: " + s->t.name + " - It_1H_MagicFlameSword_01 " +
+                    (held ? "into the bag and the hand (AssureItems, HoldStacks), ManaUsed 0" : "not taken (no such item in the port)"));
+    return;
+    }
+  // phase 4 Power (_AI_StartCastPhase 0x10039760): ManaUsed = MaxManaCost, the rest of the mana paid, the Power effects
+  if(heroCast.action==45) {
+    const int rest = std::max(0,s->t.maxMana-s->t.minMana);
+    heroCast.manaUsed = s->t.maxMana;
+    if(heroCast.usesMana && heroManaAdd && rest>0) heroManaAdd(-rest);
+    if(!s->t.casterPower.empty()) startEffect(s->t.casterPower,at,"cast power",false);
+    if(!s->t.itemPower.empty())   startEffect(s->t.itemPower,at+Float3{0,130,0},"cast power (item)",false);
+    if(!s->t.targetPower.empty() && tgtNpc) startEffect(s->t.targetPower,npcs[size_t(heroCast.target)].pos,"cast power (target)",false);
+    if(onLog) onLog("magic: phase 4 Power of " + s->t.name + ": ManaUsed " + std::to_string(heroCast.manaUsed) + ", " + std::to_string(rest) +
+                    " mana more paid (MaxManaCost - MinManaCost)");
+    }
   if(!s->t.casterCast.empty()) startEffect(s->t.casterCast,at,"cast",false);
   if(!s->t.itemCast.empty())   startEffect(s->t.itemCast,at+Float3{0,130,0},"cast (item)",false);
   if(s->t.spellType!=2 && !s->t.targetCast.empty())
@@ -244,6 +293,11 @@ void World::spellProjectileStep(Projectile& p, float dt) {
 
 void World::magicUpdate(float dt, const Float3& hero, float yaw) {
   heroCastAt = hero; heroCastYaw = yaw;
+  if(timeScaleDirty) {
+    // the time bubbles set each frame what they hold (ZS_Timebubble_Loop); the rest runs at its own pace
+    for(auto& n:npcs) n.timeScale = 1.f;
+    timeScaleDirty = false;
+    }
   for(size_t k=0; k<areaSpells.size();) {
     auto& a = areaSpells[k];
     areaSpellStep(a,dt,hero);
@@ -251,8 +305,26 @@ void World::magicUpdate(float dt, const Float3& hero, float yaw) {
     for(uint32_t id:a.fx) particles.stop(id);
     areaSpells.erase(areaSpells.begin()+std::ptrdiff_t(k));
     }
+  heroCastReloadLeft = std::max(0.f,heroCastReloadLeft-dt);
   if(heroCast.phase==0) return;
   heroCast.t += dt;
+  // GetCastAction 45 PowerCast of a Cast spell: OnMagicHandleInput (0x1007d360) turns it into a Cast (PS_Magic_Cast) when the
+  // key is let go before 0.7 s (0x101076d8); held that long it stays a PowerCast
+  if(heroCast.powerAsked && !heroCast.powerDecided) {
+    const float need = scriptConstant ? float(scriptConstant(0x101076d8,false,0.7)) : 0.7f;   // (0.7 s: the one of the docs)
+    if(heroCastHeld) heroCast.holdT += dt;
+    if(heroCast.holdT>=need) {
+      heroCast.powerDecided = true;
+      if(onLog) onLog("magic: PowerCast " + heroCast.s->t.name + ": the key held " + std::to_string(heroCast.holdT).substr(0,4) + " s >= " +
+                      std::to_string(need).substr(0,4) + " s (0x101076d8), it stays PS_Magic_PowerCast");
+      }
+    else if(!heroCastHeld) {
+      heroCast.powerDecided = true;
+      heroCast.action = 44;
+      if(onLog) onLog("magic: PowerCast " + heroCast.s->t.name + ": the key let go after " + std::to_string(heroCast.holdT).substr(0,4) +
+                      " s < 0.7 s - PS_Magic_Cast (action 44, MinManaCost only)");
+      }
+    }
   // the motion playing: the next phase when it ends; the cast at the end of the casting phase (hit / full / cast),
   // else at the end of the loading one
   if(heroAnim && heroAnim->fightClip>=0 && heroCast.t<heroCast.dur) return;
@@ -261,7 +333,11 @@ void World::magicUpdate(float dt, const Float3& hero, float yaw) {
     heroCast.motions.erase(heroCast.motions.begin());
     const auto slash = m.find('/');
     const std::string phase = m.substr(slash+1);
-    if(heroCast.phase==2 && (phase=="end" || phase=="recover")) heroCastFire();
+    if(heroCast.phase==2 && (phase=="end" || phase=="recover")) {
+      // (the cast waits for the decision of the key: the 0.7 s of the PowerCast)
+      if(heroCast.powerAsked && !heroCast.powerDecided) { heroCast.motions.insert(heroCast.motions.begin(),m); return; }
+      heroCastFire();
+      }
     const int clip = heroCastClips[m.substr(0,slash)][phase];
     if(heroAnim && clip>=0 && size_t(clip)<heroAnim->motions.size()) {
       auto& a = *heroAnim;
@@ -271,9 +347,20 @@ void World::magicUpdate(float dt, const Float3& hero, float yaw) {
       }
     return;
     }
-  if(heroCast.phase==2) heroCastFire();
+  if(heroCast.phase==2) {
+    if(heroCast.powerAsked && !heroCast.powerDecided) return;
+    heroCastFire();
+    }
   if(heroAnim) heroAnim->fightClip = -1;
   for(uint32_t id:heroCast.fx) particles.stop(id);
+  // PS_Magic_Reload (0x1007ca40): GetReloadDelay of the spell, then PS_Magic_Loop; IsAutoReload false - PS_Normal (the
+  // rune put away; every spell template of the game has it set, the port has no drawn rune to put away)
+  if(heroCast.s) {
+    heroCastReloadLeft = std::max(0.f,heroCast.s->t.reloadDelay);
+    if(onLog) onLog("magic: PS_Magic_Reload 0x1007ca40: " + heroCast.s->t.name + " waits ReloadDelaySeconds " +
+                    std::to_string(heroCast.s->t.reloadDelay).substr(0,4) + " s, AutoReload " + (heroCast.s->t.autoReload ? "true (PS_Magic_Loop)" :
+                    "false (PS_Normal)"));
+    }
   heroCast = HeroCast{};
   }
 
@@ -299,14 +386,35 @@ void World::magicSummon(const SpellInfo& s, int target, int manaUsed, bool perk,
     a.manaUsed = manaUsed;
     a.perk = perk;
     a.mult = s.hitMult;
+    if(a.kind==3) {
+      // the time zone of Smn_Timebubble (gCTimeZone_PS): TimeScale, MinDistance, MaxDistance of its template
+      const auto d = vfs.read(g3::lowerName(s.spawnName)+".tple");
+      a.bubbleScale = g3::templateFloatOr(d,"TimeScale",1.f);
+      a.bubbleMin   = g3::templateFloatOr(d,"MinDistance",0.f);
+      a.bubbleMax   = g3::templateFloatOr(d,"MaxDistance",0.f);
+      }
+    if(a.kind==1) {
+      // ZS_Mist (0x1005ca10): the other ZS_Mist / ZS_Mist_NoAggro entities are decayed first (ZS_Decay); who they held
+      // keeps the status till the new mist's tick lets it go
+      for(auto& o:areaSpells) if(o.kind==1 && o.t>=0.f) { o.t = -1.f; if(onLog) onLog("magic: ZS_Mist: the earlier " + o.state + " decayed (ZS_Decay)"); }
+      }
     if(!s.projectileFx.empty()) startEffect(s.projectileFx,a.pos,"area spell " + a.name,true,&a.fx);
+    if(a.kind==1)
+      res += ": " + a.state + " (ZS_Mist_Loop 0x1005cc50: MagicMistTick" + std::string(a.aggro ? "" : "NoAggro") + " each second for " + std::to_string(int(a.duration)) +
+             " s" + (perk ? " (deity perk: +50%, 0x100580c0)" : "") + ", radius^2 " + std::to_string(int(a.mistR2)) + ")";
+    else if(a.kind==2)
+      res += ": " + a.state + " (ZS_Light_Loop 0x1005c190: follows the hero for " + std::to_string(int(a.duration)) + " s" + (perk ? " (deity perk: +50%)" : "") + ")";
+    else if(a.kind==3)
+      res += ": " + a.state + " (gCTimeZone_PS: TimeScale " + std::to_string(a.bubbleScale).substr(0,4) + ", " + std::to_string(int(a.bubbleMin)) + ".." +
+             std::to_string(int(a.bubbleMax)) + " cm, ZS_Timebubble_Loop 0x1005c690 for " + std::to_string(int(a.duration)) + " s" + (perk ? " (deity perk: +50%)" : "") + ")";
+    else
     res += ": " + a.state + " (MagicAreaDamageTick 0x1005a0a0: damage type " + std::to_string(a.damageType) + ", " +
            (a.wave ? "wave, radius " + std::to_string(int(a.radius)) + ", " + std::to_string(int(a.dmgCenter)) + " at the centre -> " +
                      std::to_string(int(a.dmgEdge)) + " at the edge" :
                      "rain, radius " + std::to_string(int(a.radius)) + ", " + std::to_string(a.base) + " + random(" + std::to_string(a.rnd) +
                      "), chance " + std::to_string(a.chance) + "% + 5 a target, " + std::to_string(int(a.duration)) + " s" +
                      (perk ? " (deity perk: +50%, 0x100580c0)" : "")) + ", ManaUsed " + std::to_string(manaUsed) + ")";
-    if(a.state=="ZS_Hailstorm") res += "; Wth_Hailstorm (its weather) is not in the port";
+    if(a.state=="ZS_Hailstorm") res += "; Wth_Hailstorm (an eCWeatherZone_PS: the sky and fog of the storm) is not in the port";
     areaSpells.push_back(std::move(a));
     }
   else if(!s.spawnState.empty()) res += ": its state " + s.spawnState + " is not in the port";
@@ -468,6 +576,25 @@ bool World::areaSpellFromState(const std::string& state, AreaSpell& a, bool perk
   else if(state=="ZS_Frostwave") { wave(5,1000,200,1); }                    // 0x1005b4c0; table 0x10116fe8
   else if(state=="ZS_Firerain")  { rain(4); }                               // 0x1005af30; table 0x10117078
   else if(state=="ZS_Hailstorm") { rain(6); a.fadeIn = 3.f; a.fadeOut = 3.f; a.followHero = true; }   // table 0x1011709c
+  else if(state=="ZS_Mist" || state=="ZS_Mist_NoAggro") {
+    // ZS_Mist (0x1005ca10): TaskPosition = 0x14 (20 s) + GetPlayerSpellDurationBonus (the perk of the deity: +50%);
+    // ZS_Mist_Loop (0x1005cc50): MagicMistTick, then sAIWaitInstr 1000 ms, over when TaskTime passes TaskPosition (ZS_Mist_End)
+    a.kind = 1; a.aggro = state=="ZS_Mist"; a.interval = 1.f;
+    a.duration = float(20 + (perk ? 10 : 0));
+    // MagicMistTick (0x1005c820) compares the squared distance with DAT_10107680 (a double): read from the DLL when it is
+    // there; the 1000 cm radius of the fallback is GUESSED
+    double r2 = scriptConstant ? scriptConstant(0x10107680,true,0.0) : 0.0;
+    if(!(r2>=1.0e4 && r2<=1.0e9)) r2 = 1000.0*1000.0;
+    a.mistR2 = float(r2);
+    }
+  else if(state=="ZS_Light" || state=="ZS_Timebubble") {
+    // ZS_Light (0x1005c020) / ZS_Timebubble (0x1005c4e0): TaskPosition = (8 + random(4)) * 10 s, the perk of the deity +50%;
+    // the Loop (0x1005c190 / 0x1005c690) ends it with ZS_Decay when TaskTime passes it
+    const int d = (8 + std::rand()%4)*10;
+    a.kind = state=="ZS_Light" ? 2 : 3;
+    a.duration = float(d + (perk ? d/2 : 0));
+    if(a.kind==2) a.followHero = false;
+    }
   else return false;
   return true;
   }
@@ -475,6 +602,8 @@ bool World::areaSpellFromState(const std::string& state, AreaSpell& a, bool perk
 // One frame of an area spell. Its end: a.t = -1 (ZS_Decay)
 void World::areaSpellStep(AreaSpell& a, float dt, const Float3& hero) {
   a.t += dt;
+  if(a.t<0.f) return;
+  if(a.kind!=0) { spellEntityStep(a,dt,hero); return; }
   if(a.followHero) {
     a.pos = hero;
     for(uint32_t id:a.fx) particles.moveTo(id,{a.pos.x,a.pos.y,a.pos.z});
@@ -534,4 +663,113 @@ void World::areaSpellStep(AreaSpell& a, float dt, const Float3& hero) {
                   " cm from its centre: DoDamage " + std::to_string(dmg) + " type " + std::to_string(a.damageType) +
                   (a.wave ? ", the ring now " + std::to_string(int(a.inner)) + " cm" : ", " + std::to_string(c.size()) + " in reach"));
   areaHit(i,a,dmg);
+  }
+
+// ---- the entities of the states that are no damage: ZS_Mist, ZS_Light, ZS_Timebubble (ZS_Summoned.cpp) ----
+
+// One frame of such an entity (a.t has moved on). Its end: a.t = -1 (ZS_Decay)
+void World::spellEntityStep(AreaSpell& a, float dt, const Float3& hero) {
+  const bool over = a.t>a.duration;
+  if(a.kind==2) {
+    // ZS_Light_Loop (0x1005c190): over when TaskTime passes TaskPosition; else MoveTo a point near the owner's pose, drawn on
+    // by its time (sin / cos of TaskTime), under the ceiling, the position moved by 2 x frame time of the way to it
+    if(over) {
+      if(onLog) onLog("magic: " + a.name + " (" + a.state + ") over after " + std::to_string(int(a.t)) + " s (ZS_Decay)");
+      a.t = -1.f;
+      return;
+      }
+    // (the constants 0x10107548 / 0x10107540 of the offsets are not read - the orbit of 50 cm at 220 cm above the hero is GUESSED)
+    const float t = a.t;
+    const Float3 want = hero+Float3{std::sin(t)*50.f,220.f,std::cos(2.f*t)*50.f};
+    const float k = std::min(1.f,2.f*dt);
+    a.pos = a.pos+(want-a.pos)*k;
+    for(uint32_t id:a.fx) particles.moveTo(id,{a.pos.x,a.pos.y,a.pos.z});
+    if(a.hits==0) {
+      a.hits = 1;
+      if(onLog) onLog("magic: ZS_Light 0x1005c020: the light follows the hero for " + std::to_string(int(a.duration)) + " s");
+      }
+    return;
+    }
+  if(a.kind==3) {
+    // the time zone: whoever stands within MaxDistance of it lives at TimeScale (full within MinDistance, then back to 1
+    // - the way between is GUESSED linear); ZS_Timebubble_Loop (0x1005c690) waits 1000 ms and decays it when the time is up
+    timeScaleDirty = true;
+    if(over) {
+      if(onLog) onLog("magic: " + a.name + " (" + a.state + ") over after " + std::to_string(int(a.t)) + " s, the time runs on (ZS_Decay)");
+      a.t = -1.f;
+      return;
+      }
+    int held = 0;
+    for(auto& n:npcs) {
+      if(n.off || !n.ch) continue;
+      const Float3 d = n.pos-a.pos;
+      const float dist = std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z);
+      if(dist>=a.bubbleMax) continue;
+      float k = a.bubbleScale;
+      if(dist>a.bubbleMin && a.bubbleMax>a.bubbleMin) {
+        const float f = (dist-a.bubbleMin)/(a.bubbleMax-a.bubbleMin);
+        k = a.bubbleScale+(1.f-a.bubbleScale)*f;
+        }
+      n.timeScale = std::min(n.timeScale,k);
+      ++held;
+      }
+    if(a.hits!=held) {
+      a.hits = held;
+      if(onLog) onLog("magic: ZS_Timebubble: " + std::to_string(held) + " people in the time zone (TimeScale " + std::to_string(a.bubbleScale).substr(0,4) +
+                      ", " + std::to_string(int(a.bubbleMin)) + ".." + std::to_string(int(a.bubbleMax)) + " cm)");
+      }
+    return;
+    }
+  if(a.kind==1) {
+    // ZS_Mist_Loop (0x1005cc50)
+    if(over) {
+      // ZS_Mist_End (0x1005cf40): the status Misted off for every person, then ZS_Decay
+      int n0 = 0;
+      for(auto& n:npcs) if(n.misted) { n.misted = false; n.mistLogged = false; ++n0; }
+      if(onLog) onLog("magic: " + a.name + " (" + a.state + ") over after " + std::to_string(int(a.t)) + " s: ZS_Mist_End 0x1005cf40 - " +
+                      std::to_string(n0) + " people no longer misted (ZS_Decay)");
+      a.t = -1.f;
+      return;
+      }
+    if(a.t>=a.next) { a.next = a.t+a.interval; mistTick(a); }
+    }
+  }
+
+// MagicMistTick (0x1005c820) / MagicMistTickNoAggro (0x1005d4d0): each person (GetNPCs): beyond the radius with the status
+// Misted (0x40) - off; inside without it - on, then AssessMist (0x1005d040) / AssessMistNoAggro (0x1005dbf0)
+void World::mistTick(AreaSpell& a) {
+  for(size_t i=0; i<npcs.size(); ++i) {
+    auto& n = npcs[i];
+    if(n.off) continue;
+    const Float3 d = n.pos-a.pos;
+    const float d2 = d.x*d.x+d.y*d.y+d.z*d.z;
+    if(d2>a.mistR2) {
+      if(n.misted) {
+        n.misted = false; n.mistLogged = false;
+        if(onLog) onLog("magic: MagicMistTick: " + n.e.name + " left the mist (status Misted off)");
+        }
+      continue;
+      }
+    if(n.misted) continue;
+    n.misted = true;
+    // AssessMist: only one that can receive the perception (CanReceivePerceptionFrom 0x10031c80 - ours: alive, not lying,
+    // not asleep or stunned: AIMode 7), AIMode 4 (in a fight) is left to fight; GetAttitude 1 (Friendly) towards the caster:
+    // FullStop, SetCurrentTarget, ZS_Misted (stands, looks at him); else FullStop and AssessTarget(reason 9 ReactToDamage)
+    std::string how;
+    if(n.down() || n.spellKind!=0) how = "cannot receive it (down / asleep / stunned)";
+    else if(n.fight==1) how = "in a fight (AIMode 4): the fight goes on, only its approach is held";
+    else {
+      const int att = npcAttitudeToHero ? npcAttitudeToHero(i) : (n.ally ? 1 : 2);
+      if(att==1) how = "GetAttitude 1 Friendly: FullStop, ZS_Misted (stands where it is)";
+      else if(!a.aggro) how = "GetAttitude " + std::to_string(att) + ": AssessMistNoAggro - nothing more";
+      else {
+        how = "GetAttitude " + std::to_string(att) + ": FullStop, AssessTarget reason 9 ReactToDamage (it goes for the caster)";
+        if(!n.hostile) {
+          npcAttackHero(i);
+          if(attackStarted) attackStarted(i,-1,9);
+          }
+        }
+      }
+    if(onLog) onLog("magic: MagicMistTick" + std::string(a.aggro ? "" : "NoAggro") + ": " + n.e.name + " in the mist (status Misted 0x40 on): " + how);
+    }
   }
