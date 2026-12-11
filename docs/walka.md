@@ -419,7 +419,8 @@ gracza (`GetZoneAttitudeToPlayer`) ≠ 1; reszta (m.in. 9 ReactToDamage, 6 React
   (`hostile`, najeźdźca), inaczej 2; między NPC: 4 dla stron w wojnie (drużyny), inaczej 2; członek drużyny gracza
   ma nastawienie 0 (jak przywódca – gracz). Enklawa bossa = miasto postaci. Nieprzytomny w porcie ma 1 życia (w porcie
   0 znaczy martwy). Wybór między `ZS_Unconscious` a `ZS_LieKnockDown` i `ZS_PiercedKO` używa tego samego powalenia
-  i tych samych ruchów. Czas Areny (20 s) niezaimplementowany. Ochrona przed orkami z Fix 450 (towarzysze,
+  i tych samych ruchów. Czas Areny (20 s, +15 życia na sekundę) od Fix 683, według `AttackReason` 18 z `SendToArena` (nie `LastPlayerAR`).
+  Od Fix 682 zwykły cios omija leżącego nieprzytomnego (zabija go tylko `FinishingAttack`, którego port nie ma). Ochrona przed orkami z Fix 450 (towarzysze,
   pokojowi ludzie) zostaje jako nasza: ostatni cios orka ich tylko ogłusza.
 - Usunięte nasze dodatki: próg 25% życia (bohater ↔ ludzie), ochrona bohatera przed orkami (zastąpiona
   `CanBeKilled`) i wstawanie bohatera po śmierci (dawniej po 6 s z połową życia). Po śmierci gra pokazuje „Nie żyjesz”,

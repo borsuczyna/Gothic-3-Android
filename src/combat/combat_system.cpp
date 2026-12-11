@@ -435,11 +435,11 @@ void CombatSystem::advance(Fighter& f, float dt) {
           log(std::string("fight: the hero gets up (ZS_SitKnockDown_") + (parade ? "GetUpParade" : "GetUpAttack") + ")");
           }
         if(f.unconscious) {
-          // ZS_Unconscious_Loop: each whole second of lying +10 life, +10 stamina
+          // ZS_Unconscious_Loop: each whole second of lying +10 life (+15 in the arena), +10 stamina
           const int before = int(f.unconsciousT);
           f.unconsciousT += dt;
           for(int k=before; k<int(f.unconsciousT); ++k) {
-            f.res.heal(tuning_.unconsciousHpPerSec);
+            f.res.heal(tuning_.unconsciousHpPerSec+f.data.unconsciousHpBonus);
             f.res.setSp(f.res.sp()+tuning_.unconsciousSpPerSec);
             }
           if(f.knockDownTimer<=0.f) {
@@ -766,7 +766,7 @@ void CombatSystem::strikes(Fighter& f) {
     const bool single = f.id==player_ && !tuning_.cleave;
     bool targetInReach = false;
     if(single)
-      if(const Fighter* t = find(f.target); t && t->body && t->state!=State::Dead &&
+      if(const Fighter* t = find(f.target); t && t->body && t->state!=State::Dead && !t->unconscious &&
          !protectedFromHero(t->data) && !f.struck.count(t->id)) {
         const Capsule cap{t->body->position(),t->data.radius,t->data.height};
         targetInReach = inReachAndArc(pos,yaw,r+f.data.radius,tuning_.hitArc,cap);
@@ -780,6 +780,11 @@ void CombatSystem::strikes(Fighter& f) {
     for(auto& vp:fighters_) {
       Fighter& v = *vp;
       if(&v==&f || !v.body || v.state==State::Dead || f.struck.count(v.id)) continue;
+      // Fix 682: one lying unconscious (ZS_Unconscious: AniState 17 LieKnockOut) is not struck by an ordinary blow.
+      // The game kills one lying only by FinishingAttack (gEAction 15, PS_Melee 0x1007e750 -> PS_Melee_FinishingAttack;
+      // IsDeadlyDamage true for it), which the port has not; that an ordinary swing passes over the body is read from
+      // the game's states, the engine's own test (Game.dll) is not read - GUESSED in part
+      if(v.unconscious) continue;
       if(f.data.hero && protectedFromHero(v.data)) continue;
       if(protectedConflict(f.data,v.data)) continue;
       // NPCs avoid allies; the hero can strike the body actually in the way.
@@ -1137,7 +1142,9 @@ void CombatSystem::knockOut(Fighter& vic, const Fighter& att, const Vec3& dir, c
   vic.in.clear(); vic.comboInput.clear(); vic.in.releaseBlock();
   log("fight: AssessHit: last life of " + vic.data.name + " taken by " + att.data.name + ", IsDeadlyDamage false (" + why +
       ") -> ZS_Unconscious, lies " + std::to_string(int(vic.data.unconsciousTime)) + " s, +" +
-      std::to_string(int(tuning_.unconsciousHpPerSec)) + " life a second");
+      std::to_string(int(tuning_.unconsciousHpPerSec+vic.data.unconsciousHpBonus)) + " life a second" +
+      (vic.data.unconsciousHpBonus>0.f ? " (LastPlayerAR 18 Arena, FUN_10007790)" : "") +
+      "; ordinary blows pass over it now (only FinishingAttack kills one lying)");
   }
 
 void CombatSystem::stagger(Fighter& f, Reel r, const Vec3& dir, char side, bool requiredKnockdown) {

@@ -288,6 +288,8 @@ class World {
     // (9 ReactToDamage: struck by it, 12 Enemy): ZS_Attack says StartSayAttackReason (0x100512d0) as it starts.
     // Set by the viewer (the scripts run there); false: not said (no scripts), the port's own shout then
     std::function<bool(size_t, int, int)> attackStarted;
+    // the gEAttackReason a person has (the viewer keeps them; 18 Arena from SendToArena) - Fix 683
+    std::function<int(size_t)> npcAttackReason;
     void           npcAttackHero(size_t i) {
       if(i<npcs.size() && !npcs[i].down()) {
         auto& n = npcs[i];

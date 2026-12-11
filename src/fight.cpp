@@ -957,7 +957,11 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     d.canBeKilled = !n.immortal && !(n.npcType==3 && w.difficulty<=1 && w.heroLevel<3);
     // gEAttitude to the player: the port's enemies Hostile (4), everyone else Neutral (2) - OURS
     d.attitudeToHero = (n.hostile || n.raider) && !n.nonlethal ? 4 : 2;
-    d.unconsciousTime = companion(n) ? 5.f : 30.f;          // FUN_10007790 (Arena: 20 s, not kept)
+    // FUN_10007790: the party of the player 5 s, LastPlayerAR 18 (Arena) 20 s and +15 life a second
+    // (ZS_Unconscious_Loop), everyone else 30 s. The port: the AttackReason 18 SendToArena / ZS_Arena gave it (Fix 683)
+    const bool arena = w.npcAttackReason && w.npcAttackReason(i)==18;
+    d.unconsciousTime = companion(n) ? 5.f : arena ? 20.f : 30.f;
+    d.unconsciousHpBonus = arena && !companion(n) ? 5.f : 0.f;
     d.radius = w.personRadius(n);
     d.height = n.e.kind.empty() ? 180.f : 160.f*n.scale;
     d.team = n.ally || n.militia || companion(n) ? 0 : n.hostile ? 1 : combat::kBystanders;

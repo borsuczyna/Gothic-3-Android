@@ -6563,6 +6563,7 @@ void Viewer::scriptSelfTest() {
   world->zoneWarn   = [this](size_t n) { warnPerception(n); };
   // the fight of the port turns a person against someone: ZS_Attack's StartSayAttackReason with the reason the
   // scripts would have set (once per start: a crime judged just before said it already)
+  world->npcAttackReason = [this](size_t n) { auto it = attackReasons.find(n); return it==attackReasons.end() ? 0 : it->second; };
   world->attackStarted = [this](size_t n, int target, int reason) {
     if(!scriptDll || n>=world->npcCount()) return false;
     const uint64_t now = Application::tickCount();

@@ -181,7 +181,11 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
   `FinishingAttack` (15) w `IsDeadlyDamage`.
 - **[brak]** Pełne `Defeat` (0x10027510) po ogłuszeniu: zresetowanie celu, odzyskiwanie broni, okrzyk `BattleWon`.
 - **[brak]** `OnNPCKilled`, `DefeatedByPlayer`, korekta lidera drużyny, wyjątek Talchefa przy `Kill`.
-- **[brak]** Czas leżenia na Arenie (`LastPlayerAR` 0x12: 20 s, +15 życia na sekundę).
+- **[zgad]** Arena (Fix 683): 20 s leżenia i +15 życia na sekundę według `AttackReason` 18 z `SendToArena` (gra patrzy
+  na `LastPlayerAR` 0x12, którego port nie prowadzi).
+- **[zgad]** Fix 682: zwykły cios nie trafia leżącego nieprzytomnego (`ZS_Unconscious`). W grze leżącego zabija tylko
+  `FinishingAttack` (akcja 15, `PS_Melee_FinishingAttack`), którego port nie ma; test silnika (`Game.dll`), który
+  decyduje, czy cios sięga leżącego, nieodczytany. Strzały nadal trafiają leżących.
 - **[brak]** Osobne animacje `ZS_Unconscious` (LieKnockOut), `ZS_LieKnockDown`, `ZS_PiercedKO` – port używa jednego
   powalenia (siadanie i wstawanie).
 - **[brak]** Czary w walce i gałąź `IsDeadlyDamage` dla czaru (zawsze zabija); mnożniki trudności Hard dla pocisków

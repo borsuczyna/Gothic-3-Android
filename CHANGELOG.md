@@ -13,6 +13,15 @@
 
 ## Historia
 
+- Fix 683: czas leżenia po przegranej na arenie jak w `FUN_10007790` / `ZS_Unconscious_Loop`: 20 s zamiast 30 s i +15
+  życia na sekundę zamiast +10. Port rozpoznaje walkę na arenie po powodzie ataku 18 (Arena) z `SendToArena`. Log:
+  `ZS_Unconscious, lies 20 s, +15 life a second (LastPlayerAR 18 Arena …)`.
+- Fix 682: zwykły cios nie trafia już leżącego nieprzytomnego. W teście po walce z Joeyem na arenie następny cios
+  kombinacji trafił go, gdy już leżał. Walka na arenie była zakończona, więc port uznał to za napaść na spokojną
+  osobę: przestępstwo widziane przez 9 osób, `CallHelp` i atak kolejnych buntowników (`AssessActivePerception`,
+  powód 3). W grze leżącego zabija tylko dobicie (`FinishingAttack`, akcja 15), a zwykły cios przechodzi nad ciałem
+  (test silnika w `Game.dll` nieodczytany). Log: `… ordinary blows pass over it now`.
+
 - Fix 681: przegląd repozytorium w `DoIT.md`. Nowa sekcja „Przegląd: czego port jeszcze nie ma”: z 895 funkcji
   `Script_Game.dll` 537 nie występuje w kodzie portu. Największe braki: magia bohatera i NPC, przywołańce i przemiana,
   ruchy walki NPC (`ZS_Attack`), reakcje (`ZS_ReactToDamage`, `ZS_WatchFight`), przerwy i zachowania zwierząt, powstania
