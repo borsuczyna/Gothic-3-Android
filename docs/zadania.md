@@ -207,3 +207,66 @@ Ryzyka i co testować:
 - **`FailQuest` z Open** (dozwolone w grze) zamyka zadanie, którego bohater nie zaczął.
 - **Nagrody sławy** używają nazw z plików `.quest` jako kluczy reputacji. Sprawdzić w logu, czy pasują do kluczy
   `ModReputPol` / `ModReputEnc`.
+
+## 5. Rozmowy, nauka i kwestie SVM (Fix 663–668)
+
+### `gCInfo_PS::Execute` (`Game.dll` 0x101c0a30)
+
+Przed skryptem rozmowy, według `ConditionType`:
+
+1. **16 Teach.**
+   - Cena w punktach nauki: atrybut – `TeachAttribValue`, perk lub zaklęcie – `LearnPoints` szablonu. Bez nich
+     999999 (0xf423f).
+   - Przy zrównoważeniu alternatywnym (flaga ustawień silnika +0x1ea) STR, DEX i INT od 250 kosztują podwójnie.
+   - Wymagania (0x100b5ff0):
+     - `ReqSkill1` nauczony, inaczej komunikat `HUD_MissingSkill` (zaklęcie: `HUD_MissingSpell`) z
+       `$(name)` = `FO_It_<nazwa>`;
+     - każdy `ReqAttribN` ≥ wartość, inaczej `HUD_MissingAttrib` (`$(name)` = `ATTRIB_<tag>`, `$(value)`). Pole
+       `ReqAttribNOp` nie jest używane.
+
+     Gdy czegoś brak: `IS_Running_NoLearnRequirements`.
+   - Potem cena > punkty bohatera → `IS_Running_NotEnoughLP`.
+2. **17 Trade / 23 MasterThief.** Otwarcie handlu / plądrowania (`DoTrade` / `DoLoot`).
+3. **`GoldCost` > 0** (każdy typ; przy lekcji STR/DEX/INT ≥ 250 i zrównoważeniu alternatywnym podwójnie):
+   - brak stosu `It_Gold` co najmniej tej wielkości → `IS_Running_NotEnoughGold`;
+   - inaczej złoto przechodzi do właściciela (0x101c6680).
+4. **14 Join.** Skrypt `CanJoinPlayerParty`, odmowa → `IS_Running_NoParty`.
+5. **24 EnclaveFriend.** `PlayerFame` miasta właściciela < 75 → `IS_Running_NoEnclaveReputation`.
+6. **25 PoliticalFriend.** `PoliticalFame` bohatera u stronnictwa właściciela < 75 → `IS_Running_NoPoliticalReputation`.
+7. Skrypt rozmowy, `IS_Running_ProcessInfo`.
+
+`AreConditionsFulfilled` (0x101c3370; tablica indeksów 0x101c5e74, skoków 0x101c5de0):
+
+- **Nie czyta `GoldCost`.** Rozmowa z ceną jest widoczna także bez złota.
+- **Warunki 24 i 25 idą do gałęzi General (3).** O reputację gra pyta dopiero przy wykonaniu.
+
+### Skrypty odmów (`Script_Game.dll`)
+
+Każdy pokazuje komunikat gry, a potem rozmówca mówi kwestię (`_AI_SaySVM`, pierwszy argument to NPC; przy obiekcie
+mówi bohater).
+
+| skrypt | adres | komunikat | SVM |
+|---|---|---|---|
+| `IS_Running_NoLearnRequirements` | 0x100b6ae0 | `GO_NoLearnRequirements` (typ 6) | `NotReadyYet` |
+| `IS_Running_NotEnoughLP` | 0x100b7bb0 | `GO_NotEnoughLP` (6) | `NotEnoughLP` |
+| `IS_Running_NotEnoughGold` | 0x100b7850 | `GO_NotEnoughGold` | `NotEnoughGold` |
+| `IS_Running_NoEnclaveReputation` | 0x100b6420 | `GO_RequiredEnclaveReputation` (`$(value)` 75, `$(name)` miasto) i `HUD_MissingPoints` (`$(value)` = 75 − sława), typ 17 | `No`, `NoFriendOfEnclave` (Ugrasal: kwestia `INFO_FILLER20060409010916`) |
+| `IS_Running_NoPoliticalReputation` | 0x100b7270 | `GO_RequiredPoliticalReputation` (`$(name)` = `GO_PoliticalFame_PAL_<strona>`) i `HUD_MissingPoints`, typ 18 | `NoFriendOf` + `ORC`/`NRD`/`REB`/`MID`/`ASS`/`NOM`, potem `IDontTrustYou` |
+
+### Odmowa rozmowy (`StartSayRefuseTalk` 0x10052280)
+
+- `AIMode` 7 → `SleepRefuse`.
+- Inaczej na zmianę (licznik `DAT_10118a84`: 0 → 1 → 2 → 0):
+  - `FUN_10051a30`: strażnicy (`GuardRefuseFriend` / `GuardRefuse` / `NoMoreTroubleHere` według przestępstw
+    i `GetSuspectComment`), `RevolutionHero`, nastawienie polityczne …, inaczej `NotNow`;
+  - `FUN_10052080`: kobieta (`gEGender` 1) albo niewolnik (`IsSlave`) → `BetterGoNow`; przyjazny (`GetAttitude` 1)
+    → `SeeYouLater`; inaczej `CertainlyBusy`;
+  - `FUN_10052180`: to samo z `BetterNotTalk` / `TakeCare` / `DontDisturbMe`.
+
+### W porcie
+
+- **Fix 663.** Kwestie SVM poruszają ustami mówiącego według `.xlip` o nazwie pliku dźwięku.
+- **Fix 664–665.** Odmowy z `Execute`. Rozmowy z ceną widoczne bez złota, warunki 24/25 jak General.
+- **Fix 666.** Reputacja stronnictw na stronie zadań.
+- **Fix 667.** Odmowa rozmowy z DLL w interpreterze (z `PropertyGender`, `GetSuspectComment`).
+

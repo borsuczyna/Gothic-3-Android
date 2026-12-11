@@ -656,6 +656,11 @@ void ScriptDll::bindEngine() {
     const uint32_t h = entityOf(c.self());
     c.ret(host.aiMode ? uint32_t(std::max(host.aiMode(h),0)) : 0u);
     });
+  // gEGender of the person's template (Gender of gCNPC_PS; Fix 667: StartSayRefuseTalk asks it)
+  M.bind("??BPropertyGender@PSNpc@@QBE?AW4gEGender@@XZ", [this](Machine& c) {
+    size_t n;
+    c.ret(isNpc(entityOf(c.self()),n) && host.gender ? uint32_t(std::max(host.gender(n),0)) : 0u);
+    });
   M.bind("?FullStop@PSRoutine@@QAEXXZ", [](Machine&) {});
   M.bind("??4PropertyMobEnabled@PSDialog@@QAEAAV01@AB_N@Z", [](Machine& c) { c.ret(c.self()); });
   M.bind("?EnableTutorial@PSPlayerMemory@@QAEXW4gETutorialFlag@@_N@Z", [](Machine&) {});
@@ -1149,7 +1154,13 @@ void ScriptDll::bindEngine() {
     if(!dry && !e.empty() && host.setEnclaveCrimeCount) host.setEnclaveCrimeCount(e,int(c.arg(0)),int(c.arg(1)));
     });
   M.bind("?SetSuspectComment@PSEnclave@@QAEXW4gEPlayerCrime@@J@Z", [this,self](Machine& c) {
-    change("SetSuspectComment " + enclaveName(self(c)) + " " + std::to_string(c.arg(0)) + " " + std::to_string(int(c.arg(1))));
+    const std::string e = enclaveName(self(c));
+    change("SetSuspectComment " + e + " " + std::to_string(c.arg(0)) + " " + std::to_string(int(c.arg(1))));
+    if(!dry && !e.empty() && host.setEnclaveSuspect) host.setEnclaveSuspect(e,int(c.arg(0)),int(c.arg(1)));
+    });
+  M.bind("?GetSuspectComment@PSEnclave@@QAEJW4gEPlayerCrime@@@Z", [this,self](Machine& c) {
+    const std::string e = enclaveName(self(c));
+    c.ret(!e.empty() && host.enclaveSuspect ? uint32_t(std::max(host.enclaveSuspect(e,int(c.arg(0))),0)) : 0u);
     });
   // CombatState: 1 while it fights (GUESSED from the scripts setting 1 when they send one to ZS_Attack): here the
   // ones fighting the hero

@@ -219,8 +219,8 @@ class World {
     // the hands of the person move as in a talk for a while (a line of its voice without a talk)
     void           npcGesture(size_t i, float seconds) { if(i<npcs.size() && npcs[i].ch) npcs[i].ch->talkLeft = seconds; }
     // the person moves its mouth: (time, pose of the mouth) from the .xlip of the line; empty keys: silent
-    void           npcSpeak(size_t i, std::vector<std::pair<float,int>> keys);
-    void           heroSpeak(std::vector<std::pair<float,int>> keys);
+    void           npcSpeak(size_t i, std::vector<std::pair<float,int>> keys, bool log = true);
+    void           heroSpeak(std::vector<std::pair<float,int>> keys, bool log = true);
     // the city a point is in (ardea, geldern, braga...): the nearest middle of its people, up to 60 m; else empty
     std::string    cityAt(const Float3& p) const;
     // the land a point is in (myrtana, varant, nordmar): the sector of the nearest person or creature, up to 400 m
@@ -377,6 +377,7 @@ class World {
       n.hostile = false; n.fight = 0; n.zone = 0; n.task = "ZS_HangAround"; n.taskSub = "Stand"; n.phase = -1;
       }
     int            npcSpecies(size_t i) const { return i<npcs.size() ? npcs[i].species : -1; }
+    int            npcGender(size_t i) const { return i<npcs.size() ? npcs[i].gender : -1; }
     bool           npcImmortal(size_t i) const { return i<npcs.size() && npcs[i].immortal; }
     // for the scripts of the game (src/gamedll): its town, life, level
     std::string    npcTown(size_t i) const { return i<npcs.size() ? npcs[i].town : std::string(); }
@@ -492,10 +493,11 @@ class World {
         }
       }
     // lines said by the people (SVM of the game: smalltalk): the voice, what, where
-    struct Shout { std::string voice, key; Float3 pos; };
+    // who: the person (its index), -1 the hero, -2 nobody to move the mouth of (Fix 663: the .xlip of the SVM)
+    struct Shout { std::string voice, key; Float3 pos; long who = -2; };
     std::vector<Shout> takeShouts() { return std::move(shouts); }
     void           npcShout(size_t i, const std::string& key) {
-      if(i<npcs.size() && !npcs[i].voice.empty()) shouts.push_back({npcs[i].voice,key,npcs[i].pos});
+      if(i<npcs.size() && !npcs[i].voice.empty()) shouts.push_back({npcs[i].voice,key,npcs[i].pos,long(i)});
       }
     // sectors switched on and off by the story (SetSectorStatus): their people come and go
     void           setSector(const std::string& name, bool on);
@@ -1081,6 +1083,7 @@ class World {
       int                                   alignment = -1;     // gEPoliticalAlignment of its template: 1 orc,
                                                                 // 3 rebel, 8 slave (see docs/formats.md)
       int                                   species = -1;       // gESpecies of its template (0 human, 5 orc ...)
+      int                                   gender = -1;        // gEGender of its template (0 Male, 1 Female)
       int                                   npcType = -1;       // gENPCType of its template (Game.dll: 0 Personal,
                                                                 // 1 Enclave, 2 Political, 3 Friend)
       bool                                  immortal = false;   // gCNPC_PS Immortal of its template (CanBeKilled)

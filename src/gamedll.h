@@ -152,6 +152,9 @@ class ScriptDll {
       std::function<void(size_t, int)>        setAttackReason; // PSNpc AttackReason
       std::function<void(const std::string&, int)> setEnclaveKnownCrime;
       std::function<void(const std::string&, int, int)> setEnclaveCrimeCount;
+      std::function<int(const std::string&, int)> enclaveSuspect;            // PSEnclave SuspectComment (Fix 667)
+      std::function<void(const std::string&, int, int)> setEnclaveSuspect;
+      std::function<int(size_t)>              gender;          // gEGender of a person's template: 0 Male, 1 Female
       // Fix 643, the perception (AssessActivePerception): gEAIMode of the hero or a person (0 Routine, 1 Reaction,
       // 3 Combat, 4 Flee, 6 Talk, 8 Down, 9 Dead, 11 PlayerParty), standing still, in water (0 no, 1 swimming,
       // 2 diving), the state of its routine (PSRoutine::GetCurrentState: PS_Normal, PS_Ranged ... of the hero)

@@ -2279,7 +2279,7 @@ Float3 World::npcPos(size_t i) const {
   return i<npcs.size() ? npcs[i].pos : Float3{};
   }
 
-void World::npcSpeak(size_t i, std::vector<std::pair<float,int>> keys) {
+void World::npcSpeak(size_t i, std::vector<std::pair<float,int>> keys, bool log) {
   if(i>=npcs.size() || !npcs[i].ch)
     return;
   auto& c = *npcs[i].ch;
@@ -2288,12 +2288,12 @@ void World::npcSpeak(size_t i, std::vector<std::pair<float,int>> keys) {
   c.lipStart = speechClock();
   c.speaking = !c.lipKeys.empty() && c.lip!=nullptr;
   c.talkLeft = c.lipKeys.empty() ? 0.f : c.lipKeys.back().first;
-  if(onLog && !c.lipKeys.empty())
+  if(log && onLog && !c.lipKeys.empty())
     onLog("mouth of " + npcs[i].e.name + ": " + std::to_string(c.lipKeys.size()) + " poses" +
           (c.lip ? std::string() : " (its head has no bones of the face)"));
   }
 
-void World::heroSpeak(std::vector<std::pair<float,int>> keys) {
+void World::heroSpeak(std::vector<std::pair<float,int>> keys, bool log) {
   if(!heroAnim)
     return;
   auto& a = *heroAnim;
@@ -2301,7 +2301,7 @@ void World::heroSpeak(std::vector<std::pair<float,int>> keys) {
   a.lipT     = 0;
   a.lipStart = speechClock();
   a.speaking = !a.lipKeys.empty() && a.lip!=nullptr;
-  if(onLog && !a.lipKeys.empty())
+  if(log && onLog && !a.lipKeys.empty())
     onLog("mouth of the hero: " + std::to_string(a.lipKeys.size()) + " poses" +
           (a.lip ? std::string() : " (no animated head)"));
   }
@@ -2758,7 +2758,7 @@ bool World::openChest(const Focus& f, const std::function<int(const std::string&
         if(onLog)
           onLog("chest " + o.mesh + ": _AI_Unlock difficulty " + std::to_string(o.lockDifficulty) +
                 ", risky, roll " + std::to_string(roll) + " > 70: lockpick broke (PickBroke)");
-        shouts.push_back({"Player",say,heroAt});
+        shouts.push_back({"Player",say,heroAt,-1});
         return false;
         }
       canOpen = true;
@@ -2771,7 +2771,7 @@ bool World::openChest(const Focus& f, const std::function<int(const std::string&
           (canOpen ? ", opened (" + how + ")" : ", stays shut: " + msg) + (say.empty() ? "" : ", hero says " + say));
   if(!canOpen) {
     if(!say.empty())
-      shouts.push_back({"Player",say,heroAt});
+      shouts.push_back({"Player",say,heroAt,-1});
     return false;
     }
   // its things: its treasure sets (drawn as for a body: MinTransferStacks..MaxTransferStacks of the stacks) and the
@@ -4192,6 +4192,7 @@ void World::armNpc(Npc& n) {
   n.voice = g3::templateText(tdata,"Voice");
   if(n.alignment<0) n.alignment = g3::npcTemplateEnum(tdata,"PoliticalAlignment");
   if(n.species<0) n.species = g3::npcTemplateEnum(tdata,"Species");
+  if(n.gender<0) n.gender = g3::npcTemplateEnum(tdata,"Gender");
   if(n.npcType<0) n.npcType = g3::npcTemplateEnum(tdata,"Type","gENPCType");
   n.immortal = g3::templateBool(tdata,"Immortal")==1;
   if(n.immortal && onLog) onLog("npc " + n.e.name + ": Immortal (gCNPC_PS): CanBeKilled false, never killed by a blow");
@@ -4899,7 +4900,7 @@ void World::idleLife(Npc& n, float dt, bool near) {
         int pick = int(lifeRnd()*10.f)%10;
         while(n.smalltalkUsed&(1u<<pick)) pick = (pick+1)%10;
         n.smalltalkUsed |= uint16_t(1u<<pick);
-        shouts.push_back({n.voice,"smalltalk_0" + std::to_string(pick),n.pos});
+        shouts.push_back({n.voice,"smalltalk_0" + std::to_string(pick),n.pos,long(&n-npcs.data())});
         }
       }
     return;
@@ -5421,7 +5422,7 @@ bool World::ransackStep(Npc& n, float dt, bool near) {
     if(g3::lowerName(it->first)=="it_gold") { gold += it->second; it = bl.erase(it); } else ++it;
     }
   if(!n.voice.empty())
-    shouts.push_back({n.voice,gold>0 ? "ransackgold_0" + std::to_string(int(lifeRnd()*3.f)%3) : std::string("shitnogold"),n.pos});
+    shouts.push_back({n.voice,gold>0 ? "ransackgold_0" + std::to_string(int(lifeRnd()*3.f)%3) : std::string("shitnogold"),n.pos,long(&n-npcs.data())});
   if(onLog) onLog("ransack: " + n.e.name + " took " + std::to_string(gold) + " gold from the body of " + b.e.name +
                   (gold>0 ? " (RansackGold)" : " (ShitNoGold)"));
   done();
@@ -5445,7 +5446,7 @@ void World::npcFlee(size_t i, int from, bool revolution) {
   // here 5 s between two RunAway of the same person (ours)
   if(!n.voice.empty() && n.fleeSayT<=0.f) {
     const std::string key = revolution ? "runrevolution" : "runaway";
-    shouts.push_back({n.voice,key,n.pos});
+    shouts.push_back({n.voice,key,n.pos,long(&n-npcs.data())});
     n.fleeSayT = 5.f;
     if(onLog) onLog("flee: " + n.e.name + " StartSaySVM " + key + " (" + n.voice + ")");
     }

@@ -13,6 +13,31 @@
 
 ## Historia
 
+- Fix 668: Dokumentacja w `docs/zadania.md` (sekcja 5):
+  - `gCInfo_PS::Execute` i skrypty `IS_Running_*` z komunikatami i kwestiami SVM;
+  - tablica skoków `AreConditionsFulfilled` dla warunków 24/25;
+  - `StartSayRefuseTalk` z `FUN_10051a30` / `FUN_10052080` / `FUN_10052180`.
+- Fix 667: Postać, która nie ma nic do powiedzenia, odmawia jak w grze: `StartSayRefuseTalk` (0x10052280) z
+  `Script_Game.dll` w interpreterze. Kolejno trzy zestawy kwestii, strażnicy według przestępstw, kobiety i niewolnicy
+  `BetterGoNow`. Nasz wybór (licznik naprzykrzania się, listy łagodnych i ostrych kwestii) zostaje tylko na wypadek
+  braku DLL. Interpreter dostał płeć postaci z szablonu (`PropertyGender`) i `Get/SetSuspectComment`. Log:
+  `refuse talk: ...`.
+- Fix 666: Strona zadań pokazuje reputację u sześciu stronnictw (dotąd zawsze 0).
+- Fix 665: Rozmowy z ceną (`GoldCost`) są widoczne także bez złota, jak w grze (`AreConditionsFulfilled` nie czyta
+  ceny). Warunki `EnclaveFriend` i `PoliticalFriend` działają jak `General`: dotąd było tu zgadywane „zadanie nie
+  wypełnione”.
+- Fix 664: Wybór rozmowy przechodzi przez `gCInfo_PS::Execute` (`Game.dll` 0x101c0a30), zamiast naszych
+  napisów `G3A_*`:
+  - lekcja: brak wymagań → komunikaty `HUD_MissingSkill` / `HUD_MissingSpell` / `HUD_MissingAttrib`,
+    `GO_NoLearnRequirements` i kwestia nauczyciela `NotReadyYet`; za mało punktów → `GO_NotEnoughLP` + `NotEnoughLP`;
+  - za mało złota → `GO_NotEnoughGold` + `NotEnoughGold`;
+  - reputacja miasta / stronnictwa < 75 → `GO_Required*Reputation`, `HUD_MissingPoints` i kwestie `No` +
+    `NoFriendOfEnclave` albo `NoFriendOf<strona>` + `IDontTrustYou`;
+  - przy zrównoważeniu alternatywnym złoto za STR/DEX/INT od 250 też podwójnie.
+
+  Kwestie idą jedna po drugiej. Log: `info ...: IS_Running_... (gCInfo_PS::Execute; ...)`.
+- Fix 663: Kwestie SVM (okrzyki, odmowy, `KeepItUp`, kwestie skryptów) poruszają ustami mówiącego według pliku
+  `.xlip` o tej samej nazwie co dźwięk, jak kwestie rozmów. Log: `svm lips: ...`.
 - Fix 662: tempo zegara gry odczytane z Game.dll (`gCClock_PS::SetFactor` z 12,0) – czasy ognia, zamrożenia i trucizny
   z Fix 657 nie są już zgadywane; log podaje `clock x12, Game.dll`.
 - Fix 661: amunicja łuku i kuszy z ekwipunku jak `FUN_10002af0`: najpierw stos wybrany w ekwipunku (strzały i bełty nie

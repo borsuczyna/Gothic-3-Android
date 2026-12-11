@@ -1257,7 +1257,16 @@ void Viewer::render() {
       auto shouts = world->takeShouts();
       if(worldRunning) {
         for(auto& sh:shouts)
-          playShout(sh.voice,sh.key,sh.pos);
+          playShout(sh.voice,sh.key,sh.pos,sh.who);
+        // the lines of a refusal one after another (Fix 664): the next when the mouth of the last one stopped (its
+        // .xlip), else after 2 s (our guess: the length of the sound is not known here)
+        if(!svmQueue.empty() && Application::tickCount()>=svmQueueAt) {
+          const auto q = svmQueue.front();
+          svmQueue.erase(svmQueue.begin());
+          const Float3 at = q.who>=0 && size_t(q.who)<world->npcCount() ? world->npcPos(size_t(q.who)) : heroPos;
+          const float len = playShout(q.voice,q.key,at,q.who);
+          svmQueueAt = Application::tickCount() + (len>0.f ? uint64_t(len*1000.f)+250 : 2000);
+          }
         }
       else if(!shouts.empty() && world->onLog)
         world->onLog("shouts: discarded " + std::to_string(shouts.size()) + " while the world is paused");
@@ -1743,7 +1752,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
         toast = text("HUD_NotDuringBattle","Nie podczas walki");
         toastUntil = Application::tickCount()+3000;
         shoutPick = shoutPick*1664525u+1013904223u;
-        playShout("Player","doesntwork_0"+std::to_string((shoutPick>>8)%3),heroPos);
+        playShout("Player","doesntwork_0"+std::to_string((shoutPick>>8)%3),heroPos,-1);
         if(world->onLog) world->onLog("interaction refused: HUD_NotDuringBattle, hero says DoesntWork");
         for(auto& tt:touches) tt = Touch{};
         return;
@@ -1820,7 +1829,7 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
           else if(talkState.known.count("Beliar_chosen")) no = has("Innos");
           else if(talkState.known.count("Adanos_chosen")) no = has("Innos") || has("Beliar");
           if(no) {
-            playShout("Player","no",heroPos);
+            playShout("Player","no",heroPos,-1);
             if(world->onLog) world->onLog("shrine " + on + ": PS_Interact refuses (the hero chose another god), hero says No");
             for(auto& tt:touches) tt = Touch{};
             return;
@@ -2847,7 +2856,10 @@ void Viewer::paintQuests(Painter& p, const PageXf& pg) {
   sprite(p,HudSprite{"g3_hud_backgrounds_09.dds",1,1,937,638},X(0),Y(0),937*S,638*S);
   centred(fontTitle,22,text("HUD_Quests","Zadania"),X(32),X(904),Y(33),head);
 
-  // the reputation (42..242 the name, 206..306 the value): not counted yet
+  // the reputation (42..242 the name, 206..306 the value): PSPlayerMemory GetPoliticalFame of the six sides - the
+  // fame the port keeps under the name of the side (PoliticalSuccess / PoliticalFailure of the quests, ModReputPol;
+  // Fix 666, before always 0)
+  static const char* repKey[6] = {"nrd","orc","reb","mid","ass","nom"};
   static const char* rep[6]  = {"GO_PoliticalFame_PAL_Nrd","GO_PoliticalFame_PAL_Orc","GO_PoliticalFame_PAL_Reb",
                                 "GO_PoliticalFame_PAL_Mid","GO_PoliticalFame_PAL_Ass","GO_PoliticalFame_PAL_Nom"};
   static const char* repF[6] = {"Reputacja w Nordmarze","Reputacja u Orków","Reputacja u Buntowników",
@@ -2856,7 +2868,9 @@ void Viewer::paintQuests(Painter& p, const PageXf& pg) {
     const float y = 464+22.f*float(i);
     put(fontItem,15,text(rep[i],repF[i]),X(42),Y(y+17),light);
     fontItem.setPixelSize(15*S);
-    put(fontItem,15,"0",X(300)-textW(fontItem,"0"),Y(y+17),light);
+    auto it = talkState.reput.find(repKey[i]);
+    const std::string v = std::to_string(it==talkState.reput.end() ? 0 : it->second);
+    put(fontItem,15,v,X(300)-textW(fontItem,v),Y(y+17),light);
     }
   // the day and hour: the sky of the hour (dawn, day, dusk, night), "6. dzień, 13:14" below it
   {
@@ -4312,7 +4326,7 @@ bool Viewer::canEquip(const g3::ItemTemplate& t) {
     toast = msg;
     toastUntil = Application::tickCount()+3000;
     shoutPick = shoutPick*1664525u+1013904223u;
-    playShout("Player","doesntwork_0"+std::to_string((shoutPick>>8)%3),heroPos);
+    playShout("Player","doesntwork_0"+std::to_string((shoutPick>>8)%3),heroPos,-1);
     if(world!=nullptr && world->onLog)
       world->onLog("equip refused: " + t.name + " needs " + T + " " + std::to_string(v) + ", hero has " + std::to_string(hv) +
                    " (HUD_MissingAttrib, hero says DoesntWork)");
@@ -5275,7 +5289,7 @@ bool Viewer::interactAllowed(int useType, const std::string& title) {
     printGameMessage(msg,13);
     toast = msg;
     toastUntil = Application::tickCount()+3000;
-    playShout("Player",g3::lowerName(say),heroPos);
+    playShout("Player",g3::lowerName(say),heroPos,-1);
     if(world->onLog) world->onLog("PS_Interact: UseType " + std::to_string(useType) + " (" + title + ") refused: " + why +
                                   ", hero says " + say);
     return false;
@@ -5340,7 +5354,7 @@ void Viewer::useThing(const World::Focus& f) {
   std::string what;
   if(f.useType==67 && used) {
     // PS_Interact (0x1006e9a8): an ore vein already dug out (UsedByPlayer) - StartSayNothingToGet (0x1006f560)
-    playShout("Player","nothingtoget",heroPos);
+    playShout("Player","nothingtoget",heroPos,-1);
     if(world->onLog) world->onLog("PS_Interact_PickOre " + f.owner + ": UsedByPlayer, StartSayNothingToGet");
     return;
     }
@@ -5413,7 +5427,7 @@ void Viewer::useBoulder(const World::Focus& f) {
   const int upTo = str<hold ? 0 : str<lift ? 1 : 2;
   const bool played = world->startHeroBoulder(upTo);
   if(upTo<2)
-    playShout("Player","tooheavy",heroPos);
+    playShout("Player","tooheavy",heroPos,-1);
   else if(fn=="ob_faring_boulder")
     talkState.known.insert("Faring_Boulder_Success");
   if(world->onLog)
@@ -6147,7 +6161,7 @@ bool Viewer::pickPocket(size_t npc) {
   if(lm>=45) { if(lm>50) lm = 50; if(itemCount("Perk_PickPocket_3")<=0) refuse = "Impossible"; }
   else if(lm>=30 && itemCount("Perk_PickPocket_2")<=0) refuse = "TooHard";
   if(refuse) {
-    playShout("Player",g3::lowerName(refuse),heroPos);
+    playShout("Player",g3::lowerName(refuse),heroPos,-1);
     log(std::string("pickpocket: ") + who + " LevelMax " + std::to_string(lm) + ": hero says " + refuse + " (perk missing)");
     return false;
     }
@@ -6377,6 +6391,17 @@ void Viewer::scriptSelfTest() {
     const std::string k = townKey(e);
     if(!k.empty()) talkState.nums["crime."+k+"."+std::to_string(type)] = v;
     };
+  // SuspectComment of a town (how many of the crimes were spoken of: comment.<town>.<type>, as crimeLevel reads it;
+  // Fix 667: GetSuspectComment for FUN_10051a30 of StartSayRefuseTalk)
+  host.enclaveSuspect = [this,townKey](const std::string& e, int type) {
+    auto it = talkState.nums.find("comment."+townKey(e)+"."+std::to_string(type));
+    return it==talkState.nums.end() ? 0 : it->second;
+    };
+  host.setEnclaveSuspect = [this,townKey](const std::string& e, int type, int v) {
+    const std::string k = townKey(e);
+    if(!k.empty()) talkState.nums["comment."+k+"."+std::to_string(type)] = v;
+    };
+  host.gender = [this](size_t n) { return world->npcGender(n); };
   // Fix 563: AniState (the port has no sneaking, nobody sits in the fight's view: Stand 2 - GUESSED for the others),
   // AttackReason (as the scripts set it), the hero's focus, his things by their slots, the alternative balancing
   // Fix 644: the hero sneaking 3 (Sneak), holding the parade 4 (Parade); in water 27 Wade / 28 Swim (Game.dll
@@ -6483,11 +6508,13 @@ void Viewer::scriptSelfTest() {
     size_t n;
     std::string voice, name;
     Float3 at = heroPos;
+    long who = -1;
     if(speaker==ScriptDll::kHero) { voice = "Player"; name = "hero"; }
-    else if(ScriptDll::isNpc(speaker,n) && n<world->npcCount()) { voice = world->npcVoice(n); name = world->npcEntity(n); at = world->npcPos(n); }
+    else if(ScriptDll::isNpc(speaker,n) && n<world->npcCount()) { voice = world->npcVoice(n); name = world->npcEntity(n); at = world->npcPos(n); who = long(n); }
     else return;
     log("scriptdll: " + name + " StartSaySVM " + key + " (" + (voice.empty() ? std::string("no voice") : voice) + ")");
-    playShout(voice,g3::lowerName(key),at);
+    scriptSaid = key;
+    playShout(voice,g3::lowerName(key),at,who);
     };
   // Script_Game.dll: in the folder of the game (next to Gothic3.exe), its name in any case; else in a folder below
   // it (not Data); what .dll files were seen goes to the log when it is not found
@@ -7080,7 +7107,7 @@ void Viewer::storyUpdate() {
     talkState.known.insert("G3A_Freed_ardea");
     if(musicSeq) musicVictory = true; else playJingle("myrtana_revolutionwon_day_01.ogg");
     if(int f = world->nearestFriend(heroPos); f>=0)
-      playShout(world->npcVoice(size_t(f)),"revolutionhero",world->npcPos(size_t(f)));
+      playShout(world->npcVoice(size_t(f)),"revolutionhero",world->npcPos(size_t(f)),long(f));
     if(D.quest("Ardea_Revolution")!=nullptr && talkState.quest("Ardea_Revolution")!=Dialogs::Success) {
       if(talkState.quest("Ardea_Revolution")==Dialogs::NotStarted) {
         talkState.quests["Ardea_Revolution"] = Dialogs::Running;
@@ -7173,7 +7200,7 @@ void Viewer::storyUpdate() {
     talkState.known.insert("G3A_Freed_" + g3::lowerName(town));
     if(musicSeq) musicVictory = true; else playJingle("myrtana_revolutionwon_day_01.ogg");
     if(int f = world->nearestFriend(heroPos); f>=0)
-      playShout(world->npcVoice(size_t(f)),"revolutionhero",world->npcPos(size_t(f)));
+      playShout(world->npcVoice(size_t(f)),"revolutionhero",world->npcPos(size_t(f)),long(f));
     std::string Town = town;
     Town[0] = char(std::toupper(static_cast<unsigned char>(Town[0])));
     const std::string q = Town + "_Revolution";
@@ -7536,7 +7563,11 @@ void Viewer::talkBegin(size_t npc, const std::string& title, const std::string& 
   }
 
 void Viewer::talkStart(const g3::Info* in) {
-  // learning: paid for here; when the hero cannot, the choices stay
+  // gCInfo_PS::Execute (Fix 664): refused - the message, the person's SVM, the choices stay; else the lesson is
+  // learned and the gold paid
+  const int goldToPay = in!=nullptr ? infoExecute(*in) : 0;
+  if(goldToPay<0)
+    return;
   if(in!=nullptr && in->cond==16 && (!in->teachAttrib.empty() || !in->teachSkill.empty()) && !teach(*in))
     return;
   // trading: the choice of the hero ("Pokaż mi swoje towary") or the owner's own Trade info (condition 17)
@@ -7554,8 +7585,8 @@ void Viewer::talkStart(const g3::Info* in) {
   talk.line     = 0;
   talk.endAfter = false;
   talk.choices.clear();
-  if(in!=nullptr && in->gold>0)
-    giveItem("It_Gold",-in->gold);
+  if(goldToPay>0)
+    giveItem("It_Gold",-goldToPay);
   if(in!=nullptr && world!=nullptr && world->onLog) {
     // what it is and what it does (names only: the commands and their ids, no lines of the talk)
     std::string c;
@@ -7593,13 +7624,141 @@ std::string Viewer::teachPrice(const g3::Info& in) const {
   return r.empty() ? r : " (" + r + ")";
   }
 
+// The price of a lesson in learning points (gCInfo_PS::Execute, Game.dll 0x101c0a30): an attribute its
+// TeachAttribValue, a perk or spell the LearnPoints of its template; with the alternative balancing (the flag of the
+// engine setup at 0x1ea) STR, DEX and INT from 250 on twice
+int Viewer::teachCost(const g3::Info& in) const {
+  if(!in.teachAttrib.empty()) {
+    int cost = std::max(0,in.teachAttribValue);
+    const std::string tag = g3::lowerName(in.teachAttrib);
+    if(settings.altBalance!=0 && (tag=="str" || tag=="dex" || tag=="int"))
+      if(const int* a = const_cast<Viewer*>(this)->attribByTag(in.teachAttrib); a!=nullptr && *a>=250) cost *= 2;
+    return cost;
+    }
+  const auto* sk = world!=nullptr ? world->skillByGuid(in.teachSkill) : nullptr;
+  return sk!=nullptr ? sk->learnPoints : 999999;     // 0xf423f: what the game asks when there is nothing to learn
+  }
+
+// Fix 664: gCInfo_PS::Execute (Game.dll 0x101c0a30) - before the script of the info runs, by its condition type:
+//  16 Teach: the requirements of the perk / spell (0x100b5ff0: ReqSkill1 learned, else HUD_MissingSkill /
+//     HUD_MissingSpell with $(name) = FO_It_<name>; each ReqAttribN at least its value, else HUD_MissingAttrib with
+//     $(name) = ATTRIB_<tag>, $(value); the Op of the template is not used) -> IS_Running_NoLearnRequirements; then
+//     the price in learning points above the hero's -> IS_Running_NotEnoughLP;
+//  GoldCost > 0 (any type; doubled like the points for STR / DEX / INT from 250 with the alternative balancing): no
+//     stack of It_Gold that large -> IS_Running_NotEnoughGold; else the gold goes to the owner;
+//  24 EnclaveFriend: the PlayerFame of the owner's town under 75 -> IS_Running_NoEnclaveReputation;
+//  25 PoliticalFriend: the hero's PoliticalFame with the owner's PoliticalAlignment under 75 ->
+//     IS_Running_NoPoliticalReputation.
+// The IS_Running_* scripts (Script_Game.dll) print their message and the person says its SVM (_AI_SaySVM, the person
+// first; an object talked to: the hero): NoLearnRequirements 0x100b6ae0 GO_NoLearnRequirements + NotReadyYet,
+// NotEnoughLP 0x100b7bb0 GO_NotEnoughLP + NotEnoughLP, NotEnoughGold 0x100b7850 GO_NotEnoughGold + NotEnoughGold,
+// NoEnclaveReputation 0x100b6420 GO_RequiredEnclaveReputation ($(value) 75, $(name) the town) + HUD_MissingPoints
+// ($(value) 75 - fame) + "No" + NoFriendOfEnclave (Ugrasal says the line INFO_FILLER20060409010916 instead),
+// NoPoliticalReputation 0x100b7270 GO_RequiredPoliticalReputation ($(name) GO_PoliticalFame_PAL_<side>) +
+// HUD_MissingPoints + NoFriendOf<ORC/NRD/REB/MID/ASS/NOM> + IDontTrustYou. The info is not told; the choices stay.
+// Returns the gold to pay (>= 0), or -1 when refused
+int Viewer::infoExecute(const g3::Info& in) {
+  if(world==nullptr) return 0;
+  const bool person = talk.npc!=SIZE_MAX && talk.npc<world->npcCount();
+  std::vector<std::string> said;
+  auto say = [&](const char* key) { said.push_back(key); };
+  auto msg = [&](std::string t, const std::string& name, const std::string& value) {
+    if(auto at = t.find("$(name)"); at!=std::string::npos) t.replace(at,7,name);
+    if(auto at = t.find("$(value)"); at!=std::string::npos) t.replace(at,8,value);
+    printGameMessage(t,2);
+    return t;
+    };
+  auto refuse = [&](const std::string& script, const std::string& why) {
+    // the person says its lines one after another (queued: svmQueue)
+    const std::string voice = person ? world->npcVoice(talk.npc) : std::string("Player");
+    const long who = person ? long(talk.npc) : -1L;
+    for(auto& k:said) svmQueue.push_back({voice,k,who});
+    if(world->onLog) {
+      std::string l;
+      for(auto& k:said) l += " " + k;
+      world->onLog("info " + in.owner + "/" + in.name + ": " + script + " (gCInfo_PS::Execute; " + why + "), " +
+                   (person ? world->npcEntity(talk.npc) : std::string("the hero")) + " says" + (l.empty() ? " nothing" : l));
+      }
+    return -1;
+    };
+  const std::string tagIn = g3::lowerName(in.teachAttrib);
+  int gold = in.gold;
+  if(in.cond==16 && (!in.teachAttrib.empty() || !in.teachSkill.empty())) {
+    const auto* sk = in.teachAttrib.empty() ? world->skillByGuid(in.teachSkill) : nullptr;
+    if(sk!=nullptr) {
+      bool ok = true;
+      std::string why;
+      if(!sk->reqSkill.empty() && !talkState.known.count("G3A_Learned_"+sk->reqSkill)) {
+        const auto* rq = world->skillByGuid(sk->reqSkill);
+        const std::string n = rq ? rq->name : sk->reqSkill;
+        msg(text(sk->deity>=0 ? "HUD_MissingSpell" : "HUD_MissingSkill","Brak umiejętności: $(name)"),text("FO_It_"+n,n.c_str()),"");
+        ok = false; why += " needs " + n;
+        }
+      for(auto& [tag,val]:sk->reqAttribs) {
+        const int* a = attribByTag(tag);
+        if(a==nullptr || *a>=val) continue;
+        msg(text("HUD_MissingAttrib","Brak atrybutu: $(name) $(value)"),text("ATTRIB_"+upperTag(tag),tag.c_str()),std::to_string(val));
+        ok = false; why += " needs " + tag + " " + std::to_string(val) + " (has " + std::to_string(*a) + ")";
+        }
+      if(!ok) {
+        msg(text("GO_NoLearnRequirements","Nie spełniasz wymagań"),"","");
+        say("NotReadyYet");
+        return refuse("IS_Running_NoLearnRequirements",why.substr(1));
+        }
+      }
+    const int cost = teachCost(in);
+    if(cost>attr.lp) {
+      msg(text("GO_NotEnoughLP","Za mało punktów nauki"),"","");
+      say("NotEnoughLP");
+      return refuse("IS_Running_NotEnoughLP","needs " + std::to_string(cost) + " LP, has " + std::to_string(attr.lp));
+      }
+    if(settings.altBalance!=0 && (tagIn=="str" || tagIn=="dex" || tagIn=="int"))
+      if(const int* a = attribByTag(in.teachAttrib); a!=nullptr && *a>=250) gold *= 2;
+    }
+  if(gold>0 && itemCount("It_Gold")<gold) {
+    msg(text("GO_NotEnoughGold","Za mało złota"),"","");
+    say("NotEnoughGold");
+    return refuse("IS_Running_NotEnoughGold","needs " + std::to_string(gold) + " gold, has " + std::to_string(itemCount("It_Gold")));
+    }
+  if(in.cond==24 && person) {
+    // the town of the owner (the port: the town of its sector) and the hero's fame there (ModReputEnc / EnclaveSuccess)
+    const std::string town = world->npcTown(talk.npc);
+    auto it = talkState.reput.find(g3::lowerName(town));
+    const int fame = it==talkState.reput.end() ? 0 : it->second;
+    if(fame<75) {
+      msg(text("GO_RequiredEnclaveReputation","Wymagana reputacja w $(name): $(value)"),town,"75");
+      msg(text("HUD_MissingPoints","Brakuje: $(value)"),"",std::to_string(75-fame));
+      if(g3::lowerName(world->npcEntity(talk.npc))!="ugrasal") { say("No"); say("NoFriendOfEnclave"); }
+      return refuse("IS_Running_NoEnclaveReputation","fame in " + (town.empty() ? std::string("(no town)") : town) + " " + std::to_string(fame) + " < 75");
+      }
+    }
+  if(in.cond==25 && person) {
+    static const char* pal[] = {"None","Orc","Nrd","Reb","Mid","Ass","Nom","Out","Slave","Pirate"};
+    static const char* svm[] = {"","NoFriendOfORC","NoFriendOfNRD","NoFriendOfREB","NoFriendOfMID","NoFriendOfASS","NoFriendOfNOM"};
+    const int a = world->npcAlignment(talk.npc);
+    if(a>=0 && a<=9) {
+      // the fame of a side: the reputation the port keeps under its name (PoliticalSuccess, ModReputPol)
+      std::string key = g3::lowerName(pal[a]);
+      if(a==9) key = "pir";
+      auto it = talkState.reput.find(key);
+      const int fame = it==talkState.reput.end() ? 0 : it->second;
+      if(fame<75) {
+        msg(text("GO_RequiredPoliticalReputation","Wymagana reputacja: $(name) $(value)"),
+            text(std::string("GO_PoliticalFame_PAL_")+pal[a],pal[a]),"75");
+        msg(text("HUD_MissingPoints","Brakuje: $(value)"),"",std::to_string(75-fame));
+        if(a>=1 && a<=6) say(svm[a]);
+        say("IDontTrustYou");
+        return refuse("IS_Running_NoPoliticalReputation",std::string("fame with ") + pal[a] + " " + std::to_string(fame) + " < 75");
+        }
+      }
+    }
+  return std::max(0,gold);
+  }
+
+// The lesson learned (after gCInfo_PS::Execute let it through): the points paid, the attribute raised or the perk /
+// spell known (OnEndInfo: GO_Learned + FO_It_<name>, GO_LearningPointsLeft)
 bool Viewer::teach(const g3::Info& in) {
   if(world==nullptr) return false;
-  auto refuse = [&](const std::string& why, const std::string& msg) {
-    toast = msg; toastUntil = Application::tickCount()+3000;
-    if(world->onLog) world->onLog("teach " + in.owner + "/" + in.name + ": not learned (" + why + ")");
-    return false;
-    };
   const auto lpLeft = [&]() {
     // GO_LearningPointsLeft with $(value) (as OnEndInfo puts the points into it)
     std::string t = text("GO_LearningPointsLeft","Pozostałe punkty nauki: $(value)");
@@ -7607,15 +7766,11 @@ bool Viewer::teach(const g3::Info& in) {
     else t += " " + std::to_string(attr.lp);
     return t;
     };
+  const int cost = teachCost(in);
   if(!in.teachAttrib.empty()) {
     const std::string tag = g3::lowerName(in.teachAttrib);
     const bool pool = tag=="hp" || tag=="mp" || tag=="sp";
-    int cost = std::max(0,in.teachAttribValue);
     int* a = attribByTag(in.teachAttrib);
-    // (alternative balance: STR, DEX and INT from 250 on cost twice - the flag of the engine setup at 0x1ea)
-    if(settings.altBalance!=0 && a!=nullptr && (tag=="str" || tag=="dex" || tag=="int") && *a>=250) cost *= 2;
-    if(attr.lp<cost) return refuse("needs " + std::to_string(cost) + " LP, has " + std::to_string(attr.lp),
-                                   text("G3A_NotEnoughLP","Za mało punktów nauki"));
     attr.lp -= cost;
     const int add = in.teachAttribValue*(pool ? 4 : 1);
     std::string name;
@@ -7633,31 +7788,19 @@ bool Viewer::teach(const g3::Info& in) {
     return true;
     }
   const auto* sk = world->skillByGuid(in.teachSkill);
-  if(sk==nullptr) return refuse("skill " + in.teachSkill + " not found in the templates", text("G3A_CannotLearn","Nie można się tego nauczyć"));
-  // what it needs first (ReqSkill1, ReqAttrib*: as the game asks before learning - the check itself not read)
-  if(!sk->reqSkill.empty() && !talkState.known.count("G3A_Learned_"+sk->reqSkill)) {
-    const auto* rq = world->skillByGuid(sk->reqSkill);
-    return refuse("needs " + (rq ? rq->name : sk->reqSkill),
-                  text("G3A_NeedsSkill","Najpierw:") + " " + (rq ? text("FO_It_"+rq->name,rq->name.c_str()) : sk->reqSkill));
+  if(sk==nullptr) {
+    if(world->onLog) world->onLog("teach " + in.owner + "/" + in.name + ": skill " + in.teachSkill + " not found in the templates");
+    return false;
     }
-  for(auto& [tag,val]:sk->reqAttribs) {
-    int* a = attribByTag(tag);
-    if(a!=nullptr && *a<val)
-      return refuse("needs " + tag + " " + std::to_string(val),
-                    text("ATTRIB_"+upperTag(tag),tag.c_str()) + " " + std::to_string(val) + " " + text("G3A_Needed","potrzebne"));
-    }
-  if(attr.lp<sk->learnPoints) return refuse("needs " + std::to_string(sk->learnPoints) + " LP, has " + std::to_string(attr.lp),
-                                            text("G3A_NotEnoughLP","Za mało punktów nauki"));
-  if(in.gold>0 && gold<in.gold) return refuse("needs " + std::to_string(in.gold) + " gold", text("G3A_NotEnoughGold","Za mało złota"));
-  attr.lp -= sk->learnPoints;
+  attr.lp -= cost;
   talkState.known.insert("G3A_Learned_"+in.teachSkill);
   talkState.known.insert("G3A_Skill_"+g3::lowerName(sk->name));
   for(auto& g:sk->guids) talkState.known.insert("G3A_Learned_"+g);
   // "GO_Learned" + FO_It_<name> (OnEndInfo)
   toast = text("GO_Learned","Nauczono się:") + " " + text("FO_It_"+sk->name,sk->name.c_str()) + "  " + lpLeft();
   toastUntil = Application::tickCount()+3500;
-  if(world->onLog) world->onLog("teach " + in.owner + ": learned " + sk->name + " for " + std::to_string(sk->learnPoints) + " LP" +
-                                (in.gold>0 ? " and " + std::to_string(in.gold) + " gold" : "") + ", " + std::to_string(attr.lp) + " left");
+  if(world->onLog) world->onLog("teach " + in.owner + ": learned " + sk->name + " for " + std::to_string(cost) + " LP, " +
+                                std::to_string(attr.lp) + " left");
   return true;
   }
 
@@ -7923,7 +8066,7 @@ void Viewer::talkNext() {
       // the command in Game.dll not read)
       const bool hero = lowerEq(l.entity1,"player");
       const std::string voice = hero ? std::string("Player") : talk.npc!=SIZE_MAX ? world->npcVoice(talk.npc) : std::string();
-      playShout(voice,"KeepItUp",hero || talk.npc==SIZE_MAX ? heroPos : world->npcPos(talk.npc));
+      playShout(voice,"KeepItUp",hero || talk.npc==SIZE_MAX ? heroPos : world->npcPos(talk.npc),hero || talk.npc==SIZE_MAX ? -1L : long(talk.npc));
       if(world->onLog) world->onLog("info " + in.name + ": SayKeepItUp [" + l.entity1 + "] text '" + l.text + "' id '" + l.id1 + "' '" +
                                     l.id2 + "': svm " + (voice.empty() ? std::string("(no voice)") : voice) + " KeepItUp");
       continue;                    // a shout: heard only, no subtitle
@@ -9240,27 +9383,44 @@ void Viewer::updateBookSpeech(float dt) {
   stopBookSpeech(bookSpeech.hadContent);
   }
 
-// A shout of the fight: SVM_<voice>_<key>[_NN]_<Language>.ogg, one of them at random, quieter far away
-void Viewer::playShout(const std::string& voice, const std::string& keyIn, const Float3& at) {
+// A shout of the fight: SVM_<voice>_<key>[_NN]_<Language>.ogg, one of them at random, quieter far away. Fix 663: the
+// speaker moves its mouth with the .xlip beside the .ogg (SVM_<voice>_<key>_NN_<Language>.xlip, as the lines of the
+// talks), as StartSaySVM / _AI_SaySVM of the game play the facial animation of the sample (gCSVMManager::
+// FormatSampleName gives the name of the sample, the same for the sound and the lips)
+float Viewer::playShout(const std::string& voice, const std::string& keyIn, const Float3& at, long who) {
   if(world==nullptr || voice.empty())
-    return;
+    return 0.f;
   const std::string key = g3::lowerName(keyIn);    // the names of the files are matched in lower case
   const std::string pre = "svm_" + g3::lowerName(voice) + "_", tail = "_" + g3::lowerName(world->gameLanguage()) + ".ogg";
+  std::string file;
   // StartSayAargh names AARGH_00..02; a voice without those files says any of its AARGH ones (ours)
   if(key.size()>3 && key[key.size()-3]=='_' && key[key.size()-2]=='0') {
-    playFrom(pre+key,tail,at,1.f,false,true);
+    file = playFrom(pre+key,tail,at,1.f,false,true);
     auto it = shoutFiles.find(pre+key);
-    if(it==shoutFiles.end() || !(it->second.size()==1 && it->second[0].empty()))
-      return;
-    playFrom(pre+key.substr(0,key.size()-3),tail,at,1.f,false,true);
-    return;
+    if(it!=shoutFiles.end() && it->second.size()==1 && it->second[0].empty())
+      file = playFrom(pre+key.substr(0,key.size()-3),tail,at,1.f,false,true);
     }
-  playFrom(pre+key,tail,at,1.f,false,true);
+  else
+    file = playFrom(pre+key,tail,at,1.f,false,true);
+  if(file.empty() || who==-2 || (who>=0 && size_t(who)>=world->npcCount()))
+    return 0.f;
+  const std::string lip = file.substr(0,file.size()-4) + ".xlip";
+  std::vector<std::pair<float,int>> keys;
+  for(const auto& f:world->findFiles(lip))
+    if(f==lip) { keys = g3::loadLipSync(world->readFile(f)); break; }
+  if(world->onLog && svmLipLogged.insert(voice+"/"+key).second)
+    world->onLog("svm lips: " + (who<0 ? std::string("hero") : world->npcEntity(size_t(who))) + " says " + file + ", " +
+                 (keys.empty() ? std::string("no .xlip") : std::to_string(keys.size()) + " poses of the mouth"));
+  if(keys.empty()) return 0.f;
+  const float len = keys.back().first;
+  if(who<0) world->heroSpeak(std::move(keys),false);
+  else      world->npcSpeak(size_t(who),std::move(keys),false);
+  return len;
   }
 
-void Viewer::playFrom(const std::string& pre, const std::string& tail, const Float3& at, float loud, bool fight, bool svm) {
+std::string Viewer::playFrom(const std::string& pre, const std::string& tail, const Float3& at, float loud, bool fight, bool svm) {
   if(!sound || world==nullptr)
-    return;
+    return {};
   auto& list = shoutFiles[pre];
   if(list.empty()) {
     for(auto& f:world->findFiles(pre)) {
@@ -9276,9 +9436,11 @@ void Viewer::playFrom(const std::string& pre, const std::string& tail, const Flo
     if(list.empty()) list.push_back("");          // none: not looked for again
     }
   if(list.size()==1 && list[0].empty())
-    return;
+    return {};
   shoutPick = shoutPick*1664525u+1013904223u;
-  playFile(list[size_t(shoutPick>>8)%list.size()],at,loud,fight);
+  const std::string f = list[size_t(shoutPick>>8)%list.size()];
+  playFile(f,at,loud,fight);
+  return f;
   }
 
 void Viewer::playFile(const std::string& f, const Float3& at, float loud, bool fight) {
@@ -9330,6 +9492,29 @@ void Viewer::playFile(const std::string& f, const Float3& at, float loud, bool f
 bool Viewer::brushOff(size_t npc, const std::string& title) {
   if(world==nullptr)
     return false;
+  // Fix 667: StartSayRefuseTalk of Script_Game.dll (0x10052280) in the interpreter: asleep (AIMode 7) SleepRefuse;
+  // else by turns (a counter of the DLL, 0 -> 1 -> 2 -> 0) FUN_10051a30 (guards: GuardRefuseFriend / GuardRefuse /
+  // NoMoreTroubleHere by the crimes known in the town, RevolutionHero, the political side ... else NotNow),
+  // FUN_10052080 (a woman or a slave BetterGoNow, else friendly SeeYouLater, else CertainlyBusy) and FUN_10052180
+  // (BetterNotTalk / TakeCare / DontDisturbMe); the person says it (StartSaySVM -> host.say, with its lips). Our own
+  // choice below only when the DLL is not there or said nothing
+  if(scriptDll) {
+    int r = 0;
+    scriptSaid.clear();
+    scriptActs = true;
+    const bool ok = scriptDll->callFunction("StartSayRefuseTalk",ScriptDll::npcHandle(npc),ScriptDll::kHero,0,r);
+    scriptActs = false;
+    if(world->onLog)
+      world->onLog("refuse talk: " + world->npcEntity(npc) + " StartSayRefuseTalk (Script_Game.dll" + (ok ? "" : ", stopped") + "): " +
+                   (scriptSaid.empty() ? std::string("said nothing") : scriptSaid) +
+                   (scriptDll->missingInCall.empty() ? "" : "; engine functions missing: " + scriptDll->missingInCall));
+    if(!scriptSaid.empty()) {
+      // heard only, no subtitle (Fix 609, as the shouts)
+      world->npcFace(npc,heroPos);
+      world->npcGesture(npc,2.5f);
+      return true;
+      }
+    }
   const std::string voice = g3::lowerName(world->npcVoice(npc));
   if(voice.empty())
     return false;
@@ -10123,14 +10308,14 @@ bool Viewer::useOnWeapon(size_t at) {
     toast=msg; toastUntil=Application::tickCount()+3000;
     if(say) {
       shoutPick=shoutPick*1664525u+1013904223u;
-      playShout("Player","doesntwork_0"+std::to_string((shoutPick>>8)%3),heroPos);
+      playShout("Player","doesntwork_0"+std::to_string((shoutPick>>8)%3),heroPos,-1);
       }
     world->startEffect("eff_inv_deny_01",heroPos,"deny");
     if(world->onLog) world->onLog(std::string("use on weapon: ")+inventory[at].tmpl.name+" refused ("+why+")");
     return true;
     };
   if(poison && itemCount("Perk_PoisonBlade")<=0) {
-    playShout("Player","notenoughlp",heroPos);
+    playShout("Player","notenoughlp",heroPos,-1);
     return deny(text("HUD_MissingSkill","Brakuje umiejętności: $(name)"),"Perk_PoisonBlade missing",false);
     }
   if(rune && itemCount("Spl_BlessWeapon")<=0 && !talkState.known.count("G3A_Skill_spl_blessweapon"))
@@ -10167,7 +10352,7 @@ void Viewer::sharpenWeapon() {
   auto refuse=[&](const std::string& msg,const char* why) {
     toast=msg; toastUntil=Application::tickCount()+3000;
     shoutPick=shoutPick*1664525u+1013904223u;
-    playShout("Player","doesntwork_0"+std::to_string((shoutPick>>8)%3),heroPos);
+    playShout("Player","doesntwork_0"+std::to_string((shoutPick>>8)%3),heroPos,-1);
     if(world->onLog) world->onLog(std::string("grindstone: refused (")+why+"), hero says DoesntWork");
     };
   const size_t target=qualityTarget();
@@ -10201,7 +10386,7 @@ void Viewer::craftSmithing() {
     toast=reason;
     toastUntil=Application::tickCount()+3000;
     if(!say.empty()) {
-      playShout("Player",say,heroPos);
+      playShout("Player",say,heroPos,-1);
       if(world->onLog) world->onLog("station "+std::to_string(craftUse)+": "+recipe.name+" not made, hero says "+say);
       }
     return;

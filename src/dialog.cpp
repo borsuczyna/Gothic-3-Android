@@ -196,8 +196,8 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
     if(!items) continue;
     if(want==0 ? items(in.items[i])>0 : items(in.items[i])<want) itemsOk = false;
     }
-  if(in.gold>0 && items && items("It_Gold")<in.gold)
-    return false;
+  // GoldCost is not a condition (AreConditionsFulfilled 0x101c3370 does not read it): the info is offered, and
+  // gCInfo_PS::Execute refuses it when the gold is short (IS_Running_NotEnoughGold, Viewer::infoExecute; Fix 665)
   const int q = in.quest.empty() ? -1 : st.quest(in.quest);
   // gEInfoCondType (the values of Game.dll's enum, the checks of gCInfo_PS::AreConditionsFulfilled 0x101c3370):
   // 0 Crime, 1 Fight, 2 Hello, 3 General, 4 Overtime, 5 Open, 6 Activator, 7 Running, 8 Delivery, 9 PartDelivery,
@@ -321,9 +321,10 @@ bool Dialogs::open(const g3::Info& in, const State& st, const ItemCount& items) 
       if(in.cond==33) return itemsOk && with;
       return itemsOk && !with && st.quest("Reto_FreeMine")==Running;
       }
-    case 24: case 25:           // EnclaveFriend, PoliticalFriend: the hero a friend of its group / its side. The
-                                // attitudes of the groups are not kept yet: open (a guess, the check not read)
-      return itemsOk && (q<0 || q!=Success);
+    case 24: case 25:           // EnclaveFriend, PoliticalFriend: the jump table of AreConditionsFulfilled (index
+                                // table 0x101c5e74) sends both to the branch of General - no condition here; the fame
+                                // (75) is asked when chosen (gCInfo_PS::Execute, Viewer::infoExecute; Fix 665)
+      return itemsOk;
     case 52: {                  // Back: in the choices under another info, while one of them (not Back) is open
       if(in.parent.empty()) return false;
       auto it = byOwner.find(lower(in.owner));

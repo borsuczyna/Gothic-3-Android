@@ -247,6 +247,11 @@ class Viewer final : public Tempest::Window {
     // LearnPoints) or the attribute raised (TeachAttribValue, x4 for HP/MP/SP; LP - TeachAttribValue); false when
     // the hero cannot pay for it or lacks what it needs (then it is not told)
     bool                     teach(const g3::Info& in);
+    int                      teachCost(const g3::Info& in) const;
+    int                      infoExecute(const g3::Info& in);   // gCInfo_PS::Execute: the gold to pay, -1 refused
+    struct QueuedSvm { std::string voice, key; long who = -2; };
+    std::vector<QueuedSvm>   svmQueue;                         // lines said one after another (Fix 664)
+    uint64_t                 svmQueueAt = 0;
     std::string              teachPrice(const g3::Info& in) const;     // " (5 PN)" for the choice
     int*                     attribByTag(const std::string& tag);
     // the functions of the game's scripts by name (gamescript.h): the dialogues, the console and the AI call them
@@ -532,12 +537,15 @@ class Viewer final : public Tempest::Window {
     std::vector<Tempest::SoundEffect> fightPlaying;   // the blows and swishes sounding now
     std::unordered_map<std::string,std::unique_ptr<Tempest::Sound>> sfxCache;   // the short sounds, decoded once
     Tempest::SoundEffect     deathMusic;
-    void                     playShout(const std::string& voice, const std::string& key, const Float3& at);
+    // who: the person whose mouth moves with the .xlip of the line (-1 the hero, -2 nobody; Fix 663)
+    float                    playShout(const std::string& voice, const std::string& key, const Float3& at, long who = -2);   // s of the lips (0 none)
+    std::set<std::string>    svmLipLogged;
+    std::string              scriptSaid;                       // the last key StartSaySVM of the DLL said (Fix 667)
     void                     playSfx(const std::string& prefix, const Float3& at);
     void                     drawEffects(bool draw);
     std::unordered_map<std::string,uint64_t> sfxLast;   // when each sound was last played
     uint64_t                 sfxFar = 0;
-    void                     playFrom(const std::string& pre, const std::string& tail, const Float3& at, float loud, bool fight, bool svm = false);
+    std::string              playFrom(const std::string& pre, const std::string& tail, const Float3& at, float loud, bool fight, bool svm = false);   // the file played
     void                     playFile(const std::string& f, const Float3& at, float loud, bool fight);
     // a person with nothing to say answers with a line of its voice (SVM: leave me alone ...), sharper the more
     // often the hero bothers it; false: its voice has no such line
