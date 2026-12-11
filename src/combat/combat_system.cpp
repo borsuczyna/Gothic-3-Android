@@ -454,7 +454,7 @@ void CombatSystem::advance(Fighter& f, float dt) {
         if(f.knockDownTimer<=0.f && f.sitByBlow && !f.unconscious && f.id!=player_ && f.data.kind.empty()) {
           // ZS_SitKnockDown_GetUpAttack / _GetUpParade (0x10023af0, 0x10023e50): getting up with a blow (_AI_GetUpAttack
           // 0x10041bd0, action 0x1e) or a parade (_AI_GetUpParade 0x100420e0); the parade after a Power, Pierce or Hack blow.
-          // Ours: the motions play as they are, the blow of the get-up does no harm (GUESSED: its damage is not ported)
+          // Ours: the motions play, the Hit motion strikes once (getUpBlow, GUESSED)
           const bool parade = f.sitBlow==Action::PowerAttack || f.sitBlow==Action::PierceAttack || f.sitBlow==Action::HackAttack;
           f.getUpLen = 0;
           if(parade) {
@@ -482,7 +482,10 @@ void CombatSystem::advance(Fighter& f, float dt) {
           }
         }
       else if(f.knockDownPhase==3 && f.t>=f.dur) {
-        if(++f.getUpIdx<f.getUpLen) enter(f,State::KnockDown,f.getUpSeq[f.getUpIdx]);
+        if(++f.getUpIdx<f.getUpLen) {
+          enter(f,State::KnockDown,f.getUpSeq[f.getUpIdx]);
+          if(f.getUpIdx==1 && f.getUpSeq[1]==&f.moves.getUpAttack[1]) getUpBlow(f);
+          }
         else { f.knockDownPhase = 0; f.sitByBlow = false; enter(f,State::Idle,nullptr); }
         }
       else if(f.knockDownPhase==2 && f.t>=f.dur) {
@@ -856,6 +859,24 @@ void CombatSystem::strikes(Fighter& f) {
     }
   f.bladePrev = blade;
   if(blade) { f.bladeA = a; f.bladeB = b; }
+  }
+
+// The blow of ZS_SitKnockDown_GetUpAttack (_AI_GetUpAttack 0x10041bd0, action 0x1e): the second motion of the get-up (the Hit)
+// strikes the one in front once. GUESSED: the engine's own test of this blow (Game.dll) is not read - here the ordinary blow of
+// the weapon in the hand (Action::Attack, the same damage and reactions) on the target when it is in reach and arc
+void CombatSystem::getUpBlow(Fighter& f) {
+  Fighter* v = find(f.target);
+  if(v==nullptr || !f.body || !v->body || v->state==State::Dead || v->unconscious) { log("fight: " + f.data.name + " get-up blow: no target in front"); return; }
+  const Capsule cap{v->body->position(),v->data.radius,v->data.height};
+  if(!inReachAndArc(f.body->position(),f.body->yaw(),reach(f)+f.data.radius,tuning_.hitArc,cap)) {
+    log("fight: " + f.data.name + " get-up blow (GetUpAttack 0x1e) misses: " + v->data.name + " out of reach");
+    return;
+    }
+  const Action keep = f.action;
+  f.action = Action::Attack;
+  log("fight: " + f.data.name + " get-up blow (GetUpAttack 0x1e, GUESSED as an Attack) hits " + v->data.name);
+  resolve(f,*v,cap.feet+Vec3{0,cap.height*0.6f,0},!f.weapon.fist,nullptr);
+  if(Fighter* back = find(f.id)) back->action = keep;
   }
 
 // The blade of f against v: the parade first (v holding it, CanParade: the weapon or shield of v met earlier in the

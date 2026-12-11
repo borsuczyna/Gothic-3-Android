@@ -278,6 +278,8 @@ struct DuelChoice {
   bool canMove = true, canBack = true, canSide = true;   // CanEvade (the way back / to the sides is free)
   bool canSpecial[16] = {};     // by gEAction: 6 SimpleWhirl, 10 WhirlAttack, 11 PierceAttack, 14 HackAttack (it has the motion)
   int lastMove = 0, mistake = 15;
+  bool classic = false;         // the classic A.I. (engine option +0x1eb off): the defensive set of 0x10007030 and the pick of it
+  int  chance = 0;              // FUN_100071b0: GetLevelMax (a Beast 85), +-10 by the difficulty - the chance of the best of them
   };
 // An attack among the gEActions (0x10004f50): 1..6, 9..11 and 14 (not the turns 7, 8, JumpAttack 12, RamAttack 13)
 inline bool isAttack(int a) { return (a>=1 && a<=6) || (a>=9 && a<=11) || a==14; }
@@ -310,6 +312,38 @@ template<class Score, class Rnd> int pickScored(const int* order, size_t n, Scor
   return lot[size_t(rnd(int(lot.size())))];
   }
 
+// The classic pick (FUN_10006560 with the option off, FUN_10007030 / FUN_10006e60): every move scored over 0 is kept, those at the best
+// score apart; then by lot with the chance of FUN_100071b0 (%) one of the best, else any of those kept
+template<class Score, class Rnd> int pickClassic(const int* order, size_t n, Score&& score, int chance, Rnd&& rnd) {
+  std::vector<int> all, best;
+  int top = 0;
+  for(size_t k=0; k<n; ++k) {
+    const int s = score(order[k]);
+    if(s<=0) continue;
+    all.push_back(order[k]);
+    if(s>top) { top = s; best.clear(); }
+    if(s==top) best.push_back(order[k]);
+    }
+  if(all.empty()) return 0;
+  const int any = all[size_t(rnd(int(all.size())))];
+  const int one = best[size_t(rnd(int(best.size())))];
+  return rnd(100)<chance ? one : any;
+  }
+// FUN_1004e940 with the option off: the range up to which the classic A.I. acts - 200 (300 for the species 7, 0x15, 0x34) plus the
+// range of the action (FUN_100aa270: Attack / Pierce / Hack / Whirl 120, Power / Jump 180, Quick 60 ..., a Beast's Attack 150; none: 120)
+inline int classicAttackRange(int species, int action) {
+  int a = -1;
+  if(species==2 && action==1) a = 150;
+  else switch(action) {
+    case 1: case 6: case 11: case 14: case 30: a = 120; break;
+    case 2: case 9: case 10: a = 180; break;
+    case 3: case 4: case 5: a = 60; break;
+    case 25: case 26: case 27: case 28: case 34: a = 100; break;
+    default: break;
+    }
+  if(a==-1) a = 120;
+  return a + (species==7 || species==0x15 || species==0x34 ? 300 : 200);
+  }
 template<class Rnd> int duelMove(const DuelChoice& c, Rnd&& rnd) {   // rnd(n): 0..n-1
   static const int order[] = {52,7,8,11,2,10,14,6,1,3,16,51,54,55,53};
   auto score = [&](int a) {
@@ -332,6 +366,10 @@ template<class Rnd> int duelMove(const DuelChoice& c, Rnd&& rnd) {   // rnd(n): 
       }
     return s;
     };
+  if(c.classic) {
+    static const int defensive[] = {16,51,54,55,53};      // 0x10, 0x33, 0x36, 0x37, 0x35 (FUN_10007030)
+    return pickClassic(defensive,5,score,c.chance,rnd);
+    }
   return pickScored(order,sizeof(order)/sizeof(order[0]),score,c.mistake,12,rnd);
   }
 
@@ -355,6 +393,8 @@ struct FreeChoice {
   bool canBack = true, canSide = true;     // CanEvade: the way back / to the sides is free
   bool canSpecial[16] = {};                // as DuelChoice
   int lastMove = 0, mistake = 15;
+  bool classic = false;                    // the offensive set of 0x10006e60 (Pierce, Power, Whirl, Hack, SimpleWhirl, Attack, Quick)
+  int  chance = 0;
   };
 template<class Rnd> int freeMove(const FreeChoice& c, Rnd&& rnd) {
   // the order of the full set (0x100067c0): Fwd, the turns, Pierce, Power, Whirl, Hack, SimpleWhirl, Attack, Quick,
@@ -381,6 +421,10 @@ template<class Rnd> int freeMove(const FreeChoice& c, Rnd&& rnd) {
       }
     return s;
     };
+  if(c.classic) {
+    static const int offensive[] = {11,2,10,14,6,1,3};    // 0xb, 2, 10, 0xe, 6, 1, 3 (FUN_10006e60)
+    return pickClassic(offensive,7,score,c.chance,rnd);
+    }
   return pickScored(order,sizeof(order)/sizeof(order[0]),score,c.mistake,12,rnd);
   }
 

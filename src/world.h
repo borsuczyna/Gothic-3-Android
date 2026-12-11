@@ -983,6 +983,7 @@ class World {
       float                                 fOrbit = 1.f;    // the way it circles waiting for its turn (+1 / -1)
       int                                   weaponDamage = 0, weaponDamageType = 2;   // of its weapon (template)
       const GpuMesh*                        weapon = nullptr;   // in its right hand (from its treasure sets)
+      bool                                  bowSlotLogged = false;
       std::string                           weaponMesh;         // its .xcmsh (the blade of the fight from its bounds)
       bool                                  weaponBlade = false;
       combat::Vec3                          weaponBladeFrom, weaponBladeTo;
@@ -1000,6 +1001,9 @@ class World {
       std::string                           voice;              // Voice of its template (shouts)
       float                                 fwdSpeedMax = 0, slowMod = 0, fastMod = 0;   // gCCharacterMovement_PS ForwardSpeedMax / SlowModifier / FastModifier of its template (0: not read)
       std::string                           spellGuid, spellItem;   // the first rune / scroll of its treasure sets (ZS_Attack_Cast: the spell of PSInventory stack 1)
+      bool                                  misted = false;     // PSNpc status 0x40 (the Mist spell): FAI_Misted
+      float                                 mistT = 0;          // how long it stays (refreshed by each tick of the mist)
+      int                                   ammo = 0;           // the arrows / bolts it holds (AssureItems of ZS_Attack_Shoot)
       int                                   rangedKind = 0;     // the weapon of its template: 1 a bow (UseType 5), 2 a crossbow (6); FAI_Ranged / ZS_Attack_Shoot
       int                                   rangedDamage = 0;   // DamageAmount of that bow
       std::string                           rangedName;
@@ -1228,6 +1232,7 @@ class World {
     std::function<int()>                                  heroManaNow;
     std::function<void(int)>                              heroManaAdd;
     std::function<bool(const std::string&, int)>          spellScript;
+    std::function<bool(const std::string&, int, int)>     npcSpellScript;   // func, the caster (a person), the target (-1 the hero, -2 none)
     std::function<void(const std::string&)>               spellItemUsedUp;
     std::function<bool(const std::string&)>               heroHasPerk;     // It_Perk_* / Perk_* learned
     std::function<int()>                                  heroIntelligence;   // INT (MagicSummonArmyOfDarkness)
@@ -1275,12 +1280,15 @@ class World {
       bool  perk = false;
       float mult = 1.f;
       int   hits = 0;
+      int   owner = -1;                // the person who cast it (-1: the hero): its enemies are the victims
+      bool  mist = false;              // ZS_Mist: sets the status 0x40 of the people in its radius (MagicMistTick 0x1005c820)
       std::vector<uint32_t> fx;
       };
     std::vector<AreaSpell> areaSpells;
     bool areaSpellFromState(const std::string& state, AreaSpell& a, bool perk) const;
     void areaSpellStep(AreaSpell& a, float dt, const Float3& hero);
     bool areaHit(size_t npc, const AreaSpell& a, int dmg);   // fight.cpp
+    bool areaHitHero(const AreaSpell& a, int dmg);           // fight.cpp
     const GpuMesh*            heroAmmoMesh = nullptr;   // the arrow or the bolt in his right hand
     bool                      heroAmmoInstance(Instance& out) const;
     bool                      projectileInstance(const Projectile& p, Instance& out) const;

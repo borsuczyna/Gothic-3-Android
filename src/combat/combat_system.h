@@ -187,6 +187,7 @@ class CombatSystem {
     void  commitMove(Fighter& f, float dt);        // the step of the frame (motion + push) through the collision
     void  push(Fighter& f, const Vec3& vel, const char* why);
     void  strikes(Fighter& f);
+    void  getUpBlow(Fighter& f);
     Outcome resolve(Fighter& att, Fighter& vic, const Vec3& point, bool bladeContact, const HitContactResult* contact = nullptr);
     // the blade of f this frame against the bones (or the parade) of v: the contact, or none
     bool  boneContact(const Fighter& f, const Fighter& v, HitContactResult& c) const;

@@ -1253,6 +1253,23 @@ void Viewer::render() {
       if(walk) storyUpdate();
       world->heroSwimming = heroWater==2;
       world->heroSprinting = heroSprint && heroSpeed>1.f;
+      if(!world->npcSpellScript) {
+        // the effect scripts of the spells cast by a person (FuncOnTargetHit ...): self the caster, other the target
+        world->npcSpellScript = [this](const std::string& func, int caster, int target) {
+          if(!scriptDll || caster<0) return false;
+          const uint32_t ho = target==-1 ? ScriptDll::kHero : target>=0 ? ScriptDll::npcHandle(size_t(target)) : ScriptDll::kNone;
+          int r = 0;
+          scriptActs = true;
+          const bool ok = scriptDll->callFunction(func,ScriptDll::npcHandle(size_t(caster)),ho,0,r);
+          scriptActs = false;
+          std::string did;
+          for(auto& d:scriptDll->did) did += (did.empty() ? "" : ", ") + d;
+          if(world->onLog)
+            world->onLog("scriptdll: " + func + " (" + world->npcEntity(size_t(caster)) + " -> " + (target==-1 ? std::string("hero") : target>=0 ? world->npcEntity(size_t(target)) :
+                         std::string("none")) + ") = " + std::to_string(r) + (ok ? "" : ", stopped") + (did.empty() ? "" : "; did: " + did));
+          return ok;
+          };
+        }
       if(walk) { crimesUpdate(); guardsUpdate(); zonesUpdate(); arenaUpdate(); scriptSelfTest(); scriptTick(); }
       sleepUpdate();
       const bool worldRunning = started && (screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint);

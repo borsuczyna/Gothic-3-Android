@@ -603,6 +603,17 @@ int main() {
     a.can1 = a.can2 = a.can3 = false;
     expect(animalMove(a,hi)==8 || animalMove(a,hi)==7,"in range, no blow: a turn");
   }
+  std::printf("-- FAI_Active classic branch (FUN_10007030 / FUN_10006e60 / FUN_1004e940)\n");
+  {
+    using namespace g3::rules;
+    const int set[3] = {5,6,7};
+    auto sc = [](int m) { return m==5 ? 0 : m==6 ? 10 : 30; };
+    expect(pickClassic(set,3,sc,100,[](int) { return 0; })==7 && pickClassic(set,3,sc,0,[](int) { return 0; })==6,
+           "pickClassic: a chance picks the best, else any scored over 0 (a score 0 never)");
+    expect(pickClassic(set,3,[](int) { return 0; },100,[](int) { return 0; })==0, "pickClassic: nothing over 0 gives 0");
+    expect(classicAttackRange(0,1)==320 && classicAttackRange(2,1)==350 && classicAttackRange(7,2)==480 && classicAttackRange(0,-1)==320,
+           "classicAttackRange: 200 (300) + the action's range, a Beast's Attack 150");
+  }
   std::printf("-- ZS_Attack states (GetCombatWalkMode, FUN_10010240, CanHit, the turns)\n");
   {
     using namespace g3::rules;

@@ -7753,7 +7753,13 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       ragdoll(n,dt);
     g3::skin(c.bind,c.influences,c.mats,c.out);
     // the weapon: in the hand while fighting, else on the back (the friends of the hero walk with it there)
-    const int wslot = n.weaponInHand() ? c.handSlot : c.backSlot;
+    // a bow or a crossbow in hand is held in the left hand (PS_Ranged: Slot_LeftHand_Weapon, as the hero's), the sword in the right
+    const bool bowHeld = n.rangedKind!=0 && n.weaponInHand() && c.leftSlot>=0;
+    const int wslot = bowHeld ? c.leftSlot : n.weaponInHand() ? c.handSlot : c.backSlot;
+    if(bowHeld && !n.bowSlotLogged) {
+      n.bowSlotLogged = true;
+      if(onLog) onLog("fight: " + n.e.name + " holds " + n.rangedName + " in Slot_LeftHand_Weapon (PS_Ranged)");
+      }
     if(n.weapon && wslot>=0) {
       const g3::Affine g = c.skeleton.global(c.mats,wslot);
       Mat4 m;

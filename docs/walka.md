@@ -3066,3 +3066,24 @@ z poprawką na grawitację.
 dalej niż 2000 – Goto; potem w połowie przypadków trzyma 1175; w końcu z wolną linią (wysokość kolan) rzut albo czekanie (los > 80 lub brak `CanHit`), bez linii – Goto.
 Kolejność niektórych skoków w dekompilacji niepewna (zgadywane). `ZS_Attack_Cast` (0x10019990): `FUN_10052a10` wybiera akcję czaru (0x2c; 0x2d moc 1 na 5 lub gatunek 0x31),
 `_AI_Cast`. `FAI_Misted` (0x10050a20; status 0x40): w zasięgu 700 rzuca / strzela, inaczej czeka (0x32).
+
+## NPC: reszta walki (Fix 773–779)
+
+- **Klasyczne `FAI_Active`** (`0x1004ee00`, opcja +0x1eb wyłączona). Zasięg `FUN_1004e940` = 200 (300 dla gatunków 7, 0x15, 0x34)
+  + zasięg akcji `FUN_100aa270` (Attack / Pierce / Hack / 6 / 0x1e: 120; Power / 9 / 10: 180; 3 / 4 / 5: 60; 0x19–0x1c, 0x22: 100;
+  brak: 120; Attack zwierzęcia gatunku 2: 150). Przepływ: cel bije i dystans ≤ jego zasięg → zbiór obronny `FUN_10007030`
+  (16, 51, 54, 55, 53); inaczej dystans ≤ własny zasięg: widoczność (`FUN_1004e8d0`) → zbiór zaczepny `FUN_10006e60`
+  (11, 2, 10, 14, 6, 1, 3), bez widoczności `Wait` 0x32; poza zasięgiem 0x35 gdy `CanEvade(2)`, inaczej 0x34. Oba zbiory:
+  `FUN_10006560` zachowuje ruchy o wyniku > 0 i najlepsze; losuje się jeden z wszystkich i jeden z najlepszych, najlepszy z szansą
+  `FUN_100071b0` = `GetLevelMax` (gatunek 2: 85) ±10 wg trudności, 0..100 (`pickClassic` w `rules.h`).
+- **Strzały NPC.** `AssureItems(Arrow / Bolt, 0, 10 + rnd(10))` przy każdym wejściu w `ZS_Attack_Shoot`; `_AI_Reload` (0x1004a4f0)
+  tylko zarejestrowane, żaden skrypt go nie woła (= `_AI_HoldItems` z wyłączeniem kolizji).
+- **Mana NPC i moc.** `GetMana` (`FUN_10035d40`) zwraca 1000 dla postaci bez `PlayerMemory`, nic nie jest odejmowane.
+  `FUN_10052a10`: `Spl_Flamesword` 0x48; `CastType` 0 → 0x2f, 2 → 0x30; `CastType` 1 → 0x2d, o ile `MaxManaCost` ≤ mana (inaczej 0x2c).
+  `ZS_Attack_Cast` gra `PowerCast` przy 0x2d z szansą 20 % (gatunek 0x31 zawsze). `manaUsed` = `MaxManaCost` dla mocy.
+- **Mgła.** `ZS_Mist` (0x1005ca10), pętla 1000 ms `MagicMistTick` (0x1005c820): status 0x40 dla postaci w promieniu 1000 cm
+  (`0x10107680` = 1e6 jako kwadrat), koniec `ZS_Mist_End` (0x1005cf40). Czas = 20 s + bonus `FUN_100580c0` (u nas bez bonusu, zgadywane).
+  `AssessMist` (0x1005d040) wysyła ofiarę do `ZS_Misted`.
+- **Cios wstawania** (`ZS_SitKnockDown_GetUpAttack`, 0x10023af0 → `_AI_GetUpAttack` 0x10041bd0): zgadywane – jeden zwykły `Attack`
+  na początku drugiego ruchu, test silnika nieczytany.
+- **Łuk NPC:** `Slot_LeftHand_Weapon`. Nakładki górnej części ciała i strzała na cięciwie: nie zrobione.

@@ -254,6 +254,7 @@ void World::spellProjectileStep(Projectile& p, float dt) {
 
 void World::magicUpdate(float dt, const Float3& hero, float yaw) {
   heroCastAt = hero; heroCastYaw = yaw;
+  for(auto& n:npcs) if(n.mistT>0.f) { n.mistT -= dt; if(n.mistT<=0.f && n.misted) { n.misted = false; if(onLog) onLog("magic: " + n.e.name + " out of the mist (status 0x40 off, ZS_Mist_End 0x1005cf40)"); } }
   for(size_t k=0; k<areaSpells.size();) {
     auto& a = areaSpells[k];
     areaSpellStep(a,dt,hero);
@@ -477,6 +478,7 @@ bool World::areaSpellFromState(const std::string& state, AreaSpell& a, bool perk
   else if(state=="ZS_Heatwave")  { wave(4,1000,400,1); }                    // 0x1005b230; table 0x10116fc4
   else if(state=="ZS_Frostwave") { wave(5,1000,200,1); }                    // 0x1005b4c0; table 0x10116fe8
   else if(state=="ZS_Firerain")  { rain(4); }                               // 0x1005af30; table 0x10117078
+  else if(state=="ZS_Mist")      { a.mist = true; a.radius = 1000.f; a.interval = 1.f; a.duration = 20.f; }   // 0x1005ca10: GetSpellDuration + 20 s; MagicMistTick each 1000 ms, radius sqrt(0x10107680) = 1000
   else if(state=="ZS_Hailstorm") { rain(6); a.fadeIn = 3.f; a.fadeOut = 3.f; a.followHero = true; }   // table 0x1011709c
   else return false;
   return true;
@@ -501,12 +503,28 @@ void World::areaSpellStep(AreaSpell& a, float dt, const Float3& hero) {
     }
   if(a.t<a.next) return;
   a.next = a.t + a.interval;
+  if(a.mist) {
+    // MagicMistTick (0x1005c820): every person within the radius of the mist gets the status 0x40 (AssessMist 0x1005d040 sets its
+    // task ZS_Misted); it keeps it while the mist lasts (ZS_Mist_End 0x1005cf40 clears them all). Here: refreshed each tick
+    int n0 = 0;
+    for(size_t i=0; i<npcs.size(); ++i) {
+      auto& n = npcs[i];
+      if(n.off || !n.ch) continue;
+      const Float3 d = n.pos-a.pos;
+      if(d.x*d.x+d.y*d.y+d.z*d.z>a.radius*a.radius) continue;
+      if(!n.misted) { ++n0; if(onLog) onLog("magic: " + n.e.name + " misted (status 0x40, MagicMistTick 0x1005c820) by " + a.name); }
+      n.misted = true; n.mistT = a.interval*2.5f;
+      }
+    if(n0>0) a.hits += n0;
+    return;
+    }
   // the candidates (GetEntitiesByDistance): people, alive, not of the owner's party (the hero's: his followers and
   // summoned ones), within the radius; a wave: outside its inner ring
   std::vector<std::pair<size_t,float>> c;
   for(size_t i=0; i<npcs.size(); ++i) {
     const auto& n = npcs[i];
     if(n.off || !n.ch || n.down() || npcPartyMember(i) || n.summoned) continue;
+    if(a.owner>=0 && (int(i)==a.owner || n.ally==npcs[size_t(a.owner)].ally)) continue;    // a person's spell: its enemies only
     const Float3 d = n.pos-a.pos;
     const float d2 = d.x*d.x+d.y*d.y+d.z*d.z;
     if(d2>a.radius*a.radius) continue;
@@ -540,6 +558,11 @@ void World::areaSpellStep(AreaSpell& a, float dt, const Float3& hero) {
     }
   const size_t i = c[who].first;
   ++a.hits;
+  if(i==size_t(-1)) {
+    if(onLog) onLog("magic: " + a.name + " (" + a.state + ") strikes the hero " + std::to_string(int(c[who].second)) + " cm from its centre: DoDamage " + std::to_string(dmg));
+    areaHitHero(a,dmg);
+    return;
+    }
   if(onLog) onLog("magic: " + a.name + " (" + a.state + ") strikes " + npcs[i].e.name + " " + std::to_string(int(c[who].second)) +
                   " cm from its centre: DoDamage " + std::to_string(dmg) + " type " + std::to_string(a.damageType) +
                   (a.wave ? ", the ring now " + std::to_string(int(a.inner)) + " cm" : ", " + std::to_string(c.size()) + " in reach"));

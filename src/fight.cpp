@@ -502,6 +502,9 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     bool     misted = false;               // PSNpc::HasStatusEffects(0x40): FAI_Misted (0x10050a20); nothing in the port sets the status
     int      magicKind = 0;                // a spell in its hands: FAI_Magic (0x10050550)
     bool     castNow = false, castPower = false;   // ZS_Attack_Cast: the spell goes now
+    int      levelMax = 1, foeSpecies = 0;   // FUN_100071b0: GetLevelMax; the foe's gESpecies (FUN_1004e940)
+    int      ammo = 0, assureAmmo = 0;     // the arrows / bolts it holds; AssureItems of ZS_Attack_Shoot asks for this many (the update gives them)
+    int      spellCastType = 0, spellMaxMana = 0;   // gECastType / MaxManaCost of its spell (FUN_10052a10)
     int      rangedKind = 0;               // a bow (1) / a crossbow (2) in its hands: FAI_Ranged (0x10050370) instead of FAI_Active
     bool     losFree = true;               // Entity::IsFreeLOS to the foe
     bool     shotFired = false, fireNow = false;   // ZS_Attack_Shoot: the arrow of _AI_Shoot goes now (the update spawns it)
@@ -536,7 +539,63 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     // of 0x1004f0xx-0x1004fcxx with its rolls 51 / 70 / 40 is not ported), and at a player a SprintAttack (9).
     // Returns the gEAction of the move: 1 Attack, 2 Power, 3 Quick, 9 SprintAttack, 16 Parade, 7/8 turns, 50 Wait, 51
     // JumpBack, 52 Goto, 53 GoBack, 54/55 sideways, 56 Sprint; 0 none.
+    int selectActive(const combat::FighterView& self, const combat::FighterView& foe, float dist, bool coming) {
+      const bool wasMisted = misted; misted = false; const bool ext = extended; extended = true;
+      const int m = select(self,foe,dist,coming);
+      misted = wasMisted; extended = ext;
+      return m;
+      }
+    // FAI_Active of the classic A.I. (engine option +0x1eb off, 0x1004ee00): the foe's blow within its range (FUN_1004e940 of the foe) - the
+    // defensive set (FUN_10007030: Parade, JumpBack, the sides, back); else within its own range with a free line (FUN_1004e8d0) - the
+    // offensive set (FUN_10006e60), none of them - Wait (0x32); no line - back (0x35); farther - Goto (0x34). The scores of FUN_100057d0 as
+    // the extended A.I.'s (GUESSED: the table of the classic one is not told apart); AniState 15 is not modelled
+    int classicMove(const combat::FighterView& self, const combat::FighterView& foe, float dist) {
+      const int mistake = g3::rules::combatMistake(level,heroParty);
+      auto roll = [&](int n) { return std::min(n-1,int(rnd()*float(n))); };
+      const int chance = species==2 ? 85 : std::clamp(levelMax,0,100);
+      const bool foeStrikes = foe.state==combat::State::Windup || foe.state==combat::State::Strike;
+      if(foeStrikes) {
+        int fa = combat::gameAction(foe.action); if(fa==0) fa = 1;
+        if(dist<=g3::rules::classicAttackRange(foeSpecies,fa)) {
+          g3::rules::DuelChoice c;
+          c.classic = true; c.chance = chance; c.canParade = parades; c.canBack = canBack; c.canSide = canLeft || canRight; c.canMove = true;
+          c.mistake = mistake; c.reach = dist<=reach+40.f;
+          const int m = g3::rules::duelMove(c,roll);
+          if(m!=0) return m;
+          }
+        }
+      if(dist<=g3::rules::classicAttackRange(species,lastMove)) {
+        if(losFree) {
+          if(dist>reach+40.f) return 52;
+          const bool canAttack = self.token && self.sp>5.f && (foe.hero || canHit(ac.minHit));
+          g3::rules::FreeChoice c;
+          c.classic = true; c.chance = chance; c.reach = true; c.recovering = !canHit(30.f); c.lastMove = lastMove; c.canAttack = canAttack;
+          c.canPower = canAttack && has(1); c.canQuick = canAttack && has(2); c.canMove = true; c.mistake = mistake;
+          for(int a:{6,10,11,14}) c.canSpecial[a] = hasSpecial(a);
+          if(foe.state==combat::State::Block) c.foe = g3::rules::FoeDoes::Parries;
+          else if(foe.state==combat::State::Stagger) c.foe = g3::rules::FoeDoes::ReelsHard;
+          else if(foe.state!=combat::State::Idle) c.foe = g3::rules::FoeDoes::Other;
+          const int m = g3::rules::freeMove(c,roll);
+          if(log && selLogged<240) { ++selLogged; log("FAI_Active (classic, 0x1004ee00): " + selfName + " distance " + std::to_string(int(dist)) + " cm, move " + std::to_string(m)); }
+          return m!=0 ? m : 50;
+          }
+        if(canBack) return 53;
+        }
+      return 52;
+      }
     int select(const combat::FighterView& self, const combat::FighterView& foe, float dist, bool coming) {
+      if(misted && magicKind==0 && rangedKind==0) {
+        // FAI_Misted (0x10050a20), a melee fighter: inside its range (FUN_1004e940) with a free line - the scoring of FAI_Active (the full set,
+        // or with the option off the offensive set), else it waits (0x32)
+        const int range = g3::rules::classicAttackRange(species,lastMove);
+        if(dist<=range && losFree) {
+          const int m = extended ? selectActive(self,foe,dist,coming) : classicMove(self,foe,dist);
+          if(log && selLogged<240) { ++selLogged; log("FAI_Misted (0x10050a20): " + selfName + " distance " + std::to_string(int(dist)) + " cm: move " + std::to_string(m)); }
+          return m!=0 ? m : 50;
+          }
+        return 50;
+        }
+      if(!extended && magicKind==0 && rangedKind==0) return classicMove(self,foe,dist);
       if(misted && (magicKind>0 || rangedKind>0)) {
         // FAI_Misted (0x10050a20): a caster / an archer shoots within 0x101074c4 (700 cm), else waits (0x32)
         const int m = dist<=ac.drinkRange ? (magicKind>0 ? 0x2c : 0x29) : 50;
@@ -646,8 +705,11 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
         case 8:  go(AM::TurnRight,why); return Action::None;
         case 56: walkMode = 3; go(AM::Sprint,why); return Action::None;
         case 0x31: go(AM::DrinkPotion,why); return Action::None;
-        case 0x29: go(AM::Shoot,why); return Action::None;
-        case 0x2c: castPower = false; go(AM::Cast,why);   // (FAI_Magic only gives 0x2c; 0x2d - a power cast one time in five - comes from FUN_10052a10, which is not read) return Action::None;
+        case 0x29: assureAmmo = 10+int(rnd()*10.f); go(AM::Shoot,why); return Action::None;
+        case 0x2c: // FUN_10052a10: a spell of CastType 1 with MaxManaCost <= its mana (1000: GetMana of a person) is the action 0x2d, and ZS_Attack_Cast
+          // (0x10019990) plays the PowerCast for 20 % of them (the species 0x31 always), else the Cast; CastType 0 is 0x2f, 2 is 0x30
+          castPower = spellCastType==1 && spellMaxMana<=1000 && (species==0x31 || rnd()<0.2f);
+          go(AM::Cast,why); return Action::None;
         case 50: go(AM::Wait,why); return Action::None;
         default: return Action::None;
         }
@@ -694,8 +756,8 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
         return Action::None;
         }
       if(self.state!=State::Idle) { if(mv!=AM::Loop && self.state!=State::Dodge) mv = AM::Loop; return Action::None; }
-      if(extended) return loopStep(self,*foe,dist,coming);
-      // ---- the classic A.I. (engine option +0x1eb off): ours, as before
+      return loopStep(self,*foe,dist,coming);     // (the classic A.I. too: its FAI_Active is classicMove)
+      // ---- the earlier classic A.I. (engine option +0x1eb off): ours, as before
       if(coming) {
         const float roll = rnd();
         const float pParade = parades ? 0.35f+0.15f*float(fightLevel) : 0.f;
@@ -1439,6 +1501,8 @@ void World::npcShoot(size_t i, const char* why) {
   if(n.fid==combat::kNone || !F.cs->has(n.fid)) return;
   const combat::FighterId foe = F.cs->target(n.fid);
   if(foe==combat::kNone || !F.cs->has(foe) || n.rangedKind<=0) return;
+  if(n.ammo<=0) { if(onLog) onLog("fight: " + n.e.name + " has no " + std::string(n.rangedKind==1 ? "arrow" : "bolt") + " left (AssureItems of the next ZS_Attack_Shoot gives 10-19)"); return; }
+  --n.ammo;
   const auto* ammo = findItemTemplate(n.rangedKind==1 ? "Arrow" : "Bolt");
   const Float3 target = fv(F.cs->view(foe).pos)+Float3{0,110.f,0};
   const Float3 eye = n.pos+Float3{0,150.f,0};
@@ -1466,12 +1530,14 @@ void World::npcShoot(size_t i, const char* why) {
   if(onLog)
     onLog(std::string("fight: ") + n.e.name + " " + why + ": _AI_Shoot (0x1004a710) " + p.name + " from " + n.rangedName + " at " + F.nameOf(foe) + ", " +
           std::to_string(int(dist)) + " cm, DamageAmount " + std::to_string(ammo ? ammo->damage : 0) + " + " + std::to_string(n.rangedDamage) + " = " + std::to_string(p.damage) +
-          ", HitMultiplier 1 (GUESSED), ShootVelocity " + std::to_string(int(speed)) + " cm/s" + (p.mesh ? "" : ", model missing"));
+          ", HitMultiplier 1 (GUESSED), ShootVelocity " + std::to_string(int(speed)) + " cm/s, " + std::to_string(n.ammo) + " left (_AI_Reload 0x1004a4f0 holds the next one)" + (p.mesh ? "" : ", model missing"));
   }
 
-// _AI_Cast of ZS_Attack_Cast (0x10019990): a spell of a person goes at its foe. Only the spells that are a projectile (SpellType 0,
-// MagicProjectile 0x10052db0) are done; the instant, summon and area spells of persons are not ported (logged). The mana of an NPC is not
-// kept (the script takes none: GUESSED - none is taken here); the aim: straight at the chest of the foe; the flight as the hero's spell
+// _AI_Cast of ZS_Attack_Cast (0x10019990): a spell of a person goes at its foe. The mana of an NPC: GetMana (FUN_10035d40) gives a
+// person without a PlayerMemory 1000 and nothing is taken (read), so FUN_10052a10 picks the PowerCast (0x2d) when MaxManaCost <= 1000.
+// Done by the function of the spell (FuncOnCast): MagicProjectile (a flying projectile), MagicInstant (FuncOnTargetHit run by the
+// script interpreter, the caster the person), MagicSummon with a spawn state of the area spells (wave / rain / mist; its enemies and
+// the hero are the victims). The summoning of creatures of a person (MagicSummonDemon ...) is not ported (logged)
 void World::npcCast(size_t i, bool power, const char* why) {
   if(i>=npcs.size() || !fightImpl) return;
   auto& F = *fightImpl;
@@ -1482,38 +1548,62 @@ void World::npcCast(size_t i, bool power, const char* why) {
   const SpellInfo* s = spellInfo(n.spellGuid);
   if(!s) { if(onLog) onLog(std::string("fight: ") + n.e.name + " " + why + ": no spell template of " + n.spellItem); return; }
   const Float3 at = n.pos;
+  const int foeNpc = foe==F.hero ? -1 : (F.slotOf(foe) ? int(F.slotOf(foe)->npc) : -2);
+  const Float3 foePos = fv(F.cs->view(foe).pos);
   if(!s->t.casterCast.empty()) startEffect(s->t.casterCast,at,"cast (" + n.e.name + ")",false);
   if(!s->t.itemCast.empty())   startEffect(s->t.itemCast,at+Float3{0,130,0},"cast (item, " + n.e.name + ")",false);
+  if(s->t.spellType!=2 && !s->t.targetCast.empty()) startEffect(s->t.targetCast,foePos,"cast (target, " + n.e.name + ")",false);
   std::string func = s->t.funcOnCast;
   if(func.empty()) func = s->t.spellType==0 ? "MagicProjectile" : s->t.spellType==1 ? "MagicInstant" : "MagicSummon";
-  if(func!="MagicProjectile") {
-    if(onLog) onLog(std::string("fight: ") + n.e.name + " " + why + ": " + s->t.name + " is " + func + " - a spell of that kind is not ported for persons (only projectiles)");
-    return;
+  const int manaUsed = power ? s->t.maxMana : s->t.minMana;
+  std::string res;
+  if(func=="MagicProjectile") {
+    Projectile p;
+    p.name = s->spawnName.empty() ? s->t.name : s->spawnName;
+    p.spell = true;
+    p.manaUsed = manaUsed;
+    p.damage = s->damage;
+    p.damageType = s->damageType;
+    p.mult = s->hitMult;
+    p.shooter = int(i);
+    p.onHit = "";
+    p.homing = power && foeNpc>=0 ? foeNpc : -1;      // PathStyle 3 of a PowerCast (a person as the target)
+    const Float3 target = foePos+Float3{0,120.f,0};
+    const Float3 eye = at+Float3{0,140.f,0};
+    Float3 dir = normalize(target-eye);
+    if(dir.length()<0.5f) dir = Float3{std::sin(n.yaw),0.01f,std::cos(n.yaw)};
+    p.pos = eye+dir*60.f;
+    p.dir = dir;
+    const float speed = s->velocity>0.f ? s->velocity*100.f : 2000.f;
+    p.vel = dir*speed;
+    const std::string look = !s->projectileFx.empty() ? s->projectileFx : !s->t.itemCast.empty() ? s->t.itemCast : s->t.itemHold;
+    if(!look.empty()) startEffect(look,p.pos,"spell projectile",false,&p.fx);
+    projectiles.push_back(p);
+    res = "projectile " + p.name + " " + std::to_string(int(speed)) + " cm/s, damage " + std::to_string(p.damage) + " type " + std::to_string(p.damageType) +
+          ", ManaUsed " + std::to_string(manaUsed) + (p.homing>=0 ? ", homing (PathStyle 3)" : ", straight (PathStyle 0)");
     }
-  Projectile p;
-  p.name = s->spawnName.empty() ? s->t.name : s->spawnName;
-  p.spell = true;
-  p.manaUsed = s->t.minMana;
-  p.damage = s->damage;
-  p.damageType = s->damageType;
-  p.mult = s->hitMult;
-  p.shooter = int(i);
-  const Float3 target = fv(F.cs->view(foe).pos)+Float3{0,120.f,0};
-  const Float3 eye = at+Float3{0,140.f,0};
-  Float3 dir = normalize(target-eye);
-  if(dir.length()<0.5f) dir = Float3{std::sin(n.yaw),0.01f,std::cos(n.yaw)};
-  p.pos = eye+dir*60.f;
-  p.dir = dir;
-  const float speed = s->velocity>0.f ? s->velocity*100.f : 2000.f;
-  p.vel = dir*speed;
-  const std::string look = !s->projectileFx.empty() ? s->projectileFx : !s->t.itemCast.empty() ? s->t.itemCast : s->t.itemHold;
-  if(!look.empty()) startEffect(look,p.pos,"spell projectile",false,&p.fx);
-  projectiles.push_back(p);
+  else if(func=="MagicInstant" || (func!="MagicSummon" && !func.empty() && func.rfind("MagicSummon",0)!=0)) {
+    const std::string f = func=="MagicInstant" ? s->t.funcOnTargetHit : func;
+    const bool ran = !f.empty() && npcSpellScript && npcSpellScript(f,int(i),s->t.spellTarget==0 ? -2 : foeNpc);
+    res = func + ": " + (f.empty() ? std::string("no FuncOnTargetHit") : f + (ran ? " run (caster " + n.e.name + ")" : " not run"));
+    }
+  else if(func=="MagicSummon") {
+    AreaSpell a;
+    if(!s->spawnName.empty() && areaSpellFromState(s->spawnState,a,false)) {
+      a.name = s->spawnName;
+      a.pos = a.state=="ZS_Mist" ? at : (s->t.spellTarget==0 ? at : foePos);
+      a.followHero = false;
+      a.manaUsed = manaUsed; a.mult = s->hitMult; a.owner = int(i);
+      if(!s->projectileFx.empty()) startEffect(s->projectileFx,a.pos,"area spell " + a.name,true,&a.fx);
+      res = "MagicSummon " + a.name + ": " + a.state + ", " + (a.mist ? std::string("mist, radius 1000, 20 s") : a.wave ? "wave" : "rain") + ", ManaUsed " + std::to_string(manaUsed);
+      areaSpells.push_back(std::move(a));
+      }
+    else res = "MagicSummon " + s->spawnName + ": its state '" + s->spawnState + "' is not in the port";
+    }
+  else res = func + " (the summoning of creatures by a person) is not ported";
   if(onLog)
-    onLog(std::string("fight: ") + n.e.name + " " + why + ": _AI_Cast " + s->t.name + " (" + n.spellItem + ") at " + F.nameOf(foe) + ", projectile " + p.name + " " +
-          std::to_string(int(speed)) + " cm/s, damage " + std::to_string(p.damage) + " type " + std::to_string(p.damageType) + ", ManaUsed " + std::to_string(p.manaUsed) +
-          " (the NPC's mana is not kept)");
-  (void)power;
+    onLog(std::string("fight: ") + n.e.name + " " + why + ": _AI_Cast " + s->t.name + " (" + n.spellItem + ") " + (power ? "PowerCast 0x2d" : "Cast") + " at " +
+          F.nameOf(foe) + ": " + res + " (NPC mana 1000, none taken: GetMana 0x10035d40)");
   }
 
 // the body of the hero along a ray (a projectile of a person): an upright cylinder, 40 cm radius, 180 cm (ours), the head the top 15 %
@@ -1630,7 +1720,20 @@ bool World::areaHit(size_t i, const AreaSpell& a, int dmg) {
   p.deityPerk = a.perk;
   p.dir = normalize(Float3{npcs[i].pos.x-a.pos.x,0,npcs[i].pos.z-a.pos.z});
   if(p.dir.length()<0.5f) p.dir = Float3{0,0,1};
+  p.shooter = a.owner;
   return missileStrike(i,p,npcs[i].pos+Float3{0,100,0},false);
+  }
+
+// the same on the hero (an area spell of a person): AssessHit through CombatSystem::missileHit, the caster the person
+bool World::areaHitHero(const AreaSpell& a, int dmg) {
+  if(a.owner<0 || !fightImpl || fightImpl->hero==combat::kNone) return false;
+  Projectile p;
+  p.name = a.name; p.spell = true; p.area = true; p.damage = dmg; p.damageType = a.damageType; p.mult = a.mult; p.manaUsed = a.manaUsed;
+  p.shooter = a.owner;
+  const Float3 hp = fv(fightImpl->cs->view(fightImpl->hero).pos);
+  p.dir = normalize(Float3{hp.x-a.pos.x,0,hp.z-a.pos.z});
+  if(p.dir.length()<0.5f) p.dir = Float3{0,0,1};
+  return missileStrikeHero(p,hp+Float3{0,100,0},false);
   }
 
 bool World::heroFightBusy() const {
@@ -1983,8 +2086,11 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
         }
       if(!b.shout.empty()) { F.shout(s.id,b.shout); b.shout.clear(); }
       b.potions = n.healthPotions; b.npcClass = n.npcClass; b.rangedKind = n.rangedKind;
-      if(b.rangedKind>0 && b.active && cs.target(s.id)!=combat::kNone && dt>0.f) {
-        // Entity::IsFreeLOS (FAI_Ranged): a ray from the eye to the chest of the foe meets no wall
+      b.levelMax = std::max(1,n.levelMax);
+      b.foeSpecies = 0;
+      if(cs.target(s.id)!=combat::kNone && cs.target(s.id)!=F.hero) if(auto* fs = F.slotOf(cs.target(s.id))) b.foeSpecies = std::max(0,npcs[fs->npc].species);
+      if((b.rangedKind>0 || !b.extended || b.misted) && b.active && cs.target(s.id)!=combat::kNone && dt>0.f) {
+        // Entity::IsFreeLOS (FAI_Ranged, FUN_1004e8d0): a ray from the eye to the chest of the foe meets no wall
         const Float3 eye = n.pos+Float3{0,160.f,0};
         const Float3 chest = fv(cs.view(cs.target(s.id)).pos)+Float3{0,110.f,0};
         const Float3 dv = chest-eye;
@@ -1992,7 +2098,18 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
         float t = 0; Float3 nn;
         b.losFree = len<1.f || !raycast(eye,dv*(1.f/len),len-20.f,t,&nn);
         }
+      b.misted = n.misted;
+      if(b.assureAmmo>0) {
+        // PSInventory::AssureItems(Arrow / Bolt, 0, 10 + random(10)) of ZS_Attack_Shoot: tops the stack up to that many
+        if(n.ammo<b.assureAmmo) {
+          if(onLog) onLog("fight: " + n.e.name + " AssureItems " + std::string(n.rangedKind==1 ? "Arrow" : "Bolt") + ": " + std::to_string(n.ammo) + " -> " + std::to_string(b.assureAmmo));
+          n.ammo = b.assureAmmo;
+          }
+        b.assureAmmo = 0;
+        }
+      b.ammo = n.ammo;
       b.magicKind = n.rangedKind==0 && !n.spellGuid.empty() && !n.weapon ? 1 : 0;
+      if(b.magicKind>0) if(const auto* sp = spellInfo(n.spellGuid)) { b.spellCastType = sp->t.castType; b.spellMaxMana = sp->t.maxMana; }
       if(b.magicKind>0 && b.active && cs.target(s.id)!=combat::kNone && dt>0.f) {
         // Entity::IsFreeLOSKneeHeight (FAI_Magic)
         const Float3 knee = n.pos+Float3{0,50.f,0};
@@ -2236,7 +2353,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
       // mode (GetCombatWalkMode: walk the stance's step, run speedFull, sprint 1.4 x - GUESSED), GoBack / Strafe / Turn go
       // away from the foe, aside or round it at the step of the motion of walking that way (Move_Walk_N_Back/Left/Right
       // of the stance; 150 cm/s when the motion names none - GUESSED); Wait and the waits stand
-      AM mv = br.extended && br.active ? br.mv : AM::Loop;
+      AM mv = br.active ? br.mv : AM::Loop;
       float chaseSpeed = speedFull;
       if(mv==AM::Goto || mv==AM::Sprint || mv==AM::ChangePosition) {
         const int mode = mv==AM::Sprint ? 3 : br.walkMode;
