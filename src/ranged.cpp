@@ -119,6 +119,13 @@ bool World::rangedCrosshair(float& size) const {
   }
 
 void World::heroRangedAttack(bool held) {
+  // PS_Ranged_CrossBowSneak_Loop (0x10086320) takes no input (gEAction 0x28 / 0x29 are not asked): no aiming and no shot
+  // with a crossbow while sneaking
+  if(rangedWeapon.kind==2 && heroSneaking && heroRangedDrawn()) {
+    if(held && onLog) onLog("ranged: crossbow while sneaking (PS_Ranged_CrossBowSneak_Loop 0x10086320): the aim / shot button is ignored");
+    ranged.held = false; ranged.shootQueued = false;
+    return;
+    }
   if(held==ranged.held)
     return;
   ranged.held = held;
@@ -135,6 +142,7 @@ void World::heroRangedAttack(bool held) {
   }
 
 void World::heroRangedReload() {
+  if(rangedWeapon.kind==2 && heroSneaking) return;     // PS_Ranged_CrossBowSneak_Loop: no input
   if(heroRangedDrawn())
     ranged.reloadQueued = true;
   }
@@ -378,6 +386,7 @@ void World::rangedProjectiles(float dt) {
 
 void World::rangedUpdate(float dt, const RangedTick& in, float& heroYaw) {
   rangedProjectiles(dt);
+  if(rangedWeapon.kind==2 && heroSneaking) { ranged.shootQueued = ranged.reloadQueued = false; ranged.held = false; }
   if(!heroRangedDrawn()) {
     if(ranged.phase!=RPhase::Off) {
       for(uint32_t id:ranged.raiseFx) particles.stop(id);

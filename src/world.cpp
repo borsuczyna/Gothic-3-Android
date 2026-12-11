@@ -686,6 +686,19 @@ void World::loadHeroMotions() {
                ", walk fwd " + std::to_string(set.walk[0]) + " back " + std::to_string(set.walk[1]) + " left " +
                std::to_string(set.walk[2]) + " right " + std::to_string(set.walk[3]) + "\n";
   }
+  // sneaking with a staff (gEUseType 0xc) or a torch (0x18) in the hand: Hero_Sneak_Staff_None / Hero_Sneak_Torch_None
+  // (Move_Stand, Move_Walk_N_<way> at 150, Move_Turn90); what a set lacks: the walk of the drawn weapon
+  {
+    for(int k=0; k<2; ++k) {
+      auto& ss = k==0 ? a.sneakStaff : a.sneakTorch;
+      loadSet(k==0 ? "hero_sneak_staff_none_p0_" : "hero_sneak_torch_none_p0_",ss);
+      auto fill = [](int& x, int y) { if(x<0) x = y; };
+      fill(ss.stand,a.sets[1].stand);
+      for(int d=0; d<4; ++d) { fill(ss.walk[d],a.sets[1].walk[d]); fill(ss.run[d],ss.walk[d]); }
+      for(int d=0; d<2; ++d) fill(ss.turn[d],a.sets[1].turn[d]);
+      heroLog += std::string("hero sneak with a ") + (k==0 ? "staff" : "torch") + ": stand " + std::to_string(ss.stand) + " walk " + std::to_string(ss.walk[0]) + "\n";
+      }
+  }
   // the orc boulder: the motions of TiltOrcBoulder, HoldOrcBoulder, LiftOrcBoulder (gEAction 110-112) by name, each
   // action in the order of its phases Begin, Loop, End (played once each; the order of the phases a guess)
   {
@@ -1271,6 +1284,10 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
         const HeroAnim::Set& cand = ranged.nocked ? r.sneakAmmo : r.sneakNone;
         if(cand.stand>=0 || cand.walk[0]>=0) { sneakSet = &cand; sneakKey = 2+(a.rangedKind-1)*2+(ranged.nocked ? 1 : 0); }
         }
+      else if(a.stance==1 && a.inHand && a.rangedKind==0 && (heroHandUseType==0xc || heroHandUseType==0x18)) {
+        sneakSet = heroHandUseType==0xc ? &a.sneakStaff : &a.sneakTorch;
+        sneakKey = heroHandUseType==0xc ? 6 : 7;
+        }
       if(sneakSet) wm = 3;
       }
     heroSneaking = st.sneak && w==0;
@@ -1289,7 +1306,7 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
         }
       if(onLog) onLog(std::string("hero movement mode: ") + (wm==3 ? "sneak (gEAniState 3)" : wm==2 ? "swim (7)" : wm==1 ? "wade (10)" : "land") +
                       (wm==3 ? std::string(", set ") + (sneakKey==1 ? "Hero_Sneak_None_None" : sneakKey==2 ? "Hero_Sneak_Bow_None" :
-                       sneakKey==3 ? "Hero_Sneak_Bow_Arrow" : sneakKey==4 ? "Hero_Sneak_CrossBow_None" : "Hero_Sneak_CrossBow_Bolt") : std::string()) +
+                       sneakKey==3 ? "Hero_Sneak_Bow_Arrow" : sneakKey==4 ? "Hero_Sneak_CrossBow_None" : sneakKey==5 ? "Hero_Sneak_CrossBow_Bolt" : sneakKey==6 ? "Hero_Sneak_Staff_None" : "Hero_Sneak_Torch_None") : std::string()) +
                       ", motions stand " + std::to_string(a.stand) + " fwd " + std::to_string(a.walk[0]));
       }
     else if(st.sneak && w==0 && wm==0 && onLog && a.stance==1 && a.inHand && a.rangedKind==0 && !sneakMeleeLogged) {
@@ -3025,6 +3042,7 @@ bool World::takeItem(const Focus& f, g3::ItemTemplate& out) {
   auto  it = c.items[f.item];
   out = *it.tmpl;
   taken.insert(it.id);
+  landed.erase(std::remove_if(landed.begin(),landed.end(),[&](const LandedItem& l) { return l.id==it.id; }),landed.end());
   // the collision is built anew only when the item was part of it (solid, no fade distance): a whole rebuild of the
   // square around the hero is 0.4..0.7 million triangles in Ardea, and each item picked up did it
   bool solid = false;
@@ -3240,6 +3258,13 @@ std::vector<std::pair<std::string,int>> World::lootNpc(size_t i) {
     for(auto& o:out) if(g3::lowerName(o.first)==g3::lowerName(t.name)) { o.second = std::max(o.second,amount); have = true; }
     if(!have) out.emplace_back(t.name,amount);
     }
+  if(!n.droppedName.empty())
+    for(auto o=out.begin(); o!=out.end(); ++o)
+      if(g3::lowerName(o->first)==g3::lowerName(n.droppedName)) {
+        // DropHandItems: the weapon of its hand lies on the ground, not in its pockets
+        if(--o->second<=0) out.erase(o);
+        break;
+        }
   n.loot = out;
   if(onLog) {
     std::string t;
@@ -7753,16 +7778,9 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       ragdoll(n,dt);
     g3::skin(c.bind,c.influences,c.mats,c.out);
     // DropHandItems (Script_Game.dll 0x10024d10, src/dropitems.cpp): what was in the hand falls when it dies
-    if(!n.down()) n.handHeld = n.weapon && n.weaponInHand();
-    else if(n.handHeld && n.weapon && !n.weaponDropped && c.handSlot>=0) {
-      const g3::Affine g = c.skeleton.global(c.mats,c.handSlot);
-      Mat4 hm;
-      for(int r=0; r<3; ++r)
-        for(int k=0; k<3; ++k)
-          hm.m[r*4+k] = g.r[k][r];
-      hm.m[12] = g.t[0]; hm.m[13] = g.t[1]; hm.m[14] = g.t[2];
-      dropNpcHandItems(size_t(&n-npcs.data()),hm*n.model,n.fight==5 ? "Kill, falling" : "Kill");
-      }
+    if(!n.down()) { n.handHeld = n.weapon && n.weaponInHand(); npcFetchWeapon(n,dt); }
+    else if(n.handHeld && n.weapon && !n.weaponDropped)
+      dropNpcHandsNow(size_t(&n-npcs.data()),n.fight==5 ? "Kill, falling" : "Kill");
     // the weapon: in the hand while fighting, else on the back (the friends of the hero walk with it there)
     const int wslot = n.weaponInHand() ? c.handSlot : c.backSlot;
     if(n.weapon && wslot>=0) {
@@ -9314,7 +9332,6 @@ void World::addShrine(Cell& c, const g3::PlacedObject& o) {
   }
 
 void World::loadCell(int64_t key, Cell& c) {
-  (void)key;
   const auto cellStart = std::chrono::steady_clock::now();
   int64_t readUs = 0, parseUs = 0;
   size_t rawBytes = 0;
@@ -9491,6 +9508,9 @@ void World::loadCell(int64_t key, Cell& c) {
       }
     c.fires.push_back(f);
     }
+  for(auto& l:landed)
+    if(cellKey(cellCentre(l.m.m[12]),cellCentre(l.m.m[14]))==key)
+      placeLanded(c,l);
   ++st.cells;
   if(col.valid && std::fabs(float(c.x)-col.center.x)<kColHalf+5000.f && std::fabs(float(c.z)-col.center.z)<kColHalf+5000.f &&
      !c.instances.empty())

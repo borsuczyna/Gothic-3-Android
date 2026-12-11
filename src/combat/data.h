@@ -80,6 +80,7 @@ struct FighterData {
   int   spMax      = 100;
   bool  canParade  = true;       // CanParade of the scripts: people, orcs, skeletons, zombies, minecrawlers
   bool  shield     = false;      // a shield (rules::hitStrength: -1)
+  bool  staffParade = false;    // HasStaffMagicParade (0x1000dc20): a staff in the hand and Perk_StaffMagic (the hero) / gEClass 1 (an NPC)
   bool  shieldPerk2 = false;     // the hero has Perk_Shield_2: his shield halves the stamina a parade costs
   bool  summoned   = false;      // gEPartyMemberType Summoned (rules::creatureBlowOnPerson: half, not a tenth)
   float radius     = 40.f;       // the capsule of its body (cm): the port's personRadius / the template's shape

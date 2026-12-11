@@ -3850,6 +3850,13 @@ bool Viewer::saveGame(int i) {
       if(world!=nullptr)
         for(auto id:world->takenItems())
           out << "taken=" << id << "\n";
+      if(world!=nullptr)
+        for(auto& d:world->landedItems()) {
+          // DropHandItems (Fix 783): what fell from a hand and lies in the world: id, matrix, model
+          out << "dropped=" << d.id;
+          for(int k=0; k<16; ++k) out << " " << d.m[k];
+          out << " " << d.mesh << "\n";
+          }
       out << "end=1\n";
       if(!out)
         return false;
@@ -3880,8 +3887,10 @@ void Viewer::resetGame() {
   invSel = -1;
   focus = takeWhat = World::Focus{};
   sprintOn = fastTime = false;
-  if(world!=nullptr && !world->takenItems().empty())
+  if(world!=nullptr && (!world->takenItems().empty() || !world->landedItems().empty())) {
+    world->setLandedItems({});
     world->setTakenItems({});
+    }
   weapon.clear();
   shield.clear();
   jewels = {};
@@ -4140,6 +4149,7 @@ bool Viewer::loadGame(int i) {
   std::vector<InvItem> inv;
   std::array<std::string,10> q;
   std::unordered_set<uint64_t> taken;
+  std::vector<World::LandedSave> landedSaved;
   std::vector<std::pair<std::string,bool>> secs;   // sectors switched by the story
   std::vector<size_t> dead, looted;                 // the fallen, the searched
   struct Body { size_t i; Float3 p; float yaw; };
@@ -4230,6 +4240,15 @@ bool Viewer::loadGame(int i) {
       if(ss >> r >> e) routinesSaved.emplace_back(e,r);
       }
     if(k=="taken")  taken.insert(std::strtoull(v.c_str(),nullptr,10));
+    if(k=="dropped") {
+      std::istringstream ss(v);
+      World::LandedSave d;
+      if(ss >> d.id) {
+        for(int q=0; q<16; ++q) ss >> d.m[q];
+        ss >> d.mesh;
+        if(ss && !d.mesh.empty()) landedSaved.push_back(d);
+        }
+      }
     if(k=="end")    complete = true;
     if(k=="weapon") wpn = v;
     if(k=="armour") arm = v;
@@ -4316,6 +4335,7 @@ bool Viewer::loadGame(int i) {
   sprintOn = fastTime = false;
   heroPos = pos; heroYaw = hy; yaw = cy; pitch = cp; hour = std::fmod(std::max(0.f,hr),24.f);
   placed = false; onGround = false; fallSpeed = 0; walk = true; started = true;
+  world->setLandedItems(landedSaved);
   world->setTakenItems(taken);
   equipWeapon(wpn);
   equipArmour(arm);
@@ -4407,6 +4427,40 @@ void Viewer::equipWeapon(const std::string& name) {
     if(world->onLog && t!=nullptr) world->onLog("weapon of the hero: " + t->name + ", damage type " + std::to_string(t->damageType) +
                                                (t->damageType==1 ? " (Impact: people only unconscious)" : " (people die)"));
     }
+  }
+
+// DropHandItems (Script_Game.dll 0x10024d10) of the hero: the weapon in his right hand and the shield on his left arm
+// (while the weapon is drawn) fall out of the bag when they are of a kind that falls (FUN_10010970 - 1H, 2H, bow,
+// crossbow, shield, staff, torch ...). Called when he is killed (Kill 0x1001bc30), beaten (Defeat 0x10027510), put to
+// sleep (ZS_MagicSleep 0x10059350) and by _AI_UseInventoryItem (0x1004cdd0) after a failed It_Stollengrollen.
+void Viewer::dropHeroHandItems(const char* why) {
+  if(world==nullptr) return;
+  std::string dropped;
+  const bool shieldOut = !shield.empty() && world->heroItemInHand(true);
+  if(shieldOut) {
+    std::string mesh; int ut = -1;
+    for(auto& e:inventory) if(e.tmpl.name==shield) { mesh = e.tmpl.mesh; ut = e.tmpl.useType; }
+    // (a shield is gEUseType 9 in its template; the port knows it by its name when the template has no use type)
+    if(!mesh.empty() && (ut<0 || g3::rules::dropsFromHand(ut)) && world->dropHeroItem(mesh,true,why)) {
+      const std::string n = shield;
+      giveItem(n,-1);
+      equipShield("");
+      dropped += n + " (left hand) ";
+      }
+    }
+  if(!weapon.empty() && world->heroItemInHand(false)) {
+    std::string mesh; int ut = -1;
+    for(auto& e:inventory) if(e.tmpl.name==weapon) { mesh = e.tmpl.mesh; ut = e.tmpl.useType; }
+    if(!mesh.empty() && (ut<0 || g3::rules::dropsFromHand(ut)) && world->dropHeroItem(mesh,false,why)) {
+      const std::string n = weapon;
+      world->heroHolsterNow();
+      giveItem(n,-1);
+      equipWeapon("");
+      dropped += n + " (right hand) ";
+      }
+    }
+  if(world->onLog)
+    world->onLog(std::string("DropHandItems (0x10024d10): the hero (") + why + "): " + (dropped.empty() ? std::string("nothing in the hands that falls") : "dropped " + dropped));
   }
 
 // A shield (It_Shield_*: gEItemCategory 2 with a model and no body to put on; its PROT_* do not make it an
@@ -4636,6 +4690,21 @@ bool Viewer::useItem(size_t at) {
     }
   toast      = title + (what.empty() ? std::string() : ": " + what);
   toastUntil = Application::tickCount()+2000;
+  // _AI_UseInventoryItem (0x1004cdd0), the player using It_Stollengrollen: with GetStaminaPointsMax (0x10036440) of 200
+  // or more the game events Ugolf_StollengrollenSuccess is set and Ugolf_StollengrollenRunning cleared; with less he
+  // loses his grip (DropHandItems 0x10024d10) and falls (AniState 2, "DOWN")
+  if(usedName=="It_Stollengrollen") {
+    if(stats.staMax>=200.f) {
+      talkState.known.insert("Ugolf_StollengrollenSuccess");
+      talkState.known.erase("Ugolf_StollengrollenRunning");
+      if(world && world->onLog) world->onLog("use It_Stollengrollen: max stamina " + std::to_string(int(stats.staMax)) + " >= 200: game event Ugolf_StollengrollenSuccess (0x1004cdd0)");
+      }
+    else if(world) {
+      if(world->onLog) world->onLog("use It_Stollengrollen: max stamina " + std::to_string(int(stats.staMax)) + " < 200: DropHandItems, DOWN (0x1004cdd0)");
+      dropHeroHandItems("_AI_UseInventoryItem");
+      world->knockHero();
+      }
+    }
   // the sound and the motion: drinking (potions, booze, milk...) or eating (meat, fruit, bread, a bowl, plants)
   const std::string ln = g3::lowerName(usedName);
   auto has = [&](std::initializer_list<const char*> w) { for(auto* x:w) if(ln.find(x)!=std::string::npos) return true; return false; };
@@ -6555,6 +6624,9 @@ void Viewer::scriptSelfTest() {
     if(heroWater==2) return 28;
     if(heroWater==1) return 27;
     if(world->heroFightBlocking()) return 4;
+    // PS_Melee_Sneak (0x100809c0): a person of gESpecies 0 with a melee weapon drawn (FUN_10003240 == 1: the weapon pose
+    // 4, 1H / 2H) gets AniState 4, else 3 (Sneak); PS_Ranged_Sneak (0x100860c0) the same test (the bow and the crossbow: 3)
+    if(sneakOn && world->heroArmed() && !world->heroRangedDrawn() && (world->heroHandUseType==2 || world->heroHandUseType==3)) return 4;
     return sneakOn ? 3 : 2;
     };
   // Fix 643: the perception of AssessActivePerception
@@ -6747,6 +6819,7 @@ void Viewer::scriptSelfTest() {
   // Fix 689: gCQuest_PS::OnNPCDefeated (Game 0x10159490), types 5 and 12 running: the hero beaten by one of the
   // quest's fighters -> Lost; that fighter ZS_Attack_Arena_End (0x1001ae70: 700 ms, AttackReason 0, attacker None,
   // then ZS_Attack_End). A fighter beaten counts for the goal (the port's quest goals)
+  world->onHeroDropHands = [this](const char* why) { dropHeroHandItems(why); };
   world->onDefeat = [this](int a, int v) {
     if(v>=0 || a<0) return;
     for(auto& f:arenas) {
@@ -6834,6 +6907,10 @@ void Viewer::scriptSelfTest() {
       rc(0x10107638,rcst.xbowPerk2,0.5f,5.f,"Perk_Crossbow_2");
       rc(0x10107468,rcst.fireMin,0.01f,1.5f,"fireMin");
       log("scriptdll: PS_Ranged constants:" + rl);
+      // PS_Melee_Attack / _Parade (0x1007eee0, 0x1007f960) and FUN_100247f0: SetMovementConstraints(_DAT_101074cc); the port
+      // turns the hero to his foe its own way, the value is only read for the log
+      log("scriptdll: PS_Melee SetMovementConstraints constant 0x101074cc: double " + std::to_string(scriptDll->constant(0x101074cc,true,0)) +
+          ", float " + std::to_string(scriptDll->constant(0x101074cc,false,0)) + " (not used: the port aligns the hero itself)");
     }
     char b[200];
     std::snprintf(b,sizeof(b),"scriptdll: zone reaction times: TaskTime %.2f s (0x101073ec), second warning %.2f s (0x10107534, as double %.2f), far %.0f cm (0x101074c4), near %.0f cm (0x10107420)",
@@ -7215,6 +7292,7 @@ void Viewer::fightTick(float dt) {
   hf.armed  = world->heroArmed();
   hf.shield = !shield.empty();
   hf.shieldPerk2 = itemCount("Perk_Shield_2")>0;
+  // HasStaffMagicParade (0x1000dc20): the player needs Perk_StaffMagic and a staff (gEUseType 0xc) in the hand
   for(auto& e:inventory)
     if(!weapon.empty() && e.tmpl.name==weapon) {
       // GetQualityBonus (0x1006af10) is added to the blow in AssessHit; here to the damage of the weapon (the game adds it
@@ -7230,6 +7308,7 @@ void Viewer::fightTick(float dt) {
       hf.bladeFrom = {e.tmpl.bladeFrom[0],e.tmpl.bladeFrom[1],e.tmpl.bladeFrom[2]};
       hf.bladeTo = {e.tmpl.bladeTo[0],e.tmpl.bladeTo[1],e.tmpl.bladeTo[2]};
       }
+  hf.staffParade = itemCount("Perk_StaffMagic")>0 && hf.useType==0xc && hf.armed;
   world->fightUpdate(dt,heroPos,heroYaw,hf);
   // PS_Ranged (src/ranged.cpp): aiming at the middle of the screen, the draw, the shot, the projectiles in flight
   {
@@ -7252,6 +7331,7 @@ void Viewer::fightTick(float dt) {
   if(world->heroFightDead()) {
     if(heroDiedAt==0) {
       heroDiedAt = Application::tickCount();
+      dropHeroHandItems("Kill");
       if(!musicSeq) {
         playDeathMusic();          // (the situation "dead" of HandleMusicSituation; with the sequencer: its own)
         if(ambience) ambience->silence(20.f);

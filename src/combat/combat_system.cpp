@@ -1018,14 +1018,18 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   // A projectile (AssessHit 0x1002c656 with a missile): parried only with a shield (FUN_100040f0(9,2)), the parade
   // held (FUN_1000d870), the shooter in the field of view (FUN_1000de80); it costs the whole blow in stamina, half of
   // it with Perk_Shield_2, then ZS_ParadeStumble as a blow
-  const bool paradeOk = missile_ ? vic.data.shield && paradeHeld && canParade(vic.data,vic.body->yaw(),pv,pa,tuning_.paradeArc) :
+  // A spell (AssessHit 0x1002c4xx, CanParadeMagic 0x1000dd70): only a staff held up stops it - HasStaffMagicParade
+  // (0x1000dc20), the parade held and the caster in the field of view; it costs the whole blow in stamina (no half
+  // for a shield), then ZS_ParadeStumble
+  const bool paradeOk = missile_ && missile_->spell ? vic.data.staffParade && paradeHeld && canParade(vic.data,vic.body->yaw(),pv,pa,tuning_.paradeArc) :
+                        missile_ ? vic.data.shield && paradeHeld && canParade(vic.data,vic.body->yaw(),pv,pa,tuning_.paradeArc) :
                                    paradeHeld && paradeMoveOk(att,vic) && canParade(vic.data,vic.body->yaw(),pv,pa,tuning_.paradeArc);
   if(paradeOk) {
     int cost = blowBeforeProtection(di)/2;
     if(vic.data.shield) cost = vic.data.hero && vic.data.shieldPerk2 ? cost/2 : cost-cost/4;
     if(missile_) {
       cost = blowBeforeProtection(di);
-      if(vic.data.hero && vic.data.shieldPerk2) cost /= 2;
+      if(vic.data.hero && vic.data.shieldPerk2 && vic.data.shield) cost /= 2;
       }
     const float sp = vic.res.sp();
     const float lack = std::max(0.f,float(cost)-sp);
@@ -1039,7 +1043,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
       if(!missile_) hitstop(att,vic,tuning_.hitstopBlock);
       const bool heavy = e.strength>=3;
       log("fight: " + vic.data.name + " holds the blow of " + att.data.name + " on its parade: stamina -" + std::to_string(cost) +
-          (vic.data.shield ? (vic.data.hero && vic.data.shieldPerk2 ? " (shield, Perk_Shield_2)" : " (shield)") : "") +
+          (missile_ && missile_->spell ? " (CanParadeMagic: a staff held up)" : vic.data.shield ? (vic.data.hero && vic.data.shieldPerk2 ? " (shield, Perk_Shield_2)" : " (shield)") : "") +
           (lack>0.f ? ", " + std::to_string(int(lack)) + " of it from its life" : "") + " (sp " + std::to_string(int(vic.res.sp())) +
           "), strength " + std::to_string(e.strength) + " -> " + (heavy ? "ZS_HeavyParadeStumble" : "ZS_ParadeStumble") +
           (e.guardContact ? (e.shield ? ", blade on its shield" : ", blade on its weapon") : ""));

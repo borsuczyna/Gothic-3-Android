@@ -49,13 +49,11 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 - **[brak] Interakcje bohatera:** drzwi (`PS_Interact_Door`; port nie otwiera drzwi), siedziska (`SitThrone`,
   `SitStool`, `SitBench`), fajka wodna, ognisko (`PS_Interact_Campfire`, `OnPlayerFryStack`, `PlayerOpenFry`),
   noszenie kamieni (`PS_Interact_CarryStone`), skarb pirata, kosze (`IsBasket`). Pochodni w ręce port nie ma.
-  Rzucania przedmiotów (`OnItemTouchesLevel` / `Character` / `Item`) nie ma. `DropHandItems` (Fix 780) działa tylko
-  dla broni NPC w ręce przy śmierci: **[zgad]** upuszczona broń to sam obraz (nie do podniesienia, znika ze złupieniem
-  ciała, bez zapisu); brak upuszczania przy `Defeat` / `ZS_MagicSleep` / `ZS_MagicHypnosis` / `_AI_UseInventoryItem`,
-  dla bohatera, tarczy w lewej ręce i rozpadu (`Decay`) po czasie; `RemoveNonCombatItems` tylko przez to, że narzędzia
-  pracy znikają z rąk zabitego. `AssessAgressor` / `PipiStumble` nieprzeniesione.
-- **[brak]** Parada magii kosturem (`HasStaffMagicParade`, `CanParadeMagic`): kosztuje cały cios w wytrzymałości,
-  potem `ZS_ParadeStumble`; port nie ma kostura u bohatera ani czarów NPC.
+  Rzucania przedmiotów (`OnItemTouchesLevel` / `Character` / `Item`) nie ma. `DropHandItems` (Fix 780, 783, 784) działa dla zabitego,
+  pokonanego (`Defeat`) i uśpionego (`ZS_MagicSleep`) NPC oraz bohatera (śmierć, `Defeat`, nieudany `It_Stollengrollen`): broń z
+  prawej ręki i tarcza z lewej spadają, leżą jako przedmioty do podniesienia i są w zapisie. **[zgad]** kształt upadku (nie PhysX).
+  Brak: drugiej broni w lewej ręce NPC (port zna tylko prawą), upuszczania przy `_AI_UseInventoryItem` innych przedmiotów NPC,
+  `FUN_100247f0` / `FUN_10024c20` (zerowanie stanu przed upuszczeniem) jako osobnych funkcji.
 - **[brak] Ekwipunek i HUD (`PS_HUD`: z 36 funkcji wołanych 8):** port ma własne okna, bez `OnPlayerGetEquipBonus`,
   `OnPlayerAssignStackKey`, `OnPlayerTransformStack`, `OnPlayerGetDamage`, `OnToggleQuickSlots`, `HasRecipes`.
   Mapy świata na stronie zadań brak.
@@ -72,14 +70,22 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 
 - **[zgad]** Prędkość skradania 160 cm/s tylko awaryjnie, gdy brak plików ruchu. Z plikami: 150 cm/s z nazwy
   `Hero_Sneak_None_None_P0_Move_Walk_N_*_150` (nazwy potwierdzone listą `lista_SNEAK`).
-- **[brak]** Skradanie z pochodnią, kosturem i zaklęciem (Fix 781 dał łuk i kuszę). Gra ma zestawy
-  `Hero_Sneak_Torch_None`, `Staff_None/Cast` i `None_Cast`; port nie nosi pochodni ani kostura i nie wybiera zestawu
-  przy rzucaniu czaru.
-- **[zgad]** Skradanie z wyciągniętym mieczem (`PS_Melee_Sneak` 0x100809c0 istnieje, zestawu `Hero_Sneak` 1H/2H gra nie
-  ma): port gra chód wyciągniętej broni z prędkością skradania. Tabela póz broni `DAT_10118ac0` nieodczytana, więc
-  AniState 4 zamiast 3 przy skradaniu (gdy poza == 4) niepewny; port daje 3. Stała `DAT_101074cc` (`SetMovementConstraints`
-  przy ciosie) nieodczytana.
-- **[brak]** Kusza w skradaniu: `PS_Ranged_CrossBowSneak_Loop` blokuje strzał i celowanie (port tylko chowa celownik).
+- **[brak]** Skradanie z zaklęciem w ręce (`Hero_Sneak_None_Cast`, `Staff_Cast`): port nie ma `PS_Magic` z dobyciem runy. Pochodni
+  i kostura bohater nie nosi z własnymi ruchami (kostur gra jako broń 1H); zestawy skradania są podpięte (Fix 788).
+- **[zgad]** Skradanie z wyciągniętym mieczem (`PS_Melee_Sneak` 0x100809c0, AniState 4): zestawu `Hero_Sneak` 1H/2H gra nie ma,
+  port gra chód wyciągniętej broni z prędkością skradania. Tabela póz broni `DAT_10118ac0` jest budowana w czasie działania i
+  nieodczytana (poza po `gEUseType` rozpoznaje port). Stała `_DAT_101074cc` tylko w logu.
+- **[brak]** Parada magii kosturem u NPC (`gEClass` 1; port nie zna klasy NPC ani nie rzuca czarów NPC), opcja +0x1ea
+  (przeliczenie kosztu przez `FUN_10033720`).
+- **[brak] Walka bohatera z `PS_Melee`:** `SimpleWhirl`, `WhirlAttack`, `PierceAttack`, `HackAttack`, `FinishingAttack` (polecenia z
+  `OnPlayerAction`; ruchy `Hero_Parade_*_PierceAttack`, `WhirlAttack`, `TwirlAttack`, `FinishingAttack` istnieją), czasy i mnożniki
+  `_AI_SimpleWhirl` / `_AI_PierceAttack` / `_AI_HackAttack` / `_AI_WhirlAttack`. Silnik `src/combat` ma tylko Attack, Power, Quick.
+  `CanParade` ze specjalnymi akcjami (Pierce / Hack tylko przeciw tarczy) czeka na nie.
+- **[nasze]** `kindParades` (fight.cpp): kto w ogóle trzyma parade – lista rodzajów. W grze rozstrzyga `IsInParadeMode`
+  (AniState 4 + poza `IsInParadePose`) i `IsInFistMode`; poza główna (`GetPrimaryPose`) nie jest w porcie liczona z rąk.
+- **[zgad]** `ZS_FetchWeapon` po `Defeat` / `ZS_MagicSleep`: broń wraca do ręki 4 s po wstaniu bez marszu po nią.
+  `Entity::Decay` upuszczonej broni Demona (czas nieodczytany: znika od razu); efekt `eff_creature_<szkielet>` z `PipiStumble`
+  (nazwa po rodzaju; nie znaleziono pliku). `ZS_MagicHypnosis` nie istnieje w porcie.
 - **[brak]** `Hero_Sneak_*_Ambient_Loop` nieużywany (port stoi w `Move_Stand`).
 - **[zgad]** Gest „warn” w `ZS_Threaten` to nazwa animacji zadania. Gra woła `gEAction` 121 Warn, nazwa ruchu
   nieodczytana.

@@ -529,6 +529,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
   // the projectile of the hero striking now (World::missileStrike): its quality and the draw (CanBePoisoned, CanBurn)
   struct MissileNow { bool on = false; uint32_t quality = 0; float mult = 1.f; std::string name; } missile;
   bool                      heroKilledByScript = false;
+  std::unordered_map<combat::FighterId,combat::FighterId> lastAttacker;   // PSNpc::GetLastAttacker (AssessAgressor)
   bool                      raidActive = false;
   bool                      ardeaBattleAtHero = false;
   combat::FighterId         knockAttacker = combat::kNone, knockVictim = combat::kNone;
@@ -679,8 +680,17 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     logContact(e,"hit");
     // _AI_QuickStumble (0x100489c0), _AI_Stumble (0x1004aaf0), ZS_SitKnockDown (0x10023530): a humanoid struck says
     // StartSayAargh (0x100528a0); knocked out (ZS_Unconscious 0x10026cd0) it says DOWN instead (onKnockedOut)
-    if(e.outcome!=combat::Outcome::Killed && e.reel!=combat::Reel::None && !e.knockedOut)
-      shout(e.victim,startSayAargh());
+    if(e.outcome!=combat::Outcome::Killed && e.reel!=combat::Reel::None && !e.knockedOut) {
+      // PipiStumble (0x10022f70): RemoveNonCombatItems, then a humanoid (IsHumanoid) says AARGH, any other creature starts
+      // eff_creature_<its skeleton> (the skeleton name: its kind here, a guess; the port has no such effect found)
+      if(auto* vs = slotOf(e.victim)) {
+        auto& vn = w.npcs[vs->npc];
+        w.removeNonCombatItems(vs->npc,"PipiStumble");
+        if(!vn.e.kind.empty()) w.startEffect("eff_creature_"+g3::lowerName(vn.e.kind),fv(e.point),"PipiStumble of " + vn.e.name);
+        else shout(e.victim,startSayAargh());
+        }
+      else shout(e.victim,startSayAargh());
+      }
     if(auto* attacker = slotOf(e.attacker); attacker && companion(w.npcs[attacker->npc]))
       if(auto* victim = slotOf(e.victim); victim && companion(w.npcs[victim->npc]))
         cs->setTarget(e.victim,combat::kNone);
@@ -805,6 +815,18 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
           // AssessHit -> ZS_Attack with ReactToDamage: StartSayAttackReason (YouDareHitMe)
           if(!n.voice.empty() && w.attackStarted) w.attackStarted(s->npc,-1,9);
           }
+        else if(!companion(n) && n.fight==1) {
+          // AssessAgressor (Script_Game.dll 0x10024490), AIMode 3 (Fight): it goes on against its target when that is
+          // the one who attacked it last (PSNpc::GetLastAttacker) or it has none; else (a stranger hits it) the one
+          // who struck becomes the target (FUN_10031470 with the reason 9, ZS_Attack). The port: SetTarget of the fighter
+          const auto cur = cs->target(s->id);
+          const auto last = lastAttacker.count(s->id) ? lastAttacker[s->id] : combat::kNone;
+          if(cur!=combat::kNone && cur!=hero && cur!=last) {
+            cs->setTarget(s->id,hero);
+            if(w.onLog) w.onLog("AssessAgressor (0x10024490): " + n.e.name + " fights (AIMode 3), its target is not the one who attacked it last - the hero struck: the hero is its target now (ZS_Attack, reason 9)");
+            }
+          }
+        lastAttacker[s->id] = hero;
         }
     }
   void onStagger(combat::FighterId id, combat::Reel r, const combat::Vec3&) override {
@@ -887,6 +909,9 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     // Defeat (0x10027510): beaten by the player - LastFightAgainstPlayer Lost (1); the player beaten by it - Won (2)
     if(e.attacker==hero) { if(auto* v = slotOf(e.victim)) w.setNpcLastFight(v->npc,1); }
     else if(e.victim==hero) { if(auto* a = slotOf(e.attacker)) w.setNpcLastFight(a->npc,2); }
+    // Defeat (0x10027510) calls RemoveNonCombatItems and DropHandItems: what the beaten one held falls
+    if(e.victim==hero) { if(w.onHeroDropHands) w.onHeroDropHands("Defeat"); }
+    else if(auto* v = slotOf(e.victim)) w.dropNpcHandsNow(v->npc,"Defeat");
     if(w.onDefeat) {
       const auto* a = slotOf(e.attacker); const auto* v = slotOf(e.victim);
       if((a || e.attacker==hero) && (v || e.victim==hero))
@@ -1298,7 +1323,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   hd.humanoid = true;
   hd.canBeKilled = !(difficulty<=1 && hf.level<3);
   hd.unconsciousTime = 5.f;                                   // FUN_10007790: the player 5 s
-  hd.canParade = hf.armed && !heroRangedDrawn(); hd.shield = hf.shield; hd.shieldPerk2 = hf.shieldPerk2; hd.radius = 40.f; hd.height = 180.f; hd.team = 0;
+  hd.canParade = hf.armed && !heroRangedDrawn(); hd.shield = hf.shield; hd.shieldPerk2 = hf.shieldPerk2; hd.staffParade = hf.staffParade; hd.radius = 40.f; hd.height = 180.f; hd.team = 0;
   if(F.heroMass<0.f) {
     std::string why;
     combat::FighterData t = hd;
@@ -1895,6 +1920,8 @@ bool World::spellTaskOnNpc(size_t i, const std::string& task) {
     how = "stands stunned for 8 s (0x10107534)";
     }
   if(onLog) onLog("magic: " + n.e.name + " " + task + (ok ? ": " + how : ": could not"));
+  // ZS_MagicSleep (0x10059350): RemoveNonCombatItems and DropHandItems before it lies down
+  if(ok && task=="ZS_MagicSleep") dropNpcHandsNow(i,"ZS_MagicSleep");
   return ok;
   }
 

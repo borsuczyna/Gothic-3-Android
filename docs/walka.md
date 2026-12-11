@@ -2951,16 +2951,18 @@ Odczytane z `Script_Game.dll` (dekompilacja, adresy jak w `gamescript_index.inc`
   osoba; `_AI_Parade`; `PS_Melee_Loop`.
 - `PS_Melee_Jump` 0x100807b0 i `PS_Ranged_Jump` 0x10085eb0: tylko `_AI_Jump`, bez następnego stanu (stan kończy się
   razem z poleceniem; sterowanie wraca do stanu nadrzędnego).
-- `PS_Melee_Sneak` 0x100809c0: `_AI_Parade`-podobne wejście (`FUN_10012530` + polecenie), potem dla gracza
-  `DAT_10118ab1 = 1`, dla gatunku 0 (człowiek) `PSRoutine::AniState` = 4 (gdy poza broni `FUN_10003240` == 1) albo 3
-  (Sneak), `SetMovementMode(3)`, `SetState("PS_Melee_Loop")`.
+- `PS_Melee_Sneak` 0x100809c0: polecenie (`FUN_10012530`), potem dla gracza `DAT_10118ab1 = 1`, dla gatunku 0 (człowiek)
+  `PSRoutine::AniState` = 4, gdy `FUN_10003240` == 1, inaczej 3 (Sneak), `SetMovementMode(3)`, `SetState("PS_Melee_Loop")`.
+  `FUN_10003240` (0x10003240) to klasa pozy broni: 1 melee (poza 4), 2 dystansowa (5), 3 magia (6), 0 zwykła; z niej
+  korzystają też `AssessAgressor` (stany `PS_Melee` / `PS_Ranged` / `PS_Magic` / `PS_Normal`) i `PS_Ranged_Sneak`.
+  Skradanie z wyciągniętym 1H / 2H daje więc AniState 4 (jak parada), nie 3 (Fix 788).
   `PS_Ranged_Sneak` 0x100860c0: to samo bez pętli melee; dla kuszy (`FUN_100032b0` == 6, `gEUseType` 6)
   `GUI2::ShowCrossHair(false)`, `Entity::EnableAutoAiming(false)` i stan `PS_Ranged_CrossBowSneak_Loop`; dla łuku
   `PS_Ranged_Walk_Loop`. `PS_Ranged_CrossBowSneak_Loop` 0x10086320: ustawia fokus (`PSFocus`) i wraca do `PS_Ranged`,
   gdy `DAT_10118ab1 == 0`.
-  **Nieodczytane:** tabela póz broni `DAT_10118ac0` (pary `gEUseType` prawej i lewej ręki -> poza; `FUN_10002dd0`),
-  więc nie wiadomo, która poza daje AniState 4 zamiast 3. Port daje zawsze 3 (Sneak); AniState 4 zostaje dla trzymanej
-  parady (Fix 644).
+  **Nieodczytane:** tabela póz broni `DAT_10118ac0` (pary `gEUseType` prawej i lewej ręki -> poza; `FUN_10002dd0`,
+  `FUN_10002d30`) jest budowana w czasie działania i nie ma jej w dekompilacji; port rozpoznaje pozę po `gEUseType` broni
+  w ręce (2, 3 melee; łuk i kusza dystansowa).
 
 ### Sprawdzenia parady (CanParade.cpp)
 
@@ -2991,19 +2993,53 @@ Odczytane z `Script_Game.dll` (dekompilacja, adresy jak w `gamescript_index.inc`
 - `AssessAgressor` 0x10024490 i `PipiStumble` 0x10022f70 (wołane z `ZS_Stumble` i `AssessHit`): nie przeniesione; `PipiStumble`
   wywołuje `RemoveNonCombatItems` i `AssessAgressor`.
 
-**W porcie (`src/dropitems.cpp`, `World::dropNpcHandItems`, Fix 780):** broń w prawej ręce postaci, która ginie
-(`fight` 5/6; zapamiętane `Npc::handHeld`), opuszcza rękę w miejscu dłoni i spada na ziemię (grawitacja 981 cm/s²,
-ostrze kładzione poziomo wg odcinka ostrza; kształt upadku ZGADYWANY, gra zleca to PhysX). Typ użycia broni z szablonu
-sprawdza `rules::dropsFromHand` (FUN_10010970). Demon (gatunek 4): broń znika od razu (czas `Decay` nieodczytany).
-Broń nie jest osobnym przedmiotem do podniesienia (ZGADYWANE: port nie ma obiektów upuszczonych rzeczy);
-złupienie ciała zabiera ją razem ze łupem. Nie zapisuje się w stanie gry. Bohater: nie przeniesiono (śmierć kończy grę,
-nokaut bohatera to `ZS_LieKnockDown`, nie `Defeat`). Log: `DropHandItems (0x10024d10): ...`.
+**W porcie (`src/dropitems.cpp`, Fix 780, 783, 784):**
+- Kolejność w grze (`Kill`, `ZS_PiercedDead`, `Defeat`, `ZS_MagicSleep`): `FUN_100247f0` (zerowanie stanu: ambient, cel
+  spojrzenia, ograniczenia ruchu `_DAT_101074cc`, celownik, zdjęcie zamrożenia), `FUN_10024c20` (reset animacji
+  interakcji), `RemoveNonCombatItems`, `DropHandItems`. Port: `World::removeNonCombatItems` (narzędzia pracy znikają z rąk;
+  z bronią w ręce, poza 4–6, nic nie robi) i `World::dropNpcHandItems` / `dropHeroItem`.
+- Kto upuszcza: zabity NPC (`Kill`, w `updateNpcs`), pokonany (`Defeat`: `onKnockedOut` w `fight.cpp`), uśpiony
+  (`ZS_MagicSleep`: `World::spellTaskOnNpc`), bohater: śmierć, `Defeat`, nieudane użycie `It_Stollengrollen`
+  (`_AI_UseInventoryItem`: `GetStaminaPointsMax` < 200 – `DropHandItems` i powalenie `DOWN`; ≥ 200 – zdarzenie
+  `Ugolf_StollengrollenSuccess`, `Ugolf_StollengrollenRunning` zdjęte). `ZS_MagicHypnosis` (0x100599d0) – port nie ma
+  tego stanu, bohater nie dostaje czarów od NPC (brak wywołania).
+- Co spada: broń w prawej ręce (typ użycia z szablonu: `rules::dropsFromHand`, FUN_10010970), u bohatera także tarcza z
+  lewej ręki (gdy broń wyciągnięta; wyjęta z plecaka) i łuk / kusza. Gatunek 4 (Demon): broń znika (`Entity::Decay`, czas
+  nieodczytany – ZGADYWANE: od razu).
+- Spadanie: z pozycji dłoni, grawitacja 981 cm/s², ostrze poziomo (odcinek ostrza z szablonu), tarcza cienką stroną do góry,
+  środek 3 cm nad ziemią (kształt ZGADYWANY, gra używa PhysX). Po wylądowaniu rzecz to prawdziwy przedmiot komórki
+  (`Cell::items`): podnosi się go przyciskiem akcji, zapis gry ma wiersze `dropped=<id> <16 liczb macierzy> <model>`
+  (`World::landedItems` / `setLandedItems`), po wczytaniu komórki wraca na miejsce (`placeLanded`). Broń, która wypadła z ciała,
+  jest wycięta z jego łupu (`Npc::droppedName`).
+- `ZS_FetchWeapon` (stan po `ZS_MagicSleep` i `Defeat`): ten, kto wstał, wraca po swoją broń. Port nie prowadzi go po
+  ziemi: 4 s po wstaniu broń jest znów w ręce, o ile bohater jej nie zabrał (NASZE, ZGADYWANE; dziennik `ZS_FetchWeapon`).
+- Log: `DropHandItems (0x10024d10): ...`, `DropHandItems: ... lies at ... an item to pick up`, `RemoveNonCombatItems`.
 
-**Skradanie z bronią (Fix 781, `World::animateHero`):** `Hero_Sneak_Bow_None` / `_Bow_Arrow` / `_CrossBow_None` /
-`_CrossBow_Bolt` (`Move_Stand`, `Move_Walk_N_<kierunek>` 150 cm/s) wybierane zależnie od tego, czy amunicja jest na
-cięciwie (`ranged.nocked`). Z bronią białą gra nie ma zestawu `Hero_Sneak` 1H/2H: chód wyciągniętej broni z prędkością
-skradania (ZGADYWANE). Log: `hero movement mode: sneak ... set Hero_Sneak_...`.
+**`AssessAgressor` 0x10024490 (Fix 785, `fight.cpp`):** po ciosie w człowieka / zwierzę: bohater (gracz) wraca do stanu
+`PS_Melee` / `PS_Ranged` / `PS_Magic` / `PS_Normal` według klasy pozy broni (w porcie stan wynika z wyciągniętej
+broni, nic do zrobienia). NPC w walce (AIMode 3): zostaje przy celu, jeśli to ten, który go atakował ostatnio
+(`GetLastAttacker`) albo nie ma celu; inaczej nowym celem jest ten, kto uderzył (`FUN_10031470`, powód 9). Port: tylko dla ciosów
+bohatera w NPC walczącego z kimś innym (log `AssessAgressor (0x10024490): ...`). Pozostałe gałęzie (AIMode 4 `ZS_Flee`, 0 / 2
+`ZS_ReactToDamage`, bohater jako lider drużyny) obsługuje reszta portu albo należą do reakcji NPC.
+**`PipiStumble` 0x10022f70:** `RemoveNonCombatItems`; człowiek (`IsHumanoid`) mówi AARGH (`StartSayAargh`), inne stworzenie
+uruchamia efekt `eff_creature_<szkielet>` (port: po rodzaju, ZGADYWANE; efektu o takiej nazwie nie znaleziono w plikach);
+potem `AssessAgressor`. W porcie wpięte w obsługę zachwiania w `fight.cpp`.
 
-**Kusza podczas skradania (Fix 782):** `PS_Ranged_Sneak` wyłącza celownik i automatyczne celowanie
-(`ShowCrossHair(false)`, `EnableAutoAiming(false)`); port nie rysuje celownika kuszy, gdy bohater się skrada.
-Log: `ranged: PS_Ranged_Sneak ... no cross-hair`.
+**Parada magii kosturem (Fix 786):** `HasStaffMagicParade` (0x1000dc20): kostur (para typów użycia 0xc, 0xf) i bohater z
+`Perk_StaffMagic` albo NPC o `gEClass` 1. `CanParadeMagic` (0x1000dd70): to + parada trzymana (`IsInParadeMode`) + atakujący
+w polu widzenia. W `AssessHit` czar zatrzymany tak kosztuje cały cios (bez połowy, bez bonusu tarczy), potem `ZS_ParadeStumble`.
+Port: `FighterData::staffParade` (bohater: `Perk_StaffMagic` i kostur 0xc w ręce – kostur działa w porcie jak broń 1H, jego
+ruchy `Hero_*_Staff_Cast` nie są użyte), `CombatSystem::resolve` dla pocisku czaru. NPC: brak (port nie zna `gEClass` NPC
+ani nie rzuca czarów NPC). Opcja +0x1ea (przeliczenie przez `FUN_10033720`) nie przeniesiona.
+
+**Skradanie (Fix 781, 782, 787, 788):** zestawy `Hero_Sneak_Bow_None` / `_Bow_Arrow` / `_CrossBow_None` / `_CrossBow_Bolt`
+(amunicja na cięciwie), `Hero_Sneak_Staff_None` (kostur 0xc), `Hero_Sneak_Torch_None` (pochodnia 0x18 w ręce); `None_Cast` i
+`Staff_Cast` (czar w ręce) nie są użyte, bo port nie ma `PS_Magic` z dobyciem runy. Z bronią białą gra nie ma zestawu: chód
+wyciągniętej broni z prędkością skradania (ZGADYWANE). Kusza w skradaniu (`PS_Ranged_Sneak` / `_CrossBowSneak_Loop`):
+bez celownika, bez celowania i strzału (wejście ignorowane). AniState przy skradaniu z wyciągniętym 1H / 2H: 4.
+Stała `_DAT_101074cc` (`SetMovementConstraints`) – port zapisuje w logu jej wartość z DLL użytkownika
+(`scriptdll: PS_Melee SetMovementConstraints constant`), nie używa jej.
+
+**Nieprzeniesione z `PS_Melee`:** `SimpleWhirl`, `WhirlAttack`, `PierceAttack`, `HackAttack`, `FinishingAttack`
+(polecenia 6, 10, 0xb, 0xe, 0xf z `OnPlayerAction`, których sterowanie dotykowe nie wysyła; silnik walki portu nie ma tych akcji
+ani czasów `_AI_*`) i `PS_Melee_Jump` jako stan (skok bohatera obsługuje port bez stanów).
