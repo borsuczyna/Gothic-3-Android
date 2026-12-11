@@ -1106,19 +1106,20 @@ bool World::missileStrike(size_t i, const Projectile& p, const Float3& at, bool 
   wd.useType = p.spell ? 0 : rangedWeapon.kind==2 ? 6 : 5;
   F.missile.on = !p.spell; F.missile.quality = p.quality; F.missile.mult = p.mult; F.missile.name = p.name;
   const float hpBefore = F.cs->view(n.fid).hp;
-  const auto o = F.cs->missileHit(F.hero,n.fid,wd,p.mult,head,cv(at),cv(p.dir),p.spell,p.manaUsed,p.deityPerk);
+  const auto o = F.cs->missileHit(F.hero,n.fid,wd,p.mult,head,cv(at),cv(p.dir),p.spell,p.manaUsed,p.deityPerk,!p.area);
   F.missile.on = false;
   // CanBurn (0x1002d530) / CanFreeze (0x1002d7b0) for a spell's projectile: DamageType Fire (4) / Ice (5) and
   // PathStyle 3 (the projectile of a PowerCast); the species 3, 4, 7, 48, 49, 52 never. A frozen one: ZS_Freeze for
-  // max(5, blow/20) x 12 game seconds (as AssessHit), only when it lives on
-  if(p.spell && p.homing>=0 && F.cs->has(n.fid) && (o==combat::Outcome::Hit || o==combat::Outcome::Killed) &&
+  // max(5, blow/20) x 12 game seconds (as AssessHit), only when it lives on. The damage of an area spell (no
+  // projectile: DoDamage of the spawned entity) burns and freezes by its DamageType alone
+  if(p.spell && (p.homing>=0 || p.area) && F.cs->has(n.fid) && (o==combat::Outcome::Hit || o==combat::Outcome::Killed) &&
      !g3::rules::burnFreezeImmune(n.species)) {
     const auto v = F.cs->view(n.fid);
     if(p.damageType==4) {
       const bool fresh = n.burnLeft<=0.f;
       n.burnLeft = g3::rules::gameSecondsToReal(float(g3::rules::kBurnGameSeconds));
       if(fresh) { n.burnTick = 0; startEffect("eff_magic_firespell_target_01",fv(v.pos),"burning " + n.e.name,true,&n.burnFx); }
-      if(onLog) onLog("magic: " + n.e.name + " set burning by " + p.name + " (CanBurn 0x1002d530: Fire, PathStyle 3) for " +
+      if(onLog) onLog("magic: " + n.e.name + " set burning by " + p.name + (p.area ? " (CanBurn 0x1002d530: Fire, not a projectile) for " : " (CanBurn 0x1002d530: Fire, PathStyle 3) for ") +
                       std::to_string(int(n.burnLeft)) + " s");
       }
     else if(p.damageType==5 && o==combat::Outcome::Hit && v.hp>0.f && !g3::rules::isBig(n.species)) {
@@ -1130,7 +1131,7 @@ bool World::missileStrike(size_t i, const Projectile& p, const Float3& at, bool 
       for(uint32_t id:n.freezeFx) particles.stop(id);
       n.freezeFx.clear();
       startEffect("eff_magic_icespell_target_0" + std::to_string(n.freezeKind),fv(v.pos),"frozen " + n.e.name,true,&n.freezeFx);
-      if(onLog) onLog("magic: " + n.e.name + " frozen by " + p.name + " (CanFreeze 0x1002d7b0: Ice, PathStyle 3) - ZS_Freeze " +
+      if(onLog) onLog("magic: " + n.e.name + " frozen by " + p.name + (p.area ? " (CanFreeze 0x1002d7b0: Ice, not a projectile) - ZS_Freeze " : " (CanFreeze 0x1002d7b0: Ice, PathStyle 3) - ZS_Freeze ") +
                       std::to_string(game) + " game s = " + std::to_string(n.freezeLeft).substr(0,5) + " s");
       }
     }
@@ -1140,6 +1141,25 @@ bool World::missileStrike(size_t i, const Projectile& p, const Float3& at, bool 
           std::to_string(int(F.cs->has(n.fid) ? F.cs->view(n.fid).hp : 0.f)) + " (AssessHit 0x1002b580, DamageAmount " +
           std::to_string(p.damage) + " x " + std::to_string(p.mult).substr(0,4) + ")");
   return o==combat::Outcome::Hit || o==combat::Outcome::Killed;
+  }
+
+// MagicAreaDamageTick (0x1005a0a0) -> gCEntity::DoDamage (Game.dll 0x100666d0): the spawned entity's gCDamage_PS
+// DamageAmount and DamageType set to those of the tick, then OnDamage of the one struck as by that entity (AssessHit:
+// a spell, its ManaUsed the caster's, not a projectile)
+bool World::areaHit(size_t i, const AreaSpell& a, int dmg) {
+  if(i>=npcs.size()) return false;
+  Projectile p;
+  p.name = a.name;
+  p.spell = true;
+  p.area = true;
+  p.damage = dmg;
+  p.damageType = a.damageType;
+  p.mult = a.mult;
+  p.manaUsed = a.manaUsed;
+  p.deityPerk = a.perk;
+  p.dir = normalize(Float3{npcs[i].pos.x-a.pos.x,0,npcs[i].pos.z-a.pos.z});
+  if(p.dir.length()<0.5f) p.dir = Float3{0,0,1};
+  return missileStrike(i,p,npcs[i].pos+Float3{0,100,0},false);
   }
 
 bool World::heroFightBusy() const {

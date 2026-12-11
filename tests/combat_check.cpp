@@ -1536,6 +1536,21 @@ int main() {
     const auto o2 = k.cs.missileHit(k.hero,k.orc,fire,1.f,false,Vec3{0,100,120},Vec3{0,0,1},true,30);
     expect(o2==Outcome::Killed,"a spell kills even a peaceful person (IsDeadlyDamage: a spell is deadly)");
   }
+
+  std::printf("-- an area spell (MagicAreaDamageTick -> DoDamage: the damager is no projectile, 0x1002af20 false)\n");
+  {
+    Duel d(5000,80.f,false), e(5000,80.f,false);
+    FighterData h; h.name = "PC_Hero"; h.hero = true; h.level = 5; h.strength = 40; h.hpMax = 200; h.intelligence = 50;
+    d.cs.setData(d.hero,h); e.cs.setData(e.hero,h);
+    WeaponData fire; fire.fist = false; fire.damage = 300; fire.damageType = 4;
+    // a projectile: min(300,100) x 2 = 200 (+100); an area: 300 (+150) - the area loses more
+    const float b1 = d.cs.resources(d.orc)->hp(), b2 = e.cs.resources(e.orc)->hp();
+    d.cs.missileHit(d.hero,d.orc,fire,1.f,false,Vec3{0,100,120},Vec3{0,0,1},true,30,false,true);
+    e.cs.missileHit(e.hero,e.orc,fire,1.f,false,Vec3{0,100,120},Vec3{0,0,1},true,30,false,false);
+    const float lp = b1-d.cs.resources(d.orc)->hp(), la = b2-e.cs.resources(e.orc)->hp();
+    std::printf("  projectile lost %.0f, area lost %.0f\n",lp,la);
+    expect(la>lp,"an area spell's blow is not capped at 100 x 2 as a projectile's");
+  }
   std::printf(failures ? "%d failed\n" : "all passed\n",failures);
   return failures ? 1 : 0;
   }

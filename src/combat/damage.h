@@ -24,6 +24,7 @@ struct DamageInput {
   bool   missile     = false;
   bool   spell       = false;      // the damager is a spell (its projectile): rules::spellBlow
   int    manaUsed    = 0;          // PSDamage ManaUsed of the spell's projectile (the mana the cast took)
+  bool   projectile  = true;       // the spell's damager is a projectile (0x1002af20): min(blow,100) x2
   bool   deityPerk   = false;      // the hero has the perk of the spell's deity (GetPlayerSkillDamageBonus)
   float  hitMultiplier = 1.f;
   bool   head        = false;

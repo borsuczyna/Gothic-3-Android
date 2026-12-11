@@ -15,16 +15,18 @@ kodzie portu (ani jako wywołanie interpretera, ani jako odpowiednik). Część 
 praca NPC przez `planDay`, sterowanie bohaterem bez `OnPlayerGameKeyPressed`), więc lista niżej to systemy, których
 nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych systemów – w sekcjach dalej.
 
-- **[brak] Magia – dalsze części (Fix 691–695 dały rzucanie z paska, pociski, MagicInstant w interpreterze).**
-  Brak: przywołań (`MagicSummon`, `MagicSummon*`, `PS_Magic_Summon`), czarów obszarowych (`ZS_Hailstorm`,
-  `ZS_Firerain`, `ZS_Heatwave`, `ZS_Frostwave`, `ZS_Meteor`, `ZS_Lightning`, `ZS_IceBomb`, `ZS_Mist`, `ZS_Timebubble`,
-  `MagicAreaDamageTick`), przemian (`MagicTransform`, `MagicAnimalForm`), wędrówki duszy, `PS_Magic` z dobyciem runy,
-  PowerCast przez przytrzymanie (0,7 s), rzucania z księgi zaklęć, `PS_Magic_Reload`, czarów NPC (`ZS_Attack_Cast`,
-  `FAI_Magic`), `GetPlayerSpellDurationBonus` / `GetTransformDuration` liczbowo, ruchu snu (akcja 0x7a) i ogłuszenia.
-  **[zgad]**: `ShootVelocity` x100 cm/s (bez niej 2000), wymóg many >= MinManaCost, ruch rzucania po nazwie.
-- **[brak] Przywołańce i przemiana:** `ZS_Summoned` (37 funkcji: przywołane stworzenia idą za bohaterem i walczą),
-  `MagicTransform` / `MagicAnimalForm` / `TransformBack`, wędrówka duszy (`PS_Ghost`, `PS_GhostSummoner`,
-  `MagicSoulTravel`, `ReturnToBody`), `PS_DuskToDawn`.
+- **[brak] Magia – dalsze części (Fix 691–699 dały rzucanie z paska, pociski, MagicInstant w interpreterze,
+  przywołania i czary obszarowe).** Brak: `ZS_Mist` / `ZS_Misted`, `ZS_Light`, `ZS_Timebubble`, pogody `Wth_Hailstorm`,
+  przemian (`MagicTransform`, `MagicAnimalForm`), wędrówki duszy, `PS_Magic` z dobyciem runy, PowerCast przez
+  przytrzymanie (0,7 s), rzucania z księgi zaklęć, `PS_Magic_Reload`, czarów NPC (`ZS_Attack_Cast`, `FAI_Magic`),
+  `GetTransformDuration` liczbowo, ruchu snu (akcja 0x7a) i ogłuszenia.
+  **[zgad]**: `ShootVelocity` x100 cm/s (bez niej 2000), wymóg many >= MinManaCost, ruch rzucania po nazwie;
+  `FindSpawnPose` (miejsce przywołania: 2 m od bohatera, kilku w kole); stan `ZS_*` encji czaru szukany wśród napisów
+  jej szablonu; ciało przywołańca z postaci świata o tej nazwie albo `G3_<Słowo>_Body_01`.
+- **[brak] Przywołańce i przemiana:** przywołańce (Fix 698) idą za bohaterem i walczą jak drużyna, ale bez własnych
+  stanów `ZS_Summoned` (37 funkcji), bez zapisu w stanie gry (po wczytaniu ich nie ma) i bez `GO_ControlDismiss`
+  (sterowane, typ 4). `MagicTransform` / `MagicAnimalForm` / `TransformBack`, wędrówka duszy (`PS_Ghost`,
+  `PS_GhostSummoner`, `MagicSoulTravel`, `ReturnToBody`), `PS_DuskToDawn` – brak.
 - **[brak] Walka NPC (`ZS_Attack`: z 38 funkcji przeniesionych 5).** Port ma własną walkę (`src/combat/`), bez:
   krążenia (`ZS_Attack_StrafeLeft/Right`, `TurnLeft/Right`, `ChangePosition`), doskoku (`Sprint`, `Goto`), wycofania
   (`GoBack`, `JumpBack`), specjalnych ciosów (`PowerAttack`, `QuickAttack`, `SimpleWhirl`, `WhirlAttack`,

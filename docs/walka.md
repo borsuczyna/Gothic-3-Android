@@ -2851,7 +2851,7 @@ miasta liczy się w `GetRevolutionAttitude`, gdzie postać jest porównywana ze 
   - pocisk Fire 4 / Ice 5 z `PathStyle` 3, czyli tylko PowerCast;
   - obrażenia nie-pocisku Fire / Ice;
   - odporne gatunki 3, 4, 7, 48, 49, 52; bohater z `Perk_ResistHeat` / `Perk_ResistCold`.
-- **`GetPlayerSpellDurationBonus` (0x100580c0):** perk bóstwa wydłuża czar. **`GetTransformDuration` (0x100582a0):** `Perk_Druid`, `Perk_Watermage`. Obu jeszcze nie odczytano liczbowo.
+- **`GetPlayerSpellDurationBonus` (0x100580c0):** tylko dla gracza: z perkiem bóstwa czaru zwraca `czas × 0,5` (0x10107408), który dolicza się do czasu (deszcz ognia, grad). **`GetTransformDuration` (0x100582a0):** `Perk_Druid`, `Perk_Watermage` – jeszcze nie odczytano liczbowo.
 
 ### Stany ofiar
 
@@ -2865,7 +2865,61 @@ miasta liczy się w `GetRevolutionAttitude`, gdzie postać jest porównywana ze 
 | `MagicHeal` | `AddHitPoints(max − teraz)` | |
 | `MagicSleep` | warunek 0x1000e060, `FullStop`, `SetTask ZS_MagicSleep` | |
 
-Czary obszarowe (`MagicHeatWave`, `FrostWave`, `ShockWave`, `Meteor`, `IceBomb`, `DestroyEvil`) w skryptach to jedna pusta funkcja 0x10056a80. Działają przez stany `ZS_Hailstorm`, `ZS_Firerain`, `ZS_Heatwave`, `ZS_Frostwave`, `ZS_Meteor`, `ZS_Lightning`, `ZS_IceBomb`, `ZS_Mist` przywołanych encji i `MagicAreaDamageTick` (0x1005a0a0). Jeszcze nieprzeniesione.
+Czary obszarowe (`MagicHeatWave`, `FrostWave`, `ShockWave`, `Meteor`, `IceBomb`, `DestroyEvil`) w skryptach to jedna pusta funkcja 0x10056a80. Działają przez stany encji tworzonych przez `MagicSummon` i `MagicAreaDamageTick` – sekcja niżej.
+
+### Przywołania i czary obszarowe (Fix 696–699)
+
+- **`MagicSummon` (0x100530e0):** szablon `Spawn` czaru tworzony w pozie celu, bez celu przez `Entity::FindSpawnPose`
+  rzucającego (porażka: „MagicSummon -> Could not find spawn pose.”). `Smn_Light` najpierw zabija istniejące `Smn_Light`.
+  Właściciel = rzucający, czar ustawiony, `EffectTargetCast` na nowej encji, potem `FuncOnTargetHit(rzucający, nowa)`;
+  `ManaUsed` jej `gCDamage_PS` = rzucającego. Encja żyje według swojego stanu `ZS_*`.
+- **0x10054770 (odwołanie przywołańców):** członkowie drużyny rzucającego z `PartyMemberType` 5 (Summoned): `FullStop`,
+  `ZS_RagDollDead`; sterowani (4): `GO_ControlDismiss`. Wywoływane przed każdym przywołaniem – jeden naraz.
+- **0x10055210 (szablon, poza, bez efektu):** `FindSpawnPose` przy rzucającym (porażka: „SummonPartyMonster -> Could not
+  find spawn pose”), `MoveTo`, efekt `EffectTargetCast`, `PSParty::Add`, `Waiting` fałsz, `PartyMemberType` 5,
+  `PartyEnabled`. Rzucający NPC: jego przynależność i `AssessTarget` jego celu w 2000 cm (0x10107480); gracz:
+  `ZS_FollowPlayer`.
+
+| Skrypt | Adres | Co przywołuje |
+|---|---|---|
+| `MagicSummonDemon` | 0x100554e0 | Demon |
+| `MagicSummonSkeleton` | | Skeleton_Sword |
+| `MagicSummonGolem` | | Golem |
+| `MagicSummonGoblin` | | Goblin |
+| `MagicSummonArmyOfDarkness` | 0x100558a0 | N × Skeleton + N × SlaveZombie; N = 3 (INT < 250), 4 (250–299), 5 (≥ 300) |
+| `MagicSummonMonster` | | tylko NPC Runak: Shadowbeast |
+| `MagicSummonCompanion` | 0x10055b90 | szablon `Spawn` czaru |
+| `MagicSummonLightning`, `MagicSummonMist` | 0x10056a80 | nic (pusta funkcja) |
+
+**`MagicAreaDamageTick` (0x1005a0a0)**, parametry `{rodzaj obrażeń, fala, podstawa, los, szansa %, promień wewnętrzny,
+promień, obrażenia w środku, na brzegu}`:
+
+- kandydaci z `GetEntitiesByDistance` encji czaru: bez niej samej, właściciela, nie-NPC, martwych, drużyny właściciela
+  (lider celu = właściciel albo lider właściciela = cel); w promieniu (fala: z parametru, deszcz: 1000, 0x100fcf48);
+- fala: bez tych w promieniu wewnętrznym (gdy ≠ 0). Pusto → 0 i stan przechodzi w `ZS_Decay`. Inaczej najbliższy,
+  obrażenia `round(środek + odl / promień × (brzeg − środek))`, promień wewnętrzny = odl + 5 (0x10107540);
+- deszcz: `los(100) > szansa + min(5 × liczba, 70)` → nic; inaczej losowy cel, `los(los) + podstawa`;
+- `Entity::DoDamage(cel, encja, obrażenia, rodzaj)` → `gCEntity::DoDamage` (`Game.dll` 0x100666d0) ustawia
+  `DamageAmount` i `DamageType` encji i woła `OnDamage` celu: `AssessHit` z encją czaru jako zadającym (czar, nie pocisk:
+  0x1002af20 sprawdza własność pocisku, więc bez `min(cios,100) × 2`).
+
+| Stan | Tabela | Rodzaj | Tryb | Liczby | Czas |
+|---|---|---|---|---|---|
+| `ZS_Meteor` (0x1005b750) | 0x10117030 | 4 Fire | fala | promień 500, 1000 → 1 | czeka 500 ms, potem co klatkę do pustki |
+| `ZS_Lightning` (0x1005ba70) | 0x10117054 | 6 Lightning | fala | 500, 1000 → 1 | jak wyżej |
+| `ZS_IceBomb` (0x1005bd90) | 0x1011700c | 3 Missile | fala | 1000, 600 → 1 | co klatkę do pustki |
+| `ZS_Heatwave` (0x1005b230) | 0x10116fc4 | 4 Fire | fala | 1000, 400 → 1 | co klatkę (pierścień w `StatePosition`) |
+| `ZS_Frostwave` (0x1005b4c0) | 0x10116fe8 | 5 Ice | fala | 1000, 200 → 1 | jak wyżej |
+| `ZS_Firerain` (0x1005af30) | 0x10117078 | 4 Fire | deszcz | 50 + los(50), 33% | co 400 ms przez `TaskPosition` = 8 + los(4) s (+50% z perkiem) |
+| `ZS_Hailstorm` (0x1005a640) | 0x1011709c | 6 Lightning | deszcz | 50 + los(50), 33% | `Wth_Hailstorm`, 3 s narastania, 8 + los(4) s (+50%) co 400 ms w pozie gracza, 3 s wygasania |
+
+`ZS_Mist`, `ZS_Light`, `ZS_Timebubble` – jeszcze nieprzeniesione.
+
+**W porcie (`src/magic.cpp`):** `World::magicSummon`, `magicSummonFunc`, `dismissSummons`, `spawnCreature`,
+`areaSpellFromState`, `areaSpellStep`; obrażenia przez `World::areaHit` (`fight.cpp`) → `CombatSystem::missileHit`
+z `projectile = false`. Stan encji czaru: pierwszy napis `ZS_*` jej szablonu (log `magic: Spl_… state ZS_…`).
+**Zgadywane:** `FindSpawnPose` (2 m przed bohaterem, kilku przywołańców w kole), ciało przywołańca z postaci świata
+o nazwie szablonu (albo `<nazwa>_NN`), inaczej `G3_<Słowo>_Body_01`.
 
 ### W porcie
 

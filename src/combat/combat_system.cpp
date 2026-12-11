@@ -865,7 +865,8 @@ bool CombatSystem::paradeMoveOk(const Fighter& att, const Fighter& vic) const {
   }
 
 Outcome CombatSystem::missileHit(FighterId shooter, FighterId victim, const WeaponData& missile, float hitMultiplier, bool head,
-                                 const Vec3& point, const Vec3& dir, bool spell, int manaUsed, bool deityPerk) {
+                                 const Vec3& point, const Vec3& dir, bool spell, int manaUsed, bool deityPerk,
+                                 bool projectile) {
   Fighter* a = find(shooter);
   Fighter* v = find(victim);
   if(a==nullptr || v==nullptr || a==v || v->state==State::Dead)
@@ -878,7 +879,7 @@ Outcome CombatSystem::missileHit(FighterId shooter, FighterId victim, const Weap
   const MoveData* keepM = a->move;
   const float keepT = a->t, keepD = a->dur;
   Missile m;
-  m.hitMultiplier = hitMultiplier; m.head = head; m.dir = dir; m.spell = spell; m.manaUsed = manaUsed; m.perk = deityPerk;
+  m.hitMultiplier = hitMultiplier; m.head = head; m.dir = dir; m.spell = spell; m.manaUsed = manaUsed; m.perk = deityPerk; m.projectile = projectile;
   a->weapon = missile; a->weapon.fist = false;
   a->action = Action::Attack;
   a->move = nullptr; a->t = 0; a->dur = 0;
@@ -952,7 +953,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
   di.attacker = &att.data; di.weapon = &att.weapon; di.victim = &vic.data; di.action = att.action;
   di.phase = att.dur>0 && att.t/att.dur>0.5f ? 2 : 1;
   if(missile_) { di.missile = true; di.hitMultiplier = missile_->hitMultiplier; di.head = missile_->head; di.phase = 1;
-                 di.spell = missile_->spell; di.manaUsed = missile_->manaUsed; di.deityPerk = missile_->perk; }
+                 di.spell = missile_->spell; di.manaUsed = missile_->manaUsed; di.deityPerk = missile_->perk; di.projectile = missile_->projectile; }
   // AssessHit: the blow of the hero gets the bonus of his skills (0x1002e410, given the weapon's damage x its
   // multiplier and the quality bonus - the port keeps no quality: 0); without the script none (as before)
   if(att.data.hero && skillBonusScript && !(missile_ && missile_->spell)) {
@@ -1108,7 +1109,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
       (unconsciousHit ? "last life, knocked out" : r==Reel::Quick ? "quick stumble" : r==Reel::SitDown ? "knocked to sitting" : kept ? "keeps its blow" :
        r==Reel::None ? "no reel" : "stumble") + ")" + protectionNote(di,tuning_.altBalance) +
       (missile_ ? ", projectile damage " + std::to_string(att.weapon.damage) + " x HitMultiplier " + std::to_string(missile_->hitMultiplier).substr(0,4) +
-                  (missile_->head ? ", head x2" : "") + (missile_->spell ? ", a spell: min(blow,100) x2 + blow x INT " + std::to_string(att.data.intelligence) +
+                  (missile_->head ? ", head x2" : "") + (missile_->spell ? std::string(missile_->projectile ? ", a spell: min(blow,100) x2" : ", an area spell (DoDamage)") + " + blow x INT " + std::to_string(att.data.intelligence) +
                   "/100 (ManaUsed " + std::to_string(missile_->manaUsed) + ")" : att.data.hero ? ", + DEX/2 " + std::to_string(att.data.dexterity/2) : std::string()) : std::string()));
   if(unconsciousHit) { knockOut(vic,att,e.dir,deadlyWhy); events_.onKnockedOut(e); }
   else {

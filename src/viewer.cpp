@@ -4543,6 +4543,7 @@ bool Viewer::useItem(size_t at) {
     if(!world->heroManaNow) {
       world->heroManaNow = [this]() { return int(stats.mana); };
       world->heroHasPerk = [this](const std::string& p) { return itemCount(p)>0; };
+      world->heroIntelligence = [this]() { return attr.intel; };
       world->heroManaAdd = [this](int d) { stats.mana = std::clamp(stats.mana+float(d),0.f,stats.manaMax); };
       world->spellItemUsedUp = [this](const std::string& n) {
         giveItem(n,-1);

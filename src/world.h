@@ -1058,6 +1058,7 @@ class World {
       bool                                  raider = false;     // one of the orcs of the raid on Ardea
       bool                                  defender = false;   // fights for his town whatever his alignment (Hamlar)
       bool                                  undead = false;     // a zombie, skeleton, mummy on the human skeleton (an enemy)
+      bool                                  summoned = false;   // spawned by a spell: PSParty PartyMemberType 5 (Summoned)
       std::vector<Float3>                   path;               // the way it goes (findPath)
       Float3                                prevPos;            // where it was the frame before (its real speed)
       bool                                  prevSet = false;
@@ -1181,6 +1182,9 @@ class World {
       int            homing = -1;
       std::string    onHit;
       std::vector<uint32_t> fx;
+      // the damage of an area spell (MagicAreaDamageTick -> gCEntity::DoDamage): the damager is the spawned entity,
+      // no projectile (0x1002af20 false: no min(blow,100) x2), Fire / Ice burn and freeze (CanBurn / CanFreeze)
+      bool           area = false;
       };
     std::vector<Projectile>   projectiles;
     // ---- magic (src/magic.cpp): the spells of the items (gCMagic_PS) and the hero's cast (PS_Magic, _AI_Cast_*) ----
@@ -1192,6 +1196,7 @@ class World {
       int         damage = 0, damageType = 0;   // gCDamage_PS of the spawned template
       float       hitMult = 1.f, velocity = 0.f;
       std::string projectileFx;        // an eff_* string of the spawned template (its look in flight)
+      std::string spawnState;          // a ZS_* string of the spawned template (its routine: ZS_Meteor, ZS_Firerain ...)
       };
     const SpellInfo* spellInfo(const std::string& guid);
     // the hero casts the spell of an item (a rune, a scroll): GetCastAction, the Load phase (MinManaCost), the cast
@@ -1212,6 +1217,7 @@ class World {
     std::function<bool(const std::string&, int)>          spellScript;
     std::function<void(const std::string&)>               spellItemUsedUp;
     std::function<bool(const std::string&)>               heroHasPerk;     // It_Perk_* / Perk_* learned
+    std::function<int()>                                  heroIntelligence;   // INT (MagicSummonArmyOfDarkness)
   private:
     std::unordered_map<std::string,SpellInfo> spells_;
     std::map<std::string,std::map<std::string,int>> heroCastClips;   // action -> phase -> clip (Hero_Stand_..._<act>_<phase>_)
@@ -1234,6 +1240,34 @@ class World {
     void heroCastMotion(const std::string& action, const std::vector<std::string>& phases);
     void loadHeroCastMotions(const std::function<int(const std::string&)>& add);
     void spellProjectileStep(Projectile& p, float dt);
+    // MagicSummon (0x100530e0) and the summoning scripts (MagicSummonDemon ...: 0x10055210 / 0x10054770)
+    void magicSummon(const SpellInfo& s, int target, int manaUsed, bool perk, std::string& res);
+    bool magicSummonFunc(const std::string& func, const SpellInfo& s, std::string& res);
+    int  spawnCreature(const std::string& tpl, const Float3& at, float yaw, std::string& how);
+    void dismissSummons(std::string& res);
+    // the area spells: the spawned entity in its routine state (ZS_Meteor, ZS_Firerain, ZS_Hailstorm ...) ticking
+    // MagicAreaDamageTick (0x1005a0a0) with the parameters of its state
+    struct AreaSpell {
+      std::string name, state;
+      int   damageType = 0;
+      bool  wave = false;              // the nearest outside a growing ring (else: rain, a random one)
+      int   base = 0, rnd = 0, chance = 0;
+      float inner = 0, radius = 1000, dmgCenter = 0, dmgEdge = 0;
+      Float3 pos;
+      float t = 0, next = 0;           // since it began; the next tick
+      float delay = 0, interval = 0;   // before the first tick; between the ticks (0: each frame)
+      float fadeIn = 0, duration = -1, fadeOut = 0;   // rain: the time of the hits (-1: until no target - wave)
+      bool  followHero = false;        // ZS_Hailstorm: MoveTo the player's pose each tick
+      int   manaUsed = 0;
+      bool  perk = false;
+      float mult = 1.f;
+      int   hits = 0;
+      std::vector<uint32_t> fx;
+      };
+    std::vector<AreaSpell> areaSpells;
+    bool areaSpellFromState(const std::string& state, AreaSpell& a, bool perk) const;
+    void areaSpellStep(AreaSpell& a, float dt, const Float3& hero);
+    bool areaHit(size_t npc, const AreaSpell& a, int dmg);   // fight.cpp
     const GpuMesh*            heroAmmoMesh = nullptr;   // the arrow or the bolt in his right hand
     bool                      heroAmmoInstance(Instance& out) const;
     bool                      projectileInstance(const Projectile& p, Instance& out) const;
