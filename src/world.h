@@ -378,6 +378,8 @@ class World {
       }
     int            npcSpecies(size_t i) const { return i<npcs.size() ? npcs[i].species : -1; }
     int            npcGender(size_t i) const { return i<npcs.size() ? npcs[i].gender : -1; }
+    // gETradeCategory of a trader's gCDialog_PS (its template): 0 None, 1 Valuable, 2 Trophy (Fix 674)
+    int            npcTradeCategory(size_t i) { if(i<npcs.size() && !npcs[i].armed) armNpc(npcs[i]); return i<npcs.size() ? npcs[i].tradeCategory : -1; }
     bool           npcImmortal(size_t i) const { return i<npcs.size() && npcs[i].immortal; }
     // for the scripts of the game (src/gamedll): its town, life, level
     std::string    npcTown(size_t i) const { return i<npcs.size() ? npcs[i].town : std::string(); }
@@ -1084,6 +1086,7 @@ class World {
                                                                 // 3 rebel, 8 slave (see docs/formats.md)
       int                                   species = -1;       // gESpecies of its template (0 human, 5 orc ...)
       int                                   gender = -1;        // gEGender of its template (0 Male, 1 Female)
+      int                                   tradeCategory = -1; // gETradeCategory of its template (gCDialog_PS)
       int                                   npcType = -1;       // gENPCType of its template (Game.dll: 0 Personal,
                                                                 // 1 Enclave, 2 Political, 3 Friend)
       bool                                  immortal = false;   // gCNPC_PS Immortal of its template (CanBeKilled)

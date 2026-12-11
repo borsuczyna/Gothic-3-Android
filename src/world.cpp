@@ -4188,6 +4188,7 @@ void World::armNpc(Npc& n) {
   if(n.alignment<0) n.alignment = g3::npcTemplateEnum(tdata,"PoliticalAlignment");
   if(n.species<0) n.species = g3::npcTemplateEnum(tdata,"Species");
   if(n.gender<0) n.gender = g3::npcTemplateEnum(tdata,"Gender");
+  if(n.tradeCategory<0) n.tradeCategory = g3::npcTemplateEnum(tdata,"TradeCategory","gETradeCategory");
   if(n.npcType<0) n.npcType = g3::npcTemplateEnum(tdata,"Type","gENPCType");
   n.immortal = g3::templateBool(tdata,"Immortal")==1;
   if(n.immortal && onLog) onLog("npc " + n.e.name + ": Immortal (gCNPC_PS): CanBeKilled false, never killed by a blow");

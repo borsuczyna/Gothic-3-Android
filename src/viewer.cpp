@@ -4518,6 +4518,20 @@ bool Viewer::useItem(size_t at) {
     return castTeleport(at);
   if(const auto ln=g3::lowerName(e.tmpl.name); ln=="it_potion_poison" || ln=="it_scroll_blessweapon" || ln=="it_spell_blessweapon")
     return useOnWeapon(at);
+  // Fix 676: OnPlayerUseStack (Script_Game.dll 0x10069d60) sends the stack by its gEUseType: 16 Potion (with a spell
+  // PS_MagicPotion instead), 17 Plant, 18 Meat, 19 Fruit, 20 Bread, 21 Bottle, 22 Cup, 23 Bowl and 32 Smoke to
+  // PS_HUD_Use (-> _AI_UseInventoryItem, the item's ModAttrib applied by the engine); the others (weapons, armour,
+  // casts, maps, books...) have their own ways, not this one.
+  const int ut = e.tmpl.useType>0 ? e.tmpl.useType : -1;   // (0 None as none)
+  if(ut>=0) {
+    const bool hudUse = (ut>=16 && ut<=23) || ut==32;
+    if(!hudUse) {
+      if(world && world->onLog) world->onLog("use " + e.tmpl.name + ": UseType " + std::to_string(ut) + " not PS_HUD_Use (OnPlayerUseStack)");
+      return false;
+      }
+    if(ut==16 && !e.tmpl.spell.empty() && world && world->onLog)
+      world->onLog("use " + e.tmpl.name + ": a potion with a spell - PS_MagicPotion of the game, the port applies only its ModAttrib (Fix 676)");
+    }
   if(e.tmpl.category!=4 || e.tmpl.mods.empty())
     return false;
   std::string what;
@@ -4570,16 +4584,29 @@ bool Viewer::useItem(size_t at) {
   // the sound and the motion: drinking (potions, booze, milk...) or eating (meat, fruit, bread, a bowl, plants)
   const std::string ln = g3::lowerName(usedName);
   auto has = [&](std::initializer_list<const char*> w) { for(auto* x:w) if(ln.find(x)!=std::string::npos) return true; return false; };
-  const bool drink = has({"potion","booze","milk","wine","beer","water","rum","grog","juice","schnaps"});
+  // (Fix 676: by the UseType of the item when it has one - 16 Potion, 21 Bottle, 22 Cup drink; 18 Meat, 17 Plant /
+  // 19 Fruit, 20 Bread, 23 Bowl eat. Which sound goes with which UseType is ours: the engine picks it from the
+  // motion of _AI_UseInventoryItem, not read yet. The names only when the template has no UseType.)
+  const int useType = ut;
+  const bool drink = useType>=0 ? (useType==16 || useType==21 || useType==22) :
+                     has({"potion","booze","milk","wine","beer","water","rum","grog","juice","schnaps"});
   if(drink) {
-    if(ln.find("potion")!=std::string::npos) playSfx("sfx_ani_potion_cork_",heroPos);
+    if(useType==16 || (useType<0 && ln.find("potion")!=std::string::npos)) playSfx("sfx_ani_potion_cork_",heroPos);
     playSfx("sfx_ani_drink_",heroPos);
+    }
+  else if(useType>=0) {
+    const char* sfx = useType==18 ? "sfx_ani_eat_meat_" : (useType==17 || useType==19) ? "sfx_ani_eat_fruit_" :
+                      useType==20 ? "sfx_ani_eat_bread_" : useType==23 ? "sfx_ani_eat_bowl_" : "sfx_ani_eat_munch_";
+    playSfx(sfx,heroPos);
     }
   else
     playSfx(has({"meat","bacon","fish","sausage","ham","leg"}) ? "sfx_ani_eat_meat_" :
             has({"apple","pear","banana","carrot","grape","melon","berry","fruit"}) ? "sfx_ani_eat_fruit_" :
             has({"bread","cookie","cake","cheese"}) ? "sfx_ani_eat_bread_" :
             has({"stew","porridge","rice","ragout","soup","bowl"}) ? "sfx_ani_eat_bowl_" : "sfx_ani_eat_munch_",heroPos);
+  if(world && world->onLog)
+    world->onLog("use " + usedName + ": UseType " + std::to_string(useType) + (drink ? " drink" : " eat") +
+                 " (PS_HUD_Use)" + (what.empty() ? std::string() : ", " + what));
   if(world) world->startHeroUse(drink);
   return true;
   }
@@ -9819,10 +9846,50 @@ std::vector<std::string> Viewer::tradeSellable() const {
   return out;
   }
 
+// Fix 674: OnPlayerGetGoldCost (Script_Game.dll 0x1006b550) - the price of a stack: its gold value (PSItem::
+// GetGoldValue) times a factor, cut to a whole number (ftol), at least 1.
+//  the hero buys:  1.0 (Perk_Barter 0.9), - 0.1 when the trader is friendly (GetAttitude 1);
+//  the hero sells: 0.3, 0.6 at a trader of its kind (TradeCategory 1 Valuable and UseType 31 Valuable; TradeCategory
+//                  2 Trophy and UseType 41 TrophySkin / 50 TrophyFur), times 1.0 (Perk_Barter 1.1) + 0.1 when
+//                  friendly; with the alternative balancing (engine setup +0x1ea) 0.05 less.
+// (constants 0x101073e8 1.0, 0x10107438 0.3, 0x101074e8 0.6, 0x1010752c 1.1, 0x10107528 0.9, 0x10107430 0.1,
+// 0x10107520 0.05)
+int Viewer::tradePrice(const std::string& item, bool heroBuys) const {
+  const auto* t = world!=nullptr ? world->itemByName(item) : nullptr;
+  if(t==nullptr) return 1;
+  const bool barter = itemCount("Perk_Barter")>0;
+  double f1 = 1.0, f2 = 1.0;
+  if(!heroBuys) {
+    f2 = 0.3f;
+    if((tradeCategory==1 && t->useType==31) || (tradeCategory==2 && (t->useType==41 || t->useType==50))) f2 = 0.6f;
+    if(barter) f1 = 1.1f;
+    if(tradeFriendly) f1 += 0.1;
+    }
+  else {
+    if(barter) f1 = 0.9f;
+    if(tradeFriendly) f1 -= 0.1;
+    }
+  float f = float(f1)*float(f2);
+  if(!heroBuys && settings.altBalance!=0) f = float(double(f)-0.05);
+  const int price = int(double(t->gold)*double(f));
+  return std::max(1,price);
+  }
+
 void Viewer::openTrade() {
   if(world==nullptr)
     return;
   tradeNpc = talk.npc;
+  // the trader's kind and attitude (for the prices: OnPlayerGetGoldCost)
+  tradeCategory = world->npcTradeCategory(tradeNpc);
+  tradeFriendly = false;
+  if(scriptDll) {
+    int r = 0;
+    if(scriptDll->callFunction("GetAttitude",ScriptDll::npcHandle(tradeNpc),ScriptDll::kHero,0,r)) tradeFriendly = r==1;
+    }
+  if(world->onLog)
+    world->onLog("trade with " + world->npcEntity(tradeNpc) + ": TradeCategory " + std::to_string(tradeCategory) +
+                 (tradeFriendly ? ", friendly (GetAttitude 1)" : ", not friendly") +
+                 (itemCount("Perk_Barter")>0 ? ", Perk_Barter" : "") + " - prices of OnPlayerGetGoldCost (Fix 674)");
   for(auto& s:tradeScroll) s = 0;
   tradeOffer[0].clear(); tradeOffer[1].clear();
   tradeGold = 0;
@@ -9834,7 +9901,6 @@ void Viewer::openTrade() {
 
 void Viewer::tradeAction(int a) {
   auto& goods = world->tradeGoods(tradeNpc);
-  auto value = [&](const std::string& n) { const auto* t = world->itemByName(n); return t ? std::max(1,t->gold) : 1; };
   auto offered = [&](int side, const std::string& n) {
     for(auto& o:tradeOffer[side]) if(o.first==n) return o.second;
     return 0;
@@ -9847,7 +9913,8 @@ void Viewer::tradeAction(int a) {
     };
   int traderGold = -1;
   for(auto& g:goods) if(g3::lowerName(g.first)=="it_gold") { traderGold = g.second; break; }
-  auto sum = [&](int side) { int v = 0; for(auto& o:tradeOffer[side]) v += value(o.first)*o.second; return v; };
+  // what the trader gives at the buying price, what the hero gives at the selling price (Fix 674)
+  auto sum = [&](int side) { int v = 0; for(auto& o:tradeOffer[side]) v += tradePrice(o.first,side==0)*o.second; return v; };
   if(a==5400) {                     // close: the offers back, to the talk
     tradeOffer[0].clear(); tradeOffer[1].clear(); tradeGold = 0;
     screen = Screen::Dialog; talkChoices(); return;
@@ -9870,6 +9937,45 @@ void Viewer::tradeAction(int a) {
   if(a==5411) {                     // the deal
     const int get = sum(0), give = sum(1)+tradeGold, rest = give-get;
     if((get==0 && give==0) || rest<0) return;
+    // Fix 675: OnWantsToSell (Script_Game.dll 0x1006b020) - a trader sells a body armour (UseType 114) only to a hero
+    // with enough PoliticalFame at the trader's side, the threshold by the price of the armour: up to 10000 none,
+    // up to 65000 25, more 50; with the alternative balancing under 15001 none, under 22001 20, under 39001 25, under
+    // 79001 40, up to 120000 50, more 60. Too little: GO_RequiredPoliticalReputation ($(value) the threshold, $(name)
+    // GO_PoliticalFame_PAL_<side>) and the trader's SVM NoArmor, no sale; enough: SVM Friend.
+    {
+      static const char* pal[] = {"None","Orc","Nrd","Reb","Mid","Ass","Nom","Out","Slave","Pirate"};
+      const int side = world->npcAlignment(tradeNpc);
+      const std::string voice = world->npcVoice(tradeNpc);
+      bool refused = false, sold = false;
+      for(auto it=tradeOffer[0].begin(); it!=tradeOffer[0].end();) {
+        const auto* t = world->itemByName(it->first);
+        if(t==nullptr || t->useType!=114) { ++it; continue; }
+        const int price = tradePrice(it->first,true);
+        int need = 0;
+        if(settings.altBalance!=0)
+          need = price<15001 ? 0 : price<22001 ? 20 : price<39001 ? 25 : price<79001 ? 40 : price<=120000 ? 50 : 60;
+        else
+          need = price<=10000 ? 0 : price<=65000 ? 25 : 50;
+        std::string key = side>=0 && side<=9 ? g3::lowerName(pal[side]) : std::string();
+        if(side==9) key = "pir";
+        auto f = talkState.reput.find(key);
+        const int fame = f==talkState.reput.end() ? 0 : f->second;
+        if(world->onLog)
+          world->onLog("trade: " + it->first + " (UseType 114, price " + std::to_string(price) + ") needs PoliticalFame " +
+                       std::to_string(need) + " with " + (side>=0 && side<=9 ? pal[side] : "?") + ", hero has " +
+                       std::to_string(fame) + (fame<need ? " - refused (OnWantsToSell, SVM NoArmor)" : " - sold (OnWantsToSell, SVM Friend)"));
+        if(fame>=need) { sold = true; ++it; continue; }
+        std::string m = text("GO_RequiredPoliticalReputation","Wymagana reputacja: $(name) $(value)");
+        if(auto at = m.find("$(name)"); at!=std::string::npos)
+          m.replace(at,7,side>=0 && side<=9 ? text(std::string("GO_PoliticalFame_PAL_")+pal[side],pal[side]) : std::string());
+        if(auto at = m.find("$(value)"); at!=std::string::npos) m.replace(at,8,std::to_string(need));
+        printGameMessage(m,2);
+        refused = true;
+        it = tradeOffer[0].erase(it);
+        }
+      if(refused) { if(tradeOffer[0].empty()) tradeGold = 0; svmQueue.push_back({voice,"NoArmor",long(tradeNpc)}); return; }
+      if(sold) svmQueue.push_back({voice,"Friend",long(tradeNpc)});
+    }
     const int pay = traderGold<0 ? rest : std::min(rest,traderGold);
     std::string got;
     for(auto& [n,c]:tradeOffer[0]) {
@@ -9904,7 +10010,7 @@ void Viewer::tradeAction(int a) {
       return;
     int stock = 0;
     for(auto& g:goods) if(g.first==tradeSelected) stock += g.second;
-    const int price = value(tradeSelected);
+    const int price = tradePrice(tradeSelected,true);
     const int quantity = a==5450 ? 1 : stock;
     if(quantity<=0 || price<=0 || int64_t(price)*quantity>itemCount("It_Gold")) {
       toast = "Za mało złota";
@@ -9924,7 +10030,7 @@ void Viewer::tradeAction(int a) {
        std::find(sellable.begin(),sellable.end(),tradeSelected)==sellable.end())
       return;
     const int stock = itemCount(tradeSelected);
-    const int price = value(tradeSelected);
+    const int price = tradePrice(tradeSelected,false);
     const int quantity = a==5452 ? 1 : stock;
     const int64_t total = int64_t(price)*quantity;
     auto existing = std::find_if(goods.begin(),goods.end(),[&](const auto& g) { return g.first==tradeSelected; });
@@ -10046,7 +10152,6 @@ void Viewer::paintTrade(Painter& p) {
     return lines;
     };
   auto& goods = world->tradeGoods(tradeNpc);
-  auto value  = [&](const std::string& n) { const auto* t = world->itemByName(n); return t ? std::max(1,t->gold) : 1; };
   auto offered = [&](int side, const std::string& n) { for(auto& o:tradeOffer[side]) if(o.first==n) return o.second; return 0; };
   int traderGold = -1;
   std::vector<std::pair<std::string,int>> theirs, mine;
@@ -10155,7 +10260,7 @@ void Viewer::paintTrade(Painter& p) {
   for(auto& g:goods) if(g.first==tradeSelected) selectedTraderStock += g.second;
   const int selectedHeroStock = itemCount(tradeSelected);
   const auto selectedSellable = tradeSellable();
-  const int selectedPrice = selectedItem ? std::max(1,selectedItem->gold) : 0;
+  const int selectedPrice = selectedItem ? tradePrice(tradeSelected,!tradeSelectedFromHero) : 0;
   const std::string selectedTitle = selectedItem ? world->itemTitle(*selectedItem) : std::string("Wybierz przedmiot");
   auto titleLines = wrap(fontTitle,25,selectedTitle,detailW-2.f*detailPad);
   float titleY = panelY+panelH*0.09f;

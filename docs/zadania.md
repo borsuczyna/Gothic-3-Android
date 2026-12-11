@@ -270,3 +270,35 @@ mówi bohater).
 - **Fix 666.** Reputacja stronnictw na stronie zadań.
 - **Fix 667.** Odmowa rozmowy z DLL w interpreterze (z `PropertyGender`, `GetSuspectComment`).
 
+## 6. Handel i używanie przedmiotów (Fix 674–677)
+
+### `OnPlayerGetGoldCost` (`Script_Game.dll` 0x1006b550)
+
+Cena stosu = `max(1, trunc(GetGoldValue × f))`.
+
+- **Bohater sprzedaje** (drugi argument to gracz): f2 = 0,3 (`0x10107438`); 0,6 (`0x101074e8`), gdy kupiec ma
+  `TradeCategory` 1 (Valuable) i przedmiot `UseType` 31, albo `TradeCategory` 2 (Trophy) i `UseType` 41 lub 50.
+  f1 = 1,0 (`0x101073e8`), z `Perk_Barter` 1,1 (`0x1010752c`); przyjazny kupiec (`GetAttitude` == 1) f1 += 0,1
+  (`0x10107430`). f = f1 × f2; zrównoważenie alternatywne (setup +0x1ea): f −= 0,05 (`0x10107520`).
+- **Bohater kupuje:** f = 1,0, z `Perk_Barter` 0,9 (`0x10107528`), przyjazny −0,1.
+
+### `OnWantsToSell` (0x1006b020)
+
+Pancerz (`UseType` 114) wygenerowany u kupca wymaga `PoliticalFame` u jego stronnictwa:
+
+- zwykle: cena ≤ 10000 → 0, ≤ 65000 → 25, więcej → 50;
+- zrównoważenie alternatywne: < 15001 → 0, < 22001 → 20, < 39001 → 25, < 79001 → 40, ≤ 120000 → 50, więcej → 60.
+
+Za mało: `GO_RequiredPoliticalReputation` (`$(value)` próg,
+`$(name)` nazwa stronnictwa), SVM `NoArmor`, odmowa. Wystarczy: SVM `Friend`.
+
+### `OnPlayerUseStack` (0x10069d60)
+
+Według `UseType`: 2–7, 9, 12, 24, 51, 52 → `PS_HUD_Equip`/`UnEquip`; 10, 11, 13, 14, 114 → pancerze i biżuteria;
+15 → `PS_Magic`; 16 z zaklęciem → `PS_MagicPotion`, bez → jak 17; 17–23 i 32 → `PS_HUD_Use`
+(`_AI_UseInventoryItem`); 44 → `PS_HUD_Use`; 54 → błogosławienie / trucizna broni.
+
+### `GetQualityBonus` (0x1006af10)
+
+Jakość 0x100 → −obrażenia/2; 0x20, 0x40, 0x80 → +10 każda (port: ostrzenie, błogosławienie, trucizna).
+

@@ -500,6 +500,9 @@ class Viewer final : public Tempest::Window {
     // trading: select either inventory and buy/sell one item or its full available stack
     void                     paintTrade(Tempest::Painter& p);
     void                     openTrade();
+    int                      tradePrice(const std::string& item, bool heroBuys) const;   // OnPlayerGetGoldCost
+    int                      tradeCategory = -1;           // gETradeCategory of the trader
+    bool                     tradeFriendly = false;        // GetAttitude of the trader to the hero is 1
     void                     tradeAction(int a);
     size_t                   tradeNpc = 0;
     int                      tradeScroll[4] = {0,0,0,0};   // rows: the trader, the hero, the two offers

@@ -247,7 +247,6 @@ plik lub log od użytkownika.
   zrównoważenia alternatywnego czyta obiekt zbroi silnika wprost; zostaje `rules::heroProtection`. Reszta
   `AssessHit` z DLL (zatrzymanie w kodzie CRT 0x100bee3a).
 - **[brak]** Dobijanie (`HasAttackReasonToKill` → `_AI_FinishingAttack`): na razie tylko log przy ogłuszeniu.
-- **[brak]** Premia jakości broni (0x1006af10, `GetQuality`): port nie czyta jakości przedmiotów.
 - **[zgad]** Powód ataku postaci znany tylko, gdy ustawiły go skrypty z DLL; wrogowie portu (bandyci, potwory) mają
   0 None. Fokus bohatera dla `AssessMurder`: postać, z którą może mówić / ciało do przeszukania.
 - **[nasze]** Bez DLL morderstwo liczy się tylko przy zabiciu pokojowej osoby (świadkowie do 15 m, jak inne
@@ -545,3 +544,16 @@ plik lub log od użytkownika.
 - **[brak]** Rzemiosło: ruchy przy stanowiskach grają tylko bez broni w ręku (kolejny ruch przy zamknięciu okna: brak `End`), brak dźwięku stołu alchemicznego (kocioł: `sfx_ani_couldron_stir_*`, kamień: `sfx_inv_sharpen_*` – wybór wariantu zgadywany). Jakość: zrobione tylko ostrzenie (kamień); trucizna: zgadywane tempo −5 życia/s (od Fix 654 warunki `CanBePoisoned` jak w grze); okno wyboru broni zastąpione bronią w ręku lub najsilniejszą z plecaka, jakość per wpis a nie per sztuka (rozdzielenie stosów wymaga zmian w kilkunastu miejscach liczących przedmioty po nazwie: handel, wyposażenie, pasek; log `quality: … is a stack of N` ostrzega), receptury z jakością ≠ 0 blokowane.
 - **[nasz dodatek]** Fix 671: reakcja na broń, obserwowanie i wyrzucanie z domu tylko w prywatnych domach (wybór
   użytkownika); w `Script_Game.dll` (0x1002f780) reakcja na broń działa wszędzie do 700 cm.
+
+## Handel i używanie przedmiotów (Fix 674–677)
+
+- **[zgad]** Dźwięk jedzenia według `UseType` (18 mięso, 17/19 owoc, 20 chleb, 23 miska, reszta `munch`): silnik
+  wybiera go z ruchu `_AI_UseInventoryItem`, tego kodu nie czytaliśmy. Palenie (32) gra ruch jedzenia.
+- **[brak]** Mikstura z zaklęciem (`UseType` 16 z `Spell`) to w grze `PS_MagicPotion`; port stosuje tylko jej
+  `ModAttrib` i pisze to w logu.
+- **[zgad]** `OnWantsToSell` dotyczy w grze przedmiotów wygenerowanych u kupca (`IsGenerated`); port traktuje tak
+  wszystkie jego towary. Odmowa zdejmuje pancerz z oferty i przerywa całą wymianę (w grze odmowa dla jednego stosu).
+- **[zgad]** Przyjazność kupca liczona raz przy otwarciu handlu (`GetAttitude` == 1 w interpreterze); bez DLL
+  zawsze nieprzyjazny.
+- **[brak]** `OnPlayerCanTransfer` (blokada przy przemianie), `PlayerOpenBook/Letter/Map`, `_AI_TakeItem`,
+  `_AI_TransferItem` – bez zmian w porcie.

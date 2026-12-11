@@ -13,6 +13,23 @@
 
 ## Historia
 
+- Fix 677: dokumentacja handlu i używania przedmiotów (`docs/zadania.md`, sekcja 6) według `Script_Game.dll`:
+  wzór ceny `OnPlayerGetGoldCost`, progi reputacji `OnWantsToSell`, trasy `OnPlayerUseStack` według `UseType`.
+  Z `DoIT.md` usunięty nieaktualny wpis o premii jakości broni (port ją ma od ostrzenia i błogosławienia).
+- Fix 676: używanie przedmiotów według `UseType` (`OnPlayerUseStack`, 0x10069d60): z plecaka i paska jedzenie
+  i picie działa dla typów 16–23 i 32 (mikstura, roślina, mięso, owoc, chleb, butelka, kubek, miska, palenie), inne
+  typy nie idą tą drogą. Picie (16, 21, 22) i jedzenie oraz ich dźwięk wybierane po typie, a nie po nazwie
+  przedmiotu (nazwa tylko, gdy szablon nie ma typu). Dopasowanie dźwięku do typu jest nasze. Log `use …: UseType N`.
+- Fix 675: pancerz od kupca tylko z reputacją (`OnWantsToSell`, 0x1006b020): przedmiot o `UseType` 114 wymaga
+  sławy u stronnictwa kupca zależnie od ceny (do 10000 – 0, do 65000 – 25, więcej – 50; przy zrównoważeniu
+  alternatywnym 0/20/25/40/50/60). Za mało: komunikat `GO_RequiredPoliticalReputation`, kupiec mówi `NoArmor`,
+  pancerz wraca z oferty. Wystarczy: kupiec mówi `Friend`. Log `trade: … needs PoliticalFame`.
+- Fix 674: ceny handlu jak w `OnPlayerGetGoldCost` (0x1006b550): kupno = wartość × 1,0 (z `Perk_Barter` 0,9,
+  przyjazny kupiec −0,1); sprzedaż = wartość × 0,3 (0,6 u kupca tego rodzaju: kosztowności przy `TradeCategory`
+  Valuable, skóry i futra przy Trophy) × 1,0 (z `Perk_Barter` 1,1, przyjazny +0,1), przy zrównoważeniu
+  alternatywnym −0,05. Wcześniej kupno i sprzedaż po pełnej wartości. Kategoria kupca czytana z szablonu
+  (`gCDialog_PS.TradeCategory`), przyjazność skryptem `GetAttitude`. Log `trade with …: TradeCategory`.
+
 - Fix 673: kombinacja według plików gry (lista `ciosy_pozy`):
   - Prosto: P0 → P1 → P2 → P3 → P0, cztery różne cięcia w kółko. W lewo i w prawo cios kończy się w pozie przejściowej (P10, P12, P21, P22, P30, P32), z której gra bierze drugą cyfrę.
   - Powrót do postawy wybierany po pozie końcowej ciosu zapisanej w nazwie i po stronie (`P12_Attack_Recover_N_Left`), jak `sAICombatMoveStartRecover`. Gdy pliku nie ma, powrót się nie odtwarza.
