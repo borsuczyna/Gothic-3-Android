@@ -2954,11 +2954,20 @@ Szuka wolnego miejsca dla nowego ciała (argumenty: macierz wyniku, encja odnies
 - `MagicSummon` (0x100530e0) wołaną z odniesieniem `None` i miejscem 0, przywołania `0x10055210` z miejscem k = 1, 2, …
   kolejnych przywołańców (stąd osiem miejsc), `MagicTransform` / `TransformBack` z miejscem 0.
 
-**W porcie** (`World::findSpawnPose`): minimum 150 cm (float) i poszerzanie o rozmiar ciała × 1,5 (double) odczytane z
-`.rdata` `Script.dll` wydania Community Patch (zdejmuje je dezasemblacja; oryginał może mieć inne). **ZGADYWANE**: jeden
-przebieg zamiast trzech, osiem kierunków zgodnie z ruchem wskazówek od kierunku spojrzenia. Test miejsca: podłoga w 150 cm od
-odniesienia (`groundHeight`), czysta linia na wysokości piersi (`clearLine`), brak osoby (`npcBlocks`; ciała przemian nie
-liczą się). Rozmiar ciała przywołańca nieodczytany (70 cm promienia, zgadywane).
+**Pętla i tabela (odczytane z kodu, oryginał i CP zgodne, Fix 732):** kandydat k to miejsce odniesienia przesunięte o d wzdłuż
+osi A i B jego macierzy i o podniesienie L w górę: 0 – własna poza; 1 +A; 2 +B; 3 −A; 4 −B; 5 +A+B; 6 +A−B; 7 −A−B;
+8 −A+B. d = większy bok pudełka ciała, nie mniej niż 150; po każdym pierścieniu d += rozmiar × 1,5; sześć pierścieni;
+potem d wraca do 100, L rośnie o 100 (1, 101, 201 cm) i znów sześć pierścieni, razem trzy przebiegi; potem `false`.
+Stałe z oryginalnego `Script.dll` (`.rdata`): 0x10036b90 = 150,0 (float), 0x10036b98 = 1,5 (double), 0x10034274 = 100,0,
+0x10036ba0 = 10,0 (dopełnienie pudełka pozycji), 0x10036b8c = 0,95 (argument `HasEntityFreePlace`), 0x10036b88 = −100000
+(długość promienia w dół). Podniesienie 1,0 i krok 100 – z wydania CP (w tabeli oryginału nieodnalezione).
+Test kandydata: promień od odniesienia do kandydata nie trafia w nic (`TraceRayFirstHit`, flaga 1), potem dla ciała bez
+ruchu postaci `HasEntityFreePlace`, dla postaci `CanStandAtGoal` + `FindFloorWaterCeiling`, na koniec promień w dół ustala wysokość.
+
+**W porcie** (`World::findSpawnPose`): wszystkie liczby jak wyżej. **ZGADYWANE**: która z osi poziomych (A, B) jest „przed”,
+a która „w bok” (przyjęto A przed, B w prawo: przód, prawo, tył, lewo, potem przekątne); test miejsca własny: podłoga w 150 cm
+od odniesienia (`groundHeight`), czysta linia na wysokości piersi (`clearLine`), brak osoby (`npcBlocks`; ciała przemian
+się nie liczą). Rozmiar ciała: `personRadius` portu (z rodzaju modelu), nie pudełko encji.
 Ślad w logu: `FindSpawnPose failed: …`, w przywołaniach `not spawned (FindSpawnPose: …)`.
 
 ### Rozpoznanie zwierząt
@@ -3074,3 +3083,32 @@ z zapisanym czasem. Martwi przywołańcy i kukły nie wchodzą do `dead=` / `sto
   przetwarzania `AIMode 9` (zanik). Ślad: `summon: ZS_RagDollDead for …`, `summon: GO_ControlDismiss for …`.
 - **Oswajanie (Fix 731):** `World::canTameAnimal` publiczne (gatunek zwierzęcia, 8/0xc/0xd/0x10/0x14 wymaga INT ≥ 100,
   komunikaty „Impossible” / „TooHard”) jako zaczep dla `MagicTameAnimal` z prompta 01.
+
+### Dodatki do przemian, część druga (Fix 732–739)
+
+- **Stałe oryginału (odczyt z `.rdata` oryginalnego `Script_Game.dll`):** 0x10107550 = −1,0 (czas wędrówki duszy: do Confirm),
+  0x10107554 = 0,55 (`SetTimeScale` ducha), 0x10107558 = 0,2 (przezroczystość ducha), 0x10107530 = 3840,0 i 0x100fcef4 = 12,0
+  (`PSClock::SetFactor` Świtu do zmierzchu i powrót: stosunek 320), 0x101074f0 = 60,0 (double; podstawa `GetTransformDuration`),
+  0x101074cc = 360,0 (argument `SetMovementConstraints`), 0x10107748 = 7000,0, 0x10107400 / 0x10107404 = 100000 / −220000.
+  Wartości z wydania CP były takie same. Port czyta je też w czasie działania (z awaryjnymi tymi samymi liczbami).
+- **`StartTransform` / `EndTransform` (`Script.dll` 0x1001afe0 / 0x1001b230):** zapamiętują życie bohatera i jego maksimum;
+  zwierzę dostaje poziom bohatera i życie = maksimum zwierzęcia × życie bohatera / maksimum bohatera; po powrocie odwrotnie.
+  W porcie życie jest jedno (bohatera), ale zmiana o D punktów zwierzęcia to D / maksimum zwierzęcia całego życia (Fix 732).
+  `EndTransform` wyłącza statusy 0x10 (przemieniony) i 0x200 (ciało duszy).
+- **`IsTransformed`:** wyłącza ochronę początkującego w `CanBeKilled` (0x1002da00): bohater przemieniony w postać zwierzęcia
+  lub ducha może zginąć na łatwym i średnim poniżej poziomu 3.
+- **`SendPerceptionTransform` (0x10053f40):** dla każdego NPC, który postrzega rzucającego: cel dopasowania, cel bieżący i
+  alternatywny, gdy był rzucającym, zamieniany na nowe ciało. W porcie bohater i zwierzę to jedno ciało – nic nie trzeba
+  przepinać, log liczy walczących.
+- **`TransformBack` (0x10058610):** doświadczenie zebrane jako zwierzę wraca do bohatera; gdy przekracza próg następnego poziomu
+  (`FUN_1004e800`), +1 poziom, +10 punktów nauki (+5 życia przy zrównoważonej grze, +1 przy `Perk_Learn`). Port liczy
+  doświadczenie jednym licznikiem, więc poziom rośnie przy zdobyciu.
+- **Status 0x200 (ciało duszy):** `MagicSoulTravel` ustawia go na ciele, `ReturnToBody` zdejmuje; w 0x100b4f50 trafione ciało
+  z 0x200 wywołuje `ReturnToBody(PC_Hero_Ghost)` zamiast `AssessHit`. Port: ciało jest celem (zawodnik drużyny gracza),
+  jego pierwsza strata życia kończy wędrówkę.
+- **`PS_Ghost` (0x100673f0), `PS_Ghost_Loop` (0x10067900), `PS_Ghost_Jump` (0x10067a70):** `AIMode` 6, kamera tryb 2, puste
+  ręce, wyczyszczone cele, `_AI_StandUp`; pętla przechodzi w `PS_Ghost_Jump` (`_AI_Jump`) przy akcji 0x39. Kamera tryb 2
+  **nie** jest przeniesiona (port ma jedną kamerę, `gCCameraModeParams` nieczytane).
+- **`SetTreatWaterAsSolid` (gatunek 0x17):** `0x10080cc0` i `0x100adbf0` zerują flagę dla innych gatunków; w porcie przemiana w
+  gatunek 0x17 daje wodę jako podłogę (odczyt flagi ZGADYWANY).
+- **Zapis przywołańców:** linia `summon=` niesie też życie i maksimum (Fix 732).

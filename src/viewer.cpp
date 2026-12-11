@@ -848,8 +848,19 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
     // the water over his feet (swimming they hang under it)
     float wy = 0;
     const float swimDepth = heroMove.swimDepth;
-    const bool inWater = world->waterHeight(heroPos.x,heroPos.z,heroPos.y+swimDepth+50.f,wy) && wy>heroPos.y+1.f;
-    const bool hasGround = world->groundHeight(heroPos.x,heroPos.z,heroWater==2 && inWater ? wy+10.f : heroPos.y+kStepHeight,g);
+    const bool inWater0 = world->waterHeight(heroPos.x,heroPos.z,heroPos.y+swimDepth+50.f,wy) && wy>heroPos.y+1.f;
+    // a water animal (species 0x17, SetTreatWaterAsSolid): the surface is his floor, he does not swim (GUESSED reading of the flag)
+    const bool waterSolid = inWater0 && world->heroWaterSolid();
+    const bool inWater = inWater0 && !waterSolid;
+    bool hasGround = world->groundHeight(heroPos.x,heroPos.z,heroWater==2 && inWater ? wy+10.f : heroPos.y+kStepHeight,g);
+    if(waterSolid && (!hasGround || g<wy)) {
+      g = wy; hasGround = true;
+      static uint64_t lastSolidLog = 0;
+      if(world->onLog && Application::tickCount()-lastSolidLog>5000) {
+        lastSolidLog = Application::tickCount();
+        world->onLog("transform: SetTreatWaterAsSolid (species 0x17): the water surface carries the hero, no swimming");
+        }
+      }
     // CheckChangedMovementStates (Game.dll 0x100e5cd0): swimming (7) in water at least SwimDepth deep, and one who
     // swims goes on while it is SwimDepth - 10 (0x10308188 = 10); wading (10) from StepHeight on. (The depth here: of
     // the water over the floor under him; what the game measures, an entity of the water at +0x18c, a reading.)
@@ -909,6 +920,9 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       onGround   = false;
       heroJumped = true;
       if(world->onLog) world->onLog("hero jump: takeoff, speed " + std::to_string(int(kJumpSpeed)) + " cm/s");
+      // the ghost (PS_Ghost_Loop 0x10067900 sees the jump action 0x39): SetState PS_Ghost_Jump (0x10067a70) = _AI_Jump, then
+      // back to PS_Ghost_Loop; it is the same take-off as PS_Jump here
+      if(world->heroGhost() && world->onLog) world->onLog("PS_Ghost_Jump (0x10067a70): _AI_Jump of the ghost, back to PS_Ghost_Loop when it lands");
       }
     jumpReq = false;
     // on the ground: follows steps up and slopes down - down a step of stairs too (up to 65 cm, after a jump 40):
@@ -6364,6 +6378,7 @@ void Viewer::scriptSelfTest() {
   host.npcType       = [this](size_t n) { return world->npcType(n); };
   host.npcAlignment  = [this](size_t n) { return world->npcAlignment(n); };
   host.npcSpecies    = [this](size_t n) { return world->npcSpecies(n); };
+  host.heroTransformed = [this]() { return world->heroTransformed(); };
   host.gameEvent     = [this](const std::string& e) { return talkState.known.count(e)>0; };
   host.questState    = [this](const std::string& q) { return talkState.quest(q); };
   host.playingTime   = [this]() { return float(gameDay-1)*24.f*60.f+hour*60.f; };   // (one hour of the game: a minute)

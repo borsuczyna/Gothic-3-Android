@@ -1233,12 +1233,13 @@ class World {
       float halfLarge = 0.5f;           // 0x10107408: a large species halves the time
       float perkDruid = 2.f;            // 0x10107518: the factor with Perk_Druid
       float perkOne = 1.f;              // 0x101073e8: the factor without it
-      float soulSeconds = -1.f;         // 0x10107550: the soul travel lasts; -1 = until Confirm (the CP build's value; original GUESSED)
+      float soulSeconds = -1.f;         // 0x10107550: the soul travel lasts; -1 = until Confirm (the original's 0x10107550 = -1.0)
       float duskFactor = 320.f;         // 0x10107530 / 0x100fcef4: PSClock::SetFactor of PS_DuskToDawn relative to the normal one (CP: 3840 / 12)
       float duskBackFactor = 1.f;       // the factor when it ends (relative)
-      float ghostAlpha = 0.2f;          // 0x10107558: the ghost's transparency (CP build's value 0.2; original GUESSED)
+      float spawnMin = 150.f, spawnStep = 1.5f, spawnReset = 100.f, spawnLift = 1.f, spawnLiftStep = 100.f; // FindSpawnPose: original Script.dll 0x10036b90 / b98 / 0x10034274; the lift: CP build
+      float ghostAlpha = 0.2f;          // 0x10107558: the ghost's transparency (0.2: the original's 0x10107558)
       float ghostTimeScale = 0.55f;
-      float duskTimeScale = 0.3f;       // the literal timer.fTimeScale=0.3 of PS_DuskToDawn (also in the CP build)     // 0x10107554: SetTimeScale of the ghost (CP build's value; original GUESSED)
+      float duskTimeScale = 0.3f;       // the literal timer.fTimeScale=0.3 of PS_DuskToDawn (also in the CP build)     // 0x10107554: SetTimeScale of the ghost (0.55: the original's 0x10107554)
       std::string source;               // where each came from (logged)
       };
     TransformConst transformConst;
@@ -1254,6 +1255,10 @@ class World {
     // `why` names the game message ('Impossible' / 'TooHard'). The caller passes the hero's INT through heroIntelligence
     bool canTameAnimal(int species, std::string& why) const;
     bool heroTransformed() const { return form.active || soul.active; }
+    // PSCharacterMovement::SetTreatWaterAsSolid for a form of species 0x17 (the water animal; the DLL resets it for any other species,
+    // 0x10080cc0 / 0x100adbf0): the hero in it does not swim, the surface of the water carries him
+    bool heroWaterSolid() const { return form.active && form.npc>=0 && size_t(form.npc)<npcs.size() && npcs[size_t(form.npc)].species==0x17; }
+    bool heroGhost() const { return soul.active; }   // PS_Ghost: the hero is the ghost of a soul travel
     bool duskToDawnActive() const { return dusk.active; }
     // OnPlayerConfirm (0x10064340): the Confirm key of a transformed hero: ReturnToBody when he is a ghost (status
     // 0x80), else TransformBack. false: he is not transformed
@@ -1263,6 +1268,7 @@ class World {
     void magicRestore(const std::string& key, const std::string& value);
     void magicReset();
     // Entity::FindSpawnPose (Script.dll 0x1001a180): a free place for a body near ref
+    float spawnBodyRadius(const std::string& tpl) const;
     bool findSpawnPose(const Float3& ref, float yaw, float radius, int slot, Float3& out, std::string& why) const;
   private:
     std::unordered_map<std::string,SpellInfo> spells_;
@@ -1333,7 +1339,8 @@ class World {
     void duskToDawnStart(std::string& res);
     void transformUpdate(float dt, const Float3& hero, float yaw);
     void sendPerceptionTransform(const std::string& what) const;
-    void formFightSync(const HeroFight& hf);      // fight.cpp: the animal of a form as a fighter
+    void formFightSync(const HeroFight& hf);
+    void bodyFightSync(const HeroFight& hf);      // fight.cpp: the animal of a form as a fighter
     // the area spells: the spawned entity in its routine state (ZS_Meteor, ZS_Firerain, ZS_Hailstorm ...) ticking
     // MagicAreaDamageTick (0x1005a0a0) with the parameters of its state
     struct AreaSpell {

@@ -35,51 +35,85 @@ const char* fmtSpecies(int s) {
   }
 }
 
-// Entity::FindSpawnPose (Script.dll 0x1001a180): the candidates are taken in turn; the first with a free place wins.
-//   - slot (the last argument; > 8 -> minus 8) is the first of nine candidates: 0 the pose the body has now, 1..8 the
-//     eight places round it; the next ring begins again at 0
-//   - a ring is a distance from the reference: the size of the body (the larger side of its box) but at least a minimum
-//     (DAT_10036b90), widening by that size x DAT_10036b98 after each ring; six rings (iStack_3b0), the pass repeated
-//     (pbStack_378) up to three times with the distance back at DAT_10034274; none free: false
-//   - a candidate is free when the physics scene has room for the body there (HasEntityFreePlace) and, for a body
-//     that walks, the floor can be stood on (CanStandAtGoal, FindFloorWaterCeiling); with a reference entity also a
-//     ray to the place is not blocked (TraceRayFirstHit)
-// The constants were read from the .rdata of the installed (Community Patch) Script.dll: the minimum 150 cm, the widening
-// by size x 1.5 (a CP build; the original's values may differ). GUESSED here: one pass only; the eight directions clockwise from straight ahead of
-// yaw (the order of the cases 1..8 in the pseudocode is not clear). The test of the place: floor within 150 cm of the
-// reference, a clear line at chest height, no person (the puppets of hero forms do not count). radius <= 0: a body with no
-// size (the spawned entity of an area spell): its own pose
+// Entity::FindSpawnPose (Script.dll 0x1001a180; the loop and the table of the nine candidates read from the code of the
+// original and of the Community Patch build, which agree):
+//   - slot (the last argument; > 8 -> minus 8) is the first of nine candidates; the candidate k is the reference place
+//     moved by d along the axes A and B of its matrix and by a lift L up:
+//       0 the pose the body has now;  1 +A;  2 +B;  3 -A;  4 -B;  5 +A+B;  6 +A-B;  7 -A-B;  8 -A+B
+//     (the case table of the function; which of the matrix axes A and B are - ahead or to the side - is GUESSED:
+//     A ahead, B right, so it goes ahead, right, back, left, then the diagonals); after the eighth the next ring begins at 0
+//   - d: the larger side of the body's box, at least 150 (DAT_10036b90); after each ring d widens by that size x 1.5
+//     (DAT_10036b98); six rings; then the pass is over: d is back to 100 (DAT_10034274), the lift L grows by 100 and the
+//     rings begin again; three passes (the lift 1, 101, 201 cm, the first at 1 = DAT_100813b4 of the CP build); none free: false
+//   - the candidate is free when a ray from the reference to it hits nothing (TraceRayFirstHit, flag 1) and, for a body
+//     with no character movement HasEntityFreePlace of the physics scene, with the movement CanStandAtGoal and
+//     FindFloorWaterCeiling; the floor under it is then found by a ray down (the y of the pose)
+// The constants were read from the .rdata of the ORIGINAL Script.dll (150 at 0x10036b90, 1.5 double at 0x10036b98, 100 at
+// 0x10034274, box pad 10 at 0x10036ba0, 0.95 at 0x10036b8c, ray -100000 at 0x10036b88); the lift 1 and +100 are the CP build's
+// (not found in the original's table). The port does not read Script.dll at run time (its interpreter has only Script_Game.dll). In the port the test of the place is its own (GUESSED): floor within 150 cm below / above the lifted
+// point, a clear line at chest height, no person (the puppets of hero forms do not count). radius <= 0: a body with no
+// size (the spawned entity of an area spell): its own pose. radius: half of the larger side of the box (see spawnBodyRadius)
 bool World::findSpawnPose(const Float3& ref, float yaw, float radius, int slot, Float3& out, std::string& why) const {
   if(radius<=0.f) { out = ref; return true; }
-  const int s = std::clamp(slot>8 ? slot-8 : slot,0,8);
+  const auto& c = transformConst;
+  const int s0 = std::clamp(slot>8 ? slot-8 : slot,0,8);
   const float ext = radius*2.f;
-  float d = std::max(ext,150.f);
-  const float step = ext*1.5f;
+  const float step = ext*c.spawnStep;
   int tried = 0;
-  for(int ring=0; ring<6; ++ring, d+=step) {
-    for(int k=(ring==0 ? s : 0); k<=8; ++k) {
-      Float3 p = ref;
-      if(k>0) {
-        const float a = yaw + float(k-1)*0.78539816f;
-        p.x += std::sin(a)*d;
-        p.z += std::cos(a)*d;
+  float d = std::max(ext,c.spawnMin);
+  float lift = c.spawnLift;
+  int k = s0;
+  static const int sa[9] = {0, 1, 0,-1, 0, 1, 1,-1,-1};      // along A (ahead), the cases 1..8
+  static const int sb[9] = {0, 0, 1, 0,-1, 1,-1,-1, 1};      // along B (right)
+  for(int pass=0; pass<3; ++pass) {
+    for(int ring=0; ring<6; ++ring, d+=step) {
+      for(; k<=8; ++k) {
+        Float3 p = ref;
+        if(k>0) {
+          const float sn = std::sin(yaw), cs = std::cos(yaw);
+          p.x += (sn*float(sa[k]) + cs*float(sb[k]))*d;
+          p.z += (cs*float(sa[k]) - sn*float(sb[k]))*d;
+          }
+        ++tried;
+        if(k>0 || pass>0) {
+          float gy = 0;
+          if(!groundHeight(p.x,p.z,ref.y+150.f+lift,gy) || std::fabs(gy-ref.y)>150.f+lift) continue;
+          p.y = gy;
+          if(k>0 && !clearLine(ref+Float3{0,80.f,0},p+Float3{0,80.f,0})) continue;
+          }
+        if(npcBlocks(p,radius)) continue;
+        out = p;
+        return true;
         }
-      ++tried;
-      float gy = 0;
-      if(k>0) {
-        if(!groundHeight(p.x,p.z,ref.y+150.f,gy) || std::fabs(gy-ref.y)>150.f) continue;
-        p.y = gy;
-        if(!clearLine(ref+Float3{0,80.f,0},p+Float3{0,80.f,0})) continue;
-        }
-      if(npcBlocks(p,radius)) continue;
-      out = p;
-      return true;
+      k = 0;
       }
+    d = c.spawnReset;
+    lift += c.spawnLiftStep;
     }
-  char b[96];
-  std::snprintf(b,sizeof(b),"no free place for a body of %d cm within %d cm (%d tried)",int(ext),int(d),tried);
+  char b[112];
+  std::snprintf(b,sizeof(b),"no free place for a body of %d cm in 3 passes (%d tried)",int(ext),tried);
   why = b;
   return false;
+  }
+
+// The radius of the body of a template to be spawned (half the larger side of its box in the game): the port has no
+// boxes of the entities; it uses what it uses for the people it has: personRadius from the kind of the body (GUESSED
+// tables of the port, not the DLL). tpl empty: the hero (a human)
+float World::spawnBodyRadius(const std::string& tpl) const {
+  Npc t;
+  t.scale = 1.f;
+  if(!tpl.empty()) {
+    const std::string lt = g3::lowerName(tpl);
+    const Npc* src = nullptr;
+    for(auto& n:npcs) {
+      if(n.e.body.empty() && n.e.kind.empty()) continue;
+      const std::string ln = g3::lowerName(n.e.name);
+      if(ln==lt || (!src && ln.size()>lt.size()+1 && ln.rfind(lt+"_",0)==0 && std::isdigit(uint8_t(ln[lt.size()+1])))) { src = &n; if(ln==lt) break; }
+      }
+    if(src) { t.e.kind = src->e.kind; t.scale = src->scale; }
+    else    t.e.kind = g3::lowerName(tpl.substr(0,tpl.find('_')));
+    }
+  return personRadius(t);
   }
 
 // IsAnimal, then CanTransformInto (0x1005ea30): a focus that is an animal and not species 0x21
@@ -113,10 +147,16 @@ int World::getTransformDuration(int targetSpecies) const {
   return int(t*f);
   }
 
-// SendPerceptionTransform (0x10053f40): those who aimed at the caster (alignment target, current and alternative
-// target) aim at the new body. In the port the enemies aim at the hero himself, so nothing changes - logged
+// SendPerceptionTransform (0x10053f40): for each NPC that perceives the caster (0x10031c80): the alignment target, the
+// current target and the alternative target that were the caster become the new body. In the port the hero and his
+// animal are one body (the enemies' target is the hero fighter, which the animal's fighter works through), so no target
+// has to be moved: the people who fight him now are counted and logged
 void World::sendPerceptionTransform(const std::string& what) const {
-  if(onLog) onLog("transform: SendPerceptionTransform (0x10053f40): " + what + " - the targets of the people stay on the hero in the port");
+  int aimed = 0;
+  for(auto& n:npcs)
+    if(n.fight>0 && !n.ally && !n.summoned && !n.puppet && !n.off && !n.down()) ++aimed;
+  if(onLog) onLog("transform: SendPerceptionTransform (0x10053f40): " + what + " - " + std::to_string(aimed) +
+                  " people fight him, their targets (alignment, current, alternative) are the new body at once: the hero and his form are one body in the port");
   }
 
 // The dispatcher of the transformation scripts (from magicSummonFunc). false: not one of them
@@ -165,7 +205,7 @@ bool World::transformStart(const std::string& tpl, int category, int targetSpeci
   Float3 at;
   std::string why;
   const float yaw = heroNowYaw_;
-  if(!findSpawnPose(heroNow_,yaw,70.f,0,at,why)) {
+  if(!findSpawnPose(heroNow_,yaw,spawnBodyRadius(tpl),0,at,why)) {
     startEffect("CAST_FAIL",heroNow_,"transform fail",false);
     res += "FindSpawnPose failed (" + why + ") -> CAST_FAIL";
     return false;
@@ -204,7 +244,7 @@ bool World::transformBack(const std::string& why0) {
   if(!form.active) return false;
   Float3 at;
   std::string why;
-  if(!findSpawnPose(heroNow_,heroNowYaw_,40.f,0,at,why)) {
+  if(!findSpawnPose(heroNow_,heroNowYaw_,spawnBodyRadius(std::string()),0,at,why)) {
     if(onLog) onLog("transform: TransformBack (0x10058610) found no place for the hero (" + why + "): stays " + form.tpl + "; " + why0);
     return false;
     }
@@ -254,6 +294,8 @@ bool World::soulTravelStart(std::string& res) {
   res += "the body PC_Hero stays at " + std::to_string(int(heroNow_.x)) + "," + std::to_string(int(heroNow_.z)) +
          " (PS_GhostSummoner), the hero is the ghost for " + std::to_string(int(soul.remain)) + " s (DAT_10107550, -1 = until Confirm)" +
          (sheathed ? ", weapon put away (PS_Ghost: hands empty)" : "");
+  if(onLog) onLog("soul travel: PS_Ghost (0x100673f0): AIMode 6, _AI_HoldInventoryItems(-1,-1), focus / look-at / alignment target cleared, _AI_StandUp, then PS_Ghost_Loop (0x10067900); "
+                  "PSCamera::SetMode(2) is NOT applied: the port has one camera (the parameters of gCCameraModeParams are not read); the body's status 0x200 is its target flag (a blow brings the ghost back)");
   if(onLog) onLog("soul travel: " + res + "; the ghost is the hero's model (alpha DAT_10107558 as dither, SetTimeScale DAT_10107554 on its animation, no push by people = group 0x10)");
   return true;
   }
@@ -296,6 +338,7 @@ void World::duskToDawnStart(std::string& res) {
   if(setTimeScale) setTimeScale(transformConst.duskTimeScale);
   res += "; PS_DuskToDawn: hour " + std::to_string(hour).substr(0,5) + ", clock factor " + std::to_string(transformConst.duskFactor).substr(0,5) +
          " (0x10107530), the hero rests until 9 o'clock";
+  if(onLog) onLog("dusk to dawn: PSCamera::SetMode(2) is NOT applied: the port has one camera (the parameters of gCCameraModeParams are not read)");
   if(onLog) onLog("dusk to dawn: " + res + "; timer.fTimeScale=0.3 applied to the port's frame time (SetMovementConstraints only stores a float; the hero resting is our addition)");
   }
 
@@ -335,7 +378,7 @@ void World::transformUpdate(float dt, const Float3& hero, float yaw) {
           // TransformBack of a ghost (0x10058610): PC_Hero is moved to the ghost's pose (FindSpawnPose from there)
           Float3 at;
           std::string why;
-          if(findSpawnPose(heroNow_,heroNowYaw_,40.f,0,at,why)) {
+          if(findSpawnPose(heroNow_,heroNowYaw_,spawnBodyRadius(std::string()),0,at,why)) {
             if(soul.body>=0 && size_t(soul.body)<npcs.size()) { auto& n = npcs[size_t(soul.body)]; n.off = true; n.ch.reset(); n.puppet = false; }
             if(heroTeleport) heroTeleport(at,heroNowYaw_);
             heroNow_ = at;
@@ -376,7 +419,7 @@ std::vector<std::string> World::magicSaveLines() const {
   char b[256];
   for(auto& n:npcs) {
     if(!n.summoned || n.off || n.down() || n.puppet) continue;
-    std::snprintf(b,sizeof(b),"summon=%s %.1f %.1f %.1f %.4f",n.e.name.c_str(),n.pos.x,n.pos.y,n.pos.z,n.yaw);
+    std::snprintf(b,sizeof(b),"summon=%s %.1f %.1f %.1f %.4f %.1f %.1f",n.e.name.c_str(),n.pos.x,n.pos.y,n.pos.z,n.yaw,n.hp,n.hpMax);
     out.emplace_back(b);
     }
   if(form.active) {
@@ -399,7 +442,15 @@ void World::magicRestore(const std::string& key, const std::string& v) {
     const int i = spawnCreature(tpl,p,y,how);
     if(i<0) { if(onLog) onLog("load: summoned " + tpl + " not made (" + how + ")"); return; }
     setFollow(size_t(i),1);
-    if(onLog) onLog("load: summoned " + tpl + " back at " + std::to_string(int(p.x)) + "," + std::to_string(int(p.z)) + " (" + how + "), ZS_FollowPlayer");
+    // the life of a game saved since Fix 732 (hp, hpMax); older saves: the creature comes with its full life
+    float hp = 0, hpMax = 0;
+    std::string lifeNote = ", full life (an old save)";
+    if((ss >> hp >> hpMax) && hpMax>0.f && hp>0.f) {
+      auto& n = npcs[size_t(i)];
+      n.hpMax = hpMax; n.hp = std::min(hp,hpMax);
+      lifeNote = ", life " + std::to_string(int(n.hp)) + "/" + std::to_string(int(n.hpMax));
+      }
+    if(onLog) onLog("load: summoned " + tpl + lifeNote + " back at " + std::to_string(int(p.x)) + "," + std::to_string(int(p.z)) + " (" + how + "), ZS_FollowPlayer");
     }
   else if(key=="form") {
     std::istringstream ss(v);

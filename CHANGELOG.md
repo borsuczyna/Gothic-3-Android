@@ -13,6 +13,12 @@
 
 ## Historia
 
+- Fix 737: ciało wędrówki duszy (status 0x200) jest celem dla wrogów; cios w nie kończy wędrówkę (`ReturnToBody`, 0x100b4f50). `PS_Ghost_Jump` zapisuje się w logu jako stan, kamera tryb 2 opisana w logu jako nieprzeniesiona (jedna kamera w porcie).
+- Fix 736: `PSNpc::IsTransformed` zwraca prawdę dla przemienionego bohatera i wyłącza ochronę początkującego w `CanBeKilled`; `SendPerceptionTransform` liczy walczących w logu.
+- Fix 735: gatunek 0x17 (`SetTreatWaterAsSolid`): przemieniony bohater nie pływa, woda jest jego podłogą (odczyt flagi zgadywany).
+- Fix 734: życie zwierzęcia w proporcji `StartTransform` / `EndTransform`: zmiana życia o D punktów to D / maksimum zwierzęcia całego życia.
+- Fix 733: zapis przywołańców niesie życie i jego maksimum (`summon=` z dwiema dodatkowymi liczbami; stare zapisy wczytują pełne życie).
+- Fix 732: `FindSpawnPose` jak w `Script.dll`: dziewięciu kandydatów z tabeli (przód, prawo, tył, lewo, przekątne), trzy przebiegi z podniesieniem 1 / 101 / 201 cm, stałe 150 / ×1,5 / 100 z oryginalnego pliku; promień ciała z rodzaju modelu. Stałe ducha i Świtu do zmierzchu potwierdzone w oryginalnym `Script_Game.dll`.
 - Fix 731: oswajanie: `World::canTameAnimal` (`CanTameAnimal` 0x1005e800) publiczne jako zaczep dla `MagicTameAnimal` (czar poza tą paczką), udokumentowane w `docs/walka.md`.
 - Fix 730: odwołanie przywołańców (0x10054770) jak w grze: `ZS_RagDollDead` (upadek), poza zasięgiem `AIMode 9` (zanik), sterowani (typ 4, `Npc::controlled`) dostają `GO_ControlDismiss` i żyją dalej; ślad w logu.
 - Fix 729: Świt do zmierzchu: `timer.fTimeScale=0,3` mnoży czas klatki, współczynnik zegara jako stosunek dwóch odczytanych stałych (wydanie CP 3840 / 12 = 320, odczyt w czasie działania ma pierwszeństwo); `SetMovementConstraints` zapisuje tylko liczbę, więc nie jest zatrzymaniem.
