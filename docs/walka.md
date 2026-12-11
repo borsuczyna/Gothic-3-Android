@@ -2649,3 +2649,24 @@ Port (Fix 658–662):
 - Fix 662: tempo zegara 12 odczytane z Game.dll.
 
 Zgadywane i brakujące rzeczy: `DoIT.md`, sekcja „Łuk i kusza”.
+### Szybkość ruchów walki w porcie (Fix 669)
+
+`rules::combatMoveSpeed` (`Script_Game.dll` 0x100042a0, zwykła gra i NPC). Wartość idzie do `sAICombatMoveInstr`,
+a `sAICombatMoveStart` wpisuje ją do opisu ruchu (+0x13c) jako szybkość odtwarzania i dzieli przez nią `GetMaxTime`
+przy kroku i obrocie. `Recover` po `Hit` dostaje tę samą szybkość (+0x160).
+
+| Akcja | Szybkość | Stała |
+|---|---|---|
+| Attack z 1H w prawej (lewa pusta, tarcza, pochodnia, druga 1H) | 0,6 | 0x101074e8 |
+| Attack z 2H, kosturem, toporem, halabardą | 0,7 | 0x10107634 |
+| Attack, gatunek 2 | 1,4 | 0x101075f4 |
+| PowerAttack: `Raise` / `Hit` (argument 0 / 1) | 1,5 / 1,0 (ork 1,0 / 0,7, dwie 1H 0,9) | 0x10107638, 0x10107528 |
+| SprintAttack | 1,5 | |
+| SimpleWhirl, Parade (16–18), Stumble/R/L | 1,3 | 0x101075f0 |
+| ParadeStumble/R/L, QuickStumble | 2,0 | 0x10107518 |
+| HeavyParadeStumble | 1,0 (dwie 1H 0,7) | |
+| reszta (QuickAttack, JumpBack…) | 1,0 | 0x101073e8 |
+
+`FUN_100040f0(a, b)`: przedmiot w lewej ręce ma `gEUseType` a, w prawej b. NPC: chory ×0,75 (0x101075e0), walka na
+Arenie na trudnym ×1,25 (0x101075d8) – port tego nie ma. NPC bez typu broni bierze go z ruchów, które gra
+(`_1H_` → 2, `_2H_` → 3, `_Fist_` → 8).

@@ -167,11 +167,8 @@ plik lub log od użytkownika.
   sprawdza to sterowanie gracza w silniku, nie odczytano.
 - **[brak]** Numery slotów `gESlot` przyjęte po kolejności nazw w Game.dll (1 RightHand … 9 Armor); port zakłada
   przedmiot ze slotu po jego rodzaju (pancerz, tarcza, broń), nie po numerze slotu.
-- **[brak]** Bazowe prędkości ruchów walki z `0x100042a0` (zwykły atak 1H 0,6, 2H 0,7, silny 1,5/1,0, wirowanie 1,3,
-  parada 1,3/2,3, zachwiania 1,3–2,0; NPC: chory ×0,75, arena na trudnym ×1,25) – port gra ruchy z ich własną
-  szybkością. `sAICombatMoveStart` (Game.dll 0x1016abb0) wpisuje tę liczbę do opisu ruchu (+0x13c) i dzieli przez nią
-  `GetMaxTime` przy liczeniu kroku i obrotu – wygląda na szybkość odtwarzania (do sprawdzenia nagraniem z PC). Kara za wytrzymałość
-  (tryb alternatywny) liczona jako stosunek (baza+kara)/baza – nasze odczytanie. Silny atak: flaga bazy 1,5 nieodczytana.
+- **[brak]** Szybkość ruchów walki z `0x100042a0`: chory NPC ×0,75 i Arena na trudnym ×1,25 nieprzeniesione; w trybie
+  alternatywnym kara za wytrzymałość liczona jako stosunek (baza+kara)/baza – nasze odczytanie.
 - **[zgad]** Odmowa założenia przedmiotu bez wymagań (Fix 539): komunikat `HUD_MissingAttrib` i „DoesntWork” jak w
   skryptach; czy silnik (`gCInventory_PS::CanEquip`) pokazuje ten sam – nieodczytane. `DamageHitMultiplier` z
   szablonu tylko w logu (silnik może go ustawiać przy każdym ciosie).

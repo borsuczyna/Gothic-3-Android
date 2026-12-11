@@ -121,6 +121,7 @@ struct MoveSet {
   MoveData dodge;                              // the jump back
   MoveData quickStumble, stumbleL, stumbleR, sitDown, sitHold, sitUp;
   MoveData fall, dead;
+  int      useType = 0;                        // gEUseType of the weapon of these motions (1h 2, 2h 3, fist 8)
   const Blow& blow(Action a, int combo) const {
     const int k = a==Action::PowerAttack ? 1 : a==Action::QuickAttack ? 2 : 0;
     const auto& b = blows[size_t(k)][size_t(combo%3)];

@@ -13,6 +13,13 @@
 
 ## Historia
 
+- Fix 669: ruchy walki grane z szybkością ze `Script_Game.dll` (0x100042a0), jak w oryginale.
+  - Zwykły cios z bronią jednoręczną ×0,6 (cięcie 0,32 s trwa 0,53 s, jak zmierzone na PC), dwuręczną ×0,7.
+  - Silny cios: zamach ×1,5, cięcie ×1,0 (u orków 1,0 i 0,7).
+  - Szybki cios ×1,0.
+  - Parada i zachwianie ×1,3, szybkie zachwianie i zachwianie po paradzie ×2,0.
+  - Powrót do postawy ma szybkość swojego ciosu.
+  Wcześniej bohater grał cięcie z szybkością dopasowaną do zamachu i cięcia razem. Od Fix 629 zamach nie jest grany, więc cięcie trwało około 0,3 s i ginęło w przejściu z postawy: animacja wyglądała na zaciętą. Log: `fight: PC_Hero Attack Fwd (Hit), speed x0.60 (0x100042a0, 533 ms)`.
 - Fix 668: Dokumentacja w `docs/zadania.md` (sekcja 5):
   - `gCInfo_PS::Execute` i skrypty `IS_Running_*` z komunikatami i kwestiami SVM;
   - tablica skoków `AreConditionsFulfilled` dla warunków 24/25;

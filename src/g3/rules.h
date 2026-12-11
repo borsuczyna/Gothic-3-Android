@@ -121,6 +121,33 @@ inline int heroBlow(int weaponDamage, float hitMultiplier, int strength, int qua
 // asks the left hand too (none, shield, torch or a second 1H: 0.6): the hero of the port holds nothing else there.
 // The power attack: 1.5 when a flag of the move is unset (not read), else 1.0 (0.9 two 1H) - taken as 1.0
 struct StaminaSpeed { float base = 1.f, penalty = 0.f; };
+// The speed a combat move is played at (Script_Game.dll 0x100042a0, handed to sAICombatMoveInstr, which puts it
+// in the motion's description, Game.dll sAICombatMoveStart +0x13c; the Recover after a Hit keeps it), the normal
+// game and the NPCs: Attack 0.6 with a 1H in the right hand (the left empty, a shield, a torch or a second 1H:
+// 0x101074e8), 0.7 with a 2H, staff, axe or halberd (0x10107634), 1.4 for gESpecies 2 (0x101075f4), else 1.0;
+// PowerAttack: its Raise 1.5 (0x10107638; an orc 1.0), its Hit 1.0 (an orc 0.7, two 1H 0.9 - 0x10107528);
+// SprintAttack 1.5; SimpleWhirl, Parade (16-18), Stumble/R/L 1.3 (0x101075f0); ParadeStumble/R/L and QuickStumble
+// 2.0 (0x10107518); HeavyParadeStumble 1.0 (two 1H 0.7); anything else (QuickAttack, JumpBack...) 1.0. (A diseased
+// NPC x0.75, an arena fight on Hard x1.25 - not in the port.)
+inline float combatMoveSpeed(int action, int useType, int species, bool powerHit = false) {
+  switch(action) {
+    case 1:
+      if(useType==2) return 0.6f;
+      if(useType==3 || useType==12 || useType==51 || useType==52) return 0.7f;
+      return species==2 ? 1.4f : 1.f;
+    case 2:
+      if(!powerHit) return species==5 ? 1.f : 1.5f;
+      return species==5 ? 0.7f : 1.f;
+    case 9:
+      return 1.5f;
+    case 6: case 16: case 17: case 18: case 26: case 27: case 28:
+      return 1.3f;
+    case 21: case 22: case 23: case 25:
+      return 2.f;
+    default:
+      return 1.f;
+    }
+  }
 inline StaminaSpeed combatStaminaSpeed(int action, int useType, float sp) {
   StaminaSpeed r;
   switch(action) {

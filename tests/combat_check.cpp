@@ -667,8 +667,9 @@ int main() {
     d.oa.blade = true; d.oa.bladeA = {1000,100,0}; d.oa.bladeB = {1000,100,100};
     d.cs.input(d.hero,Action::QuickAttack); d.cs.input(d.orc,Action::Attack);
     d.run(0.5f);
-    expect(d.saw(Outcome::Hit) && d.ev.last.reel==Reel::Quick &&
-           d.cs.view(d.orc).state==State::Stagger,
+    // (QuickStumble plays at 2.0, 0x100042a0: over before the half second ends)
+    expect(d.saw(Outcome::Hit) && d.ev.last.reel==Reel::Quick && d.ev.staggers>0 &&
+           d.cs.view(d.orc).state!=State::Strike,
            "a quick stumble interrupts a strike already in progress");
   }
   std::printf("-- animated blade contact\n");
@@ -1461,6 +1462,20 @@ int main() {
     // with a shield: the whole blow (40 + 15 = 55) in stamina
     std::printf("  stamina for an arrow on the shield: %.0f\n",sp-d.cs.resources(d.orc)->sp());
     expect(out==Outcome::Blocked && std::fabs(sp-d.cs.resources(d.orc)->sp()-55.f)<0.5f,"an arrow on a shield: the whole blow in stamina");
+  }
+  std::printf("-- the speed of the moves (0x100042a0)\n");
+  {
+    MoveSet hm; hm.useType = 2;
+    hm.blows[0][0].hit.valid = true; hm.blows[0][0].hit.duration = 0.32f; hm.blows[0][0].hit.clip = 20;
+    Duel d(1000,80.f,false,{},false,hm);
+    WeaponData sword; sword.fist = false; sword.damage = 30; sword.useType = 2;
+    d.cs.setWeapon(d.hero,sword);
+    d.cs.input(d.hero,Action::Attack);
+    d.run(0.05f);
+    std::printf("  rate %.2f\n",d.ha.lastRate);
+    expect(std::fabs(d.ha.lastRate-0.6f)<0.01f,"a 1H Attack plays at 0.6: the Hit of 0.32 s lasts 0.53 s");
+    d.run(0.4f);
+    expect(d.cs.view(d.hero).state==State::Strike,"still in its Hit at 0.45 s");
   }
   std::printf(failures ? "%d failed\n" : "all passed\n",failures);
   return failures ? 1 : 0;

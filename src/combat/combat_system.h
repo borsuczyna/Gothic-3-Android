@@ -116,7 +116,9 @@ class CombatSystem {
       int              combo = 0;           // the side of the blow playing: 0 Fwd, 1 Left, 2 Right (QuickAttack 0 R, 1 L)
       int              hitDir = 0;          // gEHitDirection of its routine (QuickAttack takes turns by it)
       float            blowT = 0;           // since its blow began (the state time of OnAI_*), s
-      float            turnSpeed = 0;       // rad/s: turned to its target over the motion (sAICombatMoveStart)
+      float            turnSpeed = 0;
+      float            speedRatio = 1.f;    // the alternative balancing: the blow slower by the stamina left
+      float            nextSpeed = 0.f;     // the speed of the next non-blow move (0: by its motion)       // rad/s: turned to its target over the motion (sAICombatMoveStart)
       float            paradeT = 0;         // since it raised the parade (OnAI_Parade: holds after 0.5 s)
       bool             sitByBlow = false;   // ZS_SitKnockDown of a blow: gets up at once (the player on his input)
       bool             attackHeld = false;
@@ -164,6 +166,7 @@ class CombatSystem {
     int   sideOf(Fighter& f, Action a);            // sAICombatMoveStart: Fwd / Left / Right to its target
     void  aimAt(Fighter& f);                       // the turning speed of the motion just begun
     float harmAfter(Action a) const;
+    float speedOf(const Fighter& f, Action a, bool powerHit) const;   // 0x100042a0
     void  softLock(Fighter& f);                    // the player: his target chosen
     void  setTargetOf(Fighter& f, FighterId t);
     bool  inCone(const Fighter& f, const Fighter& t) const;

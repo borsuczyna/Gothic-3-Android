@@ -191,10 +191,22 @@ void CombatSystem::enter(Fighter& f, State s, const MoveData* m, bool loop) {
   f.state = s;
   f.t     = 0;
   f.move  = m && m->valid ? m : nullptr;
-  // a blow at its speed (the stamina of the alternative balancing: all its parts); anything else at its own
+  // every move at the speed of 0x100042a0 (rules::combatMoveSpeed): a blow at the speed set for it (the Recover keeps
+  // the blow's); the parade 1.3, ParadeStumble and QuickStumble 2.0, Stumble 1.3, the rest 1.0 - unless the caller
+  // asked another (nextSpeed: HeavyParadeStumble 1.0 playing the stumble motion)
   const bool blow = s==State::Windup || s==State::Strike || s==State::Recover;
-  if(!blow) f.rate = 1.f;
-  const float rate = blow ? f.rate : 1.f;
+  if(!blow) {
+    namespace rules = g3::rules;
+    float sp = 1.f;
+    if(f.nextSpeed>0.f)                                         sp = f.nextSpeed;
+    else if(m==&f.moves.paradeBegin)                            sp = rules::combatMoveSpeed(16,0,f.data.species);
+    else if(m==&f.moves.paradeStumble)                          sp = rules::combatMoveSpeed(21,0,f.data.species);
+    else if(m==&f.moves.quickStumble)                           sp = rules::combatMoveSpeed(25,0,f.data.species);
+    else if(m==&f.moves.stumbleL || m==&f.moves.stumbleR)      sp = rules::combatMoveSpeed(26,0,f.data.species);
+    f.rate = sp;
+    f.nextSpeed = 0.f;
+    }
+  const float rate = f.rate;
   f.dur   = (f.move ? f.move->time() : defaultTime(s))/std::max(0.1f,rate);
   f.carryTotal = f.carryDone = 0;
   f.carryEase  = false;
@@ -211,17 +223,18 @@ bool CombatSystem::startAction(Fighter& f, Action a) {
       return false;
       }
     f.res.spendUpTo(cost);
-    f.rate = 1.f;
-    // the speed of the move by the stamina left (Script_Game 0x100042a0, the speed handed to sAICombatMoveInstr
-    // after the cost is paid): only for the player with the alternative balancing; the vanilla game has none
+    // the speed of the move (Script_Game 0x100042a0, handed to sAICombatMoveInstr after the cost is paid); the
+    // player with the alternative balancing: slower by the stamina left (taken as a ratio - our reading)
+    f.speedRatio = 1.f;
     if(f.data.hero && tuning_.altBalance) {
       const auto sr = g3::rules::combatStaminaSpeed(gameAction(a),f.weapon.fist ? 0 : f.weapon.useType,f.res.sp());
       if(sr.penalty<0.f) {
-        f.rate = (sr.base+sr.penalty)/sr.base;
+        f.speedRatio = (sr.base+sr.penalty)/sr.base;
         log("fight: " + f.data.name + " blow speed by stamina (0x100042a0, sp " + std::to_string(int(f.res.sp())) + "): " +
-            std::to_string(sr.base).substr(0,4) + std::to_string(sr.penalty).substr(0,5) + " -> rate " + std::to_string(f.rate).substr(0,4));
+            std::to_string(sr.base).substr(0,4) + std::to_string(sr.penalty).substr(0,5) + " -> x" + std::to_string(f.speedRatio).substr(0,4));
         }
       }
+    f.rate = speedOf(f,a,false)*f.speedRatio;
     f.action = a;
     f.struck.clear();
     f.bladePrev = false;
@@ -252,7 +265,8 @@ bool CombatSystem::startAction(Fighter& f, Action a) {
     static const char* sideNames[3] = {"Fwd","Left","Right"};
     log("fight: " + f.data.name + " " + (a==Action::PowerAttack ? "PowerAttack" : a==Action::QuickAttack ? "QuickAttack" : "Attack") +
         " " + (a==Action::QuickAttack ? (f.combo==0 ? "R" : "L") : sideNames[std::clamp(f.combo,0,2)]) +
-        (raise ? " (Raise, Hit)" : " (Hit)") + ", harms after " + std::to_string(int(harmAfter(a)*1000.f)) + " ms" +
+        (raise ? " (Raise, Hit)" : " (Hit)") + ", speed x" + std::to_string(f.rate).substr(0,4) + " (0x100042a0, " +
+        std::to_string(int(f.dur*1000.f)) + " ms)" + ", harms after " + std::to_string(int(harmAfter(a)*1000.f)) + " ms" +
         (f.turnSpeed>0.f ? ", turns " + std::to_string(int(f.turnSpeed*57.3f)) + " deg/s" : ""));
     events_.onActionStarted(f.id,a,f.combo);
     return true;
@@ -328,6 +342,7 @@ void CombatSystem::advance(Fighter& f, float dt) {
     case State::Windup: {
       if(f.t>=f.dur) {
         const auto& b = f.moves.blow(f.action,f.combo);
+        f.rate = speedOf(f,f.action,true)*f.speedRatio;      // the Hit of a power attack: its own speed
         enter(f,State::Strike,&b.hit);
         aimAt(f);
         if(f.body) {
@@ -586,6 +601,11 @@ int CombatSystem::sideOf(Fighter& f, Action a) {
   if(std::acos(std::clamp(c,-1.f,1.f))>3.14159265f*0.75f) return f.hitDir==0 ? 1 : 2;
   const float crossY = fwd.z*d.x-fwd.x*d.z;
   return crossY>0.f ? 2 : 1;
+  }
+
+float CombatSystem::speedOf(const Fighter& f, Action a, bool powerHit) const {
+  const int useType = f.weapon.fist ? 8 : f.weapon.useType ? f.weapon.useType : f.moves.useType;
+  return g3::rules::combatMoveSpeed(gameAction(a),useType,f.data.species,powerHit);
   }
 
 float CombatSystem::harmAfter(Action a) const {
@@ -972,6 +992,7 @@ Outcome CombatSystem::resolve(Fighter& att, Fighter& vic, const Vec3& point, boo
         // HeavyParadeStumble (_AI_HeavyParadeStumble 0x10043490: gEAction 24, AniState 2 - out of the parade):
         // its own motion is not read into the port, the stumble of the side of the blow plays
         vic.paradeT = 0.f;
+        vic.nextSpeed = g3::rules::combatMoveSpeed(24,0,vic.data.species);
         stagger(vic,Reel::Stumble,e.dir,att.move ? att.move->side : 0);
         return e.outcome;
         }

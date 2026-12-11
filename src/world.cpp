@@ -739,21 +739,16 @@ void World::loadHeroMotions() {
       const bool loop = f.find("_move_")!=std::string::npos || f.find("_loop")!=std::string::npos;
       return add(f,0,!loop);
       },fl);
-    // The speed of the blows, measured on the original (PC, a recording at 30 fps, a combo of three with a sword and
-    // a shield): the first from the stance to the end of its sweep 0.63 s, the second 0.53 s, the third 0.80 s, back
-    // into the stance after the last 0.17 s (the player found them a little too fast on the phone: 15% longer).
-    // Raise and strike of each together played so fast; which recorded blow is which of ours is the order of the
-    // combo - a guess.
-    const float want[3] = {0.63f*1.15f,0.53f*1.15f,0.80f*1.15f};
-    fl += "; blows played at";
+    // The speed of the blows: the fight plays each move at the speed of Script_Game.dll 0x100042a0 (Attack 0.6 with
+    // a 1H: the Hit of 0.32 s lasts 0.53 s - as measured on the PC, 0.53 s and 0.63 s with the blending). Before, a
+    // speed fitted to Raise + Hit together, too fast once only the Hit plays (Fix 629): the swing was lost in the
+    // blending from the stance and looked stuck
+    fl += "; blows: Hit";
     for(int c=0; c<3; ++c) {
-      auto& b = heroMoves.blows[0][size_t(c)];
-      const float d = (b.raise.valid ? b.raise.duration : 0.f) + (b.hit.valid ? b.hit.duration : 0.f);
-      const float rate = d>0 ? std::clamp(d/want[c],0.5f,3.f) : 1.f;
-      b.raise.rate = b.hit.rate = rate;
-      if(b.recover.valid) b.recover.rate = std::clamp(b.recover.duration/0.25f,0.5f,3.f);
-      fl += " x" + std::to_string(rate).substr(0,4);
+      const auto& b = heroMoves.blows[0][size_t(c)];
+      fl += " " + std::to_string(int((b.hit.valid ? b.hit.duration : 0.f)*1000.f)) + " ms";
       }
+    fl += " at the speed of 0x100042a0";
     // walking holding the parade: its steps follow the speed as the other gaits (the speed from the name)
     for(auto& pw:heroMoves.paradeWalk)
       if(pw.valid && size_t(pw.clip)<a.speed.size() && pw.speed>0.f) a.speed[size_t(pw.clip)] = pw.speed;

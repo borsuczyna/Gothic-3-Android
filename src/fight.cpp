@@ -71,6 +71,7 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
     for(auto& f:vfs.findPrefix(k+"_stand_none_"+ws[w]+"_p0_attack_hit_n_fwd_")) if(f.ends_with(".xmot")) { has = true; break; }
     if(has) { std::rotate(ws.begin(),ws.begin()+long(w),ws.begin()+long(w)+1); break; }
     }
+  ms.useType = ws[0]=="1h" ? 2 : ws[0]=="2h" ? 3 : ws[0]=="fist" ? 8 : 0;
   auto stand  = [&](const std::string& act) { std::vector<std::string> v; for(auto& w:ws) v.push_back(k+"_stand_none_"+w+"_p0_"+act); return v; };
   auto parade = [&](const std::string& act) { std::vector<std::string> v; for(auto& w:ws) v.push_back(k+"_parade_none_"+w+"_p0_"+act); return v; };
   // the plain blows of the combination: forward, from the left, from the right (Attack_Raise / _Hit / _Recover)
