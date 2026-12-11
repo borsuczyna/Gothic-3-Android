@@ -1477,6 +1477,29 @@ int main() {
     d.run(0.4f);
     expect(d.cs.view(d.hero).state==State::Strike,"still in its Hit at 0.45 s");
   }
+
+  std::printf("-- the combination by the poses (TrackCurrentPose, GetPrimaryPoseExt)\n");
+  {
+    MoveSet hm; hm.useType = 2;
+    auto hit = [](int clip, int from, int to) { MoveData m; m.valid = true; m.clip = clip; m.duration = 0.32f; m.startPose = from; m.endPose = to; return m; };
+    auto rec = [](int clip, int from) { MoveData m; m.valid = true; m.clip = clip; m.duration = 0.5f; m.startPose = from; m.endPose = 1; return m; };
+    hm.blows[0][0].hit = hit(20,1,2);          hm.blows[0][0].recover = rec(30,1);
+    hm.posed[0][0][0].hit = hit(21,2,3);       hm.posed[0][0][0].recover = rec(31,2);
+    hm.posed[1][0][0].hit = hit(22,3,1);       hm.posed[1][0][0].recover = rec(32,3);
+    Duel d(5000,80.f,false,{},false,hm);
+    for(int k=0; k<4; ++k) { d.cs.input(d.hero,Action::Attack); d.run(0.3f); }
+    d.run(1.5f);
+    auto played = [&](int c) { return std::find(d.ha.clips.begin(),d.ha.clips.end(),c)!=d.ha.clips.end(); };
+    expect(played(20) && played(21) && played(22),"tapped on: P0 -> P1 -> P2 -> back to P0, each its own blow");
+    // after the Recover is half over the body is in P0 again: the next blow is the first one
+    Duel e(5000,80.f,false,{},false,hm);
+    e.cs.input(e.hero,Action::Attack);
+    e.run(0.53f+0.6f);                          // the Hit (0.53 s at 0.6) and over half of its Recover (0.83 s at 0.6)
+    e.cs.input(e.hero,Action::Attack);
+    e.run(0.1f);
+    expect(std::count(e.ha.clips.begin(),e.ha.clips.end(),20)==2 && !std::count(e.ha.clips.begin(),e.ha.clips.end(),21),
+           "late in the Recover the combination begins anew from P0");
+  }
   std::printf(failures ? "%d failed\n" : "all passed\n",failures);
   return failures ? 1 : 0;
   }

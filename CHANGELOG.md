@@ -13,6 +13,14 @@
 
 ## Historia
 
+- Fix 672: kombinacja ciosów jak w `Game.dll`: przez pozy P0–P3 z nazw plików ruchu.
+  - Gra zapamiętuje pozę bieżącego ruchu (`gCNPC_PS::TrackCurrentPose`, 0x10144420): do połowy ruchu tę z początku nazwy, potem tę z końca (`..._P0_Attack_Hit_..._P1_...`: z P0 do P1).
+  - Następny cios bierze plik zaczynający się w tej pozie (`GetPrimaryPoseExt`, 0x10144230). Stukając dalej, bohater przechodzi przez kolejne cięcia (P0 → P1 → …), a nie powtarza jednego.
+  - Cios w pierwszej połowie powrotu do postawy kontynuuje kombinację; później ciało jest znowu w P0 i kombinacja zaczyna się od nowa.
+  - Powrót do postawy (`Recover`) brany jest z pozy, w której skończyło się cięcie (`sAICombatMoveStartRecover`).
+  - Kierunek szybkiego ciosu i strona zwykłego zależą od pozy (`_AI_Attack`: P0, P2 → 1; P1, P3 → 0).
+  - Port wczytuje pliki ciosów z P1–P3. Gdy pliku dla pozy nie ma, gra nie wykonuje polecenia, a port gra cios z P0 i pisze to w logu.
+  Wcześniej port zawsze grał cios z P0, więc po pierwszym cięciu bohater przeskakiwał do pozy startowej i powtarzał to samo cięcie. Log: `hero fight motions: … poses: P1 n P2 n P3 n (attack fwd P0>P1/rec …)` i `fight: PC_Hero Attack P1>P2 Fwd (Hit)`.
 - Fix 671: obserwowanie bohatera (`ZS_ObserveSuspect`), wyrzucanie z domu (`ZS_ReactToZone`) i reakcja na dobytą
   broń (`ZS_ReactToWeapon`) działają tylko w prywatnych domach (strefa wewnętrzna z właścicielem). Obserwują i
   reagują na broń tylko ludzie w tym samym domu, a gdy bohater wyjdzie, wracają do swoich zajęć. Tak zdecydował

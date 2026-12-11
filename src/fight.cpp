@@ -10,6 +10,7 @@
 #include "combat/targeting.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <limits>
 #include <unordered_set>
@@ -62,6 +63,20 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
     m.moveLength = list[size_t(i)]->move;
     m.side       = list[size_t(i)]->side;
     if(hit) { m.hitFrom = 0.15f; m.hitTo = 0.85f; }
+    // the poses from the name (gCNPC_PS::TrackCurrentPose: word 4 and word 12, "Pn" -> n+1, "Pxy" -> y+1)
+    if(auto it = filesByClip.find(i); it!=filesByClip.end()) {
+      std::string n = it->second;
+      if(auto sl = n.find_last_of("/\\"); sl!=std::string::npos) n = n.substr(sl+1);
+      std::vector<std::string> w;
+      for(size_t a=0, b; ; a=b+1) { b = n.find('_',a); w.push_back(n.substr(a,b==std::string::npos ? std::string::npos : b-a)); if(b==std::string::npos) break; }
+      auto pose = [](const std::string& x) {
+        if(x.size()<2 || (x[0]!='p' && x[0]!='P') || !std::isdigit(static_cast<unsigned char>(x[1]))) return 1;
+        const char d = x.size()>=3 && std::isdigit(static_cast<unsigned char>(x[2])) ? x[2] : x[1];
+        return std::clamp(d-'0'+1,1,4);
+        };
+      if(w.size()>4)  m.startPose = pose(w[4]);
+      if(w.size()>12) m.endPose   = pose(w[12]);
+      }
     return m;
     };
   // the weapon of the motions: the one its plain blow has (people 1h, orcs mostly 2h, beasts none/fist)
@@ -100,6 +115,29 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
       qb.recover = data(first(stand(std::string(q[c])+"_recover_n_fwd_")));
       }
   }
+  // the blows from the poses P1..P3 (the combination: each blow begins where the last one ended)
+  std::string posedLog;
+  for(int p=1; p<=3; ++p) {
+    auto standP = [&](const std::string& act) { std::vector<std::string> v; for(auto& w:ws) v.push_back(k+"_stand_none_"+w+"_p"+std::to_string(p)+"_"+act); return v; };
+    auto& set = ms.posed[size_t(p-1)];
+    for(int c=0; c<3; ++c) {
+      auto& b = set[0][size_t(c)];
+      b.raise   = data(first(standP(std::string("attack_raise_n_")+sides[c]+"_")));
+      b.hit     = data(first(standP(std::string("attack_hit_n_")+sides[c]+"_")),true);
+      b.recover = data(first(standP(std::string("attack_recover_n_")+sides[c]+"_")));
+      }
+    set[1][0].raise   = data(first(standP("powerattack_raise_n_fwd_")));
+    set[1][0].hit     = data(first(standP("powerattack_hit_n_fwd_")),true);
+    set[1][0].recover = data(first(standP("powerattack_recover_n_fwd_")));
+    const char* q[2] = {"quickattackr","quickattackl"};
+    for(int c=0; c<2; ++c) {
+      set[2][size_t(c)].hit     = data(first(standP(std::string(q[c])+"_hit_n_fwd_")),true);
+      set[2][size_t(c)].recover = data(first(standP(std::string(q[c])+"_recover_n_fwd_")));
+      }
+    int n = 0;
+    for(auto& kind:set) for(auto& b:kind) n += (b.hit.valid?1:0) + (b.recover.valid?1:0);
+    posedLog += " P" + std::to_string(p) + " " + std::to_string(n);
+    }
   ms.paradeBegin   = data(first(stand("parade_begin_n_fwd_")));
   ms.paradeHold    = data(first(parade("move_stand_n_fwd_")));
   ms.paradeStumble = data(first(parade("paradestumblel_hit_n_fwd_")));
@@ -195,7 +233,17 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
     const auto slash = it->second.find_last_of("/\\");
     return slash==std::string::npos ? it->second : it->second.substr(slash+1);
     };
-  log += " weapon " + ws[0] + ", blows " + std::to_string(blows) + "/3, power " + has(ms.blows[1][0].hit) +
+  // the poses the blows go through (start -> end of each Hit, from the names)
+  std::string poseChain;
+  auto pn = [](int p) { return "P" + std::to_string(p-1); };
+  auto chain = [&](const char* name, const combat::MoveSet::Blow& b) {
+    if(b.hit.valid) poseChain += std::string(" ") + name + " " + pn(b.hit.startPose) + ">" + pn(b.hit.endPose) +
+                                 (b.recover.valid ? "/rec " + pn(b.recover.startPose) + ">" + pn(b.recover.endPose) : "");
+    };
+  for(int c=0; c<3; ++c) chain(sides[c],ms.blows[0][size_t(c)]);
+  for(int p=0; p<3; ++p) for(int c=0; c<3; ++c) chain((std::string("P")+std::to_string(p+1)+sides[c]).c_str(),ms.posed[size_t(p)][0][size_t(c)]);
+  chain("power",ms.blows[1][0]);
+  log += " weapon " + ws[0] + ", poses:" + posedLog + " (attack" + poseChain + "), blows " + std::to_string(blows) + "/3, power " + has(ms.blows[1][0].hit) +
          ", quick " + has(ms.blows[2][0].hit) + has(ms.blows[2][1].hit) + ", recover " + has(ms.blows[0][0].recover) +
          ", parade " + has(ms.paradeBegin) + has(ms.paradeHold) + has(ms.paradeStumble) +
          ", parade walk " + has(ms.paradeWalk[0]) + has(ms.paradeWalk[1]) + has(ms.paradeWalk[2]) + has(ms.paradeWalk[3]) +

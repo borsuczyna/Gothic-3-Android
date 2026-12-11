@@ -103,6 +103,10 @@ struct MoveData {
   char  side       = 0;          // 'L', 'R' or 0
   float hitFrom    = 0.f, hitTo = 1.f;   // the harmful part of a _Hit_ motion (fractions)
   float speed      = 0;          // cm/s the motion walks at (the number at the end of its file name; 0: in place)
+  // the poses of the motion (gEPose: 1 P0, 2 P1, 3 P2, 4 P3) from its name: word 4 the pose it begins in, word 12
+  // the pose it ends in (Hero_Stand_None_1H_P0_PowerAttack_Hit_N_Fwd_00_%_00_P1_125_R: P0 -> P1). Two digits (P10)
+  // are a pose between two: GetPrimaryPoseExt takes the second
+  int   startPose  = 1, endPose = 1;
   float time() const { return duration/std::max(0.05f,rate); }
   };
 
@@ -112,7 +116,10 @@ struct MoveData {
 struct MoveSet {
   // per attack (Attack, PowerAttack, QuickAttack) and per blow of a combination (three: fwd, left, right)
   struct Blow { MoveData raise, hit, recover; };
-  std::array<std::array<Blow,3>,3> blows;     // [attack kind][combo step]
+  std::array<std::array<Blow,3>,3> blows;     // [attack kind][side: Fwd Left Right; QuickAttack R L] from P0
+  // the same from the poses P1, P2, P3 (<Kind>_Stand_None_<W>_P1_Attack_Hit_N_Fwd...): a blow begins in the pose
+  // the last one left the body in - the combination of the game (gCNPC_PS::TrackCurrentPose, GetPrimaryPoseExt)
+  std::array<std::array<std::array<Blow,3>,3>,3> posed;
   MoveData paradeBegin, paradeHold, paradeStumble;
   // walking holding the parade: <Kind>_Parade_None_<W>_P0_Move_Walk_N_<Fwd|Back|Left|Right>, per way (fwd back left
   // right); where the kind has none, the legs of walking in the stance (Stand_None_<W>_P0_Move_Walk_N_*) under the
@@ -122,10 +129,21 @@ struct MoveSet {
   MoveData quickStumble, stumbleL, stumbleR, sitDown, sitHold, sitUp;
   MoveData fall, dead;
   int      useType = 0;                        // gEUseType of the weapon of these motions (1h 2, 2h 3, fist 8)
-  const Blow& blow(Action a, int combo) const {
+  // the blow of an attack, its side and the pose it begins in (1 P0 .. 4 P3). As sAICombatMoveStart: the side
+  // missing - Fwd; the pose missing - P0 (the game then fails the command; the port plays the P0 one)
+  const Blow& blow(Action a, int combo, int pose = 1) const {
     const int k = a==Action::PowerAttack ? 1 : a==Action::QuickAttack ? 2 : 0;
+    if(pose>=2 && pose<=4) {
+      const auto& set = posed[size_t(pose-2)][size_t(k)];
+      if(set[size_t(combo%3)].hit.valid) return set[size_t(combo%3)];
+      if(set[0].hit.valid && k!=2) return set[0];
+      }
     const auto& b = blows[size_t(k)][size_t(combo%3)];
     return b.hit.valid ? b : blows[size_t(k)][0];
+    }
+  bool hasPose(Action a, int pose) const {
+    const int k = a==Action::PowerAttack ? 1 : a==Action::QuickAttack ? 2 : 0;
+    return pose<=1 || (pose<=4 && posed[size_t(pose-2)][size_t(k)][0].hit.valid);
     }
   };
 

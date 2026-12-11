@@ -187,7 +187,16 @@ float CombatSystem::reach(const Fighter& f) const {
   return float(g3::rules::combatBodyRange(f.data.kind,f.weapon.fist));
   }
 
+// gCNPC_PS::TrackCurrentPose (Game.dll 0x10144420): the pose of the motion playing - the one it begins in until
+// half of it has played (0x10308048), then the one it ends in; no motion of the fight: the pose the last one left
+int CombatSystem::poseNow(const Fighter& f) const {
+  if(!f.move) return f.idlePose;
+  const float frac = f.dur>0.f ? f.t/f.dur : 1.f;
+  return frac<=0.5f ? f.move->startPose : f.move->endPose;
+  }
+
 void CombatSystem::enter(Fighter& f, State s, const MoveData* m, bool loop) {
+  f.idlePose = poseNow(f);
   f.state = s;
   f.t     = 0;
   f.move  = m && m->valid ? m : nullptr;
@@ -244,10 +253,17 @@ bool CombatSystem::startAction(Fighter& f, Action a) {
     if(f.id==player_ && autoTarget_) softLock(f);
     // the motion of the blow by the side its target is on (sAICombatMoveStart, Game.dll 0x1016abb0) and, for the
     // quick attack, by the hit direction of the routine (_AI_QuickAttack 0x10048340: R and L by turns)
+    // the pose it begins in: where the last motion has left the body (GetPrimaryPoseExt: for the attacks the pose
+    // itself) - a blow during the first half of the Recover of the last one begins in that blow's end pose
+    f.blowPose = poseNow(f);
+    if(!f.moves.hasPose(a,f.blowPose)) {
+      log("fight: " + f.data.name + " has no blow from P" + std::to_string(f.blowPose-1) + " (the game fails the command): from P0");
+      f.blowPose = 1;
+      }
     f.combo = sideOf(f,a);
     f.blowT = 0;
     const float rateNow = f.rate;
-    const auto& b = f.moves.blow(a,f.combo);
+    const auto& b = f.moves.blow(a,f.combo,f.blowPose);
     // the phases the command plays (the phase table g_pstrPhaseString of Game.dll: 0 Raise, 1 Hit, 3 Recover):
     // _AI_Attack, _AI_QuickAttack only the Hit; _AI_PowerAttack the Raise, then the Hit. The Recover after a Hit
     // the engine starts itself (sAICombatMoveStartRecover) and lets go of: any next command cuts it
@@ -264,7 +280,7 @@ bool CombatSystem::startAction(Fighter& f, Action a) {
     f.sinceFought = 0;
     static const char* sideNames[3] = {"Fwd","Left","Right"};
     log("fight: " + f.data.name + " " + (a==Action::PowerAttack ? "PowerAttack" : a==Action::QuickAttack ? "QuickAttack" : "Attack") +
-        " " + (a==Action::QuickAttack ? (f.combo==0 ? "R" : "L") : sideNames[std::clamp(f.combo,0,2)]) +
+        " P" + std::to_string(f.blowPose-1) + ">P" + std::to_string(b.hit.endPose-1) + " " + (a==Action::QuickAttack ? (f.combo==0 ? "R" : "L") : sideNames[std::clamp(f.combo,0,2)]) +
         (raise ? " (Raise, Hit)" : " (Hit)") + ", speed x" + std::to_string(f.rate).substr(0,4) + " (0x100042a0, " +
         std::to_string(int(f.dur*1000.f)) + " ms)" + ", harms after " + std::to_string(int(harmAfter(a)*1000.f)) + " ms" +
         (f.turnSpeed>0.f ? ", turns " + std::to_string(int(f.turnSpeed*57.3f)) + " deg/s" : ""));
@@ -341,7 +357,7 @@ void CombatSystem::advance(Fighter& f, float dt) {
       }
     case State::Windup: {
       if(f.t>=f.dur) {
-        const auto& b = f.moves.blow(f.action,f.combo);
+        const auto& b = f.moves.blow(f.action,f.combo,f.blowPose);
         f.rate = speedOf(f,f.action,true)*f.speedRatio;      // the Hit of a power attack: its own speed
         enter(f,State::Strike,&b.hit);
         aimAt(f);
@@ -467,7 +483,11 @@ void CombatSystem::finishStrike(Fighter& f) {
     }
   if(a!=Action::None && startAction(f,a)) return;
   f.comboInput.clear();
-  const auto& b = f.moves.blow(f.action,f.combo);
+  // the Recover from the pose of now (sAICombatMoveStartRecover: the pose GetPrimaryPoseExt gives for the phase
+  // Recover - the end pose of the Hit), else the one of the blow played
+  const auto& played = f.moves.blow(f.action,f.combo,f.blowPose);
+  const auto& fromHere = f.moves.blow(f.action,f.combo,poseNow(f));
+  const auto& b = fromHere.recover.valid ? fromHere : played;
   if(b.recover.valid) enter(f,State::Recover,&b.recover);
   else { f.action = Action::None; enter(f,State::Idle,nullptr); }
   }
@@ -590,7 +610,8 @@ int CombatSystem::sideOf(Fighter& f, Action a) {
     f.hitDir = f.hitDir==0 ? 1 : 0;
     return side;
     }
-  if(a==Action::Attack) f.hitDir = 1;
+  // _AI_Attack: the hit direction by the pose - P0, P2 1; P1, P3 0
+  if(a==Action::Attack) { const int p = poseNow(f); f.hitDir = p==2 || p==4 ? 0 : 1; }
   const Fighter* t = find(f.target);
   if(!f.body || !t || !t->body || t->state==State::Dead) return 0;
   const Vec3 d = normalize(flat(t->body->position()-f.body->position()));

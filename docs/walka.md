@@ -2684,3 +2684,23 @@ przy kroku i obrocie. `Recover` po `Hit` dostaje tę samą szybkość (+0x160).
 `FUN_100040f0(a, b)`: przedmiot w lewej ręce ma `gEUseType` a, w prawej b. NPC: chory ×0,75 (0x101075e0), walka na
 Arenie na trudnym ×1,25 (0x101075d8) – port tego nie ma. NPC bez typu broni bierze go z ruchów, które gra
 (`_1H_` → 2, `_2H_` → 3, `_Fist_` → 8).
+
+### Kombinacja przez pozy (Fix 672)
+
+- `gCNPC_PS::TrackCurrentPose` (`Game.dll` 0x10144420):
+  - poza główna (+0x1a0) to poza z 4. słowa nazwy bieżącego ruchu, a poza końcowa (+0x1a4) z 12. słowa;
+  - kodowanie: `Pn_` → n+1, `Pxy` → 5 + 4x + y;
+  - po połowie ruchu (0x10308048 = 0,5, ruch nie od tyłu) zamieniają się: poza główna = końcowa;
+  - `ForceNextPose` (+0x1b0) wymusza pozę.
+- `GetPrimaryPoseExt(akcja, faza)` (0x10144230):
+  - dla Attack, Quick (3–5) i zachwiań 25–28 przy fazie 3 (`Recover`) zwraca pozę surowo;
+  - w pozostałych przypadkach mapuje kody na 1 P0 / 2 P1 / 3 P2 / 4 P3 według ostatniej cyfry;
+  - dla akcji spoza listy (Attack, Power, Quick, Parade 16–18, zachwiania, 0x7a) P2 → P0, P3 → P1.
+- `GetAniName` wstawia tę pozę do nazwy (`<Aktor>_Stand_None_<W>_<poza>_<akcja>_<faza>_…`). Brak pliku → `Fwd`, dalej brak → `AddMissingAnimation` i polecenie się nie wykonuje.
+- `sAICombatMoveStartRecover` buduje nazwę `Recover` z pozą dla fazy 3.
+- **Okno kombinacji:** wynika z tego, że ruch zmienia pozę w połowie. Cios przed połową `Recover` zaczyna się w pozie końcowej poprzedniego cięcia, później w P0.
+- **W porcie:**
+  - `MoveSet::posed` (P1–P3), `MoveData::startPose` / `endPose` z nazw;
+  - `CombatSystem::poseNow`;
+  - `startAction` wybiera cios z pozy, `finishStrike` wybiera `Recover` z pozy.
+  - Gdy pliku dla pozy brak, port gra cios z P0 (gra by odmówiła polecenia) i pisze `has no blow from Pn`.
