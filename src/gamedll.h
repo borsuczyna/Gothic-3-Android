@@ -109,6 +109,7 @@ class ScriptDll {
       std::function<int(uint32_t)>            action;
       std::function<int(size_t)>              lastFight;
       std::function<bool(int)>                politicalCrime;
+      std::function<long(int)>                politicalFame;   // PSPlayerMemory::GetPoliticalFame
       std::function<float()>                  heroYaw;
       std::function<bool(V3, V3)>             freeLos;
       std::function<long(V3)>                 ownerZoneAt;    // GetIndoorOwnerZone: Type 1 only

@@ -13,6 +13,12 @@
 
 ## Historia
 
+- Fix 680: `PSPlayerMemory::GetPoliticalFame` w interpreterze `Script_Game.dll` (sława stronnictwa trzymana przez port). Dotąd brakowało tej funkcji: `GetAttitudeToPlayer` bossa zatrzymywał skrypt i port wracał do własnego przybliżenia.
+- Fix 679: `LastFightAgainstPlayer` postaci jak w skryptach: `ZS_Attack` na gracza → Running (4), pokonana przez gracza → Lost (1), pokonała gracza → Won (2). `GetAttitudeToPlayer` czyta tę wartość (Lost/Cancel → Angry). Dotąd zawsze 0. Log: `fight: X LastFightAgainstPlayer …`.
+- Fix 678: miasta (`gCEnclave_PS`) czytane z plików świata: Status, PoliticalAlignment, Raid, Revolution, Switched. Interpreter `Script_Game.dll` (`GetRevolutionAttitude` 0x1000ea50, `GetPoliticalAttitude` 0x1000f620) dostaje je, dopóki skrypt czegoś nie zmieni.
+  - Dotąd każde miasto miało stronnictwo „ork” i status 0, a w plikach gry 2 miasta zaczynają ze statusem 1 (powstanie).
+  - Przez to `IsDeadlyDamage` źle oceniał, kto zabija, a kto tylko powala w czasie najazdu na Ardeę i przy odbijaniu miast: postać była porównywana z miastem o złym stronnictwie i statusie.
+  - Log przy pierwszym pytaniu: `enclaves (gCEnclave_PS) in N files: …`.
 - Fix 677: dokumentacja handlu i używania przedmiotów (`docs/zadania.md`, sekcja 6) według `Script_Game.dll`:
   wzór ceny `OnPlayerGetGoldCost`, progi reputacji `OnWantsToSell`, trasy `OnPlayerUseStack` według `UseType`.
   Z `DoIT.md` usunięty nieaktualny wpis o premii jakości broni (port ją ma od ostrzenia i błogosławienia).

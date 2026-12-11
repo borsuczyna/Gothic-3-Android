@@ -2711,3 +2711,35 @@ Arenie na trudnym ×1,25 (0x101075d8) – port tego nie ma. NPC bez typu broni b
   - `QuickAttackL/R` z P0 kończą w P0. Z P1 L → P50, z P2 R → P60, z P3 L → P70 (kody 0x16–0x18 → P0).
   - Pliki `Raise` są dla każdej pozy, ale `_AI_Attack` ich nie gra.
   - Kombinacja trwa, dopóki gra powrót. Postawa (P0) ją kończy.
+
+## Kto zabija, a kto powala – scenariusze według DLL (Fix 678–680)
+
+Decyduje `IsDeadlyDamage` (0x1002db80), które port uruchamia w interpreterze `Script_Game.dll` (Fix 561). Wynik
+zależy od danych, które port podaje funkcjom silnika.
+
+| Scenariusz | Co liczy DLL | Wynik |
+|---|---|---|
+| Potwór bije człowieka/orka albo człowiek potwora | któryś nie jest człekokształtny (`IsHumanoid` 0x10010f20: gatunek 0 lub 5) | śmierć |
+| Boss (`IsBoss` 0x10010bd0: miasto i `gENPCType` 2) albo `Xardas` | od razu prawda | śmierć (chyba że `CanBeKilled` fałsz: `Immortal`) |
+| Gracz bije pokojowego mieszkańca | `GetAttitude(ofiara→gracz)`: `GetAttitudeToPlayer` (0x1000ef00) – bez przestępstw 2, po walce Lost/Cancel 3 | powalenie (ZS_Unconscious, 30 s) |
+| Kradzież | `LastPlayerCrime` 3 (kradzież) → 3 Angry; miasto zna przestępstwo 4 i stronnictwo przyjazne → 3 | powalenie |
+| Morderstwo / przestępstwo polityczne | `GetPoliticalPlayerCrime` stronnictwa → 4 Hostile | śmierć |
+| NPC bije gracza | `GetAttitude(NPC→gracz)` = 4? (wróg polityczny, przestępstwo, powstanie miasta) | 4: śmierć gracza; inaczej gracz powalony 5 s |
+| Najazd na Ardeę / odbijanie miasta | `GetRevolutionAttitude` (0x1000ea50): miasto postaci w statusie 1, jej stronnictwo wobec stronnictwa miasta (`GetPoliticalAttitude` z miastem), `Revolution`, `Raid`, `Switched` | strony powstania wrogie (4) → śmierć; reszta – stronnictwa (rebelianci i orkowie neutralni → powalenie) |
+| Drużyna gracza | ten sam przywódca → 1 Friendly | powalenie |
+| Uciekający (`AIMode` 4) przed tym, kto go goni | 6 Panic | śmierć |
+
+`GetPoliticalAttitude` bierze stronnictwo samej postaci (miasta tylko dla piratów 9 i dla encji miasta). Stronnictwo
+miasta liczy się w `GetRevolutionAttitude`, gdzie postać jest porównywana ze swoim miastem.
+
+**Dane w porcie:**
+- `gCEnclave_PS` z plików `.lrentdat` (`g3::loadEnclaves`, `World::enclaveData`): Status (w plikach 24 miasta, 2 ze statusem 1), PoliticalAlignment, Raid, Revolution, Switched. Zmiany ze skryptów mają pierwszeństwo.
+- `LastFightAgainstPlayer` (`gELastFightAgainstPlayer`: 0 None, 1 Lost, 2 Won, 3 Cancel, 4 Running, 5 Friendly):
+  - `ZS_Attack` (0x10014480) na gracza → 4;
+  - `Defeat` (0x10027510) → 1 / 2;
+  - `CancelAttack` (0x1001a4d0) → 3;
+  - `ZS_Attack_End` (0x1001a610) → 2, gdy gracz leży, albo 5, gdy atakujący celu to gracz;
+  - `OnWatchFight` → 5;
+  - `ChangeEnclaveStatus` → 0.
+  Port ustawia 4, 1 i 2.
+- `GetPoliticalFame` z reputacji stronnictw portu.

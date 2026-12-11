@@ -383,6 +383,13 @@ class World {
     bool           npcImmortal(size_t i) const { return i<npcs.size() && npcs[i].immortal; }
     // for the scripts of the game (src/gamedll): its town, life, level
     std::string    npcTown(size_t i) const { return i<npcs.size() ? npcs[i].town : std::string(); }
+    // the town of the world files of this name (gCEnclave_PS: Status, PoliticalAlignment, Raid, Revolution,
+    // Switched as the world begins); nullptr: none found. Read once from the entity files
+    const g3::EnclaveEntity* enclaveData(const std::string& town);
+    // gELastFightAgainstPlayer of a person (ZS_Attack 4 Running, Defeat 1 Lost / 2 Won, CancelAttack 3, ZS_Attack_End
+    // 2 Won / 5 Friendly): read by GetAttitudeToPlayer (1 or 3 -> Angry)
+    int            npcLastFight(size_t i) const { return i<npcs.size() ? npcs[i].lastFightVsHero : 0; }
+    void           setNpcLastFight(size_t i, int v);
     float          npcHp(size_t i) const { return i<npcs.size() ? npcs[i].hp : 0.f; }
     float          npcHpMax(size_t i) const { return i<npcs.size() ? npcs[i].hpMax : 0.f; }
     void           npcHeal(size_t i) { if(i<npcs.size() && npcs[i].hpMax>0 && !npcs[i].down()) npcs[i].hp = npcs[i].hpMax; }
@@ -965,6 +972,7 @@ class World {
       bool                                  weaponBlade = false;
       combat::Vec3                          weaponBladeFrom, weaponBladeTo;
       float                                 fMass = -1.f;       // kg for the push of a blow (<0: not put together yet)
+      int                                   lastFightVsHero = 0; // gELastFightAgainstPlayer (World::npcLastFight)
       Mat4                                  weaponLocal;
       // the tools of its work in its hands (_AI_HoldItems / PSInventory::HoldStacks of the ZS_ work states: the hammer
       // and the blade at the anvil, the pickaxe, the saw, the lute ...): while it works at its point
@@ -1093,6 +1101,8 @@ class World {
       Float3                                start;              // where it stood in the file
       };
     std::vector<Npc>                        npcs;
+    std::vector<g3::EnclaveEntity>          enclaves_;          // the towns of the world files (enclaveData)
+    bool                                    enclavesRead_ = false;
     std::vector<std::unique_ptr<g3::Motion>> npcMotions;   // 0: standing, then idle ones
     void                                    loadNpcs();
     std::unique_ptr<NpcChar>                buildNpc(const g3::NpcEntry& e);

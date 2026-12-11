@@ -6269,17 +6269,41 @@ void Viewer::scriptSelfTest() {
     if(world->townCentre(e,f,&key) && talkState.known.count("G3A_Freed_"+key)) return 2;
     // Status 1 Attack: StartRevolution of a talk (Fix 614); ResetCrime sets it back to 0
     auto it = talkState.nums.find("enclavestatus." + g3::lowerName(e));
-    return it!=talkState.nums.end() ? it->second : 0;
+    if(it!=talkState.nums.end()) return it->second;
+    // as the world files have the town (gCEnclave_PS Status; two of them begin in 1)
+    const auto* d = world->enclaveData(e);
+    return d ? d->status : 0;
     };
-  host.enclaveAlignment = [this](const std::string& e) { auto it = enclaveAlign.find(e); return it==enclaveAlign.end() ? 1 : it->second; };
-  host.enclaveSwitched  = [this](const std::string& e) { return enclaveSwitched.count(e)>0; };
+  // PoliticalAlignment of a town: as a script set it, else its gCEnclave_PS (before: Orc for every town - every
+  // person of a town counted as an orc in GetPoliticalAttitude), else Orc
+  host.enclaveAlignment = [this](const std::string& e) {
+    auto it = enclaveAlign.find(e);
+    if(it!=enclaveAlign.end()) return it->second;
+    const auto* d = world->enclaveData(e);
+    return d && d->alignment>=0 ? d->alignment : 1;
+    };
+  host.enclaveSwitched  = [this](const std::string& e) {
+    if(enclaveSwitched.count(e)) return true;
+    if(enclaveUnswitched.count(e)) return false;
+    const auto* d = world->enclaveData(e);
+    return d && d->switched;
+    };
   host.setEnclaveAlignment = [this](const std::string& e, int v) { enclaveAlign[e] = v; };
-  host.setEnclaveSwitched  = [this](const std::string& e, bool v) { if(v) enclaveSwitched.insert(e); else enclaveSwitched.erase(e); };
+  host.setEnclaveSwitched  = [this](const std::string& e, bool v) {
+    if(v) { enclaveSwitched.insert(e); enclaveUnswitched.erase(e); } else { enclaveSwitched.erase(e); enclaveUnswitched.insert(e); }
+    };
   // Fix 610: Raid / Revolution of a town: kept as known events of the story (saved with the game)
-  host.enclaveFlag    = [this](const std::string& e, const std::string& f) { return talkState.known.count("G3A_Enclave_" + f + "_" + g3::lowerName(e))>0; };
+  // (a flag set by a script, on or off, else as the world files have the town)
+  host.enclaveFlag    = [this](const std::string& e, const std::string& f) {
+    const std::string k = "G3A_Enclave_" + f + "_" + g3::lowerName(e);
+    if(talkState.known.count(k)) return true;
+    if(talkState.known.count(k+"_off")) return false;
+    const auto* d = world->enclaveData(e);
+    return d && (f=="Raid" ? d->raid : f=="Revolution" ? d->revolution : false);
+    };
   host.setEnclaveFlag = [this,log](const std::string& e, const std::string& f, bool v) {
     const std::string k = "G3A_Enclave_" + f + "_" + g3::lowerName(e);
-    if(v) talkState.known.insert(k); else talkState.known.erase(k);
+    if(v) { talkState.known.insert(k); talkState.known.erase(k+"_off"); } else { talkState.known.erase(k); talkState.known.insert(k+"_off"); }
     log("scriptdll: PSEnclave " + f + " " + e + (v ? " on" : " off"));
     };
   host.enclaveFame    = [this](const std::string& e) { auto it = talkState.reput.find(g3::lowerName(e)); return it==talkState.reput.end() ? 0L : long(it->second); };
@@ -6376,8 +6400,16 @@ void Viewer::scriptSelfTest() {
   host.weapon        = nullptr;
   // gEAction: the port's fight keeps no FinishingAttack (15) of the game: 0 for all (GUESSED)
   host.action        = [](uint32_t) { return 0; };
-  // gELastFightAgainstPlayer: the port keeps no fights of the arena or duels: None (GUESSED)
-  host.lastFight     = [](size_t) { return 0; };
+  // gELastFightAgainstPlayer as the fights of the port set it (ZS_Attack, Defeat, CancelAttack, ZS_Attack_End)
+  host.lastFight     = [this](size_t n) { return world->npcLastFight(n); };
+  // PSPlayerMemory::GetPoliticalFame(gEPoliticalAlignment): the fame of the side the port keeps (1 Orc, 2 Nrd, 3 Reb,
+  // 4 Mid, 5 Ass, 6 Nom); GetAttitudeToPlayer of a boss asks it (under 75 Neutral, else Friendly)
+  host.politicalFame = [this](int a) {
+    static const char* key[10] = {"","orc","nrd","reb","mid","ass","nom","","",""};
+    if(a<1 || a>6) return 0L;
+    auto it = talkState.reput.find(key[a]);
+    return it==talkState.reput.end() ? 0L : long(it->second);
+    };
   host.politicalCrime = [this](int a) {
     auto it = talkState.nums.find("politicalcrime."+std::to_string(a));
     return it!=talkState.nums.end() && it->second!=0;

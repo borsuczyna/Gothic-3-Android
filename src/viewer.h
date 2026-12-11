@@ -351,6 +351,7 @@ class Viewer final : public Tempest::Window {
     void                     scriptSelfTest();
     void                     scriptTick();
     std::map<std::string,int> enclaveAlign;      // PSEnclave PoliticalAlignment set by the scripts
+    std::set<std::string>     enclaveUnswitched; // PSEnclave Switched set off by the scripts (the files may have it on)
     std::set<std::string>    enclaveSwitched;    // PSEnclave Switched (the refresh of the town done)
     uint64_t                 scriptTickAt = 0;
     std::unique_ptr<ScriptDll> scriptDll;

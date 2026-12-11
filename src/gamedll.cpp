@@ -1081,6 +1081,9 @@ void ScriptDll::bindEngine() {
     change("LastFightAgainstPlayer " + who(self(c)) + " " + std::to_string(m.mem.r32(c.arg(0))));
     c.ret(c.self());
     });
+  M.bind("?GetPoliticalFame@PSPlayerMemory@@QAEJW4gEPoliticalAlignment@@@Z", [this](Machine& c) {
+    c.ret(host.politicalFame ? uint32_t(host.politicalFame(int(c.arg(0)))) : 0u);
+    });
   M.bind("?GetPoliticalPlayerCrime@PSPlayerMemory@@QAE_NW4gEPoliticalAlignment@@@Z", [this](Machine& c) {
     c.ret(host.politicalCrime && host.politicalCrime(int(c.arg(0))));
     });

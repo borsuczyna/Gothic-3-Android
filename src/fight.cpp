@@ -884,6 +884,9 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     }
   void onKnockedOut(const combat::HitEvent& e) override {
     shout(e.victim,"down");
+    // Defeat (0x10027510): beaten by the player - LastFightAgainstPlayer Lost (1); the player beaten by it - Won (2)
+    if(e.attacker==hero) { if(auto* v = slotOf(e.victim)) w.setNpcLastFight(v->npc,1); }
+    else if(e.victim==hero) { if(auto* a = slotOf(e.attacker)) w.setNpcLastFight(a->npc,2); }
     if(w.knockedOutScript) {
       const auto* a = slotOf(e.attacker); const auto* v = slotOf(e.victim);
       if((a || e.attacker==hero) && (v || e.victim==hero))
@@ -1555,6 +1558,8 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
     s.otherFloorLogged = floorBlocked;
     cs.setTarget(s.id,best);
     best = cs.target(s.id);
+    // ZS_Attack (0x10014480) against the player: LastFightAgainstPlayer Running (4)
+    if(best==F.hero && was!=F.hero) setNpcLastFight(s.npc,4);
     // ZS_Attack (0x10014480) says StartSayAttackReason as it starts: the reason ReactToDamage (9) when the target
     // goes for it, else Enemy (12) - the reasons the scripts would have set (AssessHit / AssessTarget; a guess for
     // the fights the port starts itself). Without the scripts: the orcs' DieEnemy (as before)

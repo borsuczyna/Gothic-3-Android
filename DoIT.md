@@ -135,9 +135,11 @@ plik lub log od użytkownika.
   powalenia (siadanie i wstawanie).
 - **[brak]** Czary w walce i gałąź `IsDeadlyDamage` dla czaru (zawsze zabija); mnożniki trudności Hard dla pocisków
   w `AssessHit`. Łuk i kusza bohatera są od Fix 658–661 (sekcja niżej).
-- **[zgad]** Nastawienie (`GetAttitude` 0x1000e3b0): port nie ma systemu nastawień. Przybliżenie: wróg portu = 4
-  Hostile, reszta 2 Neutral; członek drużyny 0. Brak `GetAttitudeToPlayer`, `GetPoliticalAttitude`,
-  `GetSpeciesAttitude`, `GetOutlawAttitude`, Panic (6).
+- **[zgad]** Nastawienie liczy `GetAttitude` z `Script_Game.dll` (Fix 561), ale z danych portu. Przybliżone są:
+  miasto postaci (z nazwy sektora zamiast pola `Enclave` szablonu, GUID); dopasowanie encji `gCEnclave_PS` do miasta po
+  nazwie; `GetCurrentTarget` postaci tylko gracz albo nikt (walki NPC między sobą skrypt widzi jako brak celu);
+  `LastFightAgainstPlayer` bez Cancel (3) i Friendly (5) z `ZS_Attack_End`. Bez `Script_Game.dll` – nasze przybliżenie
+  (wróg portu 4, reszta 2) i ochrona przed orkami z Fix 450.
 - **[zgad]** Boss = `gENPCType` 2 + miasto postaci (zamiast enklawy).
 - **[zgad]** Nieprzytomny ma 1 punkt życia (w porcie 0 = martwy; w grze 0).
 - **[zgad]** Po śmierci bohatera po 6 s otwiera się wybór zapisu – jak robi to oryginał, nie odczytano.

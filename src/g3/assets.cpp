@@ -1413,3 +1413,49 @@ std::vector<g3::UiImage> g3::loadImageGroupList(const std::vector<uint8_t>& d, s
          (xywh ? "x,y,w,h" : add ? "left,top,right,bottom (inclusive)" : "left,top,right,bottom");
   return out;
   }
+
+std::vector<g3::EnclaveEntity> g3::loadEnclaves(const std::vector<uint8_t>& d) {
+  std::vector<EnclaveEntity> out;
+  std::vector<std::string> S;
+  size_t end = 0;
+  if(!readStringTable(d,S,end))
+    return out;
+  bool has = false;
+  for(auto& s:S) if(s.find("gEEnclaveStatus")!=std::string::npos) { has = true; break; }
+  if(!has) return out;
+  // the entities: their two matrices, the index of their name right before
+  std::vector<size_t> ents;
+  float a[16], b[16];
+  for(size_t p=14; p+128<=end; ) {
+    std::memcpy(a,d.data()+p,64);
+    if(isMatrix(a)) {
+      std::memcpy(b,d.data()+p+64,64);
+      if(isMatrix(b)) { ents.push_back(p); p += 128; continue; }
+      }
+    ++p;
+    }
+  scanPropertyBlocks(d,S,14,end,[&](size_t pos, const std::vector<Property>& props) {
+    EnclaveEntity e;
+    bool status = false;
+    for(auto& pr:props) {
+      const std::string n(pr.name);
+      if(n=="Status" && pr.type.find("gEEnclaveStatus")!=std::string_view::npos) { e.status = int(pr.enumValue()); status = true; }
+      else if(n=="PoliticalAlignment" && pr.type.find("gEPoliticalAlignment")!=std::string_view::npos) e.alignment = int(pr.enumValue());
+      else if(pr.type=="bool" && pr.size==1) {
+        if(n=="Raid") e.raid = pr.data[0]!=0;
+        else if(n=="Revolution") e.revolution = pr.data[0]!=0;
+        else if(n=="Switched") e.switched = pr.data[0]!=0;
+        }
+      }
+    if(!status) return;
+    auto it = std::upper_bound(ents.begin(),ents.end(),pos);
+    if(it!=ents.begin()) {
+      const size_t s0 = *(it-1);
+      uint16_t x = 0;
+      if(s0>=2) std::memcpy(&x,d.data()+s0-2,2);
+      if(x<S.size()) e.name = S[x];
+      }
+    out.push_back(e);
+    });
+  return out;
+  }

@@ -9790,3 +9790,41 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
           " (2 blended, 7 adding light: drawn after the solid world" + (blendPso ? "" : ", NO PIPELINE") + ")");
     }
   }
+
+// The towns as the world files have them (gCEnclave_PS): read once from every entity file that has the property
+// type gEEnclaveStatus; a town of the scripts or of a person (its name, the port's town of its sector) is the
+// entity of the same name, else the one whose name holds it
+const g3::EnclaveEntity* World::enclaveData(const std::string& town) {
+  if(!enclavesRead_) {
+    enclavesRead_ = true;
+    size_t files = 0;
+    for(auto& f:vfs.find(".lrentdat")) {
+      if(!f.ends_with(".lrentdat")) continue;
+      auto found = g3::loadEnclaves(vfs.read(f));
+      if(found.empty()) continue;
+      ++files;
+      for(auto& e:found) enclaves_.push_back(e);
+      }
+    if(onLog) {
+      std::string l = "enclaves (gCEnclave_PS) in " + std::to_string(files) + " files: " + std::to_string(enclaves_.size()) + ":";
+      for(auto& e:enclaves_)
+        l += " " + (e.name.empty() ? std::string("?") : e.name) + " (status " + std::to_string(e.status) + ", alignment " +
+             std::to_string(e.alignment) + (e.raid ? ", raid" : "") + (e.revolution ? ", revolution" : "") + (e.switched ? ", switched" : "") + ")";
+      onLog(l);
+      }
+    }
+  const std::string t = g3::lowerName(town);
+  if(t.empty()) return nullptr;
+  for(auto& e:enclaves_) if(g3::lowerName(e.name)==t) return &e;
+  for(auto& e:enclaves_) { const std::string n = g3::lowerName(e.name); if(!n.empty() && n.find(t)!=std::string::npos) return &e; }
+  return nullptr;
+  }
+
+void World::setNpcLastFight(size_t i, int v) {
+  if(i>=npcs.size() || npcs[i].lastFightVsHero==v) return;
+  npcs[i].lastFightVsHero = v;
+  if(onLog) {
+    static const char* names[6] = {"None","Lost","Won","Cancel","Running","Friendly"};
+    onLog("fight: " + npcs[i].e.name + " LastFightAgainstPlayer " + (v>=0 && v<6 ? names[v] : "?") + " (" + std::to_string(v) + ")");
+    }
+  }
