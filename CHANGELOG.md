@@ -13,6 +13,27 @@
 
 ## Historia
 
+- Fix 690: opis drużyny, prowadzenia i areny z `Script_Game.dll` w `docs/walka.md` (adresy, stałe, typy członków
+  drużyny). Typ 5 to przywołaniec, a nie towarzysz z historii, jak było tam dotąd napisane.
+- Fix 689: arena jak w `gCQuest_PS`: pokonanie bohatera przez przeciwnika kończy zadanie jako przegrane
+  (`OnNPCDefeated`), zabicie przeciwnika jako nieudane (`OnNPCKilled`). Po przegranej albo wyjściu z areny
+  przeciwnik kończy walkę po 700 ms (`ZS_Attack_Arena_End`) i zapomina powód ataku. Log: `arena: … beat the hero`,
+  `… killed`, `ZS_Attack_Arena_End`.
+- Fix 688: po teleporcie drużyna zostaje (`MagicTeleport`): członkowie czekają w starym miejscu (`WaitPlayerParty`),
+  inni są odprawiani. Wcześniej port stawiał ich obok bohatera. Log: `teleport: MagicTeleport … stays`.
+- Fix 687: przewodnik czeka (`ZS_GuidePlayer_Wait`), gdy bohater jest dalej niż 10 m i za nim albo dalej od celu,
+  a rusza, gdy bohater podejdzie na 8 m (`OnGuidePlayer`). Wcześniej 10 m / 6 m (nasze).
+- Fix 686: towarzysze idą w odstępach z gry: pierwszy 4,5 m, drugi 6 m, każdy następny o 1,5 m dalej (wcześniej
+  wszyscy 3,2 m). Gdy bohater pływa, czekają na brzegu (`ZS_WaitForPlayer`). Towarzysz daleko w zasięgu wzroku już
+  nie pojawia się nagle obok bohatera – dobiega; przestawiany jest tylko poza zasięgiem przetwarzania. Log:
+  `follow: X follows at N cm`, `ZS_WaitForPlayer: the hero swims`.
+- Fix 685: `JoinPlayerParty`, `DismissPlayerParty`, `WaitPlayerParty` jak w DLL: komunikaty `GO_PartyJoin`,
+  `GO_PartyDismiss`, `GO_SlaveDismiss`; odprawiony wraca do swoich zajęć (wcześniej zostawał w miejscu), czekający
+  zostaje w drużynie. Log: `party: …`.
+- Fix 684: za bohaterem idzie naraz tylko jeden towarzysz (`CanJoinPlayerParty`). Gdy ktoś już idzie i jest blisko,
+  rozmowa „chodź ze mną” jest odrzucana (`GO_NoParty`, kwestia `JoinRefuse`). Czekający albo daleko zostaje
+  odprawiony. Tłum i niewolnicy się nie liczą. Log: `IS_Running_NoParty`, `CanJoinPlayerParty dismisses`.
+
 - Fix 683: czas leżenia po przegranej na arenie jak w `FUN_10007790` / `ZS_Unconscious_Loop`: 20 s zamiast 30 s i +15
   życia na sekundę zamiast +10. Port rozpoznaje walkę na arenie po powodzie ataku 18 (Arena) z `SendToArena`. Log:
   `ZS_Unconscious, lies 20 s, +15 life a second (LastPlayerAR 18 Arena …)`.

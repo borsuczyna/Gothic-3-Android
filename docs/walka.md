@@ -2255,6 +2255,54 @@ inaczej `PrintGameMessage(GO_PartyDismiss / GO_MobDismiss, typ 7)`, przywódca N
 `Waiting` false; `DismissPlayerParty` dla typu 4 `FullStop` + `ContinueRoutine`, inaczej 0x100a7ca0 i typ 0;
 `DismissPlayerMob` od razu typ 0.
 
+### Drużyna i prowadzenie (Fix 684–690)
+
+- `gEPartyMemberType` (`Game.dll`): 0 None, 1 Party, 2 Mob, 3 Slave, 4 Controlled, 5 Summoned. Typ 5 to przywołaniec
+  (wcześniej opisany tu błędnie jako towarzysz z historii): 0x100a82a0 przy dołączeniu, 0x100a83e0 przy odprawieniu
+  (`FullStop`, `ZS_RagDollDead`; poza zasięgiem `AIMode` 9 Abandoned; przywódca None, `Waiting` false).
+- **`CanJoinPlayerParty`** (0x100a80a0, wołane przez `gCInfo_PS::Execute` przy warunku 14): typ 5 zawsze tak.
+  Inaczej dla każdego członka drużyny gracza typu 1: idzie z graczem (`Waiting` false) i jest w zasięgu przetwarzania
+  → nie (`IS_Running_NoParty` 0x100b6e00: `GO_NoParty`, typ komunikatu 13, SVM `JoinRefuse`); czeka albo jest daleko →
+  `DismissPlayerParty`. Za bohaterem idzie naraz jeden członek typu 1 (tłum i niewolnicy osobno).
+- **`WaitPlayerParty`** (0x100a8f40): typ 5 → 0x100a8340 (nieodczytane); inaczej `GO_SlaveDismiss` (typ 7),
+  `Waiting` true, `FullStop`, `ZS_WaitForPlayer`.
+- **`StartGuidePlayer`** (0x100a9110): 0x100a7ca0, przywódca gracz. **`StopGuidePlayer`** (0x100a9200): tylko gdy
+  przywódcą jest gracz – przywódca None, `TimeStampTransformed` = czas gry. **`StopBringNPC`** (0x100a9370):
+  `PartyEnabled` false, `DismissPlayerParty`.
+- **`ZS_FollowPlayer`** (0x10012990): `AIMode` 11 PlayerParty, `_AI_StandUp`, `_AI_HoldInventoryItems`, callback
+  `OnFollowPlayer`, `ZS_FollowPlayer_Loop`. Pętla (0x100131f0) co 1 s: dalej od gracza niż odstęp → `_AI_Goto_Ext`.
+  Odstęp (0x10012d40) = (miejsce wśród członków, którzy idą – nie czekają i nie są w `ZS_WaitForPlayer`, w kolejności
+  `PSParty::GetMembers` – + 3) × 150 cm (0x10107560): pierwszy 450 cm, drugi 600 cm…
+- **`OnFollowPlayer`** (0x10012f50): `AssessActivePerception`, cel nieosiągnięty, twarzą do gracza; w odstępie →
+  `StopAIGoto`. Gracz pływa albo nurkuje → `ZS_WaitForPlayer`. Tłum (`MobEnabled`) dalej niż 62000 cm (0x10107788) od
+  enklawy `Fireclan` (i pole +0x290 ≠ 1) → przywódca None, typ 0, `TooFarFromMeetingPoint`, `ContinueRoutine`.
+- **`ZS_WaitForPlayer`** (0x10014200): `AIMode` 11, twarzą do gracza, `ZS_WaitForPlayer_Loop` (0x10014330) co 1 s:
+  przywódca nie gracz albo gracz już nie pływa → `ContinueRoutine` (dalej za graczem).
+- **`ZS_GuidePlayer`** (0x10013b20): `AIMode` 11, `_AI_HoldInventoryItems`, `OnGuidePlayer`, pętla (0x10013e90):
+  `_AI_Goto_Ext` do `GetCurrentDestinationPoint`; u celu twarzą do gracza i `ZS_GuidePlayer_Wait`. `OnGuidePlayer`
+  (0x10013d60): gracz dalej niż 1000 cm (0x10107588) i poza polem widzenia albo nie bliżej celu niż przewodnik →
+  `ZS_GuidePlayer_Wait`. `ZS_GuidePlayer_Wait` (0x100140f0): nie u celu i gracz bliżej niż 800 cm (0x101075b0) →
+  dalej.
+- **`MagicTeleport`** (0x100573d0): teleport tylko bohatera (i `Smn_Light`); członkowie drużyny typu 1–3
+  `WaitPlayerParty`, typu 0 i 5 `DismissPlayerParty`, typu 4 przywódca None i `ContinueRoutine`.
+- **`GetFollowTime`** (0x10010240) to nie towarzysze: czas pościgu w `ZS_Attack` (0x100158c0) i `ZS_WatchFight` przed
+  `*_WaitForFlee`: wilk (gatunek 10) 15 s przy sprincie gracza, inaczej 20 s; przy opcji +0x1eb nie-człowiek/nie-ork
+  9 s; reszta 5 s.
+
+### Arena (Fix 689)
+
+- **`ZS_Arena`** (0x100119a0): `AIMode` 5 Arena, `AttackReason` 18, `_AI_Goto_Ext` do celu, pełne życie i
+  wytrzymałość, `RefreshWeaponry`, twarzą do gracza, `_AI_SelectWeapon`, `OnArena`, `ZS_Arena_Loop`.
+- **`OnArena`** (0x10011e60): strefa gracza = cel → `AssessTarget` z powodem 18.
+- **`ZS_Arena_Loop`** (0x10011f40): arena celu (`GetAnchorPoint`) ma `gEArenaStatus` 0 None (bohater wyszedł) →
+  `YouLeftTheArena`, `GO_ArenaWarning` (typ 13), `FullStop`, `AttackReason` 18, napastnik None, cel gracz,
+  `ZS_Attack_Arena_End`.
+- **`ZS_Attack_Arena_End`** (0x1001ae70): czekanie 700 ms, `AttackReason` 0, napastnik None, `ZS_Attack_End`.
+- Koniec pojedynku bez zabijania: obie strony nie są sobie wrogie, więc `IsDeadlyDamage` daje ogłuszenie
+  (`ZS_Unconscious`, na arenie 20 s i +15 życia na sekundę, Fix 683). `gCQuest_PS::OnNPCDefeated`: pokonany bohater →
+  Lost, pokonany przeciwnik → licznik (sukces); `OnNPCKilled`: zabity przeciwnik → Failed; `OnLeave`: bohater wyszedł
+  w trakcie walki → Lost.
+
 
 ## Log PC z loggera (g3dll-log, ~20 min: Ardea → Reddock) – ustalenia (Fix 622–623)
 

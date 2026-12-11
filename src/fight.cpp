@@ -887,6 +887,11 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     // Defeat (0x10027510): beaten by the player - LastFightAgainstPlayer Lost (1); the player beaten by it - Won (2)
     if(e.attacker==hero) { if(auto* v = slotOf(e.victim)) w.setNpcLastFight(v->npc,1); }
     else if(e.victim==hero) { if(auto* a = slotOf(e.attacker)) w.setNpcLastFight(a->npc,2); }
+    if(w.onDefeat) {
+      const auto* a = slotOf(e.attacker); const auto* v = slotOf(e.victim);
+      if((a || e.attacker==hero) && (v || e.victim==hero))
+        w.onDefeat(a ? int(a->npc) : -1,v ? int(v->npc) : -1);
+      }
     if(w.knockedOutScript) {
       const auto* a = slotOf(e.attacker); const auto* v = slotOf(e.victim);
       if((a || e.attacker==hero) && (v || e.victim==hero))

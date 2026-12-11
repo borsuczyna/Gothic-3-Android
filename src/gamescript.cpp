@@ -431,27 +431,15 @@ void Viewer::bindScript() {
     if(!world->knockNpc(size_t(i))) return fail("knocked: postać nie może zostać powalona");
     return ok(world->npcEntity(size_t(i)) + " powalony");
     },"[postać]");
-  script.bind("JoinPlayerParty",[this,person,ok,fail](const C& c) {
-    const int i = person(c,0);
-    if(i<0) return fail("JoinPlayerParty: nie ma takiej postaci");
-    world->setFollow(size_t(i),1);
-    return ok(world->npcEntity(size_t(i)) + " idzie z bohaterem");
-    },"[postać]");
+  // Fix 685: JoinPlayerParty, DismissPlayerParty, WaitPlayerParty of Script_Game.dll: Viewer::partyScript
   // Fix 618: JoinPlayerMob (0x100a8900), JoinPlayerSlavery (0x100a8d30), DismissPlayerMob (0x100a8b10) of
   // Script_Game.dll: Viewer::partyScript
-  for(const char* n : {"JoinPlayerMob","JoinPlayerSlavery","DismissPlayerMob"})
+  for(const char* n : {"JoinPlayerMob","JoinPlayerSlavery","DismissPlayerMob","JoinPlayerParty","DismissPlayerParty","WaitPlayerParty"})
     script.bind(n,[this,person,ok,fail,n](const C& c) {
       const int i = person(c,0);
       if(i<0) return fail(std::string(n) + ": nie ma takiej postaci");
       return ok(partyScript(size_t(i),n));
       },"[postać]");
-  script.bind("DismissPlayerParty",[this,person,ok,fail](const C& c) {
-    const int i = person(c,0);
-    if(i<0) return fail("DismissPlayerParty: nie ma takiej postaci");
-    world->setFollow(size_t(i),0);
-    world->stayHere(size_t(i));
-    return ok(world->npcEntity(size_t(i)) + " zostaje");
-    },"[postać]");
   script.bind("IsDead",[this,person,ok,fail](const C& c) {
     const int i = person(c,0);
     if(i<0) return fail("IsDead: nie ma takiej postaci");

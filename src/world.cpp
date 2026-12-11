@@ -5798,11 +5798,21 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
       n.arrived = true; stand(); return;
       }
     if(!near)           return;     // far from the hero: it waits for him
-    // the hero more than 10 m behind: it waits, facing him, and goes on when he is within 6 m again
-    if(dh>1000.f || (n.walk==2 && dh>600.f)) {
-      if(n.walk!=2 && onLog) onLog("guide: " + n.e.name + " waits for the hero (" + std::to_string(int(dh/100.f)) + " m)");
-      stand(); return;
-      }
+    // Fix 687: OnGuidePlayer (Script_Game.dll 0x10013d60): the player farther than 1000 cm (0x10107588) and not in
+    // the guide's field of view, or not nearer the place than the guide -> ZS_GuidePlayer_Wait, facing him; that
+    // state (0x100140f0) leads on once he is nearer than 800 cm (0x101075b0). Before: 10 m / 6 m (ours)
+    {
+      const float px = n.guideTo.x-hero.x, pz = n.guideTo.z-hero.z;
+      const bool heroNearerPlace = px*px+pz*pz<dg*dg;
+      const float fwd = std::sin(n.yaw)*hx+std::cos(n.yaw)*hz;     // in front of it: in its field of view (half)
+      const bool seen = dh>1.f && fwd>0.f;
+      const bool waiting = n.walk==2;
+      if((!waiting && dh>1000.f && (!seen || !heroNearerPlace)) || (waiting && dh>=800.f)) {
+        if(!waiting && onLog) onLog("guide: " + n.e.name + " ZS_GuidePlayer_Wait: the hero " + std::to_string(int(dh/100.f)) +
+                                    " m behind (OnGuidePlayer 0x10013d60)");
+        stand(); return;
+        }
+    }
     // not getting on (a rock, a fence, a tree): round it, as the friends to the fire (StartGuidePlayer walks the
     // navigation of the game; we have none outside the towns)
     if(n.moveSpd<20.f && n.detourT<=0) n.dayStuck += dt; else n.dayStuck = 0;
@@ -5876,9 +5886,39 @@ void World::followHero(Npc& n, const Float3& hero, float dt, bool near) {
     go(gx,gz,dg);
     return;
     }
-  const float stop = n.follow==2 ? 170.f : 320.f;
-  if(!near || dh>4000.f) {
-    // left far behind (a teleport, a long run): beside the hero again
+  // Fix 686: ZS_FollowPlayer_Loop (Script_Game.dll 0x100131f0) goes to the player (_AI_Goto_Ext) when he is farther
+  // than FUN_10012d40 gives: (its place among the members that follow - not waiting, not in ZS_WaitForPlayer - in
+  // the order of PSParty::GetMembers, + 3) x 150 cm (0x10107560): the first 450 cm, the second 600 cm... (before: 320
+  // cm for all). OnFollowPlayer (0x10012f50): the player swimming or diving -> ZS_WaitForPlayer; its loop
+  // (0x10014330) goes on following once he is out of the water again
+  if(n.follow==1) {
+    if(heroSwimming) {
+      if(!n.followWaitSwim && onLog) onLog("follow: " + n.e.name + " ZS_WaitForPlayer: the hero swims (OnFollowPlayer 0x10012f50)");
+      n.followWaitSwim = true;
+      stand();
+      return;
+      }
+    if(n.followWaitSwim) {
+      n.followWaitSwim = false;
+      if(onLog) onLog("follow: " + n.e.name + " follows again: the hero is out of the water (ZS_WaitForPlayer_Loop 0x10014330)");
+      }
+    }
+  float stop = n.follow==2 ? 170.f : 320.f;
+  if(n.follow==1) {
+    int rank = 0;
+    for(auto& o:npcs)
+      if(&o!=&n && o.follow==1 && !o.partyWaiting && !o.followWaitSwim && o.partyJoined<n.partyJoined && !o.down()) ++rank;
+    stop = float(rank+3)*150.f;
+    if(n.followRank!=rank) {
+      n.followRank = rank;
+      if(onLog) onLog("follow: " + n.e.name + " follows at " + std::to_string(int(stop)) + " cm (member " + std::to_string(rank+1) +
+                      ", FUN_10012d40: (n+3) x 150)");
+      }
+    }
+  // left behind out of the processing range (a teleport, a long run): beside the hero again, where nobody sees it
+  // (before also within sight past 40 m: a visible jump). The scripts of the game do not move it; the engine's
+  // own handling of members out of the range is not read - OURS
+  if(!near) {
     if(dh>1.f) { n.pos.x = hero.x-hx/dh*300.f; n.pos.z = hero.z-hz/dh*300.f; }
     n.pos.y = hero.y;
     ground();
@@ -6926,7 +6966,7 @@ void World::setFollow(size_t i, int mode, const Float3& to) {
   n.road.clear(); n.roadAt = 0; n.viaT = 0; n.roadT = 0;      // a new way along the roads
   if(mode!=3) n.arrived = false;
   n.roadFixed = false;
-  if(mode==1) n.ally = true;        // with the hero: fights at his side
+  if(mode==1) { n.ally = true; n.partyJoined = ++partyJoinCount; }   // with the hero: fights at his side
   if(mode==0) { n.phase = -1; n.walk = 0; }
   else        { leaveSeat(n); n.chatWith = -1; n.action = 0; n.dayStuckN = 0; }   // up from its seat, the chat over
   }

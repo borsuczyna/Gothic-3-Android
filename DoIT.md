@@ -343,8 +343,9 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
   `OnEnclaveStateChanged`) nie są prowadzone.
 - **[brak]** Porażki z `OnNPCKilled` (śmierć `DestinationEntity` / postaci z listy → Failed / Obsolete), `SpellCast`.
 - **[zgadywane, Fix 624]** Arena: obszar areny = strefa nawigacji o nazwie `DestinationEntity` albo strefa, w której
-  stoi encja o tej nazwie; bez strefy 1000 cm wokół (zgadnięte). Porażka bohatera na arenie (`OnNPCDefeated` → Lost)
-  i stan areny po wczytaniu zapisu – jeszcze nie.
+  stoi encja o tej nazwie; bez strefy 1000 cm wokół (zgadnięte). Porażka bohatera (`OnNPCDefeated` → Lost) i śmierć
+  przeciwnika (`OnNPCKilled` → Failed) od Fix 689. Stan areny po wczytaniu zapisu – jeszcze nie. `gCArena_PS::Status`
+  (ustawiany przez silnik) port zastępuje własnym sprawdzaniem obszaru.
 - **[zgad]** Nazwy w nagrodach: `PoliticalSuccess` / `EnclaveSuccess` jako klucze reputacji portu (te same co
   `ModReputPol` / `ModReputEnc`?), `AttribSuccess` przez `attribByTag` (inne nazwy → `NOT MAPPED` w logu).
 - **[zgad]** Report / DriveAway: oddanie kończy zadanie od razu (w grze licznik + `CheckDeliveryEntitiesStatus`).
@@ -617,3 +618,21 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
   zawsze nieprzyjazny.
 - **[brak]** `OnPlayerCanTransfer` (blokada przy przemianie), `PlayerOpenBook/Letter/Map`, `_AI_TakeItem`,
   `_AI_TransferItem` – bez zmian w porcie.
+
+## Drużyna, prowadzenie, arena (Fix 684–690)
+
+- **[brak]** Tłum (`MobEnabled`): w `OnFollowPlayer` członek tłumu dalej niż 62000 cm (0x10107788) od enklawy
+  `Fireclan` odchodzi (`TooFarFromMeetingPoint`, typ 0, `ContinueRoutine`), chyba że pole +0x290 obiektu z
+  0x100012e0 ma wartość 1 (nieodczytane, czym jest). Port tego nie robi.
+- **[zgad]** Bieg czy chód towarzysza i przewodnika (`_AI_Goto_Ext`, argumenty 0x10011e40 nieodczytane): port biegnie
+  ponad 6 m. Wyjście z `ZS_GuidePlayer_Wait` po zbliżeniu bohatera na 800 cm jest z gry; „w polu widzenia” = przed
+  przewodnikiem (połowa), kąt `Entity::IsInFOV` nieodczytany.
+- **[nasze]** Członek drużyny poza zasięgiem przetwarzania (`Entity.ROI`) staje obok bohatera. Skrypty gry tego nie
+  robią, a co robi silnik z członkami daleko – nieodczytane. Od Fix 686 nie dzieje się to w zasięgu wzroku.
+- **[zgad]** Członkowie drużyny dołączeni przez historię portu (bez `partytype`) są traktowani jak typ 1 Party
+  (limit jednego w `CanJoinPlayerParty`, czekanie po teleporcie).
+- **[brak]** Przywołańce (typ 5 Summoned): `DismissPlayerParty` → `ZS_RagDollDead`; kontrolowani (typ 4,
+  `HandleControlledReturnHome` 0x10042bc0: u celu typ 0) – port nie ma czarów przywołania ani kontroli.
+- **[brak]** `ZS_FollowNPC` (postać idzie za inną postacią) i `ZS_TravelToDestination` (`AIMode` 0, `_AI_Goto_Ext` do
+  celu) – port ich nie woła.
+- **[zgad]** Wiadomość `WaitPlayerParty` to `GO_SlaveDismiss` – taki klucz podaje DLL, choć nazwa sugeruje niewolnika.

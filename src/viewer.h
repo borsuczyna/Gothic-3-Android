@@ -394,7 +394,8 @@ class Viewer final : public Tempest::Window {
       size_t      npc = 0;
       Float3      pos;
       long        zone = -1;      // the navigation zone of the arena (-1: none known, a radius instead)
-      int         phase = 0;      // 0 going there, 1 waiting (ZS_Arena_Loop), 2 fighting, 3 over
+      int         phase = 0;      // 0 going there, 1 waiting (ZS_Arena_Loop), 2 fighting, 3 over, 4 ZS_Attack_Arena_End
+      uint64_t    endAt = 0;      // when ZS_Attack_Arena_End stops it (700 ms)
       };
     std::vector<ArenaFight>  arenas;
     void                     sendToArena(const std::string& quest, const std::string& fighter, const std::string& arena, const std::string& folder);

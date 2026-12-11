@@ -1251,6 +1251,7 @@ void Viewer::render() {
       if(screen!=Screen::Dialog && screen!=Screen::Trade)
         world->endHeroKneel(3);     // the talk with the statue over: he gets up     // the window of a body gone some other way (a loaded game): he gets up
       if(walk) storyUpdate();
+      world->heroSwimming = heroWater==2;
       if(walk) { crimesUpdate(); guardsUpdate(); zonesUpdate(); arenaUpdate(); scriptSelfTest(); scriptTick(); }
       sleepUpdate();
       const bool worldRunning = started && (screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint);
@@ -3992,9 +3993,10 @@ void Viewer::applyWorldAttributes() {
 // the log
 // JoinPlayerMob (0x100a8900), JoinPlayerSlavery (0x100a8d30), DismissPlayerMob (0x100a8b10) of Script_Game.dll,
 // called by gCInfo_PS::OnEndInfo after the infos MobJoin (28), SlaveJoin (29), MobDismiss (33). All three:
-//  - PSParty PartyMemberType of the person 5 (a companion of the story): the joins go to 0x100a82a0 (leader the
-//    player, Waiting false, FullStop, ZS_FollowPlayer: it follows again, no message); the dismiss to 0x100a83e0
-//    (not read: the port lets it stay as before)
+//  - PSParty PartyMemberType of the person 5 (Summoned, gEPartyMemberType of Game.dll): the joins go to 0x100a82a0
+//    (leader the player, Waiting false, FullStop, ZS_FollowPlayer: it follows again, no message); the dismiss to
+//    0x100a83e0 (FullStop, ZS_RagDollDead: a summoned creature dismissed falls dead; out of the processing range
+//    AIMode 9 Abandoned; leader None, Waiting false) - the port has no summoned creatures
 //  - else the joins: PrintGameMessage(GO_MobJoin / GO_SlaveJoin with $(name) = its focus name, type 8), 0x100a7ca0
 //    (it leaves the point it uses: SetUser None, UserCount - 1, destination None), leader the player, Waiting false,
 //    PartyMemberType 2 (mob) / 3 (slave)
@@ -4002,25 +4004,41 @@ void Viewer::applyWorldAttributes() {
 //    Waiting false, PartyMemberType 0 (no ContinueRoutine: the routine takes it again by itself)
 // In the port: the party is World::setFollow (1 with the hero, it leaves its seat; 0 its day again); the member type
 // is kept in the story (partytype.<entity>) and in the known events (G3A_Party_) the conditions of the infos ask
+// Fix 685: JoinPlayerParty (0x100a8480): as the joins above with GO_PartyJoin and PartyMemberType 1 (Party).
+// DismissPlayerParty (0x100a8690): GO_PartyDismiss (type 7), leader None, TimeStampTransformed, Waiting false, then
+// (not type 4 Controlled) 0x100a7ca0 and PartyMemberType 0: the routine takes it again (before: it stayed where it
+// was dismissed - ours). WaitPlayerParty (0x100a8f40): GO_SlaveDismiss (the key the DLL uses, type 7), Waiting true,
+// FullStop, ZS_WaitForPlayer: it waits where it is, still of the party
 std::string Viewer::partyScript(size_t npc, const std::string& name) {
   if(world==nullptr || npc>=world->npcCount()) return {};
   const std::string who = world->npcEntity(npc), lo = g3::lowerName(who);
-  const bool join = name!="DismissPlayerMob";
+  const bool join = name!="DismissPlayerMob" && name!="DismissPlayerParty" && name!="WaitPlayerParty";
   const int type = talkState.nums.count("partytype."+lo) ? talkState.nums["partytype."+lo] : 0;
   std::string r;
+  if(name=="WaitPlayerParty" && type!=5) {
+    std::string msg = world->gameText("GO_SlaveDismiss");
+    if(const auto at = msg.find("$(name)"); at!=std::string::npos) msg.replace(at,7,world->npcTitle(npc));
+    if(!msg.empty()) printGameMessage(msg,1);
+    world->waitForHero(npc);
+    r = name + " " + who + ": Waiting true, ZS_WaitForPlayer (GO_SlaveDismiss '" + msg + "')";
+    if(world->onLog) world->onLog("party: " + r);
+    dbg::scriptCall(name,dbg::Via::Port,who,"wait");
+    return r;
+    }
   if(type==5) {
-    if(join) { world->setFollow(npc,1); talkState.known.insert("G3A_Party_"+lo); r = name + " " + who + ": a companion (type 5), follows again (0x100a82a0)"; }
-    else     r = name + " " + who + ": a companion (type 5): 0x100a83e0 not read, stays as it is";
+    if(join) { world->setFollow(npc,1); talkState.known.insert("G3A_Party_"+lo); r = name + " " + who + ": summoned (type 5), follows again (0x100a82a0)"; }
+    else     r = name + " " + who + ": summoned (type 5): 0x100a83e0 ZS_RagDollDead - no summoned creatures in the port, stays as it is";
     }
   else {
-    const std::string key = name=="JoinPlayerMob" ? "GO_MobJoin" : name=="JoinPlayerSlavery" ? "GO_SlaveJoin" : "GO_MobDismiss";
+    const std::string key = name=="JoinPlayerMob" ? "GO_MobJoin" : name=="JoinPlayerSlavery" ? "GO_SlaveJoin" :
+                            name=="JoinPlayerParty" ? "GO_PartyJoin" : name=="DismissPlayerParty" ? "GO_PartyDismiss" : "GO_MobDismiss";
     std::string msg = world->gameText(key);
     if(const auto at = msg.find("$(name)"); at!=std::string::npos) msg.replace(at,7,world->npcTitle(npc));
     if(!msg.empty()) { toast = msg; toastUntil = Application::tickCount()+3000; }
     if(join) {
       world->setFollow(npc,1);
       talkState.known.insert("G3A_Party_"+lo);
-      talkState.nums["partytype."+lo] = name=="JoinPlayerMob" ? 2 : 3;
+      talkState.nums["partytype."+lo] = name=="JoinPlayerMob" ? 2 : name=="JoinPlayerSlavery" ? 3 : 1;
       }
     else {
       world->setFollow(npc,0);
@@ -4613,10 +4631,12 @@ bool Viewer::useItem(size_t at) {
 
 // A rune or a scroll of teleport (It_..._Teleport_<Place>: its gCInteraction_PS Spell, FuncOnTargetHit MagicTeleport).
 // MagicTeleport of Script_Game.dll (0x100573d0): the name of the spell without its first four letters (Spl_) is the
-// entity it goes to - Entity::Teleport(Teleport_<Place>) for the hero, and the party with him. Here the entity is
+// entity it goes to - Entity::Teleport(Teleport_<Place>) for the hero (and Smn_Light). The party stays (Fix 688):
+// each member of PartyMemberType 1..3 WaitPlayerParty (it waits there), 0 and 5 DismissPlayerParty, 4 its routine
+// again. Here the entity is
 // Teleport_<the part of the spell template's name from "Teleport_"> (the item's own name when its spell is not
 // found), looked up in the world files. The scroll is used up, the rune stays. Ours: no mana taken, no casting motion
-// nor effect (eff_magic_teleport_cast_01) yet; the friends follow as after any long way (they come beside him).
+// nor effect (eff_magic_teleport_cast_01) yet. (Before Fix 688 the party came along beside him - ours.)
 bool Viewer::castTeleport(size_t at) {
   if(world==nullptr || at>=inventory.size())
     return false;
@@ -4654,6 +4674,15 @@ bool Viewer::castTeleport(size_t at) {
     }
   toast = title;
   toastUntil = Application::tickCount()+2000;
+  // MagicTeleport: the members of the party stay behind
+  for(size_t i=0; i<world->npcCount(); ++i) {
+    if(!world->npcPartyMember(i) || !world->npcAlive(i)) continue;
+    const std::string lo = g3::lowerName(world->npcEntity(i));
+    auto it = talkState.nums.find("partytype."+lo);
+    const int t = it==talkState.nums.end() ? 1 : it->second;      // joined by the story: Party (1)
+    const std::string r = partyScript(i,t>=1 && t<=3 ? "WaitPlayerParty" : "DismissPlayerParty");
+    if(world->onLog) world->onLog("teleport: MagicTeleport 0x100573d0: " + world->npcEntity(i) + " of type " + std::to_string(t) + " stays: " + r);
+    }
   // the hero stands there (on the ground under the point) once the world there is loaded (as goto of the console)
   heroPos   = Float3{p.x,p.y+100.f,p.z};
   placed    = false;
@@ -5583,7 +5612,23 @@ void Viewer::arenaUpdate() {
   for(auto& a:arenas) {
     if(a.phase==3) continue;
     const std::string who = world->npcEntity(a.npc);
+    if(a.phase==4) {
+      // ZS_Attack_Arena_End (0x1001ae70): after 700 ms AttackReason 0, attacker None, ZS_Attack_End: it stops
+      if(Application::tickCount()<a.endAt) continue;
+      world->npcCalm(a.npc);
+      attackReasons[a.npc] = 0;
+      log("arena: " + who + " ZS_Attack_Arena_End: AttackReason 0, ZS_Attack_End (" + a.quest + ")");
+      a.phase = 3;
+      continue;
+      }
     const int st = talkState.status(a.quest);
+    // gCQuest_PS::OnNPCKilled (Game 0x10159110), types 5 and 12: a fighter of the quest killed -> Failed
+    if(st==1 && !world->npcAlive(a.npc)) {
+      questStatus(a.quest,3,who + " killed (gCQuest_PS::OnNPCKilled)");
+      log("arena: " + who + " killed: " + a.quest + " Failed (OnNPCKilled 0x10159110)");
+      a.phase = 3;
+      continue;
+      }
     if(st!=1 || !world->npcAlive(a.npc)) {
       if(a.phase==2 && world->npcAlive(a.npc)) world->npcCalm(a.npc);
       log("arena: " + who + " " + a.quest + " over (quest status " + std::to_string(st) + ")");
@@ -5622,10 +5667,11 @@ void Viewer::arenaUpdate() {
         // ZS_Arena_Loop: YouLeftTheArena, GO_ArenaWarning, ZS_Attack_Arena_End; OnLeave: Lost
         world->npcShout(a.npc,"youleftthearena");
         printGameMessage(text("GO_ArenaWarning","Opuściłeś arenę!"),13);
-        world->npcCalm(a.npc);
         questStatus(a.quest,6,"the hero left the arena during the fight (gCQuest_PS::OnLeave)");
         log("arena: the hero left the arena: " + who + " YouLeftTheArena, GO_ArenaWarning, ZS_Attack_Arena_End; " + a.quest + " Lost");
-        a.phase = 3;
+        // ZS_Arena_Loop: FullStop, AttackReason 18, attacker None, target the player, ZS_Attack_Arena_End (700 ms)
+        a.endAt = Application::tickCount()+700;
+        a.phase = 4;
         }
       }
     }
@@ -6655,6 +6701,20 @@ void Viewer::scriptSelfTest() {
     if(talkState.known.count("G3A_Learned_"+guid)) return true;
     if(const auto* t = world->itemByGuid(guid)) return itemCount(t->name)>0;
     return false;
+    };
+  // Fix 689: gCQuest_PS::OnNPCDefeated (Game 0x10159490), types 5 and 12 running: the hero beaten by one of the
+  // quest's fighters -> Lost; that fighter ZS_Attack_Arena_End (0x1001ae70: 700 ms, AttackReason 0, attacker None,
+  // then ZS_Attack_End). A fighter beaten counts for the goal (the port's quest goals)
+  world->onDefeat = [this](int a, int v) {
+    if(v>=0 || a<0) return;
+    for(auto& f:arenas) {
+      if(f.phase!=2 || f.npc!=size_t(a)) continue;
+      if(talkState.status(f.quest)!=1) continue;
+      questStatus(f.quest,6,"the hero beaten by " + world->npcEntity(f.npc) + " in the arena (gCQuest_PS::OnNPCDefeated)");
+      f.endAt = Application::tickCount()+700;
+      f.phase = 4;
+      if(world->onLog) world->onLog("arena: " + world->npcEntity(f.npc) + " beat the hero: " + f.quest + " Lost (OnNPCDefeated 0x10159490), ZS_Attack_Arena_End");
+      }
     };
   world->knockedOutScript = [this](int a, int v) {
     if(!scriptDll || a<0) return;
@@ -7756,6 +7816,35 @@ int Viewer::infoExecute(const g3::Info& in) {
       }
     return -1;
     };
+  // Fix 684: 14 Join - CanJoinPlayerParty (Script_Game.dll 0x100a80a0): one of PartyMemberType 5 always may; else
+  // each member of the player's party of type 1 (Party): following (not Waiting) and in the processing range ->
+  // no (IS_Running_NoParty 0x100b6e00: GO_NoParty, message type 13, and the SVM JoinRefuse); waiting or out of the
+  // range -> DismissPlayerParty, and it may. Only one Party member follows the hero at a time (mob and slaves aside)
+  if(in.cond==14 && person) {
+    const std::string me = g3::lowerName(world->npcEntity(talk.npc));
+    auto typeOf = [&](const std::string& lo) { auto it = talkState.nums.find("partytype."+lo); return it==talkState.nums.end() ? 0 : it->second; };
+    if(typeOf(me)!=5) {
+      std::vector<size_t> dismiss;
+      for(size_t i=0; i<world->npcCount(); ++i) {
+        if(i==talk.npc || !world->npcPartyMember(i) || !world->npcAlive(i)) continue;
+        const std::string lo = g3::lowerName(world->npcEntity(i));
+        // the members the port has without a type (joined by the story) count as Party (1)
+        const int t = typeOf(lo);
+        if(t!=1 && !(t==0 && talkState.known.count("G3A_Party_"+lo))) continue;
+        const bool waiting = world->followMode(i)!=1;
+        if(!waiting && world->npcInRange(i)) {
+          printGameMessage(text("GO_NoParty","Ktoś już z tobą idzie"),13);
+          say("JoinRefuse");
+          return refuse("IS_Running_NoParty","CanJoinPlayerParty: " + world->npcEntity(i) + " follows the hero already");
+          }
+        dismiss.push_back(i);
+        }
+      for(size_t i:dismiss) {
+        const std::string r = partyScript(i,"DismissPlayerParty");
+        if(world->onLog) world->onLog("info " + in.name + ": CanJoinPlayerParty dismisses " + world->npcEntity(i) + " (waiting or out of range): " + r);
+        }
+      }
+    }
   const std::string tagIn = g3::lowerName(in.teachAttrib);
   int gold = in.gold;
   if(in.cond==16 && (!in.teachAttrib.empty() || !in.teachSkill.empty())) {
@@ -8287,8 +8376,6 @@ void Viewer::talkNext() {
   if((in.cond==14 || in.cond==15) && talk.npc!=SIZE_MAX) {
     const bool join = in.cond==14;
     const auto r = script.call(join ? "JoinPlayerParty" : "DismissPlayerParty",{world->npcEntity(talk.npc)});
-    const std::string k = "G3A_Party_" + g3::lowerName(talk.owner);
-    if(join) talkState.known.insert(k); else talkState.known.erase(k);
     const size_t n = talk.npc;
     if(world->onLog) world->onLog("party: info " + in.name + " c" + std::to_string(in.cond) + (join ? " Join " : " Dismiss ") +
                                   talk.owner + ": " + r.text + "; follow " + std::to_string(world->followMode(n)) + ", alive " +

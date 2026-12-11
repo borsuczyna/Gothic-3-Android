@@ -290,6 +290,7 @@ class World {
     std::function<bool(size_t, int, int)> attackStarted;
     // the gEAttackReason a person has (the viewer keeps them; 18 Arena from SendToArena) - Fix 683
     std::function<int(size_t)> npcAttackReason;
+    bool           heroSwimming = false;   // IsSwimming / IsDiving of the player (the viewer sets it) - Fix 686
     void           npcAttackHero(size_t i) {
       if(i<npcs.size() && !npcs[i].down()) {
         auto& n = npcs[i];
@@ -355,6 +356,12 @@ class World {
     enum class MusicSituation { Explore, Fight, Showdown, Dead };
     MusicSituation musicSituation(const Float3& hero) const;
     bool           npcPartyMember(size_t i) const { return i<npcs.size() && (npcs[i].follow==1 || npcs[i].partyWaiting); }
+    // PSNavigation::IsInProcessingRange: loaded and within the ROI of ge3.ini (Entity.ROI) of the hero
+    bool           npcInRange(size_t i) const {
+      if(i>=npcs.size() || !npcs[i].ch) return false;
+      const float dx = npcs[i].pos.x-heroAt.x, dz = npcs[i].pos.z-heroAt.z;
+      return dx*dx+dz*dz<=roi*roi;
+      }
     bool           npcCompanion(size_t i) const;
     int            takeKillXp() { const int x = killXpPending; killXpPending = 0; return x; }
     void           fightReset();                   // a game loaded, a new game: no one fights
@@ -409,6 +416,8 @@ class World {
     std::function<int(int, int, int, bool, int)> skillBonusScript;
     // one knocked out (ZS_Unconscious) by another (-1 the hero): what the scripts of the game would do next
     std::function<void(int, int)> knockedOutScript;
+    // Defeat (0x10027510) of every knock-out (attacker, victim; -1 the hero): gCQuest_PS::OnNPCDefeated - Fix 689
+    std::function<void(int, int)> onDefeat;
     bool           npcNonlethal(size_t i) const { return i<npcs.size() && npcs[i].nonlethal; }
     void           setFollow(size_t i, int mode, const Float3& to = Float3{});
     // a guide (mode 3) walks this way to its place, not one planned by us (the points measured in the game where
@@ -1028,6 +1037,9 @@ class World {
       // guideTo and stays there (_AI_Goto_Ext)
       int                                   follow = 0;
       bool                                  partyWaiting = false;
+      uint32_t                              partyJoined = 0;    // the order it joined the hero (PSParty::GetMembers)
+      bool                                  followWaitSwim = false;   // ZS_WaitForPlayer while the hero swims
+      int                                   followRank = -1;          // its place among the members following (logged)
       Float3                                guideTo;
       bool                                  arrived = false;    // led him there
       bool                                  roadFixed = false;  // its way given (setGuideWay): not planned again
@@ -1519,6 +1531,7 @@ class World {
     int                               pathsThisFrame = 0;
     float                             overlapLog = 0;
     Float3                            heroAt;
+    uint32_t                          partyJoinCount = 0;
     int                               battleGoingOn(const Float3& p) const;   // the battle near p (-1 none)
     bool                              raidersLooked = false;
     void                              separateNpcs(const Float3& hero);
