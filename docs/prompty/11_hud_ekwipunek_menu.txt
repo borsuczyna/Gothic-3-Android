@@ -1,0 +1,94 @@
+PATCH: HUD, ekwipunek, szybkie sloty i okna (PS_HUD)
+====================================================
+
+CEL
+Logika okien i ekwipunku jak w PS_HUD.cpp: zakładanie i zdejmowanie (PS_HUD_Equip / UnEquip), premie z wyposażenia
+(OnPlayerGetEquipBonus), szybkie sloty (OnPlayerAssignStackKey, OnToggleQuickSlots, OnPlayerUseQuickSlot,
+OnPlayerPotionQuickUse), przenoszenie (OnPlayerCanTransfer), obrażenia broni w oknie (OnPlayerGetDamage), przepisy
+(HasRecipes), otwieranie okien (PlayerOpenBook / Letter / Map / Quests / Skills / Spells / Trade / Alchemy / Smithing /
+Poison / Bless / Fry / Loot / Dialog), PS_StopForMenu. Mapa świata na stronie zadań. OnPlayerGameKeyPressed
+(11 funkcji) traktować jako wzór, co który klawisz robi – sterowanie zostaje dotykowe.
+
+KONTEKST PORTU
+Stan portu: własne okna w src/viewer.cpp (ekwipunek, handel, dziennik, mapa), wygląd HUD jak na PC. Nie zmieniać
+wyglądu bez zrzutów z PC; przenosić logikę i liczby (premie, warunki, które okno kiedy).
+
+Funkcje Script_Game.dll w tej paczce: 48 (BRAK w porcie: 41, puste w DLL: 0, z nazwy już w kodzie: 7)
+
+Do przeniesienia (nazwa, adres, rodzaj, plik źródłowy gry):
+  - PS_HUD  0x10068860  State  (PS_HUD.cpp)
+  - PS_HUD_Loop  0x10069040  State  (PS_HUD.cpp)
+  - PS_HUD_Equip  0x100691a0  State  (PS_HUD.cpp)
+  - PS_HUD_UnEquip  0x100694b0  State  (PS_HUD.cpp)
+  - OnHUDHandleInput  0x100699d0  Function  (PS_HUD.cpp)
+  - OnPlayerFryStack  0x1006a740  Function  (PS_HUD.cpp)
+  - OnPlayerTransformStack  0x1006a8d0  Function  (PS_HUD.cpp)
+  - OnPlayerGetDamage  0x1006ae30  Function  (PS_HUD.cpp)
+  - OnPlayerCanTransfer  0x1006b3f0  Function  (PS_HUD.cpp)
+  - OnPlayerGetEquipBonus  0x1006b840  Function  (PS_HUD.cpp)
+  - OnPlayerAssignStackKey  0x1006b900  Function  (PS_HUD.cpp)
+  - PlayerOpenBook  0x1006bc00  Function  (PS_HUD.cpp)
+  - PlayerOpenDialog  0x1006bcf0  Function  (PS_HUD.cpp)
+  - PlayerOpenLetter  0x1006bee0  Function  (PS_HUD.cpp)
+  - PlayerOpenLoot  0x1006bfd0  Function  (PS_HUD.cpp)
+  - PlayerOpenMap  0x1006c0c0  Function  (PS_HUD.cpp)
+  - PlayerOpenQuests  0x1006c1c0  Function  (PS_HUD.cpp)
+  - PlayerOpenSkills  0x1006c2c0  Function  (PS_HUD.cpp)
+  - PlayerOpenSpells  0x1006c3c0  Function  (PS_HUD.cpp)
+  - PlayerOpenTrade  0x1006c4c0  Function  (PS_HUD.cpp)
+  - PlayerOpenAlchemy  0x1006c5c0  Function  (PS_HUD.cpp)
+  - PlayerOpenSmithing  0x1006c6b0  Function  (PS_HUD.cpp)
+  - PlayerOpenPoison  0x1006c7a0  Function  (PS_HUD.cpp)
+  - PlayerOpenBless  0x1006c890  Function  (PS_HUD.cpp)
+  - PlayerOpenFry  0x1006c980  Function  (PS_HUD.cpp)
+  - OnToggleQuickSlots  0x1006ca70  Function  (PS_HUD.cpp)
+  - HasRecipes  0x1006cb20  Function  (PS_HUD.cpp)
+  - HasBladeWeapon  0x1006cc70  Function  (PS_HUD.cpp)
+  - PS_StopForMenu  0x1006cdc0  State  (PS_HUD.cpp)
+  - OnPlayerGameKeyPressed  0x10061640  Function  (OnPlayerGameKeyPressed.cpp)
+  - OnPlayerMovement  0x100622f0  Function  (OnPlayerGameKeyPressed.cpp)
+  - OnPlayerAction  0x10062480  Function  (OnPlayerGameKeyPressed.cpp)
+  - OnPlayerSecondaryAction  0x10062ff0  Function  (OnPlayerGameKeyPressed.cpp)
+  - OnPlayerWalk  0x100638b0  Function  (OnPlayerGameKeyPressed.cpp)
+  - OnPlayerSneak  0x10063a00  Function  (OnPlayerGameKeyPressed.cpp)
+  - OnPlayerJump  0x10063b80  Function  (OnPlayerGameKeyPressed.cpp)
+  - OnPlayerSelectWeapon  0x10063cc0  Function  (OnPlayerGameKeyPressed.cpp)
+  - OnPlayerConfirm  0x10064340  Function  (OnPlayerGameKeyPressed.cpp)
+  - OnPlayerUseQuickSlot  0x10064450  Function  (OnPlayerGameKeyPressed.cpp)
+  - OnPlayerPotionQuickUse  0x10064b50  Function  (OnPlayerGameKeyPressed.cpp)
+  - OnReturnFromMenu  0x100b0070  Function  (OnReturnFromMenu.cpp)
+
+Już obecne z nazwy w kodzie portu (sprawdzić, czy kompletne, i nie psuć):
+  PS_HUD_Use, OnPlayerUseStack, OnPlayerSynthRecipe, GetQualityBonus, OnWantsToSell, OnPlayerGetGoldCost, PlayerOpenInventory
+
+ZASADY (CLAUDE.md – obowiązują w całości):
+- ZŁOTA ZASADA: wszystkie liczby, warunki i zachowania wyłącznie z plików gry: Script_Game.dll / Game.dll /
+  Engine.dll / Script.dll (dekompilacja Ghidry) i dane .pak (tools/skan.py). Niczego nie wymyślać. Czego nie da się
+  odczytać – oznaczyć jako ZGADYWANE w komentarzu, w docs/walka.md, w DoIT.md i w odpowiedzi.
+- DLL i dekompilacja tylko w scratchpadzie (<scratchpad>/dll, <scratchpad>/decomp), nigdy w repozytorium. Gdy ich
+  nie ma – poprosić użytkownika o DLL i zdekompilować: tools/ghidra/decompile.sh (sekcja „Praca z Ghidrą”).
+- Stałe zmiennoprzecinkowe (DAT_101xxxxx) odczytać z .rdata/.data DLL i wpisać wartość obok adresu w docs/walka.md.
+- Najpierw przeczytać DoIT.md (sekcja tego systemu) i docs/walka.md – nie dublować tego, co już jest.
+- Szukać NASZYCH dodatków, których oryginał nie ma, i zastępować je zachowaniem z DLL.
+- Każda nowa rzecz zostawia linię w logu portu (nazwa funkcji gry, adres, liczby, przyczyna), żeby jeden test
+  użytkownika pokazał, co zadziałało.
+- Interpreter x86 (src/gamedll.cpp, ScriptDll) wykonuje kod skryptów z DLL: funkcję skryptu można zamiast
+  przepisywać wywołać przez callFunction, o ile ma podpięte funkcje silnika (M.bind). Brakujące importy zgłasza
+  missingInCall / dbg::engineMissing – wtedy dopisać bindowanie albo zrobić odpowiednik natywny.
+- Odpowiedź po polsku; kod i komentarze po angielsku (styl istniejących komentarzy); docs/, CHANGELOG.md, DoIT.md po
+  polsku. Żadnych danych gry (tekstów, plików) w repozytorium ani w odpowiedzi.
+
+PRZEBIEG:
+1. git pull --rebase origin dev (gałąź dev).
+2. Odczytać z dekompilacji każdą funkcję z listy (warunki, kolejność, stałe, nazwy ruchów i efektów), sprawdzić w
+   skan.txt wartości szablonów, porównać z kodem portu.
+3. Zaimplementować cały system naraz (kilka poprawek), ślad w logu.
+4. Budowanie: cd /tmp/g3build && ninja -k 0 (w tle, trwa > 2 min); liczą się tylko błędy src/*.cpp i shader/*;
+   sprawdzić, że *.cpp.o są nowsze od źródeł. Test: g++ -std=c++20 -O1 -Isrc tests/combat_check.cpp
+   src/combat/*.cpp -o <scratchpad>/combat_check && <scratchpad>/combat_check  -> „all passed” (dopisać test, gdy
+   zmiana dotyka src/combat).
+5. docs/walka.md (adresy, wzory, stałe, tabele), DoIT.md (usunąć zrobione, dopisać zgadywane), CHANGELOG.md
+   (każda poprawka osobny numer „- Fix NNN:” na górze sekcji ## Historia; numer = ostatni + 1, sprawdzić po pull).
+6. Jeden commit: tytuł „Fix NNN-MMM: …”, w treści linia na poprawkę, na końcu linie atrybucji sesji;
+   git -c push.negotiate=true push -q origin dev.
+7. W odpowiedzi: „kompiluje się, w grze nie sprawdzone”, co zgadywane i jakich linii szukać w Gothic3-log.txt.

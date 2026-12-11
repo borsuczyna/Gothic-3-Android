@@ -1,0 +1,91 @@
+PATCH: Magia: czary efektów (Adanos, Beliar, Innos, Misc)
+=========================================================
+
+CEL
+Przenieść wszystkie skrypty efektów czarów, których port jeszcze nie ma: rozproszenie, leczenie chorób, kontrola
+i oswajanie, strach, żądza krwi, telekineza, urok, przyspieszenie, wytrzymałość, trucizna, choroba, odnowienie,
+otwieranie zamków, leczenie innych, przywołanie zwierząt, hipnoza. Każdy czar ma działać jak na PC: warunki
+(CanControl, CanTameAnimal, IsAnimal, IsBig, IsLarge, IsGame, CanAttack), czasy, stany ofiar, efekty i komunikaty.
+
+KONTEKST PORTU
+Stan portu: Fix 691–699 – rzucanie z paska (src/magic.cpp: heroCastStart/heroCastFire), pociski, MagicInstant
+uruchamia FuncOnTargetHit w interpreterze (World::spellScript), przywołania i czary obszarowe natywnie. Dużą część
+tych czarów da się puścić w interpreterze – sprawdzić w logu „scriptdll: … did:” i „bez silnika:” (brakujące
+importy), dopisać bindowania (PSNpc, Entity, PSParty, PSRoutine) albo zrobić natywnie. Sprawdzić zwłaszcza
+PSParty::Add i PartyMemberType 4 (Controlled) dla MagicWordOfControl/MagicTameAnimal oraz GO_ControlDismiss.
+
+Funkcje Script_Game.dll w tej paczce: 50 (BRAK w porcie: 25, puste w DLL: 10, z nazwy już w kodzie: 15)
+
+Do przeniesienia (nazwa, adres, rodzaj, plik źródłowy gry):
+  - MagicDispel  0x10053460  Function  (MagicAdanos.cpp)
+  - MagicCure  0x10053870  Function  (MagicAdanos.cpp)
+  - MagicCureDisease  0x10053a90  Function  (MagicAdanos.cpp)
+  - MagicCallAnimals  0x10054160  Function  (MagicAdanos.cpp)
+  - MagicHypnosis  0x100543b0  Function  (MagicAdanos.cpp)
+  - CanControl  0x100549a0  Function  (MagicBeliar.cpp)
+  - MagicWordOfControl  0x10054c00  Function  (MagicBeliar.cpp)
+  - MagicTameAnimal  0x10054e70  Function  (MagicBeliar.cpp)
+  - MagicBloodlust  0x10055cb0  Function  (MagicBeliar.cpp)
+  - MagicFear  0x10056010  Function  (MagicBeliar.cpp)
+  - MagicTelekinesis  0x10056170  Function  (MagicBeliar.cpp)
+  - MagicCharm  0x10056770  Function  (MagicBeliar.cpp)
+  - MagicSummonArmyOfCuteness  0x10056950  Function  (MagicBeliar.cpp)
+  - MagicHealOther  0x10056b20  Function  (MagicInnos.cpp)
+  - MagicOpenLocks  0x10056c40  Function  (MagicInnos.cpp)
+  - MagicPoison  0x10057000  Function  (MagicMisc.cpp)
+  - MagicDisease  0x10057160  Function  (MagicMisc.cpp)
+  - MagicRefresh  0x100572d0  Function  (MagicMisc.cpp)
+  - IsAnimal  0x10057bd0  Function  (MagicMisc.cpp)
+  - CanAttack  0x10057ce0  Function  (MagicMisc.cpp)
+  - IsBig  0x10057de0  Function  (MagicMisc.cpp)
+  - IsLarge  0x10057ec0  Function  (MagicMisc.cpp)
+  - IsGame  0x10057fc0  Function  (MagicMisc.cpp)
+  - MagicSpeedUp  0x10058a30  Function  (MagicMisc.cpp)
+  - MagicKeepStamina  0x10058b70  Function  (MagicMisc.cpp)
+
+Puste w DLL (nic do przenoszenia, tylko zwrócić tę wartość, gdy port je woła):
+  - MagicHeatWave  0x10056a80  pusta (zwraca 1)
+  - MagicFrostWave  0x10056a80  pusta (zwraca 1)
+  - MagicShockWave  0x10056a80  pusta (zwraca 1)
+  - MagicSummonLightning  0x10056a80  pusta (zwraca 1)
+  - MagicSummonMist  0x10056a80  pusta (zwraca 1)
+  - MagicBlessWeapon  0x10056a80  pusta (zwraca 1)
+  - MagicDestroyEvil  0x10056a80  pusta (zwraca 1)
+  - MagicMeteor  0x10056a80  pusta (zwraca 1)
+  - MagicIceBomb  0x10056a80  pusta (zwraca 1)
+  - MagicSummonFlameSword  0x10056a80  pusta (zwraca 1)
+
+Już obecne z nazwy w kodzie portu (sprawdzić, czy kompletne, i nie psuć):
+  MagicCurePoison, MagicSleep, MagicSummonDemon, MagicSummonSkeleton, MagicSummonGolem, MagicSummonGoblin, MagicSummonArmyOfDarkness, MagicSummonMonster, MagicSummonCompanion, MagicBurn, MagicFreeze, MagicHeal, MagicTeleport, GetPlayerSpellDurationBonus, MagicStun
+
+ZASADY (CLAUDE.md – obowiązują w całości):
+- ZŁOTA ZASADA: wszystkie liczby, warunki i zachowania wyłącznie z plików gry: Script_Game.dll / Game.dll /
+  Engine.dll / Script.dll (dekompilacja Ghidry) i dane .pak (tools/skan.py). Niczego nie wymyślać. Czego nie da się
+  odczytać – oznaczyć jako ZGADYWANE w komentarzu, w docs/walka.md, w DoIT.md i w odpowiedzi.
+- DLL i dekompilacja tylko w scratchpadzie (<scratchpad>/dll, <scratchpad>/decomp), nigdy w repozytorium. Gdy ich
+  nie ma – poprosić użytkownika o DLL i zdekompilować: tools/ghidra/decompile.sh (sekcja „Praca z Ghidrą”).
+- Stałe zmiennoprzecinkowe (DAT_101xxxxx) odczytać z .rdata/.data DLL i wpisać wartość obok adresu w docs/walka.md.
+- Najpierw przeczytać DoIT.md (sekcja tego systemu) i docs/walka.md – nie dublować tego, co już jest.
+- Szukać NASZYCH dodatków, których oryginał nie ma, i zastępować je zachowaniem z DLL.
+- Każda nowa rzecz zostawia linię w logu portu (nazwa funkcji gry, adres, liczby, przyczyna), żeby jeden test
+  użytkownika pokazał, co zadziałało.
+- Interpreter x86 (src/gamedll.cpp, ScriptDll) wykonuje kod skryptów z DLL: funkcję skryptu można zamiast
+  przepisywać wywołać przez callFunction, o ile ma podpięte funkcje silnika (M.bind). Brakujące importy zgłasza
+  missingInCall / dbg::engineMissing – wtedy dopisać bindowanie albo zrobić odpowiednik natywny.
+- Odpowiedź po polsku; kod i komentarze po angielsku (styl istniejących komentarzy); docs/, CHANGELOG.md, DoIT.md po
+  polsku. Żadnych danych gry (tekstów, plików) w repozytorium ani w odpowiedzi.
+
+PRZEBIEG:
+1. git pull --rebase origin dev (gałąź dev).
+2. Odczytać z dekompilacji każdą funkcję z listy (warunki, kolejność, stałe, nazwy ruchów i efektów), sprawdzić w
+   skan.txt wartości szablonów, porównać z kodem portu.
+3. Zaimplementować cały system naraz (kilka poprawek), ślad w logu.
+4. Budowanie: cd /tmp/g3build && ninja -k 0 (w tle, trwa > 2 min); liczą się tylko błędy src/*.cpp i shader/*;
+   sprawdzić, że *.cpp.o są nowsze od źródeł. Test: g++ -std=c++20 -O1 -Isrc tests/combat_check.cpp
+   src/combat/*.cpp -o <scratchpad>/combat_check && <scratchpad>/combat_check  -> „all passed” (dopisać test, gdy
+   zmiana dotyka src/combat).
+5. docs/walka.md (adresy, wzory, stałe, tabele), DoIT.md (usunąć zrobione, dopisać zgadywane), CHANGELOG.md
+   (każda poprawka osobny numer „- Fix NNN:” na górze sekcji ## Historia; numer = ostatni + 1, sprawdzić po pull).
+6. Jeden commit: tytuł „Fix NNN-MMM: …”, w treści linia na poprawkę, na końcu linie atrybucji sesji;
+   git -c push.negotiate=true push -q origin dev.
+7. W odpowiedzi: „kompiluje się, w grze nie sprawdzone”, co zgadywane i jakich linii szukać w Gothic3-log.txt.

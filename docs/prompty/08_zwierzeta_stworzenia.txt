@@ -1,0 +1,79 @@
+PATCH: Zwierzęta i stworzenia: stada, jedzenie ciał, gobliny, sen zwierząt
+==========================================================================
+
+CEL
+Przenieść zachowania stworzeń: stada (ZS_Herd: jedzenie trawy, picie), jedzenie ciał (ZS_EatBody z percepcją
+OnEatBody_Perception, WantToEat), gobliny (ZS_Goblin: smażenie mięsa, siedzenie, rozmowa), sen zwierząt na ziemi
+(ZS_AnimalSleep_SleepGround, OnAnimalSleep), wędrówka potworów (ZS_Monster_Roam), postawa gatunków
+(GetSpeciesAttitude, IsAmbientCreature, IsLivestock, CanEatGround, AssessPrey), ucieczka (WantToFlee).
+
+KONTEKST PORTU
+Stan portu: stworzenia z rodzaju z nazwy (world.cpp „creature by its name”), zestawy ruchów motionsOf(kind),
+wrogość z listy NASZYCH słów (bird, sheep, deer… w world.cpp przy wczytywaniu) – zastąpić GetSpeciesAttitude i
+IsAmbientCreature z DLL (gatunki gESpecies z szablonów).
+
+Funkcje Script_Game.dll w tej paczce: 27 (BRAK w porcie: 22, puste w DLL: 3, z nazwy już w kodzie: 2)
+
+Do przeniesienia (nazwa, adres, rodzaj, plik źródłowy gry):
+  - ZS_Herd  0x100971d0  State  (ZS_Herd.cpp)
+  - ZS_Herd_EatGround  0x10097590  State  (ZS_Herd.cpp)
+  - ZS_Herd_DrinkWater  0x100977a0  State  (ZS_Herd.cpp)
+  - ZS_EatBody  0x1001d1f0  State  (ZS_EatBody.cpp)
+  - OnEatBody_Perception  0x1001d5a0  Callback  (ZS_EatBody.cpp)
+  - ZS_EatBody_Loop  0x1001d850  State  (ZS_EatBody.cpp)
+  - ZS_Goblin  0x100920d0  State  (ZS_Goblin.cpp)
+  - ZS_Goblin_FryMeat  0x100924c0  State  (ZS_Goblin.cpp)
+  - ZS_Goblin_SitGround  0x10092a90  State  (ZS_Goblin.cpp)
+  - ZS_Goblin_Smalltalk  0x10092f00  State  (ZS_Goblin.cpp)
+  - OnAnimalSleep  0x10089f20  Callback  (ZS_AnimalSleep.cpp)
+  - ZS_AnimalSleep_SleepGround  0x1008a150  State  (ZS_AnimalSleep.cpp)
+  - ZS_Monster_Roam  0x10098ed0  State  (ZS_Monster.cpp)
+  - IsLivestock  0x10011010  Function  (IsLivestock.cpp)
+  - GetSpeciesAttitude  0x1000fbc0  Function  (GetAttitude.cpp)
+  - IsAmbientCreature  0x10010140  Function  (GetAttitude.cpp)
+  - CanEatGround  0x1000e2a0  Function  (CanSleep.cpp)
+  - IsAnimal  0x10057bd0  Function  (MagicMisc.cpp)
+  - IsBig  0x10057de0  Function  (MagicMisc.cpp)
+  - IsLarge  0x10057ec0  Function  (MagicMisc.cpp)
+  - IsGame  0x10057fc0  Function  (MagicMisc.cpp)
+  - CanAttack  0x10057ce0  Function  (MagicMisc.cpp)
+
+Puste w DLL (nic do przenoszenia, tylko zwrócić tę wartość, gdy port je woła):
+  - WantToEat  0x100bd420  pusta (zwraca 0)
+  - WantToFlee  0x100bd420  pusta (zwraca 0)
+  - AssessPrey  0x10056a80  pusta (zwraca 1)
+
+Już obecne z nazwy w kodzie portu (sprawdzić, czy kompletne, i nie psuć):
+  ZS_AnimalSleep, ZS_Monster
+
+ZASADY (CLAUDE.md – obowiązują w całości):
+- ZŁOTA ZASADA: wszystkie liczby, warunki i zachowania wyłącznie z plików gry: Script_Game.dll / Game.dll /
+  Engine.dll / Script.dll (dekompilacja Ghidry) i dane .pak (tools/skan.py). Niczego nie wymyślać. Czego nie da się
+  odczytać – oznaczyć jako ZGADYWANE w komentarzu, w docs/walka.md, w DoIT.md i w odpowiedzi.
+- DLL i dekompilacja tylko w scratchpadzie (<scratchpad>/dll, <scratchpad>/decomp), nigdy w repozytorium. Gdy ich
+  nie ma – poprosić użytkownika o DLL i zdekompilować: tools/ghidra/decompile.sh (sekcja „Praca z Ghidrą”).
+- Stałe zmiennoprzecinkowe (DAT_101xxxxx) odczytać z .rdata/.data DLL i wpisać wartość obok adresu w docs/walka.md.
+- Najpierw przeczytać DoIT.md (sekcja tego systemu) i docs/walka.md – nie dublować tego, co już jest.
+- Szukać NASZYCH dodatków, których oryginał nie ma, i zastępować je zachowaniem z DLL.
+- Każda nowa rzecz zostawia linię w logu portu (nazwa funkcji gry, adres, liczby, przyczyna), żeby jeden test
+  użytkownika pokazał, co zadziałało.
+- Interpreter x86 (src/gamedll.cpp, ScriptDll) wykonuje kod skryptów z DLL: funkcję skryptu można zamiast
+  przepisywać wywołać przez callFunction, o ile ma podpięte funkcje silnika (M.bind). Brakujące importy zgłasza
+  missingInCall / dbg::engineMissing – wtedy dopisać bindowanie albo zrobić odpowiednik natywny.
+- Odpowiedź po polsku; kod i komentarze po angielsku (styl istniejących komentarzy); docs/, CHANGELOG.md, DoIT.md po
+  polsku. Żadnych danych gry (tekstów, plików) w repozytorium ani w odpowiedzi.
+
+PRZEBIEG:
+1. git pull --rebase origin dev (gałąź dev).
+2. Odczytać z dekompilacji każdą funkcję z listy (warunki, kolejność, stałe, nazwy ruchów i efektów), sprawdzić w
+   skan.txt wartości szablonów, porównać z kodem portu.
+3. Zaimplementować cały system naraz (kilka poprawek), ślad w logu.
+4. Budowanie: cd /tmp/g3build && ninja -k 0 (w tle, trwa > 2 min); liczą się tylko błędy src/*.cpp i shader/*;
+   sprawdzić, że *.cpp.o są nowsze od źródeł. Test: g++ -std=c++20 -O1 -Isrc tests/combat_check.cpp
+   src/combat/*.cpp -o <scratchpad>/combat_check && <scratchpad>/combat_check  -> „all passed” (dopisać test, gdy
+   zmiana dotyka src/combat).
+5. docs/walka.md (adresy, wzory, stałe, tabele), DoIT.md (usunąć zrobione, dopisać zgadywane), CHANGELOG.md
+   (każda poprawka osobny numer „- Fix NNN:” na górze sekcji ## Historia; numer = ostatni + 1, sprawdzić po pull).
+6. Jeden commit: tytuł „Fix NNN-MMM: …”, w treści linia na poprawkę, na końcu linie atrybucji sesji;
+   git -c push.negotiate=true push -q origin dev.
+7. W odpowiedzi: „kompiluje się, w grze nie sprawdzone”, co zgadywane i jakich linii szukać w Gothic3-log.txt.

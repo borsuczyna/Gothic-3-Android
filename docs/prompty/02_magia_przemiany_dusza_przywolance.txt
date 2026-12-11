@@ -1,0 +1,70 @@
+PATCH: Magia: przemiany, wędrówka duszy, Świt do zmierzchu, przywołańce
+=======================================================================
+
+CEL
+Przemiana bohatera w zwierzę (MagicTransform, MagicAnimalForm, TransformBack, GetTransformDuration z Perk_Druid /
+Perk_Watermage – odczytać liczbowo), wędrówka duszy (PS_Ghost, PS_GhostSummoner, MagicSoulTravel, ReturnToBody),
+PS_DuskToDawn, CanTransformInto. Do tego przywołańce z Fix 698: ich zachowanie wg DLL, zapis i wczytanie w stanie
+gry, odczyt Entity::FindSpawnPose (Script.dll) zamiast zgadywanych 2 m.
+
+KONTEKST PORTU
+Stan portu: Fix 698 spawnuje przywołańców (World::spawnCreature, magicSummonFunc, dismissSummons w src/magic.cpp),
+dołączają do drużyny (setFollow 1, Npc::summoned). Brak: zapisu w saves, FindSpawnPose, GO_ControlDismiss (typ 4),
+ZS_RagDollDead jako osobnego stanu, przemian bohatera (model zwierzęcia jako bohater: ruchy, kamera, HUD, powrót),
+ciała pozostawionego przy wędrówce duszy. Ciało stworzenia: World::buildNpc / motionsOf(kind).
+
+Funkcje Script_Game.dll w tej paczce: 18 (BRAK w porcie: 17, puste w DLL: 1, z nazwy już w kodzie: 0)
+
+Do przeniesienia (nazwa, adres, rodzaj, plik źródłowy gry):
+  - PS_Ghost  0x100673f0  State  (PS_Ghost.cpp)
+  - PS_Ghost_Loop  0x10067900  State  (PS_Ghost.cpp)
+  - PS_Ghost_Jump  0x10067a70  State  (PS_Ghost.cpp)
+  - PS_GhostSummoner  0x10067c80  State  (PS_Ghost.cpp)
+  - PS_GhostSummoner_Loop  0x10067fa0  State  (PS_Ghost.cpp)
+  - PS_DuskToDawn  0x10066fc0  State  (PS_DuskToDawn.cpp)
+  - PS_DuskToDawn_Loop  0x100671d0  State  (PS_DuskToDawn.cpp)
+  - CanTransformInto  0x1005ea30  Function  (CanTransformInto.cpp)
+  - MagicTransform  0x10057880  Function  (MagicMisc.cpp)
+  - GetTransformDuration  0x100582a0  Function  (MagicMisc.cpp)
+  - ReturnToBody  0x10058470  Function  (MagicMisc.cpp)
+  - TransformBack  0x10058610  Function  (MagicMisc.cpp)
+  - MagicAnimalForm  0x10053bb0  Function  (MagicAdanos.cpp)
+  - MagicSoulTravel  0x10056440  Function  (MagicBeliar.cpp)
+  - SendPerceptionTransform  0x10053f40  Function  (MagicAdanos.cpp)
+  - OnPlayerTransformStack  0x1006a8d0  Function  (PS_HUD.cpp)
+  - CanTameAnimal  0x1005e800  Function  (CanTameAnimal.cpp)
+
+Puste w DLL (nic do przenoszenia, tylko zwrócić tę wartość, gdy port je woła):
+  - MagicDuskToDawn  0x10056a80  pusta (zwraca 1)
+
+ZASADY (CLAUDE.md – obowiązują w całości):
+- ZŁOTA ZASADA: wszystkie liczby, warunki i zachowania wyłącznie z plików gry: Script_Game.dll / Game.dll /
+  Engine.dll / Script.dll (dekompilacja Ghidry) i dane .pak (tools/skan.py). Niczego nie wymyślać. Czego nie da się
+  odczytać – oznaczyć jako ZGADYWANE w komentarzu, w docs/walka.md, w DoIT.md i w odpowiedzi.
+- DLL i dekompilacja tylko w scratchpadzie (<scratchpad>/dll, <scratchpad>/decomp), nigdy w repozytorium. Gdy ich
+  nie ma – poprosić użytkownika o DLL i zdekompilować: tools/ghidra/decompile.sh (sekcja „Praca z Ghidrą”).
+- Stałe zmiennoprzecinkowe (DAT_101xxxxx) odczytać z .rdata/.data DLL i wpisać wartość obok adresu w docs/walka.md.
+- Najpierw przeczytać DoIT.md (sekcja tego systemu) i docs/walka.md – nie dublować tego, co już jest.
+- Szukać NASZYCH dodatków, których oryginał nie ma, i zastępować je zachowaniem z DLL.
+- Każda nowa rzecz zostawia linię w logu portu (nazwa funkcji gry, adres, liczby, przyczyna), żeby jeden test
+  użytkownika pokazał, co zadziałało.
+- Interpreter x86 (src/gamedll.cpp, ScriptDll) wykonuje kod skryptów z DLL: funkcję skryptu można zamiast
+  przepisywać wywołać przez callFunction, o ile ma podpięte funkcje silnika (M.bind). Brakujące importy zgłasza
+  missingInCall / dbg::engineMissing – wtedy dopisać bindowanie albo zrobić odpowiednik natywny.
+- Odpowiedź po polsku; kod i komentarze po angielsku (styl istniejących komentarzy); docs/, CHANGELOG.md, DoIT.md po
+  polsku. Żadnych danych gry (tekstów, plików) w repozytorium ani w odpowiedzi.
+
+PRZEBIEG:
+1. git pull --rebase origin dev (gałąź dev).
+2. Odczytać z dekompilacji każdą funkcję z listy (warunki, kolejność, stałe, nazwy ruchów i efektów), sprawdzić w
+   skan.txt wartości szablonów, porównać z kodem portu.
+3. Zaimplementować cały system naraz (kilka poprawek), ślad w logu.
+4. Budowanie: cd /tmp/g3build && ninja -k 0 (w tle, trwa > 2 min); liczą się tylko błędy src/*.cpp i shader/*;
+   sprawdzić, że *.cpp.o są nowsze od źródeł. Test: g++ -std=c++20 -O1 -Isrc tests/combat_check.cpp
+   src/combat/*.cpp -o <scratchpad>/combat_check && <scratchpad>/combat_check  -> „all passed” (dopisać test, gdy
+   zmiana dotyka src/combat).
+5. docs/walka.md (adresy, wzory, stałe, tabele), DoIT.md (usunąć zrobione, dopisać zgadywane), CHANGELOG.md
+   (każda poprawka osobny numer „- Fix NNN:” na górze sekcji ## Historia; numer = ostatni + 1, sprawdzić po pull).
+6. Jeden commit: tytuł „Fix NNN-MMM: …”, w treści linia na poprawkę, na końcu linie atrybucji sesji;
+   git -c push.negotiate=true push -q origin dev.
+7. W odpowiedzi: „kompiluje się, w grze nie sprawdzone”, co zgadywane i jakich linii szukać w Gothic3-log.txt.

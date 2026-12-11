@@ -1,0 +1,76 @@
+PATCH: Walka bohatera: stany PS_Melee, parady, upuszczanie broni
+================================================================
+
+CEL
+Przenieść stany bohatera z PS_Melee.cpp (Attack, SimpleWhirl, PowerAttack, QuickAttack, Parade, WhirlAttack,
+PierceAttack, HackAttack, Jump, Sneak) i sprawdzenia z CanParade.cpp (IsInParadePose, IsInFistMode,
+CanParadeMissile – parada strzał tarczą), DropHandItems / RemoveNonCombatItems (co bohater i NPC upuszczają przy
+ciosie i przy dobyciu broni), PipiStumble. Wejście klawiszy: OnMeleeHandleInput – porównać z dotykowymi przyciskami
+portu (zostawić sterowanie dotykiem, ale logika stanów i czasy z DLL).
+
+KONTEKST PORTU
+Stan portu: CombatSystem (src/combat), sterowanie w src/viewer.cpp, ruchy bohatera World::heroAnim, kombinacje
+P0–P3 z Fix 672–673 (działają u użytkownika – nie zepsuć). Sprawdzić skok i skradanie z bronią (PS_Melee_Jump,
+PS_Melee_Sneak, PS_Ranged_Jump/Sneak) – zestawy ruchów Hero_Sneak_* są w DoIT.md.
+
+Funkcje Script_Game.dll w tej paczce: 30 (BRAK w porcie: 23, puste w DLL: 0, z nazwy już w kodzie: 7)
+
+Do przeniesienia (nazwa, adres, rodzaj, plik źródłowy gry):
+  - PS_Melee_Attack  0x1007eee0  State  (PS_Melee.cpp)
+  - PS_Melee_SimpleWhirl  0x1007f180  State  (PS_Melee.cpp)
+  - PS_Melee_PowerAttack  0x1007f420  State  (PS_Melee.cpp)
+  - PS_Melee_QuickAttack  0x1007f6c0  State  (PS_Melee.cpp)
+  - PS_Melee_Parade  0x1007f960  State  (PS_Melee.cpp)
+  - PS_Melee_WhirlAttack  0x1007fe70  State  (PS_Melee.cpp)
+  - PS_Melee_PierceAttack  0x100800c0  State  (PS_Melee.cpp)
+  - PS_Melee_HackAttack  0x10080310  State  (PS_Melee.cpp)
+  - PS_Melee_Jump  0x100807b0  State  (PS_Melee.cpp)
+  - PS_Melee_Sneak  0x100809c0  State  (PS_Melee.cpp)
+  - IsInParadePose  0x1000d980  Function  (CanParade.cpp)
+  - IsInFistMode  0x1000db00  Function  (CanParade.cpp)
+  - HasStaffMagicParade  0x1000dc20  Function  (CanParade.cpp)
+  - CanParadeMagic  0x1000dd70  Function  (CanParade.cpp)
+  - CanParadeMissile  0x1000de80  Function  (CanParade.cpp)
+  - PipiStumble  0x10022f70  Function  (ZS_Stumble.cpp)
+  - DropHandItems  0x10024d10  Function  (ZS_Stumble.cpp)
+  - RemoveNonCombatItems  0x10024ef0  Function  (ZS_Stumble.cpp)
+  - AssessAgressor  0x10024490  Function  (ZS_Stumble.cpp)
+  - PS_Ranged_Jump  0x10085eb0  State  (PS_Ranged.cpp)
+  - PS_Ranged_Sneak  0x100860c0  State  (PS_Ranged.cpp)
+  - PS_Ranged_CrossBowSneak_Loop  0x10086320  State  (PS_Ranged.cpp)
+  - HasBladeWeapon  0x1006cc70  Function  (PS_HUD.cpp)
+
+Już obecne z nazwy w kodzie portu (sprawdzić, czy kompletne, i nie psuć):
+  PS_Melee, PS_Melee_Loop, PS_Melee_JumpBack, PS_Melee_FinishingAttack, CanParade, CanParadeMoveOf, IsInParadeMode
+
+ZASADY (CLAUDE.md – obowiązują w całości):
+- ZŁOTA ZASADA: wszystkie liczby, warunki i zachowania wyłącznie z plików gry: Script_Game.dll / Game.dll /
+  Engine.dll / Script.dll (dekompilacja Ghidry) i dane .pak (tools/skan.py). Niczego nie wymyślać. Czego nie da się
+  odczytać – oznaczyć jako ZGADYWANE w komentarzu, w docs/walka.md, w DoIT.md i w odpowiedzi.
+- DLL i dekompilacja tylko w scratchpadzie (<scratchpad>/dll, <scratchpad>/decomp), nigdy w repozytorium. Gdy ich
+  nie ma – poprosić użytkownika o DLL i zdekompilować: tools/ghidra/decompile.sh (sekcja „Praca z Ghidrą”).
+- Stałe zmiennoprzecinkowe (DAT_101xxxxx) odczytać z .rdata/.data DLL i wpisać wartość obok adresu w docs/walka.md.
+- Najpierw przeczytać DoIT.md (sekcja tego systemu) i docs/walka.md – nie dublować tego, co już jest.
+- Szukać NASZYCH dodatków, których oryginał nie ma, i zastępować je zachowaniem z DLL.
+- Każda nowa rzecz zostawia linię w logu portu (nazwa funkcji gry, adres, liczby, przyczyna), żeby jeden test
+  użytkownika pokazał, co zadziałało.
+- Interpreter x86 (src/gamedll.cpp, ScriptDll) wykonuje kod skryptów z DLL: funkcję skryptu można zamiast
+  przepisywać wywołać przez callFunction, o ile ma podpięte funkcje silnika (M.bind). Brakujące importy zgłasza
+  missingInCall / dbg::engineMissing – wtedy dopisać bindowanie albo zrobić odpowiednik natywny.
+- Odpowiedź po polsku; kod i komentarze po angielsku (styl istniejących komentarzy); docs/, CHANGELOG.md, DoIT.md po
+  polsku. Żadnych danych gry (tekstów, plików) w repozytorium ani w odpowiedzi.
+
+PRZEBIEG:
+1. git pull --rebase origin dev (gałąź dev).
+2. Odczytać z dekompilacji każdą funkcję z listy (warunki, kolejność, stałe, nazwy ruchów i efektów), sprawdzić w
+   skan.txt wartości szablonów, porównać z kodem portu.
+3. Zaimplementować cały system naraz (kilka poprawek), ślad w logu.
+4. Budowanie: cd /tmp/g3build && ninja -k 0 (w tle, trwa > 2 min); liczą się tylko błędy src/*.cpp i shader/*;
+   sprawdzić, że *.cpp.o są nowsze od źródeł. Test: g++ -std=c++20 -O1 -Isrc tests/combat_check.cpp
+   src/combat/*.cpp -o <scratchpad>/combat_check && <scratchpad>/combat_check  -> „all passed” (dopisać test, gdy
+   zmiana dotyka src/combat).
+5. docs/walka.md (adresy, wzory, stałe, tabele), DoIT.md (usunąć zrobione, dopisać zgadywane), CHANGELOG.md
+   (każda poprawka osobny numer „- Fix NNN:” na górze sekcji ## Historia; numer = ostatni + 1, sprawdzić po pull).
+6. Jeden commit: tytuł „Fix NNN-MMM: …”, w treści linia na poprawkę, na końcu linie atrybucji sesji;
+   git -c push.negotiate=true push -q origin dev.
+7. W odpowiedzi: „kompiluje się, w grze nie sprawdzone”, co zgadywane i jakich linii szukać w Gothic3-log.txt.

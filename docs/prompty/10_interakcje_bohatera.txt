@@ -1,0 +1,101 @@
+PATCH: Interakcje bohatera: drzwi, siedziska, kowadło, kocioł, ognisko, głazy, kamienie
+=======================================================================================
+
+CEL
+Przenieść PS_Interact (53 funkcje, brak 29): drzwi (PS_Interact_Door, PSDoor Open/Close/IsOpen, PSLock status i
+trudność), siedziska (tron, stołek, ława), fajka wodna, kowadło, kuźnia, kocioł, alchemia, ognisko (PS_Interact_Campfire,
+OnPlayerFryStack, PlayerOpenFry), głazy orków (Tilt/Hold/Lift), noszenie kamieni (CarryStone), skarb pirata, kosze
+(IsBasket), pętle i wyjście (PS_Interact_Loop, WaitForExit, OnInteract_Loop, OnInteract_HUD_Loop), rozmowa
+(PS_Interact_Talk). Do tego pulpity z księgami BS_BookOfFlood / Rhobar / Zuben, PS_Normal_Take / Jump / Sneak,
+PS_QuickUse, PS_GonnaLoot oraz upadanie i dotykanie przedmiotów (OnItemTouchesLevel, OnItemReceived,
+_AI_UseItem, _AI_TransferItem).
+
+KONTEKST PORTU
+Stan portu: skrzynie z kluczem i wytrychem, kradzież przy skrzyni (Fix 579 i okolice – sprawdzić w CHANGELOG), użycie
+przedmiotów w Viewer::useItem, ruchy interakcji bohatera z plików Hero_*_Interact_* (sprawdzić skan.py: ruchy według
+aktora). Drzwi port w ogóle nie otwiera – kolizja drzwi i obrót (PSMover::Toggle) do zrobienia.
+
+Funkcje Script_Game.dll w tej paczce: 75 (BRAK w porcie: 41, puste w DLL: 3, z nazwy już w kodzie: 31)
+
+Do przeniesienia (nazwa, adres, rodzaj, plik źródłowy gry):
+  - PS_Interact_WaitForExit  0x1006f760  State  (PS_Interact.cpp)
+  - PS_Interact_Loop  0x1006fde0  State  (PS_Interact.cpp)
+  - OnInteract_Loop  0x10070080  Callback  (PS_Interact.cpp)
+  - OnInteract_HUD_Loop  0x10070150  Callback  (PS_Interact.cpp)
+  - PS_Interact_Chest_Loop  0x10070830  State  (PS_Interact.cpp)
+  - PS_Interact_Door  0x10070970  State  (PS_Interact.cpp)
+  - PS_Interact_Anvil  0x10070e90  State  (PS_Interact.cpp)
+  - PS_Interact_Forge  0x100711f0  State  (PS_Interact.cpp)
+  - PS_Interact_Cauldron  0x10071970  State  (PS_Interact.cpp)
+  - PS_Interact_Alchemy  0x100721c0  State  (PS_Interact.cpp)
+  - PS_Interact_PirateTreasure  0x100742a0  State  (PS_Interact.cpp)
+  - PS_Interact_SitThrone  0x100745d0  State  (PS_Interact.cpp)
+  - PS_Interact_SitStool  0x100749e0  State  (PS_Interact.cpp)
+  - PS_Interact_SitBench  0x10074df0  State  (PS_Interact.cpp)
+  - PS_Interact_UseWaterpipe  0x10075200  State  (PS_Interact.cpp)
+  - PS_Interact_Campfire  0x10075760  State  (PS_Interact.cpp)
+  - PS_Interact_TiltOrcBoulder_Loop  0x10076950  State  (PS_Interact.cpp)
+  - OnInteract_TiltOrcBoulder_Loop  0x10076b40  Callback  (PS_Interact.cpp)
+  - PS_Interact_HoldOrcBoulder  0x10076c70  State  (PS_Interact.cpp)
+  - PS_Interact_HoldOrcBoulder_Loop  0x10076ef0  State  (PS_Interact.cpp)
+  - OnInteract_HoldOrcBoulder_Loop  0x100770e0  Callback  (PS_Interact.cpp)
+  - PS_Interact_LiftOrcBoulder  0x10077210  State  (PS_Interact.cpp)
+  - PS_Interact_LiftOrcBoulder_Loop  0x10077490  State  (PS_Interact.cpp)
+  - OnInteract_LiftOrcBoulder_Loop  0x100776e0  Callback  (PS_Interact.cpp)
+  - PS_Interact_CarryStone  0x10077cc0  State  (PS_Interact.cpp)
+  - PS_Interact_CarryStone_Loop  0x10077f00  State  (PS_Interact.cpp)
+  - PS_Interact_CarryStone_End  0x10078010  State  (PS_Interact.cpp)
+  - PS_Interact_Talk  0x10078210  State  (PS_Interact.cpp)
+  - IsBasket  0x100782e0  Function  (PS_Interact.cpp)
+  - BS_BookOfFlood  0x10065180  State  (Bookstand.cpp)
+  - BS_BookOfRhobar  0x100656f0  State  (Bookstand.cpp)
+  - BS_BookOfZuben  0x10065c40  State  (Bookstand.cpp)
+  - PS_Normal_Take  0x10082240  State  (PS_Normal.cpp)
+  - PS_Normal_Jump  0x100825f0  State  (PS_Normal.cpp)
+  - PS_Normal_Sneak  0x10082800  State  (PS_Normal.cpp)
+  - PS_QuickUse  0x100829d0  State  (PS_Normal.cpp)
+  - PS_GonnaLoot  0x10083120  State  (PS_Normal.cpp)
+  - OnItemTouchesLevel  0x100b5c20  Function  (OnTouchItem.cpp)
+  - OnItemReceived  0x100b60b0  Function  (OnTouchItem.cpp)
+  - _AI_UseItem  0x1004da70  AiCommand  (AI_UseItem.cpp)
+  - _AI_TransferItem  0x1004bc80  AiCommand  (AI_TransferItem.cpp)
+
+Puste w DLL (nic do przenoszenia, tylko zwrócić tę wartość, gdy port je woła):
+  - OnItemTouchesCharacter  0x10056a80  pusta (zwraca 1)
+  - OnItemTouchesInteractable  0x10056a80  pusta (zwraca 1)
+  - OnItemTouchesItem  0x10056a80  pusta (zwraca 1)
+
+Już obecne z nazwy w kodzie portu (sprawdzić, czy kompletne, i nie psuć):
+  CanOpen, PS_Interact, StartSayNothingToGet, StartSayDoesntWork, PS_Interact_End, PS_Interact_Chest, PS_Interact_GrindStone, PS_Interact_Barbecue, PS_Interact_Shrine, PS_Interact_PickOre, GeneratePickOreInventory, PS_Interact_Bookstand, PS_Interact_Stoneplate, PS_Interact_SawLog, PS_Interact_OrcDrum, PS_Interact_DrinkWaterBarrel, PS_Interact_SleepBed, PS_Interact_SleepGround, PlayerSleep, PS_Interact_TiltOrcBoulder, OB_Light, OB_Medium, OB_Heavy, OB_Faring_Boulder, BS_NothingNew, BS_AncientWisdom, BS_Chronicles, BS_Alchemy, BS_Smith, PS_Normal, PS_Normal_Loop
+
+ZASADY (CLAUDE.md – obowiązują w całości):
+- ZŁOTA ZASADA: wszystkie liczby, warunki i zachowania wyłącznie z plików gry: Script_Game.dll / Game.dll /
+  Engine.dll / Script.dll (dekompilacja Ghidry) i dane .pak (tools/skan.py). Niczego nie wymyślać. Czego nie da się
+  odczytać – oznaczyć jako ZGADYWANE w komentarzu, w docs/walka.md, w DoIT.md i w odpowiedzi.
+- DLL i dekompilacja tylko w scratchpadzie (<scratchpad>/dll, <scratchpad>/decomp), nigdy w repozytorium. Gdy ich
+  nie ma – poprosić użytkownika o DLL i zdekompilować: tools/ghidra/decompile.sh (sekcja „Praca z Ghidrą”).
+- Stałe zmiennoprzecinkowe (DAT_101xxxxx) odczytać z .rdata/.data DLL i wpisać wartość obok adresu w docs/walka.md.
+- Najpierw przeczytać DoIT.md (sekcja tego systemu) i docs/walka.md – nie dublować tego, co już jest.
+- Szukać NASZYCH dodatków, których oryginał nie ma, i zastępować je zachowaniem z DLL.
+- Każda nowa rzecz zostawia linię w logu portu (nazwa funkcji gry, adres, liczby, przyczyna), żeby jeden test
+  użytkownika pokazał, co zadziałało.
+- Interpreter x86 (src/gamedll.cpp, ScriptDll) wykonuje kod skryptów z DLL: funkcję skryptu można zamiast
+  przepisywać wywołać przez callFunction, o ile ma podpięte funkcje silnika (M.bind). Brakujące importy zgłasza
+  missingInCall / dbg::engineMissing – wtedy dopisać bindowanie albo zrobić odpowiednik natywny.
+- Odpowiedź po polsku; kod i komentarze po angielsku (styl istniejących komentarzy); docs/, CHANGELOG.md, DoIT.md po
+  polsku. Żadnych danych gry (tekstów, plików) w repozytorium ani w odpowiedzi.
+
+PRZEBIEG:
+1. git pull --rebase origin dev (gałąź dev).
+2. Odczytać z dekompilacji każdą funkcję z listy (warunki, kolejność, stałe, nazwy ruchów i efektów), sprawdzić w
+   skan.txt wartości szablonów, porównać z kodem portu.
+3. Zaimplementować cały system naraz (kilka poprawek), ślad w logu.
+4. Budowanie: cd /tmp/g3build && ninja -k 0 (w tle, trwa > 2 min); liczą się tylko błędy src/*.cpp i shader/*;
+   sprawdzić, że *.cpp.o są nowsze od źródeł. Test: g++ -std=c++20 -O1 -Isrc tests/combat_check.cpp
+   src/combat/*.cpp -o <scratchpad>/combat_check && <scratchpad>/combat_check  -> „all passed” (dopisać test, gdy
+   zmiana dotyka src/combat).
+5. docs/walka.md (adresy, wzory, stałe, tabele), DoIT.md (usunąć zrobione, dopisać zgadywane), CHANGELOG.md
+   (każda poprawka osobny numer „- Fix NNN:” na górze sekcji ## Historia; numer = ostatni + 1, sprawdzić po pull).
+6. Jeden commit: tytuł „Fix NNN-MMM: …”, w treści linia na poprawkę, na końcu linie atrybucji sesji;
+   git -c push.negotiate=true push -q origin dev.
+7. W odpowiedzi: „kompiluje się, w grze nie sprawdzone”, co zgadywane i jakich linii szukać w Gothic3-log.txt.

@@ -1,0 +1,43 @@
+PROMPTY DO PATCHY – Gothic 3 Android
+====================================
+
+Każdy plik 01–14 to osobne zadanie na jedną sesję Claude (jedna paczka = jeden commit „Fix NNN-MMM”).
+Użycie: otworzyć nową sesję na repozytorium, wkleić całą treść jednego pliku (albo dołączyć plik) i dopisać
+„Zrób to”. Gdy scratchpad jest pusty, sesja poprosi o DLL gry (Script_Game.dll, Game.dll, Engine.dll, Script.dll)
+– wysłać je w rozmowie albo przez Dysk Google. Po patchu: zbudować APK (build-g3.sh), zagrać i odesłać
+Gothic3-log.txt (oraz nagranie / log g3logger z PC przy walce i SI).
+
+SKĄD LISTY
+Analiza z 11.12.2026 (po Fix 699):
+- Script_Game.dll ma 895 funkcji skryptów (src/gamescript_index.inc). 377 z nich ma ślad w kodzie portu (wywołanie
+  interpretera albo odpowiednik), 26 to puste funkcje w DLL (0x10056a80 zwraca 1, 0x100bd420 zwraca 0), 476 nie ma
+  odpowiednika – każda jest w którymś prompcie, z adresem. Kilkanaście funkcji pomocniczych (IsAnimal, IsBig,
+  GetSpeciesAttitude, CanParadeMagic, HasBladeWeapon…) jest w dwóch promptach: przenosi je ta sesja, która pierwsza
+  ich potrzebuje; następna tylko sprawdza.
+- „Jest w kodzie” znaczy: nazwa występuje w źródłach (często w komentarzu przy odpowiedniku). To nie gwarantuje,
+  że odpowiednik jest kompletny – prompt każe to sprawdzić.
+- Interpreter x86 wykonuje kod skryptów, ale port woła przez niego tylko ~20 punktów wejścia; Script_Game.dll
+  importuje ~810 funkcji silnika spoza bibliotek C, podpiętych jest 226. Lista braków według klas – w prompcie 14.
+
+PROPONOWANA KOLEJNOŚĆ (od największego wpływu na grę)
+  04  Walka NPC: ZS_Attack i FAI_*                        (59 braków – dynamika walki jak na PC)
+  06  Reakcje NPC i percepcje                             (45)
+  05  Walka bohatera: PS_Melee, parady, upuszczanie       (23)
+  10  Interakcje bohatera: drzwi, siedziska, ognisko…     (41)
+  07  Rutyny dnia ZS_*                                    (83)
+  14  Interpreter: importy silnika i atrybuty             (26 + 661 importów – ułatwia wszystkie pozostałe)
+  01  Magia: czary efektów                                (25)
+  03  Magia: stany czarów i PS_Magic                      (46)
+  02  Magia: przemiany, wędrówka duszy, przywołańce       (17)
+  09  Miasta, powstania, przestępstwa                     (17)
+  08  Zwierzęta i stworzenia                              (22)
+  12  Rozmowy, informacje, handel                         (16)
+  11  HUD, ekwipunek, okna                                (41)
+  13  Zdarzenia świata i silnika                          (30)
+
+Duże paczki (07, 04, 03) można podzielić: dopisać do promptu „zrób tylko pierwszą połowę listy” i w następnej
+sesji resztę. Po każdym patchu DoIT.md jest aktualizowany – przed kolejnym promptem sesja i tak go czyta.
+
+ODŚWIEŻENIE LIST
+Listy wygenerowano skryptem z indeksu i źródeł portu. Po kilku patchach można poprosić: „Odśwież docs/prompty
+według aktualnego kodu (te same grupy)”.

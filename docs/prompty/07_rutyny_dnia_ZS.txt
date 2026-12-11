@@ -1,0 +1,142 @@
+PATCH: Rutyny dnia: przerwy, praca, sen, handel, bossowie
+=========================================================
+
+CEL
+Zastąpić nasze ruchy z planDay stanami z DLL: przerwy ZS_Break (stołek, ława, ziemia, stanie, sikanie, skrzynia,
+beczka; HaveABreak), ZS_HangAround (SitGround, Waterpipe, Stand, Pee), ZS_Idiot, ZS_Deadlock, bossowie (Stand,
+Throne, Pace), kowal (Forge, Cool, GrindStone), handlarz (Stand, Bookstand, Bookshelf, Chest), nauka (Bookstand,
+Bookshelf), sen (Bed, Ground, Loop), kopacz, rolnik, cieśla, kaznodzieja (AutoPreach, SVM), modlitwa przy kapliczce,
+niewolnice (zamiatanie, wachlowanie bossa, taniec), impreza orków (taniec, głaz, widz), ZS_Ambient (z GetAmbientAction
+i snem), ZS_Smalltalk_Partner, ZS_FollowNPC, ZS_NavEval, ZS_WaitForFreeDestination, Routine_Callback (OnGateGuard,
+OnGoto, OnSleep), ContinueRoutine. Narzędzia w rękach: _AI_HoldInventoryItems_Base / Left / Right.
+
+KONTEKST PORTU
+Stan portu: World::planDay / idleLife / zoneStep (src/world.cpp), miejsca dnia z gCNavigation_PS (WorkingPoints,
+RelaxingPoints, SleepingPoints), SelectRoutineDestination przeniesione (13/14), narzędzia npcTools. Nazwy ruchów
+zadań z plików .xmot (skan.py: ruchy według aktora). Bez widocznych teleportów: postać, która utknie, obchodzi
+przeszkodę krokiem.
+
+Funkcje Script_Game.dll w tej paczce: 128 (BRAK w porcie: 83, puste w DLL: 1, z nazwy już w kodzie: 44)
+
+Do przeniesienia (nazwa, adres, rodzaj, plik źródłowy gry):
+  - HaveABreak  0x1008c390  Function  (ZS_Break.cpp)
+  - ZS_Break  0x1008c4c0  State  (ZS_Break.cpp)
+  - ZS_Break_Stool  0x1008ca70  State  (ZS_Break.cpp)
+  - ZS_Break_Bench  0x1008cdd0  State  (ZS_Break.cpp)
+  - ZS_Break_SitGround  0x1008d140  State  (ZS_Break.cpp)
+  - ZS_Break_Stand  0x1008d4b0  State  (ZS_Break.cpp)
+  - ZS_Break_Pee  0x1008d920  State  (ZS_Break.cpp)
+  - ZS_Break_Chest  0x1008dd50  State  (ZS_Break.cpp)
+  - ZS_Break_WaterBarrel  0x1008e450  State  (ZS_Break.cpp)
+  - ZS_HangAround_SitGround  0x10095000  State  (ZS_HangAround.cpp)
+  - ZS_HangAround_Waterpipe  0x10095970  State  (ZS_HangAround.cpp)
+  - ZS_HangAround_Stand  0x10095df0  State  (ZS_HangAround.cpp)
+  - ZS_HangAround_Pee  0x10096270  State  (ZS_HangAround.cpp)
+  - ZS_Idiot  0x100966a0  State  (ZS_HangAround.cpp)
+  - ZS_Deadlock  0x10096b10  State  (ZS_HangAround.cpp)
+  - ZS_Boss_Stand  0x1008b350  State  (ZS_Boss.cpp)
+  - ZS_Boss_Throne  0x1008b870  State  (ZS_Boss.cpp)
+  - ZS_Boss_Pace  0x1008bd20  State  (ZS_Boss.cpp)
+  - ZS_Smith_Forge  0x100a0ec0  State  (ZS_Smith.cpp)
+  - ZS_Smith_Cool  0x100a15f0  State  (ZS_Smith.cpp)
+  - ZS_Smith_GrindStone  0x100a1a60  State  (ZS_Smith.cpp)
+  - ZS_Trader_Stand  0x100a30b0  State  (ZS_Trader.cpp)
+  - ZS_Trader_Bookstand  0x100a35d0  State  (ZS_Trader.cpp)
+  - ZS_Trader_Bookshelf  0x100a3a40  State  (ZS_Trader.cpp)
+  - ZS_Trader_Chest  0x100a3eb0  State  (ZS_Trader.cpp)
+  - ZS_Study_Bookstand  0x100a22e0  State  (ZS_Study.cpp)
+  - ZS_Study_Bookshelf  0x100a2750  State  (ZS_Study.cpp)
+  - ZS_Sleep_Bed  0x1009eec0  State  (ZS_Sleep.cpp)
+  - ZS_Sleep_Ground  0x1009f1e0  State  (ZS_Sleep.cpp)
+  - ZS_Sleep_Loop  0x1009f500  State  (ZS_Sleep.cpp)
+  - ZS_Digger_DigGround  0x10090160  State  (ZS_Digger.cpp)
+  - ZS_Digger_WaterBarrel  0x10090600  State  (ZS_Digger.cpp)
+  - ZS_Farmer_FieldWork  0x10091720  State  (ZS_Farmer.cpp)
+  - ZS_Woodwork_Repair  0x100a52a0  State  (ZS_Woodwork.cpp)
+  - ZS_Preach_AutoPreach  0x1009b510  State  (ZS_Preach.cpp)
+  - ZS_Preach_SVM  0x1009b980  State  (ZS_Preach.cpp)
+  - ZS_Pray_Shrine  0x1009aea0  State  (ZS_Pray.cpp)
+  - ZS_SlaveBabe_SweepFloor  0x1009d730  State  (ZS_SlaveBabe.cpp)
+  - ZS_SlaveBabe_FanBoss  0x1009e100  State  (ZS_SlaveBabe.cpp)
+  - ZS_SlaveBabe_Dance  0x1009e590  State  (ZS_SlaveBabe.cpp)
+  - ZS_OrcParty_OrcDance  0x10099bb0  State  (ZS_OrcParty.cpp)
+  - ZS_OrcParty_OrcBoulder  0x1009a020  State  (ZS_OrcParty.cpp)
+  - ZS_OrcParty_Spectator  0x1009a740  State  (ZS_OrcParty.cpp)
+  - GetAmbientAction  0x100884c0  Function  (ZS_Ambient.cpp)
+  - ZS_Ambient_Loop  0x10088c40  State  (ZS_Ambient.cpp)
+  - ZS_Ambient_Sleep  0x10089410  State  (ZS_Ambient.cpp)
+  - ZS_Ambient_Sleep_Loop  0x10089660  State  (ZS_Ambient.cpp)
+  - ZS_Alchemy_Bookstand  0x100879e0  State  (ZS_Alchemy.cpp)
+  - ZS_Smalltalk_Partner  0x1009fb20  State  (ZS_Smalltalk.cpp)
+  - ZS_Smalltalk_Partner_Loop  0x1009fe30  State  (ZS_Smalltalk.cpp)
+  - ZS_NavEval  0x100bd580  State  (ZS_NavEval.cpp)
+  - ZS_NavEval_Loop  0x100bd660  State  (ZS_NavEval.cpp)
+  - OnGateGuard  0x10086cb0  Callback  (Routine_Callback.cpp)
+  - OnGoto  0x10086d50  Callback  (Routine_Callback.cpp)
+  - OnSleep  0x10086dc0  Callback  (Routine_Callback.cpp)
+  - _AI_HoldInventoryItems_Base  0x10044d30  AiCommand  (AI_HoldInventoryItems.cpp)
+  - _AI_HoldLeftInventoryItem_Base  0x10045260  AiCommand  (AI_HoldInventoryItems.cpp)
+  - _AI_HoldRightInventoryItem_Base  0x10045790  AiCommand  (AI_HoldInventoryItems.cpp)
+  - _AI_EnjoyItems  0x1003e760  AiCommand  (AI_Enjoy.cpp)
+  - _AI_Enjoy  0x1003ec90  AiCommand  (AI_Enjoy.cpp)
+  - _AI_LoopAction  0x100375d0  AiCommand  (AI_Action.cpp)
+  - IsInteractAction  0x10037ca0  Function  (AI_Action.cpp)
+  - IsInteractAniStateAction  0x100380c0  Function  (AI_AniStateAction.cpp)
+  - ZS_Guard_Loop  0x100938b0  State  (ZS_Guard.cpp)
+  - CanThreaten  0x1000e180  Function  (CanSleep.cpp)
+  - CanEatGround  0x1000e2a0  Function  (CanSleep.cpp)
+  - ZS_Talk_Loop  0x10025870  State  (ZS_Talk.cpp)
+  - ZS_Lee_Teleport  0x10025c00  State  (ZS_Talk.cpp)
+  - OnWaitForPlayer  0x10086d50  Callback  (ZS_WaitForPlayer.cpp)
+  - ZS_FollowNPC  0x10013450  State  (ZS_FollowPlayer.cpp)
+  - OnFollowNPC  0x10013790  Callback  (ZS_FollowPlayer.cpp)
+  - ZS_FollowNPC_Loop  0x10013880  State  (ZS_FollowPlayer.cpp)
+  - EndGoto  0x10042880  Function  (AI_Goto_Ext.cpp)
+  - HandleControlledReturnHome  0x10042bc0  Function  (AI_Goto_Ext.cpp)
+  - ZS_WaitForFreeDestination  0x10042ce0  State  (AI_Goto_Ext.cpp)
+  - ZS_WaitForFreeDestination_Loop  0x10042db0  State  (AI_Goto_Ext.cpp)
+  - IsFreeDestination  0x100a9d00  Function  (IsFreeDestination.cpp)
+  - GetTravellingWalkMode  0x100a9c00  Function  (GetTravellingWalkMode.cpp)
+  - GetFollowTime  0x10010240  Function  (GetFollowTime.cpp)
+  - StopGuidePlayer  0x100a9200  Function  (SelectRoutineDestination.cpp)
+  - ZS_GuidePlayer  0x10013b20  State  (ZS_GuidePlayer.cpp)
+  - ZS_GuidePlayer_Loop  0x10013e90  State  (ZS_GuidePlayer.cpp)
+  - ZS_TravelToDestination_Loop  0x10012380  State  (ZS_Arena.cpp)
+
+Puste w DLL (nic do przenoszenia, tylko zwrócić tę wartość, gdy port je woła):
+  - CanSwim  0x100bd420  pusta (zwraca 0)
+
+Już obecne z nazwy w kodzie portu (sprawdzić, czy kompletne, i nie psuć):
+  ZS_HangAround, ZS_HangAround_Stool, ZS_HangAround_Bench, ZS_HangAround_FryMeat, ZS_HangAround_DoNothing, ZS_Boss, ZS_Smith, ZS_Smith_Anvil, ZS_Trader, ZS_Trader_SweepFloor, ZS_Study, ZS_Sleep, ZS_Digger, ZS_Digger_PickOre, ZS_Digger_PickGround, ZS_Farmer, ZS_Farmer_RakeField, ZS_Woodwork, ZS_Woodwork_SawLog, ZS_Preach, ZS_Pray, ZS_SlaveBabe, ZS_SlaveBabe_CleanFloor, ZS_OrcParty, ZS_OrcParty_OrcDrum, ZS_Ambient, ZS_Alchemy, ZS_Alchemy_Alchemy, ZS_Alchemy_Cauldron, ZS_Smalltalk, ZS_Smalltalk_Leader, ZS_Smalltalk_Leader_Loop, OnWork, ContinueRoutine, ZS_StandUp, _AI_HoldInventoryItems, _AI_Action, _AI_ChangeAction, _AI_AniStateAction, ZS_Guard, CanSleep, ZS_Talk, ZS_WaitForPlayer, ZS_WaitForPlayer_Loop
+
+ZASADY (CLAUDE.md – obowiązują w całości):
+- ZŁOTA ZASADA: wszystkie liczby, warunki i zachowania wyłącznie z plików gry: Script_Game.dll / Game.dll /
+  Engine.dll / Script.dll (dekompilacja Ghidry) i dane .pak (tools/skan.py). Niczego nie wymyślać. Czego nie da się
+  odczytać – oznaczyć jako ZGADYWANE w komentarzu, w docs/walka.md, w DoIT.md i w odpowiedzi.
+- DLL i dekompilacja tylko w scratchpadzie (<scratchpad>/dll, <scratchpad>/decomp), nigdy w repozytorium. Gdy ich
+  nie ma – poprosić użytkownika o DLL i zdekompilować: tools/ghidra/decompile.sh (sekcja „Praca z Ghidrą”).
+- Stałe zmiennoprzecinkowe (DAT_101xxxxx) odczytać z .rdata/.data DLL i wpisać wartość obok adresu w docs/walka.md.
+- Najpierw przeczytać DoIT.md (sekcja tego systemu) i docs/walka.md – nie dublować tego, co już jest.
+- Szukać NASZYCH dodatków, których oryginał nie ma, i zastępować je zachowaniem z DLL.
+- Każda nowa rzecz zostawia linię w logu portu (nazwa funkcji gry, adres, liczby, przyczyna), żeby jeden test
+  użytkownika pokazał, co zadziałało.
+- Interpreter x86 (src/gamedll.cpp, ScriptDll) wykonuje kod skryptów z DLL: funkcję skryptu można zamiast
+  przepisywać wywołać przez callFunction, o ile ma podpięte funkcje silnika (M.bind). Brakujące importy zgłasza
+  missingInCall / dbg::engineMissing – wtedy dopisać bindowanie albo zrobić odpowiednik natywny.
+- Odpowiedź po polsku; kod i komentarze po angielsku (styl istniejących komentarzy); docs/, CHANGELOG.md, DoIT.md po
+  polsku. Żadnych danych gry (tekstów, plików) w repozytorium ani w odpowiedzi.
+
+PRZEBIEG:
+1. git pull --rebase origin dev (gałąź dev).
+2. Odczytać z dekompilacji każdą funkcję z listy (warunki, kolejność, stałe, nazwy ruchów i efektów), sprawdzić w
+   skan.txt wartości szablonów, porównać z kodem portu.
+3. Zaimplementować cały system naraz (kilka poprawek), ślad w logu.
+4. Budowanie: cd /tmp/g3build && ninja -k 0 (w tle, trwa > 2 min); liczą się tylko błędy src/*.cpp i shader/*;
+   sprawdzić, że *.cpp.o są nowsze od źródeł. Test: g++ -std=c++20 -O1 -Isrc tests/combat_check.cpp
+   src/combat/*.cpp -o <scratchpad>/combat_check && <scratchpad>/combat_check  -> „all passed” (dopisać test, gdy
+   zmiana dotyka src/combat).
+5. docs/walka.md (adresy, wzory, stałe, tabele), DoIT.md (usunąć zrobione, dopisać zgadywane), CHANGELOG.md
+   (każda poprawka osobny numer „- Fix NNN:” na górze sekcji ## Historia; numer = ostatni + 1, sprawdzić po pull).
+6. Jeden commit: tytuł „Fix NNN-MMM: …”, w treści linia na poprawkę, na końcu linie atrybucji sesji;
+   git -c push.negotiate=true push -q origin dev.
+7. W odpowiedzi: „kompiluje się, w grze nie sprawdzone”, co zgadywane i jakich linii szukać w Gothic3-log.txt.

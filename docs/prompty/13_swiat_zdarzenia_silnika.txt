@@ -1,0 +1,89 @@
+PATCH: Zdarzenia świata i silnika: obszary, start, wejście w zasięg, bariera, pływanie
+======================================================================================
+
+CEL
+Przenieść wywołania zdarzeń, które gra puszcza sama: OnInit, OnPlayerChanged, OnResetPlayer,
+OnPlayerScriptFinished, OnEnterArea / OnLeaveArea, OnEnterProcessingRange (RefreshHitPoints, EquipWeaponry, Respawn –
+odnawianie życia i odradzanie się potworów), OnTouchDamage / OnProjectileTouchsLevel (pułapki, lawa, strzały w
+ścianie), OnCharacterTouchesCharacter, bariera magiczna (OnEnterMagicBarrier, OnLeaveMagicBarrier,
+OnToucheBarrier), lądowanie (ZS_Land), pływanie (CanSwim), ZS_WaitForDawn, kamera (IsFirstPersonCameraAllowed,
+GetDCCRadius), OnTick (OnExit_Gorn), OnCheatDefeat, GetAniStateByAction, GetXPNext, IsDroppableWeapon, CanBeDiseased.
+
+KONTEKST PORTU
+Stan portu: pętla świata World::update / updateNpcs, OnTick częściowo (3/4), ruch bohatera i upadki
+(OnMovementModeChanged 11/12). Ustalić z Game.dll (gCScriptAdmin, gCSession), kiedy silnik woła każde zdarzenie,
+i wołać je w tych samych chwilach (najlepiej przez interpreter, gdy importy są podpięte).
+
+Funkcje Script_Game.dll w tej paczce: 90 (BRAK w porcie: 30, puste w DLL: 3, z nazwy już w kodzie: 57)
+
+Do przeniesienia (nazwa, adres, rodzaj, plik źródłowy gry):
+  - OnInit  0x100ad820  Function  (OnInit.cpp)
+  - OnPlayerChanged  0x10061580  Function  (OnPlayerChanged.cpp)
+  - OnResetPlayer  0x100aff20  Function  (OnResetPlayer.cpp)
+  - OnPlayerScriptFinished  0x100af9c0  Function  (OnPlayerScriptFinished.cpp)
+  - OnEnterArea  0x100ab310  Function  (OnEnterArea.cpp)
+  - OnLeaveArea  0x100ad9a0  Function  (OnLeaveArea.cpp)
+  - RefreshHitPoints  0x100ab840  Function  (OnEnterProcessingRange.cpp)
+  - EquipWeaponry  0x100ac1c0  Function  (OnEnterProcessingRange.cpp)
+  - Respawn  0x100ac3c0  Function  (OnEnterProcessingRange.cpp)
+  - OnTouchDamage  0x100b47b0  Function  (OnTouchDamage.cpp)
+  - OnProjectileTouchsLevel  0x100b5ac0  Function  (OnTouchDamage.cpp)
+  - OnCharacterTouchesCharacter  0x100b4610  Function  (OnTouchCharacter.cpp)
+  - OnEnterMagicBarrier  0x1005ebb0  Function  (OnTouchMagicBarrier.cpp)
+  - OnLeaveMagicBarrier  0x1005ec90  Function  (OnTouchMagicBarrier.cpp)
+  - OnToucheBarrier  0x1005ed60  Function  (OnTouchMagicBarrier.cpp)
+  - ZS_Land  0x100ae740  State  (OnMovementModeChanged.cpp)
+  - ZS_WaitForDawn  0x1005e760  State  (ZS_WaitForDawn.cpp)
+  - IsFirstPersonCameraAllowed  0x100aaef0  Function  (IsFirstPersonCameraAllowed.cpp)
+  - GetDCCRadius  0x100aa3a0  Function  (GetDCCRadius.cpp)
+  - OnExit_Gorn  0x100b1620  Function  (OnTick.cpp)
+  - OnCheatDefeat  0x100ab120  Function  (OnCheat.cpp)
+  - GetAniStateByAction  0x100aa030  Function  (GetAniStateByAction.cpp)
+  - GetXPNext  0x1004e800  Function  (GiveXP.cpp)
+  - IsDroppableWeapon  0x10010970  Function  (HasDangerousWeapon.cpp)
+  - CanBeDiseased  0x1002d370  Function  (AssessHit.cpp)
+  - ZS_Dead_Loop  0x1001ba30  State  (ZS_Dead.cpp)
+  - CleanUpPlunderInv  0x1001c380  Function  (ZS_Dead.cpp)
+  - ZS_RagDollDead_Loop  0x1001d070  State  (ZS_Dead.cpp)
+  - ZS_Unconscious_End  0x10027360  State  (ZS_Unconscious.cpp)
+  - ZS_TravelToDestination_Loop  0x10012380  State  (ZS_Arena.cpp)
+
+Puste w DLL (nic do przenoszenia, tylko zwrócić tę wartość, gdy port je woła):
+  - OnCharacterTouchesInteractable  0x10056a80  pusta (zwraca 1)
+  - OnInMagicBarrier  0x10056a80  pusta (zwraca 1)
+  - CanSwim  0x100bd420  pusta (zwraca 0)
+
+Już obecne z nazwy w kodzie portu (sprawdzić, czy kompletne, i nie psuć):
+  OnEnterProcessingRange, RefreshWeaponry, DoLogicalDamage, OnMovementModeChanged, ZS_Fall, ZS_HeavyLand, ZS_Acrobat, ZS_Slide, ZS_Slide_Loop, OnSlide, PS_Slide_Jump, ZS_DiveIn, PS_Swim, PS_Swim_Loop, OnTick, OnEnclaveSectorRefresh, HandleMusicSituation, OnCheatKill, GiveXP, HasDangerousWeapon, AssessHit, CanBePoisoned, CanBurn, CanFreeze, CanBeKilled, IsDeadlyDamage, GetProtection, GetPlayerSkillDamageBonus, GetProtectionForHUD, ZS_PiercedDead, ZS_Dead, Kill, ZS_RagDollDead, ZS_PiercedKO, ZS_LieKnockDown, ZS_Unconscious, ZS_Unconscious_Loop, Defeat, ZS_Stumble, ZS_HeavyParadeStumble, ZS_QuickStumble, ZS_ParadeStumble, ZS_SitKnockDown, ZS_SitKnockDown_Loop, ZS_PierceStumble, ResetAll, ResetInteraction, ZS_Flee, ZS_Flee_GotoFleePoint, OnFlee_GotoFleePoint, ZS_Flee_ObserveFollower, ZS_Flee_GoBack, OnFlee_GoBack, ZS_Arena, OnArena, ZS_Arena_Loop, ZS_TravelToDestination
+
+ZASADY (CLAUDE.md – obowiązują w całości):
+- ZŁOTA ZASADA: wszystkie liczby, warunki i zachowania wyłącznie z plików gry: Script_Game.dll / Game.dll /
+  Engine.dll / Script.dll (dekompilacja Ghidry) i dane .pak (tools/skan.py). Niczego nie wymyślać. Czego nie da się
+  odczytać – oznaczyć jako ZGADYWANE w komentarzu, w docs/walka.md, w DoIT.md i w odpowiedzi.
+- DLL i dekompilacja tylko w scratchpadzie (<scratchpad>/dll, <scratchpad>/decomp), nigdy w repozytorium. Gdy ich
+  nie ma – poprosić użytkownika o DLL i zdekompilować: tools/ghidra/decompile.sh (sekcja „Praca z Ghidrą”).
+- Stałe zmiennoprzecinkowe (DAT_101xxxxx) odczytać z .rdata/.data DLL i wpisać wartość obok adresu w docs/walka.md.
+- Najpierw przeczytać DoIT.md (sekcja tego systemu) i docs/walka.md – nie dublować tego, co już jest.
+- Szukać NASZYCH dodatków, których oryginał nie ma, i zastępować je zachowaniem z DLL.
+- Każda nowa rzecz zostawia linię w logu portu (nazwa funkcji gry, adres, liczby, przyczyna), żeby jeden test
+  użytkownika pokazał, co zadziałało.
+- Interpreter x86 (src/gamedll.cpp, ScriptDll) wykonuje kod skryptów z DLL: funkcję skryptu można zamiast
+  przepisywać wywołać przez callFunction, o ile ma podpięte funkcje silnika (M.bind). Brakujące importy zgłasza
+  missingInCall / dbg::engineMissing – wtedy dopisać bindowanie albo zrobić odpowiednik natywny.
+- Odpowiedź po polsku; kod i komentarze po angielsku (styl istniejących komentarzy); docs/, CHANGELOG.md, DoIT.md po
+  polsku. Żadnych danych gry (tekstów, plików) w repozytorium ani w odpowiedzi.
+
+PRZEBIEG:
+1. git pull --rebase origin dev (gałąź dev).
+2. Odczytać z dekompilacji każdą funkcję z listy (warunki, kolejność, stałe, nazwy ruchów i efektów), sprawdzić w
+   skan.txt wartości szablonów, porównać z kodem portu.
+3. Zaimplementować cały system naraz (kilka poprawek), ślad w logu.
+4. Budowanie: cd /tmp/g3build && ninja -k 0 (w tle, trwa > 2 min); liczą się tylko błędy src/*.cpp i shader/*;
+   sprawdzić, że *.cpp.o są nowsze od źródeł. Test: g++ -std=c++20 -O1 -Isrc tests/combat_check.cpp
+   src/combat/*.cpp -o <scratchpad>/combat_check && <scratchpad>/combat_check  -> „all passed” (dopisać test, gdy
+   zmiana dotyka src/combat).
+5. docs/walka.md (adresy, wzory, stałe, tabele), DoIT.md (usunąć zrobione, dopisać zgadywane), CHANGELOG.md
+   (każda poprawka osobny numer „- Fix NNN:” na górze sekcji ## Historia; numer = ostatni + 1, sprawdzić po pull).
+6. Jeden commit: tytuł „Fix NNN-MMM: …”, w treści linia na poprawkę, na końcu linie atrybucji sesji;
+   git -c push.negotiate=true push -q origin dev.
+7. W odpowiedzi: „kompiluje się, w grze nie sprawdzone”, co zgadywane i jakich linii szukać w Gothic3-log.txt.

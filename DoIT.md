@@ -8,10 +8,12 @@ Oznaczenia: **[brak]** – nie ma tego w porcie; **[zgad]** – jest, ale warto�
 `.pak`); **[nasze]** – dodatek portu, którego oryginał nie ma (do sprawdzenia, czy usunąć); **[dane]** – czekamy na
 plik lub log od użytkownika.
 
-## Przegląd: czego port jeszcze nie ma (stan na Fix 680)
+## Przegląd: czego port jeszcze nie ma (stan na Fix 699)
 
-Sposób sprawdzenia: z 895 funkcji `Script_Game.dll` w `src/gamescript_index.inc` 537 nie występuje z nazwy nigdzie w
-kodzie portu (ani jako wywołanie interpretera, ani jako odpowiednik). Część z nich port robi po swojemu (np. sen i
+Sposób sprawdzenia: z 895 funkcji `Script_Game.dll` w `src/gamescript_index.inc` 476 nie występuje z nazwy nigdzie w
+kodzie portu (ani jako wywołanie interpretera, ani jako odpowiednik), 26 to puste funkcje w DLL. Interpreter ma
+podpiętych 226 z ok. 810 importów silnika. Gotowe zadania na sesje (lista funkcji z adresami, cel, kontekst portu)
+są w `docs/prompty/` (00 – jak używać i kolejność). Część z nich port robi po swojemu (np. sen i
 praca NPC przez `planDay`, sterowanie bohaterem bez `OnPlayerGameKeyPressed`), więc lista niżej to systemy, których
 nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych systemów – w sekcjach dalej.
 

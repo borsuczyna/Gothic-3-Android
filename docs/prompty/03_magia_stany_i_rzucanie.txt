@@ -1,0 +1,101 @@
+PATCH: Magia: stany czarów (Mgła, Światło, Bańka czasu, Hipnoza) i stany bohatera PS_Magic
+==========================================================================================
+
+CEL
+Dokończyć system rzucania jak na PC: PS_Magic z dobyciem runy/kostura, PowerCast przez przytrzymanie (0,7 s,
+0x101076d8), PS_Magic_Summon / Summon_Abort, PS_Magic_Reload (ReloadDelaySeconds), PS_Magic_FlameSword, parada
+kosturem (PS_Magic_StaffParade), skok i skradanie z czarem, rzucanie z księgi zaklęć. Do tego stany encji czarów
+z ZS_Summoned.cpp, których port nie ma: ZS_Mist/ZS_Misted (+NoAggro, MagicMistTick, AssessMist), ZS_Light,
+ZS_Timebubble (MagicTimeBubble), ZS_MagicHypnosis, ZS_WaitForMeteor, pogoda Wth_Hailstorm, oraz ruchy snu
+(akcja 0x7a) i ogłuszenia (ZS_Stunned_Loop) zamiast powalenia/bezruchu.
+
+KONTEKST PORTU
+Stan portu: src/magic.cpp – heroCastStart/heroCastFire/magicUpdate, areaSpells (Fix 696: ZS_Meteor, Lightning,
+IceBomb, Heatwave, Frostwave, Firerain, Hailstorm z MagicAreaDamageTick), spellTaskOnNpc w src/fight.cpp
+(ZS_MagicSleep = downFor 30 s, ZS_Stunned = freezeFor 8 s). Ruchy rzucania: heroCastClips (Hero_Stand_*_P0_<akcja>_<faza>).
+Stan encji czaru czytany z napisów szablonu (SpellInfo.spawnState) – potwierdzić z gCScriptRoutine_PS.
+
+Funkcje Script_Game.dll w tej paczce: 69 (BRAK w porcie: 46, puste w DLL: 0, z nazwy już w kodzie: 23)
+
+Do przeniesienia (nazwa, adres, rodzaj, plik źródłowy gry):
+  - PS_Magic_QuickCast  0x1007ad30  State  (PS_Magic.cpp)
+  - PS_Magic_Cast  0x1007b0a0  State  (PS_Magic.cpp)
+  - PS_Magic_PowerCast  0x1007b410  State  (PS_Magic.cpp)
+  - PS_Magic_FlameSword  0x1007b780  State  (PS_Magic.cpp)
+  - PS_Magic_Summon  0x1007bee0  State  (PS_Magic.cpp)
+  - PS_Magic_Summon_Abort  0x1007c2f0  State  (PS_Magic.cpp)
+  - PS_Magic_StaffParade  0x1007c630  State  (PS_Magic.cpp)
+  - PS_Magic_StaffParade_Loop  0x1007c8c0  State  (PS_Magic.cpp)
+  - PS_Magic_Reload  0x1007ca40  State  (PS_Magic.cpp)
+  - PS_Magic_Jump  0x1007cf80  State  (PS_Magic.cpp)
+  - PS_Magic_Sneak  0x1007d190  State  (PS_Magic.cpp)
+  - _AI_Cast  0x10038710  AiCommand  (AI_Cast.cpp)
+  - _AI_Cast_Begin  0x10038ae0  AiCommand  (AI_Cast.cpp)
+  - _AI_Cast_Execute  0x10039180  AiCommand  (AI_Cast.cpp)
+  - ZS_MagicSleep_Loop  0x10059720  State  (ZS_MagicSleep.cpp)
+  - ZS_MagicHypnosis  0x100599d0  State  (ZS_MagicSleep.cpp)
+  - ZS_MagicHypnosis_Loop  0x10059da0  State  (ZS_MagicSleep.cpp)
+  - ZS_WaitForMeteor  0x1005a000  State  (ZS_Misc.cpp)
+  - ZS_Hailstorm_FadeIn  0x1005a700  State  (ZS_Summoned.cpp)
+  - ZS_Hailstorm_Loop  0x1005aad0  State  (ZS_Summoned.cpp)
+  - ZS_Firerain_Loop  0x1005b0a0  State  (ZS_Summoned.cpp)
+  - ZS_HeatWave_Loop  0x1005b2f0  State  (ZS_Summoned.cpp)
+  - ZS_FrostWave_Loop  0x1005b580  State  (ZS_Summoned.cpp)
+  - ZS_Meteor_Loop  0x1005b8a0  State  (ZS_Summoned.cpp)
+  - ZS_Lightning_Loop  0x1005bbc0  State  (ZS_Summoned.cpp)
+  - ZS_IceBomb_Loop  0x1005be50  State  (ZS_Summoned.cpp)
+  - ZS_Light  0x1005c020  State  (ZS_Summoned.cpp)
+  - ZS_Light_Loop  0x1005c190  State  (ZS_Summoned.cpp)
+  - ZS_Timebubble  0x1005c4e0  State  (ZS_Summoned.cpp)
+  - ZS_Timebubble_Loop  0x1005c690  State  (ZS_Summoned.cpp)
+  - MagicMistTick  0x1005c820  Function  (ZS_Summoned.cpp)
+  - ZS_Mist  0x1005ca10  State  (ZS_Summoned.cpp)
+  - ZS_Mist_Loop  0x1005cc50  State  (ZS_Summoned.cpp)
+  - ZS_Mist_End  0x1005cf40  State  (ZS_Summoned.cpp)
+  - AssessMist  0x1005d040  Function  (ZS_Summoned.cpp)
+  - ZS_Misted  0x1005d1e0  State  (ZS_Summoned.cpp)
+  - ZS_Misted_Loop  0x1005d410  State  (ZS_Summoned.cpp)
+  - MagicMistTickNoAggro  0x1005d4d0  Function  (ZS_Summoned.cpp)
+  - ZS_Mist_NoAggro  0x1005d6c0  State  (ZS_Summoned.cpp)
+  - ZS_Mist_NoAggro_Loop  0x1005d900  State  (ZS_Summoned.cpp)
+  - AssessMistNoAggro  0x1005dbf0  Function  (ZS_Summoned.cpp)
+  - ZS_Stunned_Loop  0x1005e300  State  (ZS_Summoned.cpp)
+  - MagicTimeBubble  0x100566b0  Function  (MagicBeliar.cpp)
+  - HasStaffMagicParade  0x1000dc20  Function  (CanParade.cpp)
+  - CanParadeMagic  0x1000dd70  Function  (CanParade.cpp)
+  - FAI_Misted  0x10050a20  Function  (SelectCombatMove.cpp)
+
+Już obecne z nazwy w kodzie portu (sprawdzić, czy kompletne, i nie psuć):
+  PS_Magic, PS_Magic_Loop, OnMagicHandleInput, PS_MagicPotion, _AI_StartCastPhase, ZS_MagicSleep, MagicAreaDamageTick, ZS_Decay, ZS_Hailstorm, ZS_Hailstorm_FadeIn_Loop, ZS_Hailstorm_FadeOut_Loop, ZS_Firerain, ZS_Heatwave, ZS_Frostwave, ZS_Meteor, ZS_Lightning, ZS_IceBomb, ZS_Stunned, ZS_Stunned_End, GetCastAction, MagicInstant, MagicProjectile, MagicSummon
+
+ZASADY (CLAUDE.md – obowiązują w całości):
+- ZŁOTA ZASADA: wszystkie liczby, warunki i zachowania wyłącznie z plików gry: Script_Game.dll / Game.dll /
+  Engine.dll / Script.dll (dekompilacja Ghidry) i dane .pak (tools/skan.py). Niczego nie wymyślać. Czego nie da się
+  odczytać – oznaczyć jako ZGADYWANE w komentarzu, w docs/walka.md, w DoIT.md i w odpowiedzi.
+- DLL i dekompilacja tylko w scratchpadzie (<scratchpad>/dll, <scratchpad>/decomp), nigdy w repozytorium. Gdy ich
+  nie ma – poprosić użytkownika o DLL i zdekompilować: tools/ghidra/decompile.sh (sekcja „Praca z Ghidrą”).
+- Stałe zmiennoprzecinkowe (DAT_101xxxxx) odczytać z .rdata/.data DLL i wpisać wartość obok adresu w docs/walka.md.
+- Najpierw przeczytać DoIT.md (sekcja tego systemu) i docs/walka.md – nie dublować tego, co już jest.
+- Szukać NASZYCH dodatków, których oryginał nie ma, i zastępować je zachowaniem z DLL.
+- Każda nowa rzecz zostawia linię w logu portu (nazwa funkcji gry, adres, liczby, przyczyna), żeby jeden test
+  użytkownika pokazał, co zadziałało.
+- Interpreter x86 (src/gamedll.cpp, ScriptDll) wykonuje kod skryptów z DLL: funkcję skryptu można zamiast
+  przepisywać wywołać przez callFunction, o ile ma podpięte funkcje silnika (M.bind). Brakujące importy zgłasza
+  missingInCall / dbg::engineMissing – wtedy dopisać bindowanie albo zrobić odpowiednik natywny.
+- Odpowiedź po polsku; kod i komentarze po angielsku (styl istniejących komentarzy); docs/, CHANGELOG.md, DoIT.md po
+  polsku. Żadnych danych gry (tekstów, plików) w repozytorium ani w odpowiedzi.
+
+PRZEBIEG:
+1. git pull --rebase origin dev (gałąź dev).
+2. Odczytać z dekompilacji każdą funkcję z listy (warunki, kolejność, stałe, nazwy ruchów i efektów), sprawdzić w
+   skan.txt wartości szablonów, porównać z kodem portu.
+3. Zaimplementować cały system naraz (kilka poprawek), ślad w logu.
+4. Budowanie: cd /tmp/g3build && ninja -k 0 (w tle, trwa > 2 min); liczą się tylko błędy src/*.cpp i shader/*;
+   sprawdzić, że *.cpp.o są nowsze od źródeł. Test: g++ -std=c++20 -O1 -Isrc tests/combat_check.cpp
+   src/combat/*.cpp -o <scratchpad>/combat_check && <scratchpad>/combat_check  -> „all passed” (dopisać test, gdy
+   zmiana dotyka src/combat).
+5. docs/walka.md (adresy, wzory, stałe, tabele), DoIT.md (usunąć zrobione, dopisać zgadywane), CHANGELOG.md
+   (każda poprawka osobny numer „- Fix NNN:” na górze sekcji ## Historia; numer = ostatni + 1, sprawdzić po pull).
+6. Jeden commit: tytuł „Fix NNN-MMM: …”, w treści linia na poprawkę, na końcu linie atrybucji sesji;
+   git -c push.negotiate=true push -q origin dev.
+7. W odpowiedzi: „kompiluje się, w grze nie sprawdzone”, co zgadywane i jakich linii szukać w Gothic3-log.txt.

@@ -1,0 +1,71 @@
+PATCH: Miasta, powstania, strefy i przestępstwa
+===============================================
+
+CEL
+Walka o miasta i powstania po skryptach: ZS_RevolutionAttack / Loop / OnRevolutionAttack / ZS_RevolutionSuccess,
+NotifyEnclave, ChangeEnclaveStatus, MemorizeEnclaveCrime, AddEnclaveTheftCount; postawy GetOutlawAttitude,
+GetZoneAttitudeToPlayer, GetFocusNameAttitude; strefy (AssessPlayerEnterZone, ZS_GotoPlayerZone, ZS_ReactToZone);
+odmowy rozmowy StartSayCrimeRefuse / StartSayZoneRefuse; IsSlave, IsEvil; muzyka powstania i zwycięstwa
+(Music::TriggerRevolution / TriggerVictory / TriggerShowdown).
+
+KONTEKST PORTU
+Stan portu: statusy miast z plików (Fix 678: loadEnclaves, enclaveData), GetPoliticalFame, OnEnclaveSectorRefresh
+w interpreterze, walka o Ardeę i miasta orków jako NASZA historia (townBattle, ardeaRaid w world.cpp, storyUpdate
+w viewer.cpp) – zastąpić tym, co robią skrypty Enclave.cpp. Brakujące importy PSEnclave (Raid, Revolution,
+PlayerFame) dopisać do interpretera.
+
+Funkcje Script_Game.dll w tej paczce: 29 (BRAK w porcie: 17, puste w DLL: 0, z nazwy już w kodzie: 12)
+
+Do przeniesienia (nazwa, adres, rodzaj, plik źródłowy gry):
+  - NotifyEnclave  0x1005ef70  Function  (Enclave.cpp)
+  - ChangeEnclaveStatus  0x100602d0  Function  (Enclave.cpp)
+  - ZS_RevolutionAttack  0x10060bb0  State  (Enclave.cpp)
+  - OnRevolutionAttack  0x10061090  Callback  (Enclave.cpp)
+  - ZS_RevolutionAttack_Loop  0x10061140  State  (Enclave.cpp)
+  - ZS_RevolutionSuccess  0x100611e0  State  (Enclave.cpp)
+  - GetOutlawAttitude  0x1000e900  Function  (GetAttitude.cpp)
+  - GetFocusNameAttitude  0x1000f340  Function  (GetAttitude.cpp)
+  - GetZoneAttitudeToPlayer  0x1000f410  Function  (GetAttitude.cpp)
+  - GetSpeciesAttitude  0x1000fbc0  Function  (GetAttitude.cpp)
+  - IsAmbientCreature  0x10010140  Function  (GetAttitude.cpp)
+  - AssessPlayerEnterZone  0x10030000  Function  (AssessPlayerZone.cpp)
+  - ZS_GotoPlayerZone  0x10030280  State  (AssessPlayerZone.cpp)
+  - StartSayCrimeRefuse  0x100524c0  Function  (StartSayRefuseTalk.cpp)
+  - StartSayZoneRefuse  0x10052640  Function  (StartSayRefuseTalk.cpp)
+  - IsSlave  0x100111a0  Function  (IsSlave.cpp)
+  - IsEvil  0x10010aa0  Function  (IsEvil.cpp)
+
+Już obecne z nazwy w kodzie portu (sprawdzić, czy kompletne, i nie psuć):
+  MemorizeEnclaveCrime, AddEnclaveTheftCount, GetAttitude, GetRevolutionAttitude, GetAttitudeToPlayer, GetPoliticalAttitude, AssessPlayerZone, ZS_ReactToZone, OnReactToZone, ZS_ReactToZone_Loop, StartSayRefuseTalk, StartSayAargh
+
+ZASADY (CLAUDE.md – obowiązują w całości):
+- ZŁOTA ZASADA: wszystkie liczby, warunki i zachowania wyłącznie z plików gry: Script_Game.dll / Game.dll /
+  Engine.dll / Script.dll (dekompilacja Ghidry) i dane .pak (tools/skan.py). Niczego nie wymyślać. Czego nie da się
+  odczytać – oznaczyć jako ZGADYWANE w komentarzu, w docs/walka.md, w DoIT.md i w odpowiedzi.
+- DLL i dekompilacja tylko w scratchpadzie (<scratchpad>/dll, <scratchpad>/decomp), nigdy w repozytorium. Gdy ich
+  nie ma – poprosić użytkownika o DLL i zdekompilować: tools/ghidra/decompile.sh (sekcja „Praca z Ghidrą”).
+- Stałe zmiennoprzecinkowe (DAT_101xxxxx) odczytać z .rdata/.data DLL i wpisać wartość obok adresu w docs/walka.md.
+- Najpierw przeczytać DoIT.md (sekcja tego systemu) i docs/walka.md – nie dublować tego, co już jest.
+- Szukać NASZYCH dodatków, których oryginał nie ma, i zastępować je zachowaniem z DLL.
+- Każda nowa rzecz zostawia linię w logu portu (nazwa funkcji gry, adres, liczby, przyczyna), żeby jeden test
+  użytkownika pokazał, co zadziałało.
+- Interpreter x86 (src/gamedll.cpp, ScriptDll) wykonuje kod skryptów z DLL: funkcję skryptu można zamiast
+  przepisywać wywołać przez callFunction, o ile ma podpięte funkcje silnika (M.bind). Brakujące importy zgłasza
+  missingInCall / dbg::engineMissing – wtedy dopisać bindowanie albo zrobić odpowiednik natywny.
+- Odpowiedź po polsku; kod i komentarze po angielsku (styl istniejących komentarzy); docs/, CHANGELOG.md, DoIT.md po
+  polsku. Żadnych danych gry (tekstów, plików) w repozytorium ani w odpowiedzi.
+
+PRZEBIEG:
+1. git pull --rebase origin dev (gałąź dev).
+2. Odczytać z dekompilacji każdą funkcję z listy (warunki, kolejność, stałe, nazwy ruchów i efektów), sprawdzić w
+   skan.txt wartości szablonów, porównać z kodem portu.
+3. Zaimplementować cały system naraz (kilka poprawek), ślad w logu.
+4. Budowanie: cd /tmp/g3build && ninja -k 0 (w tle, trwa > 2 min); liczą się tylko błędy src/*.cpp i shader/*;
+   sprawdzić, że *.cpp.o są nowsze od źródeł. Test: g++ -std=c++20 -O1 -Isrc tests/combat_check.cpp
+   src/combat/*.cpp -o <scratchpad>/combat_check && <scratchpad>/combat_check  -> „all passed” (dopisać test, gdy
+   zmiana dotyka src/combat).
+5. docs/walka.md (adresy, wzory, stałe, tabele), DoIT.md (usunąć zrobione, dopisać zgadywane), CHANGELOG.md
+   (każda poprawka osobny numer „- Fix NNN:” na górze sekcji ## Historia; numer = ostatni + 1, sprawdzić po pull).
+6. Jeden commit: tytuł „Fix NNN-MMM: …”, w treści linia na poprawkę, na końcu linie atrybucji sesji;
+   git -c push.negotiate=true push -q origin dev.
+7. W odpowiedzi: „kompiluje się, w grze nie sprawdzone”, co zgadywane i jakich linii szukać w Gothic3-log.txt.

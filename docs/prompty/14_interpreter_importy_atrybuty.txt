@@ -1,0 +1,165 @@
+PATCH: Interpreter Script_Game.dll: brakujące funkcje silnika i atrybuty
+========================================================================
+
+CEL
+Uzupełnić bindowania interpretera x86 (src/gamedll.cpp, M.bind), żeby więcej skryptów z DLL dało się wykonać
+wprost zamiast przepisywać: najpierw te, które log portu zgłasza w „bez silnika:” (dbg::engineMissing), potem klasy
+o największej liczbie braków. Atrybuty: Get/Set/AddProtection* (Fire, Ice, Lightning, Impact, Missile, Blades),
+Get*Percent, AddManaPoints, GetDiffToPlayerLevel, GetDexterity/Intelligence/Alchemy/Smithing – ochrony przed żywiołami
+podpiąć do statystyk bohatera (teraz port liczy ogień i lód sam, Fix 655–656).
+
+KONTEKST PORTU
+Każde bindowanie: mangled name dokładnie z tabeli importów (scratchpad/sg_imp.txt albo tools do eksportów),
+zachowanie odczytane z Script.dll / Game.dll (dekompilacja), zmiana stanu zapisywana przez change(...) (lista did).
+Dopisać test hosta, jeśli bindowanie dotyka src/combat. Nie podpinać „na pałę” zwracając 0 – brak bindowania
+jest lepiej widoczny w logu niż zła wartość.
+
+Importy Script_Game.dll bez bindowania w src/gamedll.cpp: 661 (z 877 importów spoza bibliotek C; podpiętych 226).
+Według klasy (liczba – przykładowe nazwy):
+  - Script.dll PSPlayerMemory: 74 – AddBaseValue@PSPlayerMemory, AddManaPoints@PSPlayerMemory, AddManaPointsMax@PSPlayerMemory, AddProtectionBlades@PSPlayerMemory, AddProtectionFire@PSPlayerMemory, AddProtectionIce@PSPlayerMemory, AddProtectionImpact@PSPlayerMemory, AddProtectionLightning@PSPlayerMemory, AddProtectionMissile@PSPlayerMemory, BPropertyBookOfFlood@PSPlayerMemory, BPropertyBookOfRhobar@PSPlayerMemory, BPropertyBookOfZuben@PSPlayerMemory …
+  - Script.dll Entity: 67 – CanEvade@Entity, CanGoto@Entity, Decay@Entity, DoDamage@Entity, EnableAutoAiming@Entity, EnableCollision@Entity, EnableCollisionWith@Entity, EndTransform@Entity, FindSpawnPose@Entity, GetAlignmentTarget@Entity, GetAni@Entity, GetAniEx@Entity …
+  - Script.dll PSInventory: 56 – ApplyQuality@PSInventory, ArrangeStacks@PSInventory, AssignStackToQuickSlot@PSInventory, AssureItemsEx@PSInventory, ConsumeItems@PSInventory, CreateItems@PSInventory, DeleteItems@PSInventory, DeleteStack@PSInventory, DropItemFromSlot@PSInventory, DropItemsFromSlot@PSInventory, EquipStack@PSInventory, EquipStackToSlot@PSInventory …
+  - Script.dll PSNpc: 56 – BPropertyAttitudeToPlayer2@PSNpc, BPropertyClass@PSNpc, BPropertyDefeatedByPlayer@PSNpc, BPropertyLastDistToGuardPoint@PSNpc, BPropertyLastDistToTarget@PSNpc, BPropertyLastPlayerAR@PSNpc, BPropertyLastSpell@PSNpc, BPropertyLevelMax@PSNpc, BPropertyManaUsed@PSNpc, BPropertyRansacked@PSNpc, BPropertyTimeStampBurning@PSNpc, BPropertyTimeStampFrozen@PSNpc …
+  - Script.dll GUI2: 30 – ClosePage@GUI2, GetActivePage@GUI2, IsAnyPageOpen@GUI2, IsMenuOpen@GUI2, OpenAlchemy@GUI2, OpenBless@GUI2, OpenBook@GUI2, OpenCooking@GUI2, OpenDialog@GUI2, OpenFry@GUI2, OpenInventory@GUI2, OpenLetter@GUI2 …
+  - Script.dll PSMagic: 23 – BPropertyAnimActionCast@PSMagic, BPropertyAnimActionPowerCast@PSMagic, BPropertyCastType@PSMagic, BPropertyEffectCasterCast@PSMagic, BPropertyEffectCasterHold@PSMagic, BPropertyEffectCasterLoad@PSMagic, BPropertyEffectCasterPower@PSMagic, BPropertyEffectItemCast@PSMagic, BPropertyEffectItemHold@PSMagic, BPropertyEffectItemLoad@PSMagic, BPropertyEffectItemPower@PSMagic, BPropertyEffectTargetCast@PSMagic …
+  - Script.dll PSCharacterMovement: 20 – CanJump@PSCharacterMovement, GetCeilingY@PSCharacterMovement, GetFloorMaterial@PSCharacterMovement, GetFloorY@PSCharacterMovement, GetLastMovementMode@PSCharacterMovement, GetMovementMode@PSCharacterMovement, GetSlideStartedFrontally@PSCharacterMovement, GetTreatWaterAsSolid@PSCharacterMovement, GetWaterY@PSCharacterMovement, IsDiving@PSCharacterMovement, IsFalling@PSCharacterMovement, IsJumping@PSCharacterMovement …
+  - Script.dll PSNavigation: 18 – BPropertyIsOnDestination@PSNavigation, BPropertyIsOnDestinationTimeStamp@PSNavigation, BPropertyStartPosition@PSNavigation, GetCurrentZone@PSNavigation, GetGotoStatus@PSNavigation, GetLastZone@PSNavigation, GetRelaxingPoint@PSNavigation, GetSleepingPoint@PSNavigation, HasAnyDestination@PSNavigation, IsInProcessingRange@PSNavigation, IsTravelling@PSNavigation, PropertyIsOnDestination@PSNavigation …
+  - Script.dll PSRoutine: 18 – BPropertyCommandTime@PSRoutine, BPropertyHitDirection@PSRoutine, BPropertyStatePosition@PSRoutine, BPropertyTaskPosition@PSRoutine, GetLastTask@PSRoutine, GetStateTime@PSRoutine, GetTaskTime@PSRoutine, PropertyAction@PSRoutine, PropertyCommandTime@PSRoutine, PropertyHitDirection@PSRoutine, PropertyStatePosition@PSRoutine, PropertyTaskPosition@PSRoutine …
+  - SharedBase.dll ?: 17 – BbCUnicodeString, GE_MESSAGEF_INFO, GE_MESSAGEF_WARN, H@YG?AVbCString, HbCUnicodeString, _GE_MESSAGE_INFO@8, _GetDLLVersion@20, bCObjectRefBase, bCPropertyID, bCUnicodeString, g_fPosInfinity, g_iDefaultMessagePriority
+  - SharedBase.dll bCObjectRefBase: 17 – AddReference@bCObjectRefBase, Create@bCObjectRefBase, Destroy@bCObjectRefBase, GetVersion@bCObjectRefBase, IsValid@bCObjectRefBase, IsVirtualReferencingEnabled@bCObjectRefBase, NotifyPropertyDeprecated@bCObjectRefBase, NotifyPropertyValueChangedEnter@bCObjectRefBase, NotifyPropertyValueChangedEnterEx@bCObjectRefBase, NotifyPropertyValueChangedExit@bCObjectRefBase, NotifyPropertyValueChangedExitEx@bCObjectRefBase, OnNotifyPropertyValueChangedEnterEx@bCObjectRefBase …
+  - Script.dll PSDamageReceiver: 11 – BPropertyHitPoints@PSDamageReceiver, BPropertyHitPointsMax@PSDamageReceiver, BPropertyStaminaPoints@PSDamageReceiver, BPropertyStaminaPointsMax@PSDamageReceiver, GetLastInflictor@PSDamageReceiver, PropertyDamageAmount@PSDamageReceiver, PropertyHitPoints@PSDamageReceiver, PropertyHitPointsMax@PSDamageReceiver, PropertyStaminaPoints@PSDamageReceiver, PropertyStaminaPointsMax@PSDamageReceiver, SetLastInflictor@PSDamageReceiver
+  - Script.dll PSInteraction: 11 – BPropertyUseFunc@PSInteraction, BPropertyUseType@PSInteraction, BPropertyUsedByPlayer@PSInteraction, GetAnchorPoint@PSInteraction, GetUser@PSInteraction, PropertyExitROIScript@PSInteraction, PropertyUseFunc@PSInteraction, PropertyUsedByPlayer@PSInteraction, SetOwner@PSInteraction, SetSpell@PSInteraction, SetUser@PSInteraction
+  - Script.dll PSQuestManager: 10 – FailQuest@PSQuestManager, IsOpen@PSQuestManager, OnEnclaveStateChanged@PSQuestManager, OnEnter@PSQuestManager, OnLeave@PSQuestManager, OnNPCDefeated@PSQuestManager, OnNPCKilled@PSQuestManager, OnSpellCast@PSQuestManager, RunQuest@PSQuestManager, SucceedQuest@PSQuestManager
+  - Script.dll PSEnclave: 9 – BPropertyMusicPlayed@PSEnclave, BPropertyRaid@PSEnclave, BPropertyRevolution@PSEnclave, GetDisplayName@PSEnclave, PropertyMusicPlayed@PSEnclave, PropertyPlayerFame@PSEnclave, PropertyRaid@PSEnclave, PropertyRevolution@PSEnclave, PropertyStatus@PSEnclave
+  - Script.dll PSDialog: 9 – BPropertyEndDialogTimestamp@PSDialog, BPropertyMobEnabled@PSDialog, BPropertyTradeCategory@PSDialog, PropertyEndDialogTimestamp@PSDialog, PropertyPartyEnabled@PSDialog, PropertyPickedPocket@PSDialog, PropertySlaveryEnabled@PSDialog, PropertyTeachEnabled@PSDialog, PropertyTradeEnabled@PSDialog
+  - Script.dll PSInfoManager: 9 – End@PSInfoManager, GetCurrentCommand@PSInfoManager, GetCurrentInfo@PSInfoManager, GetNPC@PSInfoManager, Give@PSInfoManager, IsRunning@PSInfoManager, OnCommandCompleted@PSInfoManager, PropertyChildMode@PSInfoManager, Start@PSInfoManager
+  - Script.dll PSFocus: 9 – GetFocusEntity@PSFocus, PropertyCurrentMode@PSFocus, PropertyEnableRangeRating@PSFocus, PropertyFocusLookAtMode@PSFocus, PropertyOverrideCharacterPriority@PSFocus, PropertyOverrideInteractPriority@PSFocus, PropertyOverrideItemPriority@PSFocus, PropertyOverrideRange@PSFocus, SetFocusEntity@PSFocus
+  - Script.dll PSItem: 8 – ExecuteScript@PSItem, GetCategory@PSItem, GetGoldValue@PSItem, IsEquipped@PSItem, IsFullBody@PSItem, IsMissionItem@PSItem, IsRobe@PSItem, ModifyQuality@PSItem
+  - Script.dll PSProjectile: 8 – BPropertyPathStyle@PSProjectile, PropertyDecayDuration@PSProjectile, PropertyPathStyle@PSProjectile, PropertyShootVelocity@PSProjectile, PropertyTargetDirection@PSProjectile, PropertyTouchBehavior@PSProjectile, SetTarget@PSProjectile, Shoot@PSProjectile
+  - Game.dll gCScriptProcessingUnit: 8 – sAICombatMoveInstr@gCScriptProcessingUnit, sAIGotoInstr@gCScriptProcessingUnit, sAIHUDWaitInstr@gCScriptProcessingUnit, sAIOutputInstr@gCScriptProcessingUnit, sAIPlayAimInstr@gCScriptProcessingUnit, sAIPlayAniInstr@gCScriptProcessingUnit, sAIPrepareAimInstr@gCScriptProcessingUnit, sAIWaitInstr@gCScriptProcessingUnit
+  - Engine.dll eCWrapper_emfx2Actor: 8 – GetExtroBlending@eCWrapper_emfx2Actor, GetIntroBlending@eCWrapper_emfx2Actor, GetMaxTime@eCWrapper_emfx2Actor, GetPlayTime@eCWrapper_emfx2Actor, IsMotionRunning@eCWrapper_emfx2Actor, SetIntroExtroBlending@eCWrapper_emfx2Actor, SetTargetWeight@eCWrapper_emfx2Actor, SwitchFadeOut@eCWrapper_emfx2Actor
+  - Engine.dll eCVisualAnimation_PS: 8 – GetActor@eCVisualAnimation_PS, GetMotionDesc@eCVisualAnimation_PS, GetMotionFilename@eSMotionDesc@eCVisualAnimation_PS, HasMotion@eCVisualAnimation_PS, PlayMotion@eCVisualAnimation_PS, SetMotion@eCVisualAnimation_PS, SetMotionOwner@eCVisualAnimation_PS, StopMotion@eCVisualAnimation_PS
+  - Engine.dll eCEntity: 8 – GetLocalNodeBoundary@eCEntity, GetLocalRotation@eCEntity, GetPropertySet@eCEntity, GetWorldNodeBoundary@eCEntity, GetWorldPosition@eCEntity, IsRenderingEnabled@eCEntity, SetLocalRotation@eCEntity
+  - Script.dll PSInfoScriptCommand: 7 – GetCommand@PSInfoScriptCommand, GetEntity1@PSInfoScriptCommand, GetEntity2@PSInfoScriptCommand, GetID1@PSInfoScriptCommand, GetID2@PSInfoScriptCommand, GetText@PSInfoScriptCommand, GetTextID@PSInfoScriptCommand
+  - SharedBase.dll bCObjectBase: 6 – CopyFrom@bCObjectBase, GetProfileLastTicksFirst@bCObjectBase, GetProfileLastTicksSecond@bCObjectBase, GetProfileLastTicksThird@bCObjectBase, GetReferenceCount@bCObjectBase, Write@bCObjectBase
+  - Script.dll PSAnchor: 6 – BPropertyAnchorType@PSAnchor, BPropertyMaxUsers@PSAnchor, BPropertyUserCount@PSAnchor, GetInteractPoints@PSAnchor, PropertyMaxUsers@PSAnchor, PropertyUserCount@PSAnchor
+  - Script.dll ?: 6 – None, Template, gui2, music, world
+  - Script.dll PSDamage: 6 – BPropertyDamageAmount@PSDamage, BPropertyDamageHitMultiplier@PSDamage, BPropertyManaUsed@PSDamage, PropertyDamageAmount@PSDamage, PropertyDamageHitMultiplier@PSDamage, PropertyManaUsed@PSDamage
+  - Script.dll PSCollisionShape: 6 – CreateShape@PSCollisionShape, GetNumTouchingShapes@PSCollisionShape, GetPhysicMaterial@PSCollisionShape, GetTouchingBone@PSCollisionShape, GetTouchingShapeGroup@PSCollisionShape, GetType@PSCollisionShape
+  - Script.dll Music: 6 – TriggerExplore@Music, TriggerFight@Music, TriggerRevolution@Music, TriggerShowdown@Music, TriggerSituation@Music, TriggerVictory@Music
+  - SharedBase.dll bCString: 5 – CountWords@bCString, Delete@bCString, Format@bCString, GetFormattedString@bCString, GetWord@bCString
+  - Script.dll PSCharacterControl: 5 – BPropertyDurationPressedMSecs@PSCharacterControl, BPropertyIsPressed@PSCharacterControl, BPropertyIsPressedBefore@PSCharacterControl, BPropertyPressedKey@PSCharacterControl, SetMovementConstraints@PSCharacterControl
+  - Script.dll PSCamera: 5 – EnableSpecialBowMode@PSCamera, EnableTempFirstPerson@PSCamera, GetScreenCenterPickPoint@PSCamera, IsInFirstPerson@PSCamera, SetMode@PSCamera
+  - SharedBase.dll bCQuaternion: 4 – Normalize@bCQuaternion, RotateAxisX@bCQuaternion, RotateAxisY@bCQuaternion, RotateAxisZ@bCQuaternion
+  - Script.dll PSEffect: 4 – StartEffect@PSEffect, StartRuntimeEffect@PSEffect, StopEffect@PSEffect, StopRuntimeEffect@PSEffect
+  - Script.dll EffectSystem: 4 – ExistsEffect@EffectSystem, StartEffect@EffectSystem
+  - Script.dll PSLock: 4 – BPropertyDifficulty@PSLock, BPropertyKeyAmount@PSLock, BPropertyStatus@PSLock, PropertyStatus@PSLock
+  - Script.dll PSRecipe: 4 – BPropertyCraft@PSRecipe, BPropertyResultAmount@PSRecipe, GetReqSkill1@PSRecipe, GetResultItem@PSRecipe
+  - Engine.dll eCPhysicsScene: 4 – GetInstance@eCPhysicsScene, GetQueryReport@eCPhysicsScene, TraceRayFirstHit@eCPhysicsScene, TraceRayNearestHit@eCPhysicsScene
+  - Script.dll PSAnimation: 3 – AddForceAtPos@PSAnimation, GetResourceName@PSAnimation, GetSkeletonName@PSAnimation
+  - Script.dll PSTouchDamage: 3 – ClearTriggeredList@PSTouchDamage, GetInflictor@PSTouchDamage, PropertyResetOnUntouch@PSTouchDamage
+  - Script.dll PSRigidBody: 3 – HoverTo@PSRigidBody, PropertyAngularDamping@PSRigidBody, PropertyLinearDamping@PSRigidBody
+  - Script.dll PSDoor: 3 – Close@PSDoor, IsOpen@PSDoor, Open@PSDoor
+  - Game.dll gCSession: 3 – GetInstance@gCSession, GetPlayer@gCSession, SpawnEntity@gCSession
+  - Game.dll gCCharacterMovement_PS: 3 – CanFallDown@gCCharacterMovement_PS, EnableMovementFromSPU@gCCharacterMovement_PS, GetDistToGround@gCCharacterMovement_PS
+  - Engine.dll ?: 3 – eCArchiveFile, eCEntityProxy
+  - Engine.dll eCAnimationAdmin: 3 – AddMissingAnimation@eCAnimationAdmin, IsAnimationMissed@eCAnimationAdmin, QueryMotionDataEntity@eCAnimationAdmin
+  - Engine.dll eCActionMapper: 3 – GetInstance@eCActionMapper, ParseScriptEvents@eCActionMapper, RegisterScriptEvent@eCActionMapper
+  - SharedBase.dll bCMessageAdmin: 2 – GetInstance@bCMessageAdmin, OnMessage@bCMessageAdmin
+  - Script.dll PSParty: 2 – Add@PSParty, BPropertyWaiting@PSParty
+  - Script.dll ABVbCPropertyID: 2 – Entity, Template
+  - Script.dll PSClock: 2 – GetHour@PSClock, SetFactor@PSClock
+  - Game.dll gCQuestManager_PS: 2 – GetInstance@gCQuestManager_PS, GetQuest@gCQuestManager_PS
+  - Engine.dll eCSceneAdmin: 2 – GetEntityByName@eCSceneAdmin, GetTemplateEntityByName@eCSceneAdmin
+  - Engine.dll eCApplication: 2 – GetScaledFrameTimeInSeconds@eCApplication, PlayVideo@eCApplication
+  - Engine.dll eCArchiveManager: 2 – GetFile@eCArchiveManager, GetInstance@eCArchiveManager
+  - SharedBase.dll bCVector: 1 – GetUp@bCVector
+  - SharedBase.dll bCBox: 1 – IsValid@bCBox
+  - SharedBase.dll ABV0: 1 – bCUnicodeString
+  - SharedBase.dll bCUnicodeString: 1 – Format@bCUnicodeString
+  - SharedBase.dll YG_NPBDABVbCString: 1 – @YG_NPBDABVbCString
+  - SharedBase.dll bCClassNameBase: 1 – UnMangle@bCClassNameBase
+  - Script.dll PSArena: 1 – BPropertyStatus@PSArena
+  - Script.dll ABV0: 1 – Template
+  - Script.dll PSStrip: 1 – PropertyEnabled@PSStrip
+  - Script.dll PSTreasureSet: 1 – BPropertyTreasureDistribution@PSTreasureSet
+  - Script.dll QBE_NABVbCPropertyID: 1 – Template
+  - Script.dll QAEAAVbCPropertyID: 1 – BTemplate
+  - Script.dll PSMover: 1 – Toggle@PSMover
+  - Script.dll Info: 1 – IsComment@Info
+  - Game.dll 3PAVbCString: 1 – g_strStringIDPoliticalAlignment
+  - Game.dll gCQuest_PS: 1 – SetStatus@gCQuest_PS
+  - Game.dll 3QBVbCString: 1 – g_pstrPhaseString
+  - Game.dll gCScriptAdmin: 1 – RunScriptFunction@gCScriptAdmin
+  - Engine.dll eCLocString: 1 – GetString@eCLocString
+  - Engine.dll eCNode: 1 – GetID@eCNode
+  - Engine.dll eCMessageHandler: 1 – Terminate@eCMessageHandler
+  - Engine.dll eCArchiveFile: 1 – IsValid@eCArchiveFile
+  - Engine.dll eCResourceDataEntity: 1 – GetFileName@eCResourceDataEntity
+  - Engine.dll eCConsole: 1 – AccessConsole@eCConsole
+
+
+Funkcje Script_Game.dll w tej paczce: 61 (BRAK w porcie: 26, puste w DLL: 0, z nazwy już w kodzie: 35)
+
+Do przeniesienia (nazwa, adres, rodzaj, plik źródłowy gry):
+  - GetDexterity  0x10033630  Function  (GetAttribute.cpp)
+  - GetIntelligence  0x10033720  Function  (GetAttribute.cpp)
+  - GetAlchemy  0x10033810  Function  (GetAttribute.cpp)
+  - GetSmithing  0x10033900  Function  (GetAttribute.cpp)
+  - GetProtectionImpact  0x10034690  Function  (GetAttribute.cpp)
+  - GetProtectionMissile  0x100347c0  Function  (GetAttribute.cpp)
+  - GetProtectionFire  0x100348c0  Function  (GetAttribute.cpp)
+  - GetProtectionIce  0x10034a10  Function  (GetAttribute.cpp)
+  - GetProtectionLightning  0x10034b60  Function  (GetAttribute.cpp)
+  - SetProtectionBlades  0x10034c60  Function  (GetAttribute.cpp)
+  - SetProtectionImpact  0x10034d20  Function  (GetAttribute.cpp)
+  - SetProtectionMissile  0x10034de0  Function  (GetAttribute.cpp)
+  - SetProtectionFire  0x10034ea0  Function  (GetAttribute.cpp)
+  - SetProtectionIce  0x10034f60  Function  (GetAttribute.cpp)
+  - SetProtectionLightning  0x10035020  Function  (GetAttribute.cpp)
+  - AddProtectionBlades  0x100350e0  Function  (GetAttribute.cpp)
+  - AddProtectionImpact  0x100351a0  Function  (GetAttribute.cpp)
+  - AddProtectionMissile  0x10035260  Function  (GetAttribute.cpp)
+  - AddProtectionFire  0x10035320  Function  (GetAttribute.cpp)
+  - AddProtectionIce  0x100353e0  Function  (GetAttribute.cpp)
+  - AddProtectionLightning  0x100354a0  Function  (GetAttribute.cpp)
+  - GetHitPointsPercent  0x100357a0  Function  (GetAttribute.cpp)
+  - GetManaPointsPercent  0x10035ee0  Function  (GetAttribute.cpp)
+  - AddManaPoints  0x10036140  Function  (GetAttribute.cpp)
+  - GetStaminaPointsPercent  0x10036560  Function  (GetAttribute.cpp)
+  - GetDiffToPlayerLevel  0x10036eb0  Function  (GetAttribute.cpp)
+
+Już obecne z nazwy w kodzie portu (sprawdzić, czy kompletne, i nie psuć):
+  GetStrength, GetTheft, SetStrength, SetDexterity, SetIntelligence, SetAlchemy, SetSmithing, SetTheft, AddStrength, AddDexterity, AddIntelligence, AddAlchemy, AddSmithing, AddTheft, GetProtectionBlade, GetHitPoints, GetHitPointsMax, SetHitPoints, SetHitPointsMax, AddHitPoints, AddHitPointsMax, GetManaPoints, GetManaPointsMax, SetManaPoints, SetManaPointsMax, AddManaPointsMax, GetStaminaPoints, GetStaminaPointsMax, SetStaminaPoints, SetStaminaPointsMax, AddStaminaPoints, AddStaminaPointsMax, GetCurrentLevel, GetLevel, GetLevelMax
+
+ZASADY (CLAUDE.md – obowiązują w całości):
+- ZŁOTA ZASADA: wszystkie liczby, warunki i zachowania wyłącznie z plików gry: Script_Game.dll / Game.dll /
+  Engine.dll / Script.dll (dekompilacja Ghidry) i dane .pak (tools/skan.py). Niczego nie wymyślać. Czego nie da się
+  odczytać – oznaczyć jako ZGADYWANE w komentarzu, w docs/walka.md, w DoIT.md i w odpowiedzi.
+- DLL i dekompilacja tylko w scratchpadzie (<scratchpad>/dll, <scratchpad>/decomp), nigdy w repozytorium. Gdy ich
+  nie ma – poprosić użytkownika o DLL i zdekompilować: tools/ghidra/decompile.sh (sekcja „Praca z Ghidrą”).
+- Stałe zmiennoprzecinkowe (DAT_101xxxxx) odczytać z .rdata/.data DLL i wpisać wartość obok adresu w docs/walka.md.
+- Najpierw przeczytać DoIT.md (sekcja tego systemu) i docs/walka.md – nie dublować tego, co już jest.
+- Szukać NASZYCH dodatków, których oryginał nie ma, i zastępować je zachowaniem z DLL.
+- Każda nowa rzecz zostawia linię w logu portu (nazwa funkcji gry, adres, liczby, przyczyna), żeby jeden test
+  użytkownika pokazał, co zadziałało.
+- Interpreter x86 (src/gamedll.cpp, ScriptDll) wykonuje kod skryptów z DLL: funkcję skryptu można zamiast
+  przepisywać wywołać przez callFunction, o ile ma podpięte funkcje silnika (M.bind). Brakujące importy zgłasza
+  missingInCall / dbg::engineMissing – wtedy dopisać bindowanie albo zrobić odpowiednik natywny.
+- Odpowiedź po polsku; kod i komentarze po angielsku (styl istniejących komentarzy); docs/, CHANGELOG.md, DoIT.md po
+  polsku. Żadnych danych gry (tekstów, plików) w repozytorium ani w odpowiedzi.
+
+PRZEBIEG:
+1. git pull --rebase origin dev (gałąź dev).
+2. Odczytać z dekompilacji każdą funkcję z listy (warunki, kolejność, stałe, nazwy ruchów i efektów), sprawdzić w
+   skan.txt wartości szablonów, porównać z kodem portu.
+3. Zaimplementować cały system naraz (kilka poprawek), ślad w logu.
+4. Budowanie: cd /tmp/g3build && ninja -k 0 (w tle, trwa > 2 min); liczą się tylko błędy src/*.cpp i shader/*;
+   sprawdzić, że *.cpp.o są nowsze od źródeł. Test: g++ -std=c++20 -O1 -Isrc tests/combat_check.cpp
+   src/combat/*.cpp -o <scratchpad>/combat_check && <scratchpad>/combat_check  -> „all passed” (dopisać test, gdy
+   zmiana dotyka src/combat).
+5. docs/walka.md (adresy, wzory, stałe, tabele), DoIT.md (usunąć zrobione, dopisać zgadywane), CHANGELOG.md
+   (każda poprawka osobny numer „- Fix NNN:” na górze sekcji ## Historia; numer = ostatni + 1, sprawdzić po pull).
+6. Jeden commit: tytuł „Fix NNN-MMM: …”, w treści linia na poprawkę, na końcu linie atrybucji sesji;
+   git -c push.negotiate=true push -q origin dev.
+7. W odpowiedzi: „kompiluje się, w grze nie sprawdzone”, co zgadywane i jakich linii szukać w Gothic3-log.txt.

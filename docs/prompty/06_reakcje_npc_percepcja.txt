@@ -1,0 +1,104 @@
+PATCH: Reakcje NPC: obrażenia, kibicowanie walce, komentarze, percepcje
+=======================================================================
+
+CEL
+NPC ma reagować jak na PC na: zranienie (ZS_ReactToDamage z cofnięciem), cudzą walkę (ZS_WatchFight: podejście,
+kibicowanie CheerFight, widz, czekanie na ucieczkę), słuchanie (ZS_Listen), koniec walki i porażkę (StartSayAttackEnd,
+StartSayDefeatComment, AssessDefeat), obrażenie się (IsUpset, IsTemporaryFriendlyToPlayer, SetLastFightTimestamp),
+broń gracza (AssessPlayerWeapon, ZS_ObserveWeapon, ZS_ReactToWeapon_End), kroki (ZS_ReactToFootsteps), oklaski
+(ZS_Applaud), strefę gracza (ZS_ObserveZonePlayer), rozkazy (AssessCmdAttack, SendPerceptionCmdAttack/CmdFollow)
+i wszystkie brakujące SendPerception* (FightSound, Defeat, Preach, EnterZone).
+
+KONTEKST PORTU
+Stan portu: percepcja i skradanie z Fix 643–648 (AssessActivePerception co 0,5 s do 2000 cm – NASZE ograniczenie,
+patrz DoIT.md), SendPerceptionWarn/Murder/TakeItem/UseInteractObject wołane w interpreterze (src/viewer.cpp),
+ZS_Threaten, ZS_ReactToWeapon częściowo. Percepcja między NPC (sloty 1–9) liczona tylko wobec gracza – rozszerzyć
+wg SendPerception*. Jednostka GetPlayingTime w IsUpset (0.24 / 1.2) do odczytania.
+
+Funkcje Script_Game.dll w tej paczce: 60 (BRAK w porcie: 45, puste w DLL: 2, z nazwy już w kodzie: 13)
+
+Do przeniesienia (nazwa, adres, rodzaj, plik źródłowy gry):
+  - ZS_ReactToDamage  0x10020820  State  (ZS_ReactToDamage.cpp)
+  - OnReactToDamage  0x10020af0  Callback  (ZS_ReactToDamage.cpp)
+  - ZS_ReactToDamage_Loop  0x10020c00  State  (ZS_ReactToDamage.cpp)
+  - ZS_ReactToDamage_GoBack  0x10020d50  State  (ZS_ReactToDamage.cpp)
+  - OnReactToDamage_GoBack  0x10020f90  Callback  (ZS_ReactToDamage.cpp)
+  - ZS_ReactToDamage_End  0x10021070  State  (ZS_ReactToDamage.cpp)
+  - ZS_WatchFight  0x10027950  State  (ZS_WatchFight.cpp)
+  - OnWatchFight  0x10027e40  Callback  (ZS_WatchFight.cpp)
+  - ZS_WatchFight_Loop  0x10028160  State  (ZS_WatchFight.cpp)
+  - ZS_WatchFight_GoBack  0x10028450  State  (ZS_WatchFight.cpp)
+  - OnWatchFight_GoBack  0x100286b0  Callback  (ZS_WatchFight.cpp)
+  - ZS_WatchFight_Goto  0x10028790  State  (ZS_WatchFight.cpp)
+  - OnWatchFight_Goto  0x10028a60  Callback  (ZS_WatchFight.cpp)
+  - CheerFight  0x10028bb0  Function  (ZS_WatchFight.cpp)
+  - ZS_WatchFight_Spectator  0x10028ef0  State  (ZS_WatchFight.cpp)
+  - ZS_WatchFight_Spectator_Loop  0x100291d0  State  (ZS_WatchFight.cpp)
+  - ZS_WatchFight_WaitForFlee  0x100293d0  State  (ZS_WatchFight.cpp)
+  - ZS_WatchFight_WaitForFlee_Loop  0x100294a0  State  (ZS_WatchFight.cpp)
+  - ZS_Listen  0x100979b0  State  (ZS_Listen.cpp)
+  - ZS_Listen_Loop  0x10097ec0  State  (ZS_Listen.cpp)
+  - StartSayAttackEnd  0x10050cf0  Function  (StartSayAttackEnd.cpp)
+  - StartSayDefeatComment  0x10051040  Function  (StartSayAttackEnd.cpp)
+  - SetLastFightTimestamp  0x100113d0  Function  (IsUpset.cpp)
+  - IsTemporaryFriendlyToPlayer  0x100114c0  Function  (IsUpset.cpp)
+  - IsUpset  0x100115d0  Function  (IsUpset.cpp)
+  - SendPerceptionCmdAttack  0x10031ff0  Function  (SendPerception.cpp)
+  - SendPerceptionCmdFollow  0x10032170  Function  (SendPerception.cpp)
+  - SendPerceptionFightSound  0x100322f0  Function  (SendPerception.cpp)
+  - SendPerceptionDefeat  0x10032600  Function  (SendPerception.cpp)
+  - SendPerceptionPreach  0x10032cf0  Function  (SendPerception.cpp)
+  - SendPerceptionEnterZone  0x10033170  Function  (SendPerception.cpp)
+  - AssessDefeat  0x10029fb0  Function  (AssessDefeat.cpp)
+  - AssessFightSound  0x1002a510  Function  (AssessFightSound.cpp)
+  - AssessCmdAttack  0x10029e70  Function  (AssessCmdAttack.cpp)
+  - AssessPlayerWeapon  0x1002f780  Function  (AssessPlayerWeapon.cpp)
+  - ZS_ObserveWeapon  0x1001ef60  State  (ZS_ObserveSuspect.cpp)
+  - ZS_Applaud  0x1001f2c0  State  (ZS_ObserveSuspect.cpp)
+  - ZS_ObserveZonePlayer  0x1001f460  State  (ZS_ObserveSuspect.cpp)
+  - ZS_ReactToFootsteps  0x1001f570  State  (ZS_ObserveSuspect.cpp)
+  - OnReactToWeapon  0x100216e0  Callback  (ZS_ReactToWeapon.cpp)
+  - ZS_ReactToWeapon_End  0x10021b40  State  (ZS_ReactToWeapon.cpp)
+  - AssessAttack  0x10031b70  Function  (AssessWarn.cpp)
+  - SetAttackReason  0x100371c0  Function  (SetAttackReason.cpp)
+  - StartSayFollow  0x100518f0  Function  (StartSayAttackReason.cpp)
+  - GetGuardAttackReason  0x1003d050  Function  (AI_Dialog.cpp)
+
+Puste w DLL (nic do przenoszenia, tylko zwrócić tę wartość, gdy port je woła):
+  - AssessCmdFollow  0x10056a80  pusta (zwraca 1)
+  - AssessPlayer  0x10056a80  pusta (zwraca 1)
+
+Już obecne z nazwy w kodzie portu (sprawdzić, czy kompletne, i nie psuć):
+  CanReceivePerceptionFrom, SendPerceptionMurder, SendPerceptionTakeItem, SendPerceptionUseInteractObject, SendPerceptionWarn, CallHelp, ZS_ObserveSuspect, ZS_ObserveSuspect_Loop, ZS_ReactToSneak, ZS_ReactToWeapon, ZS_ReactToWeapon_WaitForSecondWarn, ZS_ReactToWeapon_WaitForAttack, AssessWarn
+
+ZASADY (CLAUDE.md – obowiązują w całości):
+- ZŁOTA ZASADA: wszystkie liczby, warunki i zachowania wyłącznie z plików gry: Script_Game.dll / Game.dll /
+  Engine.dll / Script.dll (dekompilacja Ghidry) i dane .pak (tools/skan.py). Niczego nie wymyślać. Czego nie da się
+  odczytać – oznaczyć jako ZGADYWANE w komentarzu, w docs/walka.md, w DoIT.md i w odpowiedzi.
+- DLL i dekompilacja tylko w scratchpadzie (<scratchpad>/dll, <scratchpad>/decomp), nigdy w repozytorium. Gdy ich
+  nie ma – poprosić użytkownika o DLL i zdekompilować: tools/ghidra/decompile.sh (sekcja „Praca z Ghidrą”).
+- Stałe zmiennoprzecinkowe (DAT_101xxxxx) odczytać z .rdata/.data DLL i wpisać wartość obok adresu w docs/walka.md.
+- Najpierw przeczytać DoIT.md (sekcja tego systemu) i docs/walka.md – nie dublować tego, co już jest.
+- Szukać NASZYCH dodatków, których oryginał nie ma, i zastępować je zachowaniem z DLL.
+- Każda nowa rzecz zostawia linię w logu portu (nazwa funkcji gry, adres, liczby, przyczyna), żeby jeden test
+  użytkownika pokazał, co zadziałało.
+- Interpreter x86 (src/gamedll.cpp, ScriptDll) wykonuje kod skryptów z DLL: funkcję skryptu można zamiast
+  przepisywać wywołać przez callFunction, o ile ma podpięte funkcje silnika (M.bind). Brakujące importy zgłasza
+  missingInCall / dbg::engineMissing – wtedy dopisać bindowanie albo zrobić odpowiednik natywny.
+- Odpowiedź po polsku; kod i komentarze po angielsku (styl istniejących komentarzy); docs/, CHANGELOG.md, DoIT.md po
+  polsku. Żadnych danych gry (tekstów, plików) w repozytorium ani w odpowiedzi.
+
+PRZEBIEG:
+1. git pull --rebase origin dev (gałąź dev).
+2. Odczytać z dekompilacji każdą funkcję z listy (warunki, kolejność, stałe, nazwy ruchów i efektów), sprawdzić w
+   skan.txt wartości szablonów, porównać z kodem portu.
+3. Zaimplementować cały system naraz (kilka poprawek), ślad w logu.
+4. Budowanie: cd /tmp/g3build && ninja -k 0 (w tle, trwa > 2 min); liczą się tylko błędy src/*.cpp i shader/*;
+   sprawdzić, że *.cpp.o są nowsze od źródeł. Test: g++ -std=c++20 -O1 -Isrc tests/combat_check.cpp
+   src/combat/*.cpp -o <scratchpad>/combat_check && <scratchpad>/combat_check  -> „all passed” (dopisać test, gdy
+   zmiana dotyka src/combat).
+5. docs/walka.md (adresy, wzory, stałe, tabele), DoIT.md (usunąć zrobione, dopisać zgadywane), CHANGELOG.md
+   (każda poprawka osobny numer „- Fix NNN:” na górze sekcji ## Historia; numer = ostatni + 1, sprawdzić po pull).
+6. Jeden commit: tytuł „Fix NNN-MMM: …”, w treści linia na poprawkę, na końcu linie atrybucji sesji;
+   git -c push.negotiate=true push -q origin dev.
+7. W odpowiedzi: „kompiluje się, w grze nie sprawdzone”, co zgadywane i jakich linii szukać w Gothic3-log.txt.

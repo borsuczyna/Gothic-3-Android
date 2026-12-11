@@ -44,3 +44,4 @@ Thumbs.db
 
 # Tempest is fetched by build-g3.sh (or added as a submodule)
 lib/Tempest/
+prompty_patche.zip

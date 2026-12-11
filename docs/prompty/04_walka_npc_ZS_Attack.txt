@@ -1,0 +1,115 @@
+PATCH: Walka NPC: ZS_Attack i wybór ruchu FAI_*
+===============================================
+
+CEL
+Przenieść całą maszynę stanów walki NPC z ZS_Attack.cpp (38 funkcji): czekanie, doskok (Goto, Sprint), zmiana
+pozycji, krążenie (StrafeLeft/Right), obroty, wycofanie (GoBack, JumpBack), ciosy specjalne (PowerAttack,
+QuickAttack, SimpleWhirl, WhirlAttack, PierceAttack, HackAttack, FinishingAttack), parada, picie mikstur
+(DrinkPotion), strzał i czar NPC (ZS_Attack_Shoot, ZS_Attack_Cast), czekanie na brzegu / na rozmowę / na ucieczkę,
+GetCombatWalkMode, oraz wybór ruchu FAI_Active / FAI_Ranged / FAI_Magic / FAI_Misted (SelectCombatMove.cpp) i uniki
+AI_Evade. Cel: dynamika jak na PC (nagrania Winlatora, log tools/g3logger) – NPC reaguje od razu, nikt nie stoi.
+
+KONTEKST PORTU
+Stan portu: własna walka src/combat (CombatSystem, attack_tokens, targeting) + FightImpl w src/fight.cpp (decyzje NPC); z DLL są już
+ciosy _AI_* (Fix 629–635), szybkości ruchów (Fix 669), kombinacje (Fix 672–673), zabić/powalić (Fix 678–680),
+SelectCombatMove częściowo. Porównać decyzje NPC w FightImpl (src/fight.cpp, szukać SelectCombatMove) z FAI_Active krok po kroku i zastąpić nasze
+decyzje (odległości, losowania, czasy) odczytanymi. Callbacki On* (OnAttack_Goto, OnAttack_Strafe…) mówią, kiedy
+ruch się kończy – odwzorować je jako końce ruchów w CombatSystem.
+
+Funkcje Script_Game.dll w tej paczce: 74 (BRAK w porcie: 59, puste w DLL: 0, z nazwy już w kodzie: 15)
+
+Do przeniesienia (nazwa, adres, rodzaj, plik źródłowy gry):
+  - OnAttack  0x100147c0  Function  (ZS_Attack.cpp)
+  - ZS_Attack_Wait  0x100154e0  State  (ZS_Attack.cpp)
+  - ZS_Attack_Goto  0x10015640  State  (ZS_Attack.cpp)
+  - OnAttack_Goto  0x100158c0  Callback  (ZS_Attack.cpp)
+  - ZS_Attack_Sprint  0x10015d90  State  (ZS_Attack.cpp)
+  - ZS_Attack_ChangePosition  0x10015fa0  State  (ZS_Attack.cpp)
+  - OnAttack_Positioning  0x10016190  Callback  (ZS_Attack.cpp)
+  - ZS_Attack_GoBack  0x100163d0  State  (ZS_Attack.cpp)
+  - OnAttack_GoBack  0x100165b0  Callback  (ZS_Attack.cpp)
+  - ZS_Attack_StrafeLeft  0x10016690  State  (ZS_Attack.cpp)
+  - ZS_Attack_StrafeRight  0x10016850  State  (ZS_Attack.cpp)
+  - OnAttack_Strafe  0x10016a10  Callback  (ZS_Attack.cpp)
+  - ZS_Attack_TurnLeft  0x10016ab0  State  (ZS_Attack.cpp)
+  - ZS_Attack_TurnRight  0x10016c80  State  (ZS_Attack.cpp)
+  - OnAttack_Turn  0x10016e50  Callback  (ZS_Attack.cpp)
+  - ZS_Attack_Attack  0x10016f00  State  (ZS_Attack.cpp)
+  - ZS_Attack_SimpleWhirl  0x10017160  State  (ZS_Attack.cpp)
+  - ZS_Attack_PowerAttack  0x100173b0  State  (ZS_Attack.cpp)
+  - ZS_Attack_WhirlAttack  0x10017600  State  (ZS_Attack.cpp)
+  - ZS_Attack_QuickAttack  0x100179b0  State  (ZS_Attack.cpp)
+  - ZS_Attack_Parade  0x10017c00  State  (ZS_Attack.cpp)
+  - ZS_Attack_JumpBack  0x10017eb0  State  (ZS_Attack.cpp)
+  - ZS_Attack_PierceAttack  0x10018100  State  (ZS_Attack.cpp)
+  - ZS_Attack_HackAttack  0x100184b0  State  (ZS_Attack.cpp)
+  - ZS_Attack_FinishingAttack  0x10018860  State  (ZS_Attack.cpp)
+  - ZS_Attack_DrinkPotion  0x10018c50  State  (ZS_Attack.cpp)
+  - ZS_Attack_Shoot  0x10018ed0  State  (ZS_Attack.cpp)
+  - ZS_Attack_Cast  0x10019990  State  (ZS_Attack.cpp)
+  - ZS_Attack_WaitForDialog  0x1001a000  State  (ZS_Attack.cpp)
+  - ZS_Attack_WaitOnShore  0x1001a0f0  State  (ZS_Attack.cpp)
+  - ZS_Attack_WaitForFlee  0x1001a230  State  (ZS_Attack.cpp)
+  - ZS_Attack_WaitForFlee_Loop  0x1001a380  State  (ZS_Attack.cpp)
+  - GetCombatWalkMode  0x1001b060  Function  (ZS_Attack.cpp)
+  - FAI_Active  0x1004ee00  Function  (SelectCombatMove.cpp)
+  - FAI_Ranged  0x10050370  Function  (SelectCombatMove.cpp)
+  - FAI_Magic  0x10050550  Function  (SelectCombatMove.cpp)
+  - FAI_Misted  0x10050a20  Function  (SelectCombatMove.cpp)
+  - ZS_EvadeLoop  0x1003fb00  State  (AI_Evade.cpp)
+  - ZS_EvadeRight  0x100405b0  State  (AI_Evade.cpp)
+  - ZS_EvadeForward  0x10040970  State  (AI_Evade.cpp)
+  - ZS_EvadeBackward  0x10040d10  State  (AI_Evade.cpp)
+  - _AI_Reload  0x1004a4f0  AiCommand  (AI_Shoot.cpp)
+  - _AI_Shoot  0x1004a710  AiCommand  (AI_Shoot.cpp)
+  - _AI_PierceStumble  0x10047a90  AiCommand  (AI_PierceStumble.cpp)
+  - _AI_GetUpAttack  0x10041bd0  AiCommand  (AI_GetUpAttack.cpp)
+  - OnAI_GetUpAttack  0x10041e30  Callback  (AI_GetUpAttack.cpp)
+  - _AI_GetUpParade  0x10041f20  AiCommand  (AI_GetUpParade.cpp)
+  - OnAI_GetUpParade  0x100420e0  Callback  (AI_GetUpParade.cpp)
+  - OnAI_FinishingAttack  0x10041900  Callback  (AI_FinishingAttack.cpp)
+  - OnAI_HackAttack  0x100433d0  Callback  (AI_HackAttack.cpp)
+  - OnAI_PierceAttack  0x10047970  Callback  (AI_PierceAttack.cpp)
+  - OnAI_SimpleWhirl  0x1004c890  Callback  (AI_TwirlAttack.cpp)
+  - OnAI_WhirlAttack  0x1004e070  Callback  (AI_WhirlAttack.cpp)
+  - _AI_EquipInventoryWeapons  0x1003efe0  AiCommand  (AI_EquipInventoryWeapons.cpp)
+  - ZS_SitKnockDown_GetUpAttack  0x10023af0  State  (ZS_Stumble.cpp)
+  - ZS_SitKnockDown_GetUpParade  0x10023e50  State  (ZS_Stumble.cpp)
+  - CanHealSelf  0x100a66b0  Function  (ContinueRoutine.cpp)
+  - ZS_HealSelf  0x100a6820  State  (ContinueRoutine.cpp)
+  - ZS_HealSelf_Cast  0x100a6cb0  State  (ContinueRoutine.cpp)
+
+Już obecne z nazwy w kodzie portu (sprawdzić, czy kompletne, i nie psuć):
+  ZS_Attack, ZS_Attack_Loop, CancelAttack, ZS_Attack_End, ZS_Attack_Arena_End, GetAttackRange, GetCloseRange, SelectCombatMove, FAI_Passive, ZS_EvadeLeft, _AI_FinishingAttack, _AI_HackAttack, _AI_PierceAttack, _AI_SimpleWhirl, _AI_WhirlAttack
+
+ZASADY (CLAUDE.md – obowiązują w całości):
+- ZŁOTA ZASADA: wszystkie liczby, warunki i zachowania wyłącznie z plików gry: Script_Game.dll / Game.dll /
+  Engine.dll / Script.dll (dekompilacja Ghidry) i dane .pak (tools/skan.py). Niczego nie wymyślać. Czego nie da się
+  odczytać – oznaczyć jako ZGADYWANE w komentarzu, w docs/walka.md, w DoIT.md i w odpowiedzi.
+- DLL i dekompilacja tylko w scratchpadzie (<scratchpad>/dll, <scratchpad>/decomp), nigdy w repozytorium. Gdy ich
+  nie ma – poprosić użytkownika o DLL i zdekompilować: tools/ghidra/decompile.sh (sekcja „Praca z Ghidrą”).
+- Stałe zmiennoprzecinkowe (DAT_101xxxxx) odczytać z .rdata/.data DLL i wpisać wartość obok adresu w docs/walka.md.
+- Najpierw przeczytać DoIT.md (sekcja tego systemu) i docs/walka.md – nie dublować tego, co już jest.
+- Szukać NASZYCH dodatków, których oryginał nie ma, i zastępować je zachowaniem z DLL.
+- Każda nowa rzecz zostawia linię w logu portu (nazwa funkcji gry, adres, liczby, przyczyna), żeby jeden test
+  użytkownika pokazał, co zadziałało.
+- Interpreter x86 (src/gamedll.cpp, ScriptDll) wykonuje kod skryptów z DLL: funkcję skryptu można zamiast
+  przepisywać wywołać przez callFunction, o ile ma podpięte funkcje silnika (M.bind). Brakujące importy zgłasza
+  missingInCall / dbg::engineMissing – wtedy dopisać bindowanie albo zrobić odpowiednik natywny.
+- Odpowiedź po polsku; kod i komentarze po angielsku (styl istniejących komentarzy); docs/, CHANGELOG.md, DoIT.md po
+  polsku. Żadnych danych gry (tekstów, plików) w repozytorium ani w odpowiedzi.
+
+PRZEBIEG:
+1. git pull --rebase origin dev (gałąź dev).
+2. Odczytać z dekompilacji każdą funkcję z listy (warunki, kolejność, stałe, nazwy ruchów i efektów), sprawdzić w
+   skan.txt wartości szablonów, porównać z kodem portu.
+3. Zaimplementować cały system naraz (kilka poprawek), ślad w logu.
+4. Budowanie: cd /tmp/g3build && ninja -k 0 (w tle, trwa > 2 min); liczą się tylko błędy src/*.cpp i shader/*;
+   sprawdzić, że *.cpp.o są nowsze od źródeł. Test: g++ -std=c++20 -O1 -Isrc tests/combat_check.cpp
+   src/combat/*.cpp -o <scratchpad>/combat_check && <scratchpad>/combat_check  -> „all passed” (dopisać test, gdy
+   zmiana dotyka src/combat).
+5. docs/walka.md (adresy, wzory, stałe, tabele), DoIT.md (usunąć zrobione, dopisać zgadywane), CHANGELOG.md
+   (każda poprawka osobny numer „- Fix NNN:” na górze sekcji ## Historia; numer = ostatni + 1, sprawdzić po pull).
+6. Jeden commit: tytuł „Fix NNN-MMM: …”, w treści linia na poprawkę, na końcu linie atrybucji sesji;
+   git -c push.negotiate=true push -q origin dev.
+7. W odpowiedzi: „kompiluje się, w grze nie sprawdzone”, co zgadywane i jakich linii szukać w Gothic3-log.txt.
