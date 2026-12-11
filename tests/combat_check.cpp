@@ -1478,27 +1478,44 @@ int main() {
     expect(d.cs.view(d.hero).state==State::Strike,"still in its Hit at 0.45 s");
   }
 
-  std::printf("-- the combination by the poses (TrackCurrentPose, GetPrimaryPoseExt)\n");
+  std::printf("-- the combination by the poses (TrackCurrentPose, GetPrimaryPoseExt; the hero's 1H files)\n");
   {
+    // as the files of the game: P0_Attack_Hit_N_Fwd ends P1, P1 -> P2, P2 -> P3, P3 -> P0; the Recover of a pose
+    // begins and ends in it (P1_Attack_Recover_N_Fwd_..._P1); Left from P0 ends P2, P1 Right ends P10
     MoveSet hm; hm.useType = 2;
-    auto hit = [](int clip, int from, int to) { MoveData m; m.valid = true; m.clip = clip; m.duration = 0.32f; m.startPose = from; m.endPose = to; return m; };
-    auto rec = [](int clip, int from) { MoveData m; m.valid = true; m.clip = clip; m.duration = 0.5f; m.startPose = from; m.endPose = 1; return m; };
-    hm.blows[0][0].hit = hit(20,1,2);          hm.blows[0][0].recover = rec(30,1);
-    hm.posed[0][0][0].hit = hit(21,2,3);       hm.posed[0][0][0].recover = rec(31,2);
-    hm.posed[1][0][0].hit = hit(22,3,1);       hm.posed[1][0][0].recover = rec(32,3);
+    auto hit = [](int clip, int from, int to, const char* name) {
+      MoveData m; m.valid = true; m.clip = clip; m.duration = 0.32f; m.startPose = from; m.endPose = to; m.endPoseName = name; return m; };
+    auto rec = [](int clip, int pose, const char* name) {
+      MoveData m; m.valid = true; m.clip = clip; m.duration = 0.5f; m.startPose = m.endPose = pose; m.endPoseName = name; return m; };
+    hm.blows[0][0].hit = hit(20,1,2,"p1");
+    hm.posed[0][0][0].hit = hit(21,2,3,"p2");
+    hm.posed[1][0][0].hit = hit(22,3,4,"p3");
+    hm.posed[2][0][0].hit = hit(23,4,1,"p0");
+    hm.recovers["attack_p1_fwd"] = rec(31,2,"p1");
+    hm.recovers["attack_p2_fwd"] = rec(32,3,"p2");
+    hm.recovers["attack_p3_fwd"] = rec(33,4,"p3");
+    hm.recovers["attack_p0_fwd"] = rec(30,1,"p0");
     Duel d(5000,80.f,false,{},false,hm);
-    for(int k=0; k<4; ++k) { d.cs.input(d.hero,Action::Attack); d.run(0.3f); }
-    d.run(1.5f);
-    auto played = [&](int c) { return std::find(d.ha.clips.begin(),d.ha.clips.end(),c)!=d.ha.clips.end(); };
-    expect(played(20) && played(21) && played(22),"tapped on: P0 -> P1 -> P2 -> back to P0, each its own blow");
-    // after the Recover is half over the body is in P0 again: the next blow is the first one
+    for(int k=0; k<5; ++k) { d.cs.input(d.hero,Action::Attack); d.run(0.55f); }   // a tap a blow
+    d.run(2.f);
+    auto seq = [&]() { std::vector<int> v; for(int c:d.ha.clips) if(c>=20 && c<30) v.push_back(c); return v; };
+    const auto v = seq();
+    std::printf("  blows:"); for(int c:v) std::printf(" %d",c); std::printf("\n");
+    expect(v.size()>=5 && v[0]==20 && v[1]==21 && v[2]==22 && v[3]==23 && v[4]==20,
+           "tapped on: P0 -> P1 -> P2 -> P3 -> P0, four different cuts in turn");
+    // a tap late in the Recover still goes on (the Recover stays in its pose); after it the stance: P0 again
     Duel e(5000,80.f,false,{},false,hm);
     e.cs.input(e.hero,Action::Attack);
-    e.run(0.53f+0.6f);                          // the Hit (0.53 s at 0.6) and over half of its Recover (0.83 s at 0.6)
+    e.run(0.53f+0.7f);                          // the Hit (0.53 s at 0.6) and most of its Recover (0.83 s)
     e.cs.input(e.hero,Action::Attack);
     e.run(0.1f);
-    expect(std::count(e.ha.clips.begin(),e.ha.clips.end(),20)==2 && !std::count(e.ha.clips.begin(),e.ha.clips.end(),21),
-           "late in the Recover the combination begins anew from P0");
+    expect(std::count(e.ha.clips.begin(),e.ha.clips.end(),21)==1,"late in the Recover the combination goes on");
+    Duel g(5000,80.f,false,{},false,hm);
+    g.cs.input(g.hero,Action::Attack);
+    g.run(2.f);                                 // the Recover over: the stance (P0)
+    g.cs.input(g.hero,Action::Attack);
+    g.run(0.1f);
+    expect(std::count(g.ha.clips.begin(),g.ha.clips.end(),20)==2,"after the Recover the combination begins anew from P0");
   }
   std::printf(failures ? "%d failed\n" : "all passed\n",failures);
   return failures ? 1 : 0;

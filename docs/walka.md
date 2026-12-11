@@ -2704,3 +2704,10 @@ Arenie na trudnym ×1,25 (0x101075d8) – port tego nie ma. NPC bez typu broni b
   - `CombatSystem::poseNow`;
   - `startAction` wybiera cios z pozy, `finishStrike` wybiera `Recover` z pozy.
   - Gdy pliku dla pozy brak, port gra cios z P0 (gra by odmówiła polecenia) i pisze `has no blow from Pn`.
+- **Pliki bohatera 1H (lista `ciosy_pozy`, Fix 673):**
+  - `Attack_Hit` Fwd: P0→P1→P2→P3→P0.
+  - Left: P0→P2, P1→P12, P2→P22, P3→P32. Right: P0→P1, P1→P10, P2→P21, P3→P30.
+  - `Recover`: P0/P1/P2/P3 Fwd, P1 Right, P2 Left, P10/P30 Right, P12/P22/P32 Left. Każdy kończy się w swojej pozie.
+  - `QuickAttackL/R` z P0 kończą w P0. Z P1 L → P50, z P2 R → P60, z P3 L → P70 (kody 0x16–0x18 → P0).
+  - Pliki `Raise` są dla każdej pozy, ale `_AI_Attack` ich nie gra.
+  - Kombinacja trwa, dopóki gra powrót. Postawa (P0) ją kończy.

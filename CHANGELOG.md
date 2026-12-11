@@ -13,6 +13,12 @@
 
 ## Historia
 
+- Fix 673: kombinacja według plików gry (lista `ciosy_pozy`):
+  - Prosto: P0 → P1 → P2 → P3 → P0, cztery różne cięcia w kółko. W lewo i w prawo cios kończy się w pozie przejściowej (P10, P12, P21, P22, P30, P32), z której gra bierze drugą cyfrę.
+  - Powrót do postawy wybierany po pozie końcowej ciosu zapisanej w nazwie i po stronie (`P12_Attack_Recover_N_Left`), jak `sAICombatMoveStartRecover`. Gdy pliku nie ma, powrót się nie odtwarza.
+  - Powroty z P1–P3 kończą się w tej samej pozie, więc kombinacja trwa przez cały powrót i zaczyna się od nowa dopiero w postawie (P0).
+  - Szybki cios według pozy jak `_AI_QuickAttack`: P0 na przemian R/L, P1 L, P2 R, P3 L.
+  Wcześniej powroty były szukane tylko w pozach jednocyfrowych, a po powrocie kombinacja wracała do P0.
 - Fix 672: kombinacja ciosów jak w `Game.dll`: przez pozy P0–P3 z nazw plików ruchu.
   - Gra zapamiętuje pozę bieżącego ruchu (`gCNPC_PS::TrackCurrentPose`, 0x10144420): do połowy ruchu tę z początku nazwy, potem tę z końca (`..._P0_Attack_Hit_..._P1_...`: z P0 do P1).
   - Następny cios bierze plik zaczynający się w tej pozie (`GetPrimaryPoseExt`, 0x10144230). Stukając dalej, bohater przechodzi przez kolejne cięcia (P0 → P1 → …), a nie powtarza jednego.

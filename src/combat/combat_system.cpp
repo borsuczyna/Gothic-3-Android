@@ -188,15 +188,16 @@ float CombatSystem::reach(const Fighter& f) const {
   }
 
 // gCNPC_PS::TrackCurrentPose (Game.dll 0x10144420): the pose of the motion playing - the one it begins in until
-// half of it has played (0x10308048), then the one it ends in; no motion of the fight: the pose the last one left
+// half of it has played (0x10308048), then the one it ends in. No motion of the fight: the stance plays, whose
+// motions are all P0 - the Recovers of P1..P3 end in their own pose (P1_Attack_Recover_..._P1), so the combination
+// goes on through the whole Recover and ends when the stance comes back
 int CombatSystem::poseNow(const Fighter& f) const {
-  if(!f.move) return f.idlePose;
+  if(!f.move) return 1;
   const float frac = f.dur>0.f ? f.t/f.dur : 1.f;
   return frac<=0.5f ? f.move->startPose : f.move->endPose;
   }
 
 void CombatSystem::enter(Fighter& f, State s, const MoveData* m, bool loop) {
-  f.idlePose = poseNow(f);
   f.state = s;
   f.t     = 0;
   f.move  = m && m->valid ? m : nullptr;
@@ -280,7 +281,7 @@ bool CombatSystem::startAction(Fighter& f, Action a) {
     f.sinceFought = 0;
     static const char* sideNames[3] = {"Fwd","Left","Right"};
     log("fight: " + f.data.name + " " + (a==Action::PowerAttack ? "PowerAttack" : a==Action::QuickAttack ? "QuickAttack" : "Attack") +
-        " P" + std::to_string(f.blowPose-1) + ">P" + std::to_string(b.hit.endPose-1) + " " + (a==Action::QuickAttack ? (f.combo==0 ? "R" : "L") : sideNames[std::clamp(f.combo,0,2)]) +
+        " P" + std::to_string(f.blowPose-1) + ">" + (b.hit.endPoseName.empty() ? "P"+std::to_string(b.hit.endPose-1) : b.hit.endPoseName) + " " + (a==Action::QuickAttack ? (f.combo==0 ? "R" : "L") : sideNames[std::clamp(f.combo,0,2)]) +
         (raise ? " (Raise, Hit)" : " (Hit)") + ", speed x" + std::to_string(f.rate).substr(0,4) + " (0x100042a0, " +
         std::to_string(int(f.dur*1000.f)) + " ms)" + ", harms after " + std::to_string(int(harmAfter(a)*1000.f)) + " ms" +
         (f.turnSpeed>0.f ? ", turns " + std::to_string(int(f.turnSpeed*57.3f)) + " deg/s" : ""));
@@ -486,10 +487,14 @@ void CombatSystem::finishStrike(Fighter& f) {
   // the Recover from the pose of now (sAICombatMoveStartRecover: the pose GetPrimaryPoseExt gives for the phase
   // Recover - the end pose of the Hit), else the one of the blow played
   const auto& played = f.moves.blow(f.action,f.combo,f.blowPose);
-  const auto& fromHere = f.moves.blow(f.action,f.combo,poseNow(f));
-  const auto& b = fromHere.recover.valid ? fromHere : played;
-  if(b.recover.valid) enter(f,State::Recover,&b.recover);
-  else { f.action = Action::None; enter(f,State::Idle,nullptr); }
+  const MoveData* rec = f.moves.recovers.empty() ? (played.recover.valid ? &played.recover : nullptr)
+                                                 : f.moves.recoverAfter(f.action,f.combo,played.hit);
+  if(rec) enter(f,State::Recover,rec);
+  else {
+    if(!f.moves.recovers.empty())
+      log("fight: " + f.data.name + " no Recover from " + played.hit.endPoseName + " (the game plays none: AddMissingAnimation)");
+    f.action = Action::None; enter(f,State::Idle,nullptr);
+    }
   }
 
 void CombatSystem::carry(Fighter& f, float dt) {
@@ -606,6 +611,11 @@ void CombatSystem::turn(Fighter& f, float dt) {
 // hit direction 0 -> QuickAttackR and 1, else QuickAttackL and 0
 int CombatSystem::sideOf(Fighter& f, Action a) {
   if(a==Action::QuickAttack) {
+    // _AI_QuickAttack (0x10048340) by the pose: P0 - by turns (hit direction 0: R and 1, else L and 0); P1 - L
+    // (with a second 1H or a torch in the left hand as P0); P2 - R and 1; P3 - L and 0
+    const int p = poseNow(f);
+    if(p==3) { f.hitDir = 1; return 0; }
+    if(p==2 || p==4) { f.hitDir = 0; return 1; }
     const int side = f.hitDir==0 ? 0 : 1;
     f.hitDir = f.hitDir==0 ? 1 : 0;
     return side;

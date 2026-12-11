@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <string>
 
 namespace combat {
@@ -107,6 +108,7 @@ struct MoveData {
   // the pose it ends in (Hero_Stand_None_1H_P0_PowerAttack_Hit_N_Fwd_00_%_00_P1_125_R: P0 -> P1). Two digits (P10)
   // are a pose between two: GetPrimaryPoseExt takes the second
   int   startPose  = 1, endPose = 1;
+  std::string endPoseName;       // its end pose as written ("p1", "p10", "p50"): the Recover after it is named so
   float time() const { return duration/std::max(0.05f,rate); }
   };
 
@@ -140,6 +142,19 @@ struct MoveSet {
       }
     const auto& b = blows[size_t(k)][size_t(combo%3)];
     return b.hit.valid ? b : blows[size_t(k)][0];
+    }
+  // the Recover of the engine after a Hit (sAICombatMoveStartRecover): "_Hit_" -> "_Recover_", the pose word the
+  // pose of now as written (for the phase Recover GetPrimaryPoseExt gives it raw: P1, P10, P22...), the side kept;
+  // missing - none plays (AddMissingAnimation). Key: "<action>_<pose>_<side>" (attack_p10_right, quickattackl_p0_fwd)
+  std::map<std::string,MoveData> recovers;
+  const MoveData* recoverAfter(Action a, int combo, const MoveData& hit) const {
+    if(hit.endPoseName.empty()) return nullptr;
+    static const char* sides[3] = {"fwd","left","right"};
+    const std::string act = a==Action::PowerAttack ? "powerattack" : a==Action::QuickAttack ? (combo==0 ? "quickattackr" : "quickattackl") : "attack";
+    const std::string side = a==Action::Attack ? sides[std::clamp(combo,0,2)] : "fwd";
+    auto it = recovers.find(act+"_"+hit.endPoseName+"_"+side);
+    if(it==recovers.end() && side!="fwd") it = recovers.find(act+"_"+hit.endPoseName+"_fwd");
+    return it==recovers.end() ? nullptr : &it->second;
     }
   bool hasPose(Action a, int pose) const {
     const int k = a==Action::PowerAttack ? 1 : a==Action::QuickAttack ? 2 : 0;

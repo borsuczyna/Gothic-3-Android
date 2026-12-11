@@ -118,7 +118,6 @@ class CombatSystem {
       float            blowT = 0;           // since its blow began (the state time of OnAI_*), s
       float            turnSpeed = 0;
       float            speedRatio = 1.f;
-      int              idlePose = 1;         // gEPose the body stands in when no motion of the fight plays
       int              blowPose = 1;         // the pose the blow playing began in    // the alternative balancing: the blow slower by the stamina left
       float            nextSpeed = 0.f;     // the speed of the next non-blow move (0: by its motion)       // rad/s: turned to its target over the motion (sAICombatMoveStart)
       float            paradeT = 0;         // since it raised the parade (OnAI_Parade: holds after 0.5 s)
