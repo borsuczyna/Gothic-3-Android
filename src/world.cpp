@@ -3302,7 +3302,7 @@ void World::setHeroShield(const std::string& meshName) {
   }
 
 bool World::heroShieldInstance(Instance& out) const {
-  if(heroShield==nullptr || !heroVisible || !heroAnim || !heroAnim->shieldBackOk)
+  if(heroShield==nullptr || !heroVisible || form.active || !heroAnim || !heroAnim->shieldBackOk)
     return false;
   out.mesh   = heroShield;
   out.model  = heroAnim->shieldLocal*heroModel;
@@ -3312,7 +3312,7 @@ bool World::heroShieldInstance(Instance& out) const {
   }
 
 bool World::heroWeaponInstance(Instance& out) const {
-  if(heroWeapon==nullptr || !heroVisible || !heroAnim)
+  if(heroWeapon==nullptr || !heroVisible || form.active || !heroAnim)
     return false;
   out.mesh   = heroWeapon;
   out.model  = heroAnim->weaponLocal*heroModel;
@@ -6862,7 +6862,7 @@ bool World::shove(Npc& n, float dx, float dz) {
 void World::separateNpcs(const Float3& hero) {
   std::vector<Npc*> near;
   for(auto& n:npcs) {
-    if(!n.ch || n.off || n.down()) continue;
+    if(!n.ch || n.off || n.down() || n.puppet) continue;    // (a hero form's body is no one to push: src/transform.cpp)
     const float dx = n.pos.x-hero.x, dz = n.pos.z-hero.z;
     if(dx*dx+dz*dz<2500.f*2500.f) near.push_back(&n);
     }
@@ -7459,7 +7459,8 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       else n.yaw += diff>0 ? step : -step;
       placeNpc(n);
       }
-    if(n.flee!=0 && !n.knocked && n.fight==0 && !n.down() && int(&n-npcs.data())!=talkNpc && dt>0)
+    if(n.puppet) {}      // a hero form's body: no day, no flight, no fight - its pose is World::transformUpdate's
+    else if(n.flee!=0 && !n.knocked && n.fight==0 && !n.down() && int(&n-npcs.data())!=talkNpc && dt>0)
       fleeStep(n,dt,hero,n.ch && d<=roi);
     else if(n.zone!=0 && !n.knocked && n.fight==0 && !n.down() && int(&n-npcs.data())!=talkNpc && dt>0)
       zoneStep(n,dt,hero,n.ch && d<=roi);
@@ -7585,6 +7586,15 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     else if(n.fight>=1) {
       // dying: the fall and the dying held at their end, lying dead looped
       if(n.fight==6) c.t = std::fmod(c.t,std::max(dur,0.05f));
+      }
+    else if(n.puppet && fs) {
+      // the animal of a hero form: the walk or the run of its kind by how fast the hero really moves (the speed
+      // thresholds are ours; the hero's own gaits are not read for the animal)
+      int m = 0;
+      if(fs->run>=0 && n.moveSpd>(c.cur==fs->run ? 300.f : 450.f)) m = fs->run;
+      else if(n.moveSpd>((c.cur==fs->walk || c.cur==fs->run) ? 20.f : 40.f)) m = fs->walk>=0 ? fs->walk : std::max(fs->run,0);
+      if(c.cur!=m) { c.cur = m; c.t = 0; }
+      c.t = std::fmod(c.t,std::max(motions[size_t(m)]->duration,0.05f));
       }
     else if(c.person && (n.walk==1 || n.walk==3 ||
                          // (talking to the hero: the work at its point waits - standing with the gestures of talks;
@@ -7767,7 +7777,7 @@ bool World::bodyInWay(const Float3& from, const Float3& to, float radius, Float3
 
 bool World::npcBlocks(const Float3& p, float radius) const {
   for(auto& n:npcs) {
-    if(!n.ch || n.down()) continue;
+    if(!n.ch || n.down() || n.puppet) continue;
     const float dx = n.pos.x-p.x, dz = n.pos.z-p.z;
     const float r = radius+personRadius(n);
     if(dx*dx+dz*dz<r*r && std::fabs(n.pos.y-p.y)<180.f)
@@ -9598,7 +9608,7 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
       if(in.maxDist<=0)    // grass and small plants: no shadow (too many, too small)
         one(in);
     }
-  if(heroVisible && heroMesh) {
+  if(heroVisible && !form.active && heroMesh) {
     Instance h;
     h.mesh   = heroDraw();
     h.model  = heroModel;
@@ -9758,7 +9768,7 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
       enc.setBinding(4,*sceneDepth,shadowSampler);
     drawCells();
     drawList(horizon,true);
-    if(!waterPass && heroVisible && heroMesh) {
+    if(!waterPass && heroVisible && !form.active && heroMesh) {
       Instance h;
       h.mesh   = heroDraw();
       h.model  = heroModel;

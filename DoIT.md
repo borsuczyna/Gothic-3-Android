@@ -18,17 +18,31 @@ praca NPC przez `planDay`, sterowanie bohaterem bez `OnPlayerGameKeyPressed`), w
 nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych systemów – w sekcjach dalej.
 
 - **[brak] Magia – dalsze części (Fix 691–699 dały rzucanie z paska, pociski, MagicInstant w interpreterze,
-  przywołania i czary obszarowe).** Brak: `ZS_Mist` / `ZS_Misted`, `ZS_Light`, `ZS_Timebubble`, pogody `Wth_Hailstorm`,
-  przemian (`MagicTransform`, `MagicAnimalForm`), wędrówki duszy, `PS_Magic` z dobyciem runy, PowerCast przez
+  przywołania i czary obszarowe; Fix 720–725 przemiany, wędrówkę duszy i Świt do zmierzchu).** Brak: `ZS_Mist` /
+  `ZS_Misted`, `ZS_Light`, `ZS_Timebubble`, pogody `Wth_Hailstorm`, `PS_Magic` z dobyciem runy, PowerCast przez
   przytrzymanie (0,7 s), rzucania z księgi zaklęć, `PS_Magic_Reload`, czarów NPC (`ZS_Attack_Cast`, `FAI_Magic`),
-  `GetTransformDuration` liczbowo, ruchu snu (akcja 0x7a) i ogłuszenia.
+  ruchu snu (akcja 0x7a) i ogłuszenia.
   **[zgad]**: `ShootVelocity` x100 cm/s (bez niej 2000), wymóg many >= MinManaCost, ruch rzucania po nazwie;
-  `FindSpawnPose` (miejsce przywołania: 2 m od bohatera, kilku w kole); stan `ZS_*` encji czaru szukany wśród napisów
-  jej szablonu; ciało przywołańca z postaci świata o tej nazwie albo `G3_<Słowo>_Body_01`.
-- **[brak] Przywołańce i przemiana:** przywołańce (Fix 698) idą za bohaterem i walczą jak drużyna, ale bez własnych
-  stanów `ZS_Summoned` (37 funkcji), bez zapisu w stanie gry (po wczytaniu ich nie ma) i bez `GO_ControlDismiss`
-  (sterowane, typ 4). `MagicTransform` / `MagicAnimalForm` / `TransformBack`, wędrówka duszy (`PS_Ghost`,
-  `PS_GhostSummoner`, `MagicSoulTravel`, `ReturnToBody`), `PS_DuskToDawn` – brak.
+  stan `ZS_*` encji czaru szukany wśród napisów jej szablonu; ciało przywołańca z postaci świata o tej nazwie albo
+  `G3_<Słowo>_Body_01`.
+- **[zgad]** `Entity::FindSpawnPose` (Fix 720): układ szukania z `Script.dll` (dziewięciu kandydatów, sześć pierścieni), ale
+  stałe `DAT_10036b88..ba0` / `DAT_10034274` nieodczytane: minimum 100 cm, poszerzanie o pół rozmiaru ciała, jeden przebieg
+  zamiast trzech, kolejność ośmiu kierunków, promień ciała 70 cm (przywołańcy i zwierzęta), 40 cm (bohater). Test „wolnego miejsca”
+  to podłoga + czysta linia + brak osoby, nie `HasEntityFreePlace` fizyki.
+- **[zgad]** Przemiana (Fix 721–722): `DAT_101074f0` (podstawa czasu `GetTransformDuration`) = 60 s, czas liczony co klatkę
+  (gra: co sekundę, 0x100b0a10); progi chodu i biegu zwierzęcia (300 / 450 cm/s); Confirm = przycisk akcji bez fokusu.
+  **[brak]** w przemianie: walka ruchami zwierzęcia (bohater bije własnym, niewidocznym ciałem), życie zwierzęcia w proporcji
+  do życia bohatera (`StartTransform`), poziom i doświadczenie zwierzęcia (`EndTransform`), `PS_Melee` zwierzęcia, kamera przy
+  dużych gatunkach, woda dla gatunku 0x17 (`SetTreatWaterAsSolid`), ochrona początkującego wyłączona przez `IsTransformed`,
+  `CanTameAnimal` (jest, ale oswajania nie ma), `SendPerceptionTransform` (wrogowie celują w bohatera, nie w zwierzę).
+- **[zgad]** Wędrówka duszy (Fix 723): czas `DAT_10107550` = 60 s. **[brak]** przezroczystość ducha (`DAT_10107558`),
+  `SetTimeScale` (`DAT_10107554`), grupa kolizji 0x10 (duch przenika ludzi), tryb kamery 2, `PS_Ghost_Jump` jako osobny stan
+  (zwykły skok), blokada dobywania broni ducha, status 0x200 ciała (pozostaje „kukłą” stojącą w bezruchu).
+- **[zgad]** Świt do zmierzchu (Fix 724): współczynnik zegara `_DAT_10107530` = 30. **[brak]** `timer.fTimeScale=0.3`
+  (zwolnienie silnika), `SetMovementConstraints(_DAT_101074cc)` (port blokuje ruch przez `heroBusy`), tryb kamery 2.
+- **[brak] Przywołańce:** przywołańcy (Fix 698, zapis od Fix 725) idą za bohaterem i walczą jak drużyna, ale bez własnych
+  stanów `ZS_Summoned` (37 funkcji) i bez `GO_ControlDismiss` (sterowane, typ 4). Zapis niesie pozycję i szablon, nie
+  zdrowie ani ekwipunek.
 - **[brak] Walka NPC (`ZS_Attack`: z 38 funkcji przeniesionych 5).** Port ma własną walkę (`src/combat/`), bez:
   krążenia (`ZS_Attack_StrafeLeft/Right`, `TurnLeft/Right`, `ChangePosition`), doskoku (`Sprint`, `Goto`), wycofania
   (`GoBack`, `JumpBack`), specjalnych ciosów (`PowerAttack`, `QuickAttack`, `SimpleWhirl`, `WhirlAttack`,
@@ -634,8 +648,8 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
   robią, a co robi silnik z członkami daleko – nieodczytane. Od Fix 686 nie dzieje się to w zasięgu wzroku.
 - **[zgad]** Członkowie drużyny dołączeni przez historię portu (bez `partytype`) są traktowani jak typ 1 Party
   (limit jednego w `CanJoinPlayerParty`, czekanie po teleporcie).
-- **[brak]** Przywołańce (typ 5 Summoned): `DismissPlayerParty` → `ZS_RagDollDead`; kontrolowani (typ 4,
-  `HandleControlledReturnHome` 0x10042bc0: u celu typ 0) – port nie ma czarów przywołania ani kontroli.
+- **[brak]** Kontrolowani (typ 4, `HandleControlledReturnHome` 0x10042bc0: u celu typ 0) – port nie ma czarów kontroli;
+  przywołańcy (typ 5) są od Fix 698 (`DismissPlayerParty` → śmierć).
 - **[brak]** `ZS_FollowNPC` (postać idzie za inną postacią) i `ZS_TravelToDestination` (`AIMode` 0, `_AI_Goto_Ext` do
   celu) – port ich nie woła.
 - **[zgad]** Wiadomość `WaitPlayerParty` to `GO_SlaveDismiss` – taki klucz podaje DLL, choć nazwa sugeruje niewolnika.

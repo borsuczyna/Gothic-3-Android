@@ -1128,7 +1128,9 @@ void Viewer::render() {
       talkUpdate(dt);
     updateBookSpeech(std::clamp(float(frameMs)/1000.f,0.f,0.1f));
     // one hour of the game per real minute (faster with the whole game when fast-forwarded)
-    const float rate = settings.day==0 ? 1.f/60.f : (settings.day==1 ? 1.f/120.f : 0.f);
+    // (PS_DuskToDawn: PSClock::SetFactor; with the time of day stopped in the settings it still runs for that spell)
+    const float baseRate = settings.day==0 ? 1.f/60.f : (settings.day==1 ? 1.f/120.f : (clockFactor>1.f ? 1.f/60.f : 0.f));
+    const float rate = baseRate*clockFactor;
     if(screen==Screen::Game || screen==Screen::Main || screen==Screen::Dialog) {
       const float nh = hour + dt*rate;
       if(nh>=24.f && screen!=Screen::Main)
@@ -1744,6 +1746,13 @@ void Viewer::pointer(const MouseEvent& e, bool down, bool up) {
       } else if(t.button==BtnTime) {
       fastTime = !fastTime;   // the game runs faster until tapped again (see render)
       } else if(t.button==BtnAction) {
+      // OnPlayerConfirm (0x10064340): a transformed hero returns to his body / his own shape with the Confirm key
+      // (ours: the action button with nothing in the focus)
+      if(world!=nullptr && world->heroTransformed() && !focus.valid) {
+        world->transformConfirm();
+        for(auto& tt:touches) tt = Touch{};
+        return;
+        }
       // PS_Interact (Script_Game.dll 0x1006da40): with enemies on him the use of a thing (a chest, a bookstand, an
       // anvil, a statue) is refused - HUD_NotDuringBattle and StartSayDoesntWork (0x1006f660: DoesntWork_00..02 at
       // random, voice Player)
@@ -3831,6 +3840,9 @@ bool Viewer::saveGame(int i) {
       if(world!=nullptr)
         for(auto& [town,st]:world->battleStates())
           out << "battle=" << st << " " << town << "\n";
+      if(world!=nullptr)
+        for(auto& l:world->magicSaveLines())     // summoned creatures, a hero form, the soul travel (src/transform.cpp)
+          out << l << "\n";
       out << "stats=" << stats.hp << " " << stats.hpMax << " " << stats.mana << " " << stats.manaMax << " "
           << stats.sta << " " << stats.staMax << "\n";
       for(auto& e:inventory)
@@ -4151,6 +4163,7 @@ bool Viewer::loadGame(int i) {
   std::array<std::string,3> jw;      // worn jewellery (its attributes are in the saved ones already)
   std::vector<std::pair<std::string,int>> battlesSaved;
   std::vector<std::pair<std::string,std::string>> routinesSaved;   // person, routine
+  std::vector<std::pair<std::string,std::string>> magicSaved;      // summon, form, soul lines
   Stats st;
   while(std::getline(in,line)) {
     auto eq = line.find('=');
@@ -4229,6 +4242,7 @@ bool Viewer::loadGame(int i) {
       std::string r, e;
       if(ss >> r >> e) routinesSaved.emplace_back(e,r);
       }
+    if(k=="summon" || k=="form" || k=="soul") magicSaved.emplace_back(k,v);
     if(k=="taken")  taken.insert(std::strtoull(v.c_str(),nullptr,10));
     if(k=="end")    complete = true;
     if(k=="weapon") wpn = v;
@@ -4302,6 +4316,9 @@ bool Viewer::loadGame(int i) {
         }
       else       world->stayAt(size_t(i),p);
       }
+  for(auto& [k,v]:magicSaved)
+    world->magicRestore(k,v);        // the summoned creatures, a hero form, the soul travel
+  clockFactor = 1.f;
   storyAt = 0;
   stopBookSpeech(true);
   gathered = false;
@@ -4542,6 +4559,11 @@ bool Viewer::useItem(size_t at) {
     const int focusNpc = focus.valid && focus.talk ? int(focus.npc) : -1;
     if(!world->heroManaNow) {
       world->heroManaNow = [this]() { return int(stats.mana); };
+      // hero forms, the soul travel, PS_DuskToDawn (src/transform.cpp)
+      world->setClockFactor = [this](float f) { clockFactor = f; };
+      world->heroHourNow = [this]() { return hour; };
+      world->heroRestoreAll = [this]() { stats.hp = stats.hpMax; stats.sta = stats.staMax; stats.mana = stats.manaMax; };
+      world->heroTeleport = [this](const Float3& p, float y) { heroPos = p; heroYaw = y; fallSpeed = 0; };
       world->heroHasPerk = [this](const std::string& p) { return itemCount(p)>0; };
       world->heroIntelligence = [this]() { return attr.intel; };
       world->heroManaAdd = [this](int d) { stats.mana = std::clamp(stats.mana+float(d),0.f,stats.manaMax); };
@@ -6834,6 +6856,30 @@ void Viewer::scriptSelfTest() {
       rc(0x10107638,rcst.xbowPerk2,0.5f,5.f,"Perk_Crossbow_2");
       rc(0x10107468,rcst.fireMin,0.01f,1.5f,"fireMin");
       log("scriptdll: PS_Ranged constants:" + rl);
+    }
+    // Fix 721-724: the constants of GetTransformDuration (0x100582a0), MagicSoulTravel (0x10056440), PS_DuskToDawn
+    // (0x10066fc0 / 0x100671d0): each read as a double, else a float, else - nothing sensible at the address
+    // (another build of the DLL) - the value in World::TransformConst (some of them GUESSED there)
+    {
+      auto& tcst = world->transformConst;
+      std::string tl;
+      auto tc = [&](uint32_t addr, float& v, float lo, float hi, const char* what) {
+        const double d = scriptDll->constant(addr,true,0);
+        const double f = scriptDll->constant(addr,false,0);
+        char nb[24];
+        std::snprintf(nb,sizeof(nb),"0x%08x",unsigned(addr));
+        if(d>=lo && d<=hi)      { v = float(d); tl += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " double)"; }
+        else if(f>=lo && f<=hi) { v = float(f); tl += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " float)"; }
+        else                    { tl += std::string(" ") + what + " " + std::to_string(v).substr(0,6) + " (" + nb + " not sensible: GUESSED/known value)"; }
+        };
+      tc(0x101074f0,tcst.durationBase,1.f,3600.f,"transform seconds base");
+      tc(0x10107408,tcst.halfLarge,0.1f,1.f,"large x");
+      tc(0x10107518,tcst.perkDruid,1.1f,10.f,"Perk_Druid x");
+      tc(0x101073e8,tcst.perkOne,0.5f,2.f,"no perk x");
+      tc(0x10107550,tcst.soulSeconds,1.f,3600.f,"soul travel seconds");
+      tc(0x10107530,tcst.duskFactor,1.5f,10000.f,"dusk to dawn clock factor");
+      tc(0x100fcef4,tcst.duskBackFactor,0.5f,2.f,"clock factor after");
+      log("scriptdll: transform constants:" + tl);
     }
     char b[200];
     std::snprintf(b,sizeof(b),"scriptdll: zone reaction times: TaskTime %.2f s (0x101073ec), second warning %.2f s (0x10107534, as double %.2f), far %.0f cm (0x101074c4), near %.0f cm (0x10107420)",

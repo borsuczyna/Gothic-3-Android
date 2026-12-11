@@ -205,7 +205,7 @@ bool World::rayPerson(const Float3& o, const Float3& d, float maxT, float& t, in
   }
 
 bool World::heroAmmoInstance(Instance& out) const {
-  if(heroAmmoMesh==nullptr || !heroVisible || !heroAnim || !ranged.nocked || !heroRangedDrawn())
+  if(heroAmmoMesh==nullptr || !heroVisible || form.active || !heroAnim || !ranged.nocked || !heroRangedDrawn())
     return false;
   // (Reload_Begin: the hand reaches for the next one - not yet in it)
   if((ranged.phase==RPhase::AimReload || ranged.phase==RPhase::Reload) && ranged.step==0)

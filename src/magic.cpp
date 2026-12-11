@@ -118,6 +118,7 @@ bool World::heroCastStart(const std::string& item, const std::string& spellGuid,
   heroCast.usesMana = usesMana;
   heroCast.consume = !permanent && usesMana;
   heroCast.action = action;
+  heroCast.category = itemCategory;
   heroCast.target = s->t.spellTarget==0 ? -1 : (focusNpc>=0 ? focusNpc : -2);
   // phase 2 Load: ManaUsed = MinManaCost, paid; the Load effects
   heroCast.manaUsed = s->t.minMana;
@@ -244,6 +245,7 @@ void World::spellProjectileStep(Projectile& p, float dt) {
 
 void World::magicUpdate(float dt, const Float3& hero, float yaw) {
   heroCastAt = hero; heroCastYaw = yaw;
+  transformUpdate(dt,hero,yaw);      // hero forms, the soul travel, PS_DuskToDawn (src/transform.cpp)
   for(size_t k=0; k<areaSpells.size();) {
     auto& a = areaSpells[k];
     areaSpellStep(a,dt,hero);
@@ -285,10 +287,19 @@ void World::magicUpdate(float dt, const Float3& hero, float yaw) {
 // caster's. The spawned entity lives by its routine state (the area spells below)
 void World::magicSummon(const SpellInfo& s, int target, int manaUsed, bool perk, std::string& res) {
   const bool tgtNpc = target>=0 && size_t(target)<npcs.size();
-  // FindSpawnPose (Entity, Script.dll): its search is not read - 2 m before the caster (GUESSED)
-  const Float3 at = tgtNpc ? npcs[size_t(target)].pos : heroCastAt+Float3{std::sin(heroCastYaw)*200.f,0,std::cos(heroCastYaw)*200.f};
+  // (no target: FindSpawnPose of Script.dll near the caster, failing that the caster's own place)
+  Float3 at = tgtNpc ? npcs[size_t(target)].pos : heroCastAt;
+  std::string poseNote;
+  if(!tgtNpc) {
+    std::string why;
+    if(!findSpawnPose(heroCastAt,heroCastYaw,0.f,0,at,why)) {
+      at = heroCastAt;
+      poseNote = " (FindSpawnPose failed: " + why + ")";
+      }
+    }
   res = "MagicSummon " + (s.spawnName.empty() ? std::string("(no Spawn)") : s.spawnName) + " at " +
         (tgtNpc ? "the target " + npcs[size_t(target)].e.name : std::string("the spawn pose before the caster"));
+  res += poseNote;
   if(g3::lowerName(s.spawnName)=="smn_light") {
     for(auto& a:areaSpells) if(g3::lowerName(a.name)=="smn_light") a.t = -1.f;
     }
@@ -341,6 +352,7 @@ void World::dismissSummons(std::string& res) {
 // FindSpawnPose near the caster, MoveTo there, EffectTargetCast of the spell, PSParty::Add to the caster's party,
 // Waiting false, PartyMemberType 5 (Summoned), PartyEnabled; the player's: ZS_FollowPlayer
 bool World::magicSummonFunc(const std::string& func, const SpellInfo& s, std::string& res) {
+  if(magicTransformFunc(func,s,res)) return true;      // MagicTransform, MagicAnimalForm, MagicSoulTravel ... (src/transform.cpp)
   struct One { const char* func; const char* tpl; };
   static const One ones[] = {{"MagicSummonDemon","Demon"},{"MagicSummonSkeleton","Skeleton_Sword"},
                              {"MagicSummonGolem","Golem"},{"MagicSummonGoblin","Goblin"}};
@@ -373,9 +385,14 @@ bool World::magicSummonFunc(const std::string& func, const SpellInfo& s, std::st
   dismissSummons(res);
   res = func + ": " + pre + res;
   for(size_t k=0; k<list.size(); ++k) {
-    // FindSpawnPose near the caster: around him, 2 m out (the search of Script.dll is not read - GUESSED)
-    const float ang = heroCastYaw + float(k)*(6.2831853f/float(std::max<size_t>(list.size(),1)));
-    const Float3 at = heroCastAt+Float3{std::sin(ang)*200.f,0,std::cos(ang)*200.f};
+    // Entity::FindSpawnPose of Script.dll (0x1001a180): the k-th summoned one takes the k-th of the eight places round
+    // the caster (the slot, 1..), the ring widening while the place is not free (src/transform.cpp)
+    Float3 at = heroCastAt;
+    std::string poseWhy;
+    if(!findSpawnPose(heroCastAt,heroCastYaw,0.f,int(k)+1,at,poseWhy)) {
+      res += list[k] + ": not spawned (FindSpawnPose: " + poseWhy + "; 'SummonPartyMonster -> Could not find spawn pose' in the game); ";
+      continue;
+      }
     std::string how;
     const int i = spawnCreature(list[k],at,heroCastYaw,how);
     if(i<0) { res += list[k] + ": not spawned (" + how + "; 'SummonPartyMonster -> Could not find spawn pose' in the game); "; continue; }
@@ -413,8 +430,14 @@ int World::spawnCreature(const std::string& tpl, const Float3& at, float yaw, st
     e.body = "G3_" + w + "_Body_01.fxa";
     how = "the body of its kind " + e.body;
     }
-  // its own: no day, no places, no party of the world file
   e.name = tpl;
+  const std::string title = strings.get("FO_"+tpl);
+  return addSpawnedNpc(std::move(e),at,yaw,src,title);
+  }
+
+// A new person made from an entry: its own - no day, no places, no party of the world file; at a place, facing yaw.
+// src: the person of the world its body was taken from (its alignment, species), -1 none
+int World::addSpawnedNpc(g3::NpcEntry e, const Float3& at, float yaw, int src, const std::string& title0) {
   e.task.clear(); e.state.reset(); e.lastTask.reset();
   for(auto& p:e.points) p.clear();
   e.routines.clear(); e.partyLeader.reset(); e.partyMemberType = 5; e.partyWaiting = false;
@@ -432,7 +455,7 @@ int World::spawnCreature(const std::string& tpl, const Float3& at, float yaw, st
   n.yaw = n.yawTarget = yaw;
   n.pos = n.home = n.start = at;
   n.homeYaw = yaw;
-  n.title = strings.get("FO_"+tpl);
+  n.title = title0;
   if(n.title.empty() && src>=0) n.title = npcs[size_t(src)].title;
   n.alignment = src>=0 ? npcs[size_t(src)].alignment : -1;
   n.species = src>=0 ? npcs[size_t(src)].species : -1;
