@@ -103,6 +103,8 @@ class CombatSystem {
 
     bool        has(FighterId id) const { return find(id)!=nullptr; }
     FighterView view(FighterId id) const;
+    // PSNpc::GetPrimaryPose of a fighter (gEPose 1 P0 .. 4 P3): the pose of the motion playing (TrackCurrentPose), P0 at rest
+    int         primaryPose(FighterId id) const { const auto* f = find(id); return f ? poseNow(*f) : 1; }
     const Resources* resources(FighterId id) const;
     HudCombatState   hud() const;
     void             publish(IHudCombatState& hud) const { hud.update(this->hud()); }
@@ -134,6 +136,7 @@ class CombatSystem {
       bool             sitByBlow = false;
       float            downHold = -1.f;     // downFor: the time on the ground asked (-1 none)   // ZS_SitKnockDown of a blow: gets up at once (the player on his input)
       bool             attackHeld = false;
+      float            pendingSpecialT = -1.f;   // the attack key pressed with the parade held (OnPlayerAction 0x10062480): clock of the press, < 0 none
       std::deque<Action> comboInput;        // the player's one next command (the game keeps one: 0x10007940)
       const MoveData*  move = nullptr;     // the motion playing
       FighterId        target = kNone;
@@ -179,6 +182,7 @@ class CombatSystem {
     int   sideOf(Fighter& f, Action a);            // sAICombatMoveStart: Fwd / Left / Right to its target
     void  aimAt(Fighter& f);                       // the turning speed of the motion just begun
     float harmAfter(Action a) const;
+    Fighter* downedFoe(const Fighter& f);          // the foe lying down in reach (FinishingAttack), the fighter's own target first
     int   poseNow(const Fighter& f) const;    // gCNPC_PS::TrackCurrentPose
     float speedOf(const Fighter& f, Action a, bool powerHit) const;   // 0x100042a0
     void  softLock(Fighter& f);                    // the player: his target chosen

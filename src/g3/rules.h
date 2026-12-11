@@ -584,4 +584,17 @@ inline int speciesAttitude(int self, int selfAlignment, int other, bool otherIsP
     default: return 2;
     }
   }
+// FUN_10010970 (Script_Game.dll 0x10010970, used by DropHandItems 0x10024d10): the item in a hand falls when its category
+// is not 0 and its gEUseType is 2 (1H), 3 (2H), 5 (bow), 6 (crossbow), 9 (shield), 0xc (staff), 0x18 (torch),
+// 0x33 or 0x34
+inline bool dropsFromHand(int useType) {
+  switch(useType) {
+    case 2: case 3: case 5: case 6: case 9: case 0xc: case 0x18: case 0x33: case 0x34: return true;
+    default: return false;
+    }
+  }
+
+// RemoveNonCombatItems (0x10024ef0): the stacks in the hands are put away (HoldStacks -1,-1) unless the weapon pose
+// (FUN_10002dd0, the table at 0x10118ac0 by the use types of the two hands) is 2 or 4..6
+inline bool removesNonCombatItems(int weaponPose) { return weaponPose!=2 && (weaponPose<4 || weaponPose>6); }
 }

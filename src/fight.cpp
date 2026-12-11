@@ -115,6 +115,32 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
       qb.recover = data(first(stand(std::string(q[c])+"_recover_n_fwd_")));
       }
   }
+  // the special attacks (Fix 794): <Actor>_Parade_None_<W>_P0_<Act>_<Phase>_N_Fwd (a pair of one-handers:
+  // _Parade_1H_1H_P0_ and, for the whirl, _Stand_1H_1H_P0_). SimpleWhirl (gEAction 6) is the TwirlAttack of the files;
+  // the files have no HackAttack - the power attack's motion stands in for it (see MoveSet::blow)
+  {
+    static const char* names[5] = {"pierceattack","hackattack","twirlattack","whirlattack","finishingattack"};
+    int found = 0;
+    for(int i=0; i<5; ++i) {
+      std::vector<std::string> pre;
+      for(auto& w:ws) {
+        pre.push_back(k+"_parade_none_"+w+"_p0_"+names[i]+"_");
+        pre.push_back(k+"_parade_"+w+"_"+w+"_p0_"+names[i]+"_");
+        pre.push_back(k+"_stand_"+w+"_"+w+"_p0_"+names[i]+"_");
+        }
+      auto phase = [&](const char* ph) {
+        std::vector<std::string> v;
+        for(auto& p:pre) v.push_back(p+ph+"_n_fwd_");
+        return v;
+        };
+      auto& b = ms.special[size_t(i)];
+      b.raise   = data(first(phase("raise")));
+      b.hit     = data(first(phase("hit")),true);
+      b.recover = data(first(phase("recover")));
+      if(b.hit.valid) ++found;
+      }
+    log += k+": special attacks with a motion: "+std::to_string(found)+"/5 (Pierce, Hack, SimpleWhirl, Whirl, Finishing)\n";
+    }
   // the Recovers by the pose they begin in, as written (P1, P10, P22...) and the side: the engine names the Recover
   // after a Hit by the end pose of the Hit (sAICombatMoveStartRecover)
   for(const auto& f:vfs.findPrefix(k+"_stand_none_"+ws[0]+"_p")) {
@@ -543,6 +569,7 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
   // the projectile of the hero striking now (World::missileStrike): its quality and the draw (CanBePoisoned, CanBurn)
   struct MissileNow { bool on = false; uint32_t quality = 0; float mult = 1.f; std::string name; } missile;
   bool                      heroKilledByScript = false;
+  std::unordered_map<combat::FighterId,combat::FighterId> lastAttacker;   // PSNpc::GetLastAttacker (AssessAgressor)
   bool                      raidActive = false;
   bool                      ardeaBattleAtHero = false;
   combat::FighterId         knockAttacker = combat::kNone, knockVictim = combat::kNone;
@@ -693,8 +720,17 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     logContact(e,"hit");
     // _AI_QuickStumble (0x100489c0), _AI_Stumble (0x1004aaf0), ZS_SitKnockDown (0x10023530): a humanoid struck says
     // StartSayAargh (0x100528a0); knocked out (ZS_Unconscious 0x10026cd0) it says DOWN instead (onKnockedOut)
-    if(e.outcome!=combat::Outcome::Killed && e.reel!=combat::Reel::None && !e.knockedOut)
-      shout(e.victim,startSayAargh());
+    if(e.outcome!=combat::Outcome::Killed && e.reel!=combat::Reel::None && !e.knockedOut) {
+      // PipiStumble (0x10022f70): RemoveNonCombatItems, then a humanoid (IsHumanoid) says AARGH, any other creature starts
+      // eff_creature_<its skeleton> (the skeleton name: its kind here, a guess; the port has no such effect found)
+      if(auto* vs = slotOf(e.victim)) {
+        auto& vn = w.npcs[vs->npc];
+        w.removeNonCombatItems(vs->npc,"PipiStumble");
+        if(!vn.e.kind.empty()) w.startEffect("eff_creature_"+g3::lowerName(vn.e.kind),fv(e.point),"PipiStumble of " + vn.e.name);
+        else shout(e.victim,startSayAargh());
+        }
+      else shout(e.victim,startSayAargh());
+      }
     if(auto* attacker = slotOf(e.attacker); attacker && companion(w.npcs[attacker->npc]))
       if(auto* victim = slotOf(e.victim); victim && companion(w.npcs[victim->npc]))
         cs->setTarget(e.victim,combat::kNone);
@@ -819,6 +855,18 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
           // AssessHit -> ZS_Attack with ReactToDamage: StartSayAttackReason (YouDareHitMe)
           if(!n.voice.empty() && w.attackStarted) w.attackStarted(s->npc,-1,9);
           }
+        else if(!companion(n) && n.fight==1) {
+          // AssessAgressor (Script_Game.dll 0x10024490), AIMode 3 (Fight): it goes on against its target when that is
+          // the one who attacked it last (PSNpc::GetLastAttacker) or it has none; else (a stranger hits it) the one
+          // who struck becomes the target (FUN_10031470 with the reason 9, ZS_Attack). The port: SetTarget of the fighter
+          const auto cur = cs->target(s->id);
+          const auto last = lastAttacker.count(s->id) ? lastAttacker[s->id] : combat::kNone;
+          if(cur!=combat::kNone && cur!=hero && cur!=last) {
+            cs->setTarget(s->id,hero);
+            if(w.onLog) w.onLog("AssessAgressor (0x10024490): " + n.e.name + " fights (AIMode 3), its target is not the one who attacked it last - the hero struck: the hero is its target now (ZS_Attack, reason 9)");
+            }
+          }
+        lastAttacker[s->id] = hero;
         }
     }
   void onStagger(combat::FighterId id, combat::Reel r, const combat::Vec3&) override {
@@ -901,6 +949,9 @@ struct World::FightImpl : combat::ICombatWorldQuery, combat::ICombatEvents {
     // Defeat (0x10027510): beaten by the player - LastFightAgainstPlayer Lost (1); the player beaten by it - Won (2)
     if(e.attacker==hero) { if(auto* v = slotOf(e.victim)) w.setNpcLastFight(v->npc,1); }
     else if(e.victim==hero) { if(auto* a = slotOf(e.attacker)) w.setNpcLastFight(a->npc,2); }
+    // Defeat (0x10027510) calls RemoveNonCombatItems and DropHandItems: what the beaten one held falls
+    if(e.victim==hero) { if(w.onHeroDropHands) w.onHeroDropHands("Defeat"); }
+    else if(auto* v = slotOf(e.victim)) w.dropNpcHandsNow(v->npc,"Defeat");
     if(w.onDefeat) {
       const auto* a = slotOf(e.attacker); const auto* v = slotOf(e.victim);
       if((a || e.attacker==hero) && (v || e.victim==hero))
@@ -1287,6 +1338,15 @@ float World::heroParadeWalkSpeed(int way) const {
   }
 
 bool World::heroFightDead() const { return fightImpl && fightImpl->heroDead; }
+
+// PSNpc::GetPrimaryPose for a character that fights: the pose its motion of the fight stands in now (the same
+// TrackCurrentPose the combination of blows runs on). Outside the fight - P0 (1), as the stance is
+int World::npcPrimaryPose(size_t npc) const {
+  if(!fightImpl) return 1;
+  for(const auto& s:fightImpl->slots)
+    if(s.npc==npc) return fightImpl->cs->primaryPose(s.id);
+  return 1;
+  }
 bool World::heroKilledByScript() const { return fightImpl && fightImpl->heroKilledByScript; }
 
 void World::killHero() {
@@ -1379,6 +1439,11 @@ World::MusicSituation World::musicSituation(const Float3& hero) const {
 bool World::heroInFight() const { return fightImpl && fightImpl->cs->fightingPlayer(); }
 
 void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf) {
+  if(fightImpl && pierceDelay>0.f) {
+    auto t = fightImpl->cs->tuning();
+    t.harmAfterPierce = pierceDelay; t.harmAfterWhirl = whirlDelay; t.finishKillAfter = finishDelay;
+    fightImpl->cs->setTuning(t);
+    }
   if(!fightImpl) fightImpl.reset(new FightImpl(*this));
   auto& F  = *fightImpl;
   auto& cs = *F.cs;
@@ -1401,7 +1466,7 @@ void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf
   // CanBeKilled (0x1002da00): the protection of a beginner is off while the hero is transformed (IsTransformed)
   hd.canBeKilled = !(difficulty<=1 && hf.level<3 && !heroTransformed());
   hd.unconsciousTime = 5.f;                                   // FUN_10007790: the player 5 s
-  hd.canParade = hf.armed && !heroRangedDrawn(); hd.shield = hf.shield; hd.shieldPerk2 = hf.shieldPerk2; hd.radius = 40.f; hd.height = 180.f; hd.team = 0;
+  hd.canParade = hf.armed && !heroRangedDrawn(); hd.shield = hf.shield; hd.shieldPerk2 = hf.shieldPerk2; hd.staffParade = hf.staffParade; hd.radius = 40.f; hd.height = 180.f; hd.team = 0;
   if(F.heroMass<0.f) {
     std::string why;
     combat::FighterData t = hd;
@@ -2089,6 +2154,8 @@ bool World::spellTaskOnNpc(size_t i, const std::string& task) {
           (reeled ? "played" : "not played (no humanoid reel motion)");
     }
   if(onLog) onLog("magic: " + n.e.name + " " + task + (ok ? ": " + how : ": could not"));
+  // ZS_MagicSleep (0x10059350): RemoveNonCombatItems and DropHandItems before it lies down
+  if(ok && task=="ZS_MagicSleep") dropNpcHandsNow(i,"ZS_MagicSleep");
   return ok;
   }
 

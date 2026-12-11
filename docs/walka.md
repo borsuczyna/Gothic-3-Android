@@ -3442,3 +3442,146 @@ z zapisanym czasem. Martwi przywołańcy i kukły nie wchodzą do `dead=` / `sto
   pierwszej osoby). Więc w trzeciej osobie duże zwierzę ma taką samą kamerę jak człowiek – port nic nie zmienia.
 - **Zapis przywołańców (Fix 743):** `summon=` niesie też listę przedmiotów (`guid ilość` po życiu). Port nie daje przywołańcom
   własnych przedmiotów (broń z zestawów skarbu szablonu przy `armNpc`), więc lista jest dziś pusta; zapis i odczyt są gotowe.
+## Walka bohatera: stany `PS_Melee_*`, skradanie z bronią, upuszczanie przedmiotów (Fix 784–786)
+
+Odczytane z `Script_Game.dll` (dekompilacja, adresy jak w `gamescript_index.inc`). Port ma te stany od dawna w
+`src/combat` i `src/fight.cpp`; tu zapisano, co robią w grze, i co dodano.
+
+### Stany `PS_Melee_*` (PS_Melee.cpp)
+
+- `PS_Melee_Attack` 0x1007eee0, `_SimpleWhirl` 0x1007f180, `_PowerAttack` 0x1007f420, `_QuickAttack` 0x1007f6c0: to samo
+  cztery razy. Krok 1: `PSNpc::GetCurrentTarget`; poza widokiem z pierwszej osoby `SetAlignmentTarget(cel)` i
+  `PSCharacterControl::SetMovementConstraints(DAT_101074cc)` (stała nieodczytana: nie ma jej w dostępnej kopii DLL;
+  port obraca bohatera do celu własnym sposobem, `heroFightInput`). Potem polecenie `_AI_Attack` / `_AI_SimpleWhirl` /
+  `_AI_PowerAttack` / `_AI_QuickAttack` (jak `RunScriptFunction`, czeka do końca ciosu). Krok 2: `SetState("PS_Melee_Loop")`.
+- `PS_Melee_WhirlAttack` 0x1007fe70, `_PierceAttack` 0x100800c0, `_HackAttack` 0x10080310: jak wyżej, ale bez
+  wyrównania do celu i bez `SetMovementConstraints`: `_AI_WhirlAttack` / `_AI_PierceAttack` / `_AI_HackAttack`, potem `PS_Melee_Loop`.
+- `PS_Melee_Parade` 0x1007f960: wyrównanie i `SetMovementConstraints` tylko gdy jest cel (`!= None`) i nie pierwsza
+  osoba; `_AI_Parade`; `PS_Melee_Loop`.
+- `PS_Melee_Jump` 0x100807b0 i `PS_Ranged_Jump` 0x10085eb0: tylko `_AI_Jump`, bez następnego stanu (stan kończy się
+  razem z poleceniem; sterowanie wraca do stanu nadrzędnego).
+- `PS_Melee_Sneak` 0x100809c0: polecenie (`FUN_10012530`), potem dla gracza `DAT_10118ab1 = 1`, dla gatunku 0 (człowiek)
+  `PSRoutine::AniState` = 4, gdy `FUN_10003240` == 1, inaczej 3 (Sneak), `SetMovementMode(3)`, `SetState("PS_Melee_Loop")`.
+  `FUN_10003240` (0x10003240) to klasa pozy broni: 1 melee (poza 4), 2 dystansowa (5), 3 magia (6), 0 zwykła; z niej
+  korzystają też `AssessAgressor` (stany `PS_Melee` / `PS_Ranged` / `PS_Magic` / `PS_Normal`) i `PS_Ranged_Sneak`.
+  Skradanie z wyciągniętym 1H / 2H daje więc AniState 4 (jak parada), nie 3 (Fix 792).
+  `PS_Ranged_Sneak` 0x100860c0: to samo bez pętli melee; dla kuszy (`FUN_100032b0` == 6, `gEUseType` 6)
+  `GUI2::ShowCrossHair(false)`, `Entity::EnableAutoAiming(false)` i stan `PS_Ranged_CrossBowSneak_Loop`; dla łuku
+  `PS_Ranged_Walk_Loop`. `PS_Ranged_CrossBowSneak_Loop` 0x10086320: ustawia fokus (`PSFocus`) i wraca do `PS_Ranged`,
+  gdy `DAT_10118ab1 == 0`.
+  **Nieodczytane:** tabela póz broni `DAT_10118ac0` (pary `gEUseType` prawej i lewej ręki -> poza; `FUN_10002dd0`,
+  `FUN_10002d30`) jest budowana w czasie działania i nie ma jej w dekompilacji; port rozpoznaje pozę po `gEUseType` broni
+  w ręce (2, 3 melee; łuk i kusza dystansowa).
+
+### Sprawdzenia parady (CanParade.cpp)
+
+- `IsInParadeMode` 0x1000d870: AniState == 4 i `IsInParadePose`.
+- `IsInParadePose` 0x1000d980: poza główna (`PSNpc::GetPrimaryPose`) musi być 2 przy tarczy w lewej i 1H w prawej
+  (`FUN_100040f0(9,2)`), 1 albo 2 przy 1H+1H (2,2) lub pięściach (0,8), w pozostałych przypadkach 1.
+- `IsInFistMode` 0x1000db00: gatunek != 8 (Minecrawler) i `gEUseType` przedmiotu w slocie == 8 (pięści) albo 0x37.
+- `CanParadeMissile` 0x1000de80: tarcza (`FUN_100040f0(9,2)`), parada trzymana (`IsInParadeMode`), strzelający w polu
+  widzenia (`Entity::IsInFOV`). Port: `CombatSystem::resolve` z `missile_` (Fix 658–662), bez zmian.
+- `HasStaffMagicParade` 0x1000dc20: klasa 0xc/0xf w rękach (kostur) i: bohater z perkiem `Perk_StaffMagic`
+  albo NPC o `gEClass` 1. `CanParadeMagic` 0x1000dd70: to + `IsInParadeMode` + pole widzenia. W `AssessHit` (0x1002c4xx)
+  czar zatrzymany kosturem kosztuje całą siłę ciosu w wytrzymałości (przy opcji 0x1ea przeliczoną przez
+  `FUN_10033720`), potem `ZS_ParadeStumble`. **Port tego nie robi** (bohater nie nosi kostura; NPC nie rzucają czarów).
+- `HasBladeWeapon` 0x1006cc70: któryś stos w ekwipunku ma `DamageType` 2 (ostrze). Używa go ostrzenie na kamieniu
+  (`PS_Interact`, UseType 0x3b, `Perk_SharpenBlade`); port ma to w `viewer.cpp` (kamień szlifierski, już wcześniej).
+
+### Upuszczanie przedmiotów (ZS_Stumble.cpp)
+
+- `DropHandItems` 0x10024d10: bierze przedmioty z dwóch slotów rąk. Przedmiot spada (`PSInventory::DropItemsFromSlot`),
+  gdy `FUN_10010970` (0x10010970) mówi tak: kategoria != 0 i `gEUseType` jest jednym z: 2 (1H), 3 (2H), 5 (łuk), 6 (kusza),
+  9 (tarcza), 0xc (kostur), 0x18 (pochodnia), 0x33, 0x34. Gatunek 4 (Demon) dodatkowo `Entity::Decay` (przedmiot znika).
+  Na końcu `PSInventory::HoldStacks(-1,-1)`; dla gracza odświeża interfejs (`FUN_10002e50`).
+- `RemoveNonCombatItems` 0x10024ef0: zwraca 0, gdy poza broni (`FUN_10002dd0`) to 2 albo 4–6; w przeciwnym razie
+  `HoldStacks(-1,-1)` (odkłada przedmioty pracy z rąk) i 1.
+- Wołają je: `Kill` 0x1001bc30, `ZS_PiercedDead` 0x1001b2d0, `Defeat` 0x10027510, `ZS_MagicSleep` 0x10059350,
+  `ZS_MagicHypnosis` 0x100599d0 (`RemoveNonCombatItems` + `DropHandItems`), `_AI_UseInventoryItem` 0x1004cdd0 (tylko Drop);
+  samo `RemoveNonCombatItems` także stany `ZS_Stumble` 0x10022710 i inne.
+- `AssessAgressor` 0x10024490 i `PipiStumble` 0x10022f70 (wołane z `ZS_Stumble` i `AssessHit`): nie przeniesione; `PipiStumble`
+  wywołuje `RemoveNonCombatItems` i `AssessAgressor`.
+
+**W porcie (`src/dropitems.cpp`, Fix 784, 787, 788):**
+- Kolejność w grze (`Kill`, `ZS_PiercedDead`, `Defeat`, `ZS_MagicSleep`): `FUN_100247f0` (zerowanie stanu: ambient, cel
+  spojrzenia, ograniczenia ruchu `_DAT_101074cc`, celownik, zdjęcie zamrożenia), `FUN_10024c20` (reset animacji
+  interakcji), `RemoveNonCombatItems`, `DropHandItems`. Port: `World::removeNonCombatItems` (narzędzia pracy znikają z rąk;
+  z bronią w ręce, poza 4–6, nic nie robi) i `World::dropNpcHandItems` / `dropHeroItem`.
+- Kto upuszcza: zabity NPC (`Kill`, w `updateNpcs`), pokonany (`Defeat`: `onKnockedOut` w `fight.cpp`), uśpiony
+  (`ZS_MagicSleep`: `World::spellTaskOnNpc`), bohater: śmierć, `Defeat`, nieudane użycie `It_Stollengrollen`
+  (`_AI_UseInventoryItem`: `GetStaminaPointsMax` < 200 – `DropHandItems` i powalenie `DOWN`; ≥ 200 – zdarzenie
+  `Ugolf_StollengrollenSuccess`, `Ugolf_StollengrollenRunning` zdjęte). `ZS_MagicHypnosis` (0x100599d0) – port nie ma
+  tego stanu, bohater nie dostaje czarów od NPC (brak wywołania).
+- Co spada: broń w prawej ręce (typ użycia z szablonu: `rules::dropsFromHand`, FUN_10010970), u bohatera także tarcza z
+  lewej ręki (gdy broń wyciągnięta; wyjęta z plecaka) i łuk / kusza. Gatunek 4 (Demon): broń znika (`Entity::Decay`, czas
+  nieodczytany – ZGADYWANE: od razu).
+- Spadanie: z pozycji dłoni, grawitacja 981 cm/s², ostrze poziomo (odcinek ostrza z szablonu), tarcza cienką stroną do góry,
+  środek 3 cm nad ziemią (kształt ZGADYWANY, gra używa PhysX). Po wylądowaniu rzecz to prawdziwy przedmiot komórki
+  (`Cell::items`): podnosi się go przyciskiem akcji, zapis gry ma wiersze `dropped=<id> <16 liczb macierzy> <model>`
+  (`World::landedItems` / `setLandedItems`), po wczytaniu komórki wraca na miejsce (`placeLanded`). Broń, która wypadła z ciała,
+  jest wycięta z jego łupu (`Npc::droppedName`).
+- `ZS_FetchWeapon` (stan po `ZS_MagicSleep` i `Defeat`): ten, kto wstał, wraca po swoją broń. Port nie prowadzi go po
+  ziemi: 4 s po wstaniu broń jest znów w ręce, o ile bohater jej nie zabrał (NASZE, ZGADYWANE; dziennik `ZS_FetchWeapon`).
+- Log: `DropHandItems (0x10024d10): ...`, `DropHandItems: ... lies at ... an item to pick up`, `RemoveNonCombatItems`.
+
+**`AssessAgressor` 0x10024490 (Fix 789, `fight.cpp`):** po ciosie w człowieka / zwierzę: bohater (gracz) wraca do stanu
+`PS_Melee` / `PS_Ranged` / `PS_Magic` / `PS_Normal` według klasy pozy broni (w porcie stan wynika z wyciągniętej
+broni, nic do zrobienia). NPC w walce (AIMode 3): zostaje przy celu, jeśli to ten, który go atakował ostatnio
+(`GetLastAttacker`) albo nie ma celu; inaczej nowym celem jest ten, kto uderzył (`FUN_10031470`, powód 9). Port: tylko dla ciosów
+bohatera w NPC walczącego z kimś innym (log `AssessAgressor (0x10024490): ...`). Pozostałe gałęzie (AIMode 4 `ZS_Flee`, 0 / 2
+`ZS_ReactToDamage`, bohater jako lider drużyny) obsługuje reszta portu albo należą do reakcji NPC.
+**`PipiStumble` 0x10022f70:** `RemoveNonCombatItems`; człowiek (`IsHumanoid`) mówi AARGH (`StartSayAargh`), inne stworzenie
+uruchamia efekt `eff_creature_<szkielet>` (port: po rodzaju, ZGADYWANE; efektu o takiej nazwie nie znaleziono w plikach);
+potem `AssessAgressor`. W porcie wpięte w obsługę zachwiania w `fight.cpp`.
+
+**Parada magii kosturem (Fix 790):** `HasStaffMagicParade` (0x1000dc20): kostur (para typów użycia 0xc, 0xf) i bohater z
+`Perk_StaffMagic` albo NPC o `gEClass` 1. `CanParadeMagic` (0x1000dd70): to + parada trzymana (`IsInParadeMode`) + atakujący
+w polu widzenia. W `AssessHit` czar zatrzymany tak kosztuje cały cios (bez połowy, bez bonusu tarczy), potem `ZS_ParadeStumble`.
+Port: `FighterData::staffParade` (bohater: `Perk_StaffMagic` i kostur 0xc w ręce – kostur działa w porcie jak broń 1H, jego
+ruchy `Hero_*_Staff_Cast` nie są użyte), `CombatSystem::resolve` dla pocisku czaru. NPC: brak (port nie zna `gEClass` NPC
+ani nie rzuca czarów NPC). Opcja +0x1ea (przeliczenie przez `FUN_10033720`) nie przeniesiona.
+
+**Skradanie (Fix 785, 786, 791, 792):** zestawy `Hero_Sneak_Bow_None` / `_Bow_Arrow` / `_CrossBow_None` / `_CrossBow_Bolt`
+(amunicja na cięciwie), `Hero_Sneak_Staff_None` (kostur 0xc), `Hero_Sneak_Torch_None` (pochodnia 0x18 w ręce); `None_Cast` i
+`Staff_Cast` (czar w ręce) nie są użyte, bo port nie ma `PS_Magic` z dobyciem runy. Z bronią białą gra nie ma zestawu: chód
+wyciągniętej broni z prędkością skradania (ZGADYWANE). Kusza w skradaniu (`PS_Ranged_Sneak` / `_CrossBowSneak_Loop`):
+bez celownika, bez celowania i strzału (wejście ignorowane). AniState przy skradaniu z wyciągniętym 1H / 2H: 4.
+Stała `_DAT_101074cc` (`SetMovementConstraints`) – port zapisuje w logu jej wartość z DLL użytkownika
+(`scriptdll: PS_Melee SetMovementConstraints constant`), nie używa jej.
+
+**Ciosy specjalne i skok:** opisane niżej (Fix 794-803).
+
+## Ciosy specjalne `PS_Melee`, skok, drobne funkcje (Fix 794-803)
+
+Stałe czytane z oryginalnego `Script_Game.dll` (adresy zgodne z dekompilacją): `0x10107508` = 0,8 s (double; opóźnienie
+`OnAI_PierceAttack`), `0x10107428` = 0,25 s (float; `OnAI_SimpleWhirl`, `OnAI_WhirlAttack`), `0x101077a0` = 1,2 s (float; po tym
+czasie `OnAI_FinishingAttack` dobija leżącego), `0x10107478` = 300 cm (zasięg `FinishingAttack` z klawisza), `0x101076c8` = 0,2 s
+(próg puszczenia klawisza: `HackAttack` -> `WhirlAttack`), `0x10107634` = 0,7 (puszczenie po `Pierce`/`Finishing` -> `QuickAttack`;
+nieużywane), `0x101074cc` = 360. Port czyta je w czasie działania (`scriptdll: special attacks (PS_Melee) constants`).
+
+| Polecenie | gEAction | SP | Fazy | Szkodzi po | Adresy |
+|---|---|---|---|---|---|
+| `PierceAttack` | 11 | -10 (-12 alt.) | Raise, Hit, Recover | 0,8 s | `_AI_PierceAttack` 0x10047210, `OnAI_PierceAttack` 0x10047970 |
+| `HackAttack` | 14 | -20 | Hit | od razu | `_AI_HackAttack` 0x10042ee0, `OnAI_HackAttack` 0x100433d0 |
+| `SimpleWhirl` | 6 | -10 (-12) | Hit, Recover (pliki `TwirlAttack`) | 0,25 s | `_AI_SimpleWhirl` 0x1004c4a0, `OnAI_SimpleWhirl` 0x1004c890 |
+| `WhirlAttack` | 10 | -40 | Raise, Hit (**zgad**), Recover | 0,25 s | `_AI_WhirlAttack` 0x1004dc20, `OnAI_WhirlAttack` 0x1004e070 |
+| `FinishingAttack` | 15 | 0 | Raise, Hit, Recover | od razu; zabija po 1,2 s leżącego (AIMode 8) | `_AI_FinishingAttack` 0x10041400, `OnAI_FinishingAttack` 0x10041900 |
+
+- Pliki ruchów: `<Aktor>_Parade_None_<Broń>_P0_<Akcja>_<Faza>_N_Fwd` (para 1H: `_Parade_1H_1H_P0_`, wirowanie 1H: `_Stand_1H_1H_P0_WhirlAttack`).
+  `HackAttack` nie ma plików - **zgad:** gra ruch `PowerAttack` (obrażenia i koszt zostają Hacka: x2, `OnHit` 0x1002c255).
+- Parady (`CanParadeMoveOf` 0x1000d640, `CanParade` 0x1000d480): `Pierce` i `Hack` paruje tylko tarcza; z opcją +0x1eb nie paruje się
+  `Pierce`, `Whirl`, `Finishing`. Wirowanie (`Whirl`, `SimpleWhirl`) bije dookoła, `Finishing` tylko leżącego.
+- Sterowanie (`OnPlayerAction` 0x10062480): klawisz ataku trzymany razem z klawiszem parady dłużej niż 100 ms to `FinishingAttack`
+  (cel leży, w zasięgu), inaczej `PierceAttack` (broń 1H w slocie 1, `FUN_10004260`) albo `HackAttack`; krótsze niż 201 ms to zwykły
+  `Attack`; `HackAttack` puszczony w 0,2 s zamienia się w `WhirlAttack`. **Mapowanie na dotyk (przycisk ataku przy trzymanym parowaniu)
+  jest nasze.** Nie przeniesiono `SimpleWhirl` z puszczonego `PowerAttack` (wymaga dwóch broni 1H).
+- `PS_Melee_Jump` 0x100807b0 i `PS_Ranged_Jump` 0x10085eb0 uruchamiają tylko `_AI_Jump` 0x10046220 i nie ustawiają stanu po nim; port
+  loguje skok jako ten stan (`hero jump: PS_Melee_Jump ... -> _AI_Jump`).
+- `FUN_100247f0` (reset postaci) i `FUN_10024c20` (`ResetInteractAnimation`, `SetGroundBias`): `World::resetCharacterState` i
+  `World::resetInteractAnimation`, wołane przed `DropHandItems`; zerują tylko to, co port ma.
+- `GetPrimaryPose` NPC: `World::npcPrimaryPose` (poza ruchu walki, `TrackCurrentPose`). Tabela póz `DAT_10118ac0` (trójki użycie
+  prawe, lewe, poza; wartości 4-6 to klasy melee / ranged / magia) jest zapełniana w czasie działania; w dekompilacji nie ma zapisu do
+  niej, więc nie została odtworzona.
+- `Entity::Decay` (broń Demona): wywołuje wirtualne `Decay` encji, które przestawia zbiory właściwości na zanikanie bez licznika czasu -
+  port usuwa broń od razu.
+- `ZS_FetchWeapon`: NPC idzie po upuszczoną broń zwykłym krokiem i ją podnosi (limit 40 s jest nasz).

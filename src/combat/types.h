@@ -34,16 +34,28 @@ enum class Action : uint8_t {
   BlockPress,     // the parade raised (held)
   BlockRelease,   // let go
   Dodge,          // a jump back (the game: the move back, gEAction of the parade side steps)
+  // the special melee attacks (Fix 794): appended at the end, in this order, for the NPC brain to call
+  PierceAttack,   // gEAction 11 (0xb) _AI_PierceAttack 0x10047210
+  HackAttack,     // gEAction 14 (0xe) _AI_HackAttack 0x10042ee0
+  SimpleWhirl,    // gEAction 6 _AI_SimpleWhirl 0x1004c4a0 (the motion files call it TwirlAttack)
+  WhirlAttack,    // gEAction 10 (0xa) _AI_WhirlAttack 0x1004dc20
+  FinishingAttack // gEAction 15 (0xf) _AI_FinishingAttack 0x10041400: on a downed foe
   };
 inline int gameAction(Action a) {
   switch(a) {
     case Action::Attack:      return 1;
     case Action::PowerAttack: return 2;
     case Action::QuickAttack: return 3;
+    case Action::PierceAttack: return 11;
+    case Action::HackAttack: return 14;
+    case Action::SimpleWhirl: return 6;
+    case Action::WhirlAttack: return 10;
+    case Action::FinishingAttack: return 15;
     default:                  return 0;
     }
   }
-inline bool isAttack(Action a) { return a==Action::Attack || a==Action::PowerAttack || a==Action::QuickAttack; }
+inline bool isSpecial(Action a) { return a>=Action::PierceAttack; }
+inline bool isAttack(Action a) { return a==Action::Attack || a==Action::PowerAttack || a==Action::QuickAttack || isSpecial(a); }
 
 // The state of a fighter. Windup/Strike/Recover are the three motions of a blow in the game (_Raise_, _Hit_,
 // _Recover_); Block is the held parade; Stagger the reeling of OnHit (QuickStumble / Stumble); KnockDown the

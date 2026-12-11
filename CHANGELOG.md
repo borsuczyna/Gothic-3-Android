@@ -13,6 +13,26 @@
 
 ## Historia
 
+- Fix 803: skok z wyciągniętą bronią jako stany `PS_Melee_Jump` (0x100807b0) i `PS_Ranged_Jump` (0x10085eb0): oba tylko `_AI_Jump`; wpis w logu.
+- Fix 802: czas `Entity::Decay` broni Demona: zanik bez licznika, broń znika od razu (opis w `docs/walka.md`).
+- Fix 801: `ZS_FetchWeapon`: NPC idzie po upuszczoną broń zwykłym krokiem (bez teleportu) i ją podnosi.
+- Fix 800: `GetPrimaryPose` dla NPC (`World::npcPrimaryPose`); tabela póz `DAT_10118ac0` nieodtwarzalna (brak zapisu w dekompilacji).
+- Fix 799: `FUN_100247f0` i `FUN_10024c20` jako osobne funkcje przed `DropHandItems`.
+- Fix 798: testy ciosów specjalnych w `tests/combat_check.cpp`.
+- Fix 797: stałe ciosów specjalnych czytane z oryginalnego `Script_Game.dll` (0,8 s, 0,25 s, 1,2 s, 300 cm, 0,2 s) i zapisywane w logu.
+- Fix 796: sterowanie bohatera ciosami specjalnymi wg `OnPlayerAction` (atak + parowanie: Pierce / Hack / Finishing, Hack puszczony w 0,2 s: Whirl); mapowanie na dotyk jest nasze.
+- Fix 795: parady ciosów specjalnych (`CanParadeMoveOf`, opcja +0x1eb), wirowanie dookoła, `FinishingAttack` zabija leżącego.
+- Fix 794: silnik walki: `PierceAttack`, `HackAttack`, `SimpleWhirl`, `WhirlAttack`, `FinishingAttack` (akcje, ruchy z plików, koszty SP, opóźnienia `OnAI_*`).
+- Fix 793: stała `_DAT_101074cc` (`SetMovementConstraints` w `PS_Melee_Attack` i `PS_Melee_Parade`) czytana z DLL i zapisywana w logu (`scriptdll: PS_Melee SetMovementConstraints constant`); weryfikacja `CanParade` / `CanParadeMoveOf` / `IsInParadeMode` z dekompilacją opisana w `docs/walka.md`.
+- Fix 792: skradanie z kosturem (`Hero_Sneak_Staff_None`) i pochodnią (`Hero_Sneak_Torch_None`) w ręce; skradanie z wyciągniętym 1H / 2H daje AniState 4 (`PS_Melee_Sneak` 0x100809c0 przez `FUN_10003240`), nie 3.
+- Fix 791: kusza w skradaniu (`PS_Ranged_Sneak`, `PS_Ranged_CrossBowSneak_Loop`) nie przyjmuje celowania, strzału ani przeładowania, tylko chowa celownik (Fix 786 chował sam celownik).
+- Fix 790: parada magii kosturem (`HasStaffMagicParade` 0x1000dc20, `CanParadeMagic` 0x1000dd70): bohater z `Perk_StaffMagic` i kosturem w ręce zatrzymuje pocisk czaru wyciągniętą paradą, płaci całym ciosem wytrzymałości, potem `ZS_ParadeStumble` (`FighterData::staffParade`).
+- Fix 789: `PipiStumble` (0x10022f70: odłożenie narzędzi, człowiek mówi AARGH, stworzenie zaczyna `eff_creature_*`) i `AssessAgressor` (0x10024490: walczący NPC zmienia cel na uderzającego bohatera, gdy jego cel nie atakował go ostatnio).
+- Fix 788: upuszczona broń i tarcza to prawdziwe przedmioty: spadają, leżą w komórce, da się je podnieść, są w zapisie gry (wiersze `dropped=`); broń z ciała znika z jego łupu; po `Defeat` i `ZS_MagicSleep` NPC po 4 s znów ma broń (`ZS_FetchWeapon`, przybliżone).
+- Fix 787: `DropHandItems` i `RemoveNonCombatItems` także przy `Defeat`, `ZS_MagicSleep` i nieudanym `It_Stollengrollen` (`_AI_UseInventoryItem`), dla bohatera (śmierć, pokonanie, tarcza z lewej ręki, broń z prawej) i dla NPC; `RemoveNonCombatItems` jako osobna funkcja (`World::removeNonCombatItems`).
+- Fix 786: kusza w skradaniu bez celownika: `PS_Ranged_Sneak` (0x100860c0) dla kuszy wyłącza celownik i automatyczne celowanie (`ShowCrossHair(false)`, `EnableAutoAiming(false)`) aż do końca skradania (`PS_Ranged_CrossBowSneak_Loop` 0x10086320); port nie rysuje wtedy celownika. Linia w logu `ranged: PS_Ranged_Sneak`.
+- Fix 785: skradanie z łukiem i kuszą ma własne ruchy z gry: `Hero_Sneak_Bow_None` / `_Bow_Arrow` / `_CrossBow_None` / `_CrossBow_Bolt` (stanie, chód 150 cm/s w czterech kierunkach) zależnie od tego, czy amunicja jest na cięciwie. Z bronią białą (`PS_Melee_Sneak` 0x100809c0) gra nie ma zestawu skradania, więc zostaje chód wyciągniętej broni z prędkością skradania (zgadywane, w logu). Log `hero movement mode: sneak ... set Hero_Sneak_...`.
+- Fix 784: `DropHandItems` (0x10024d10) i `FUN_10010970` dla zabitych postaci: broń w prawej ręce wypada z dłoni i spada na ziemię (`src/dropitems.cpp`, `rules::dropsFromHand`), Demon (gatunek 4) traci ją od razu (`Decay`), złupienie ciała zabiera upuszczoną broń. Kształt upadku zgadywany (gra używa PhysX), broń nie jest osobnym przedmiotem do podniesienia. Log `DropHandItems (0x10024d10): ...`. Opis stanów `PS_Melee_*`, sprawdzeń parady i upuszczania w `docs/walka.md`.
 - Fix 762: klawisz broni w stanie `PS_Magic` chowa runę ruchem `holdright_end` zamiast dobywać broń (klawisz zgadywany).
 - Fix 761: światło `ZS_Light_Loop` (0x1005c190) z liczbami z oryginalnej DLL: przesunięcie 20 / 5 cm (0x10107548 / 0x10107540), `sin` czasu zadania; wysokość bazowa nadal zgadywana.
 - Fix 760: `Spl_DuskToDawn`: dokładny zegar `GetWorldTime` (godziny + minuty x 0,01) i progi 6,0 / 20,0 z DLL zamiast domysłu o godzinach.

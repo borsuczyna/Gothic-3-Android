@@ -172,6 +172,7 @@ class Viewer final : public Tempest::Window {
     static bool              isShield(const g3::ItemTemplate& t);
     bool                     canEquip(const g3::ItemTemplate& t);   // ReqAttrib met; else refused with a message
     void                     equipShield(const std::string& name);
+    void                     dropHeroHandItems(const char* why);
     std::array<std::string,3> jewels;              // worn: the amulet, two rings (their ModAttrib while worn)
     static bool              isJewel(const g3::ItemTemplate& t);
     void                     wearJewel(const std::string& name);
