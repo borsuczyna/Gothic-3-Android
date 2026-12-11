@@ -89,6 +89,7 @@ class Viewer final : public Tempest::Window {
     std::array<Tempest::UniformBuffer<SceneUbo>,MaxFramesInFlight> sceneUbo;
     float                    clock = 0;   // seconds, for the waves
     float                    hour  = 9.f; // time of day (0..24): one hour of the game per minute
+    float                    engineTimeScale = 1.f;   // timer.fTimeScale (PS_DuskToDawn sets 0.3)
     float                    clockFactor = 1.f;   // PSClock::SetFactor: PS_DuskToDawn runs the clock fast
     int                      gameDay = 1; // the day of the game (saved games: "6. dzień")
     // the profile log: where the time of a frame goes (sums over the window of profileFrames, microseconds): the wait

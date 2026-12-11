@@ -738,6 +738,7 @@ class World {
       bool           noRelief = false;
       int8_t         material = 0;  // eEShapeMaterial of its entity's collision shape (0 None)
       bool           shaped = false; // its entity has an eCCollisionShape_PS: its masked parts are solid too
+      float          ghost = -1.f;   // >= 0: seen through a screen pattern with that alpha (the ghost of a soul travel)
       };
 
     const GpuMesh*            mesh(const std::string& name);
@@ -1060,6 +1061,8 @@ class World {
       bool                                  defender = false;   // fights for his town whatever his alignment (Hamlar)
       bool                                  undead = false;     // a zombie, skeleton, mummy on the human skeleton (an enemy)
       bool                                  summoned = false;   // spawned by a spell: PSParty PartyMemberType 5 (Summoned)
+      bool                                  controlled = false; // PartyMemberType 4 (a creature under MagicControl): GO_ControlDismiss frees it; set by the spell that owns it
+      bool                                  ragdollDead = false; // the task ZS_RagDollDead was set on it (a dismissed summoned creature)
       // the body of a hero form (src/transform.cpp): an animal the hero was changed into (it mirrors his pose), or the
       // body he left behind on a soul travel. Its AI is skipped; its pose is set by World::transformUpdate
       bool                                  puppet = false;
@@ -1230,18 +1233,26 @@ class World {
       float halfLarge = 0.5f;           // 0x10107408: a large species halves the time
       float perkDruid = 2.f;            // 0x10107518: the factor with Perk_Druid
       float perkOne = 1.f;              // 0x101073e8: the factor without it
-      float soulSeconds = 60.f;         // 0x10107550: the soul travel lasts (GUESSED)
-      float duskFactor = 30.f;          // 0x10107530: PSClock::SetFactor of PS_DuskToDawn (GUESSED)
-      float duskBackFactor = 1.f;       // 0x100fcef4: the factor when it ends
+      float soulSeconds = -1.f;         // 0x10107550: the soul travel lasts; -1 = until Confirm (the CP build's value; original GUESSED)
+      float duskFactor = 320.f;         // 0x10107530 / 0x100fcef4: PSClock::SetFactor of PS_DuskToDawn relative to the normal one (CP: 3840 / 12)
+      float duskBackFactor = 1.f;       // the factor when it ends (relative)
+      float ghostAlpha = 0.2f;          // 0x10107558: the ghost's transparency (CP build's value 0.2; original GUESSED)
+      float ghostTimeScale = 0.55f;
+      float duskTimeScale = 0.3f;       // the literal timer.fTimeScale=0.3 of PS_DuskToDawn (also in the CP build)     // 0x10107554: SetTimeScale of the ghost (CP build's value; original GUESSED)
       std::string source;               // where each came from (logged)
       };
     TransformConst transformConst;
     // set by the viewer: the clock factor (PSClock::SetFactor), the hour of the day, HP / stamina / mana to their
     // maxima (PS_DuskToDawn_Loop), the hero put at a place (his pose after a transformation or the soul's return)
     std::function<void(float)>                            setClockFactor;
+    std::function<void(float)>                            setTimeScale;   // timer.fTimeScale of PS_DuskToDawn
     std::function<float()>                                heroHourNow;
     std::function<void()>                                 heroRestoreAll;
     std::function<void(const Float3&, float)>             heroTeleport;
+    // HOOK for MagicTameAnimal (prompt 01 owns that spell; not implemented here): CanTameAnimal (0x1005e800) for the
+    // species of the focus - an animal (IsAnimal), and for species 8, 0xc, 0xd, 0x10, 0x14 only with INT >= 100. false:
+    // `why` names the game message ('Impossible' / 'TooHard'). The caller passes the hero's INT through heroIntelligence
+    bool canTameAnimal(int species, std::string& why) const;
     bool heroTransformed() const { return form.active || soul.active; }
     bool duskToDawnActive() const { return dusk.active; }
     // OnPlayerConfirm (0x10064340): the Confirm key of a transformed hero: ReturnToBody when he is a ghost (status
@@ -1315,7 +1326,6 @@ class World {
     bool magicTransformFunc(const std::string& func, const SpellInfo& s, std::string& res);
     int  getTransformDuration(int targetSpecies) const;
     bool canTransformInto(int species, std::string& why) const;
-    bool canTameAnimal(int species, std::string& why) const;
     bool transformStart(const std::string& tpl, int category, int targetSpecies, std::string& res);
     bool transformBack(const std::string& why);
     bool soulTravelStart(std::string& res);
@@ -1323,6 +1333,7 @@ class World {
     void duskToDawnStart(std::string& res);
     void transformUpdate(float dt, const Float3& hero, float yaw);
     void sendPerceptionTransform(const std::string& what) const;
+    void formFightSync(const HeroFight& hf);      // fight.cpp: the animal of a form as a fighter
     // the area spells: the spawned entity in its routine state (ZS_Meteor, ZS_Firerain, ZS_Hailstorm ...) ticking
     // MagicAreaDamageTick (0x1005a0a0) with the parameters of its state
     struct AreaSpell {

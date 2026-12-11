@@ -2954,10 +2954,11 @@ Szuka wolnego miejsca dla nowego ciała (argumenty: macierz wyniku, encja odnies
 - `MagicSummon` (0x100530e0) wołaną z odniesieniem `None` i miejscem 0, przywołania `0x10055210` z miejscem k = 1, 2, …
   kolejnych przywołańców (stąd osiem miejsc), `MagicTransform` / `TransformBack` z miejscem 0.
 
-**W porcie** (`World::findSpawnPose`): **ZGADYWANE** wszystkie stałe (nie ma `Script.dll` wydania z `.rdata`): minimum 100 cm,
-poszerzanie o połowę rozmiaru ciała, jeden przebieg zamiast trzech, osiem kierunków zgodnie z ruchem wskazówek od kierunku
-spojrzenia. Test miejsca: podłoga w 150 cm od odniesienia (`groundHeight`), czysta linia na wysokości piersi (`clearLine`), brak
-osoby (`npcBlocks`; ciała przemian nie liczą się). Rozmiar ciała przywołańca nieodczytany (70 cm promienia, zgadywane).
+**W porcie** (`World::findSpawnPose`): minimum 150 cm (float) i poszerzanie o rozmiar ciała × 1,5 (double) odczytane z
+`.rdata` `Script.dll` wydania Community Patch (zdejmuje je dezasemblacja; oryginał może mieć inne). **ZGADYWANE**: jeden
+przebieg zamiast trzech, osiem kierunków zgodnie z ruchem wskazówek od kierunku spojrzenia. Test miejsca: podłoga w 150 cm od
+odniesienia (`groundHeight`), czysta linia na wysokości piersi (`clearLine`), brak osoby (`npcBlocks`; ciała przemian nie
+liczą się). Rozmiar ciała przywołańca nieodczytany (70 cm promienia, zgadywane).
 Ślad w logu: `FindSpawnPose failed: …`, w przywołaniach `not spawned (FindSpawnPose: …)`.
 
 ### Rozpoznanie zwierząt
@@ -3054,3 +3055,22 @@ Zapis gry: linie `summon=<szablon> x y z yaw` (żyjący przywołańcy, `Npc::sum
 `magicRestore`): przywołańcy znów idą za bohaterem (`setFollow 1`, ZS_FollowPlayer), przemiana zaczyna się od nowa w pozie bohatera
 z zapisanym czasem. Martwi przywołańcy i kukły nie wchodzą do `dead=` / `story=` (indeksy nie istnieją po wczytaniu).
 
+
+### Dodatki do przemian (Fix 726–731)
+
+- **Walka w postaci zwierzęcia (Fix 726):** zwierzę ma w `FightImpl` własnego bojownika (`puppet`, `World::formFightSync`), na
+  ciele bohatera, bez `Brain`; klawisze walki kieruje do niego (`control()`), ruchy i broń bierze z jego szablonu
+  (`PS_Melee` zwierzęcia). Wrogowie nadal celują w bohatera, życie jest wspólne (w grze `StartTransform` ustawia życie
+  zwierzęcia proporcjonalnie – nieprzeniesione), poziom = poziom bohatera. Ślad: `transform: PS_Melee of …`.
+- **Chód zwierzęcia (Fix 727):** zamiast progów 300/450 cm/s zwierzę używa chodu bohatera (`heroStepGait`).
+- **Duch (Fix 728):** `MagicSoulTravel` – przezroczystość `DAT_10107558` (CP: 0,2) jako rastrowanie w `shader/mesh.frag`
+  (tryb modelu 100 + alfa), `SetTimeScale` `DAT_10107554` (CP: 0,55) mnoży krok animacji bohatera, grupa kolizji 0x10 =
+  duch nie jest odpychany przez ludzi (`separateNpcs`). Czas `DAT_10107550` (CP: −1 = do Confirm).
+- **Świt do zmierzchu (Fix 729):** `PSClock::SetFactor` `_DAT_10107530` / `_DAT_100fcef4` jako stosunek (CP: 3840 / 12 = 320),
+  `timer.fTimeScale` = 0,3 (literał w kodzie) mnoży czas klatki (`Viewer::engineTimeScale`), po 9:00 wraca 1,0.
+  `SetMovementConstraints(_DAT_101074cc)` zapisuje tylko liczbę (CP: 360) – nie jest zatrzymaniem.
+- **Odwołanie przywołańców (Fix 730, 0x10054770):** typ 4 – komunikat `GO_ControlDismiss`, lider brak, rutyna trwa;
+  typ 5 – `FullStop`, zadanie `ZS_RagDollDead` (0x1001c4a0, `SetMovementMode 0xe`), lider brak, `Waiting` fałsz, poza zasięgiem
+  przetwarzania `AIMode 9` (zanik). Ślad: `summon: ZS_RagDollDead for …`, `summon: GO_ControlDismiss for …`.
+- **Oswajanie (Fix 731):** `World::canTameAnimal` publiczne (gatunek zwierzęcia, 8/0xc/0xd/0x10/0x14 wymaga INT ≥ 100,
+  komunikaty „Impossible” / „TooHard”) jako zaczep dla `MagicTameAnimal` z prompta 01.

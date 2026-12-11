@@ -13,12 +13,18 @@ layout(location = 4) in float inAO;
 layout(location = 5) in float inWater;
 layout(location = 6) in float inBlend;
 layout(location = 7) in vec3  inWorld;
+layout(location = 8) in float inGhost;   // >= 0: a ghost of that alpha (a screen pattern, no blending)
 
 layout(location = 0) out vec4 outColor;
 
 #include "common.glsl"
 
 void main() {
+  if(inGhost >= 0.0) {
+    float gd = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    if(gd > inGhost)
+      discard;
+    }
   // the eyes (cutoff -1): three mip levels sharper. The iris is a few dozen texels of a large picture; from a few
   // metres on the smaller levels melt it into the white of the eye and the picture around it
   vec4 tex = inCutoff < 0.0 ? texture(diffuse, inUV, -3.0) : texture(diffuse, inUV);

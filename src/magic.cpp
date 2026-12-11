@@ -334,17 +334,37 @@ void World::magicSummon(const SpellInfo& s, int target, int manaUsed, bool perk,
     }
   }
 
-// 0x10054770: the summoned members of the caster's party (PartyMemberType 5) dismissed: FullStop, ZS_RagDollDead (they
-// fall dead); the controlled ones (4) GO_ControlDismiss - one summoning at a time
+// 0x10054770, for each member of the caster's party: PartyMemberType 4 (controlled by MagicControl: Npc::controlled, set by
+// the spell that owns it): the game message GO_ControlDismiss ($(name) = its focus name), PartyLeader none, the routine
+// goes on (ContinueRoutine) - it lives; PartyMemberType 5 (summoned): FullStop, the task ZS_RagDollDead (0x1001c4a0:
+// SetMovementMode 0xe, the ragdoll falls, ends in ZS_Dead), PartyLeader none, Waiting false, and out of the processing
+// range (no body built) AIMode 9 (Decay): it just disappears
 void World::dismissSummons(std::string& res) {
-  std::string who;
+  std::string who, freed;
   for(size_t i=0; i<npcs.size(); ++i) {
     auto& n = npcs[i];
+    if(n.controlled && !n.down()) {
+      n.controlled = false; n.follow = 0; n.ally = false;
+      freed += (freed.empty() ? "" : ", ") + n.e.name;
+      if(onLog) onLog("summon: GO_ControlDismiss for " + n.e.name + " (0x10054770, PartyMemberType 4): PartyLeader none, ContinueRoutine");
+      continue;
+      }
     if(!n.summoned || n.down()) continue;
-    n.follow = 0; n.ally = false;
-    killNpc(i);
-    who += (who.empty() ? "" : ", ") + n.e.name;
+    n.walk = n.action = 0;                         // PSRoutine::FullStop
+    n.follow = 0; n.ally = false;                  // PartyLeader none, Waiting false
+    if(n.ch) {
+      n.ragdollDead = true;                        // the task ZS_RagDollDead
+      killNpc(i);
+      who += (who.empty() ? "" : ", ") + n.e.name;
+      if(onLog) onLog("summon: ZS_RagDollDead for " + n.e.name + " (0x10054770 -> 0x1001c4a0): FullStop, ragdoll falls, then ZS_Dead");
+      }
+    else {
+      n.off = true; n.ch.reset(); n.fight = 0;     // AIMode 9 (Decay) out of the processing range
+      who += (who.empty() ? "" : ", ") + n.e.name + " (out of range: AIMode 9 Decay)";
+      if(onLog) onLog("summon: " + n.e.name + " out of the processing range: AIMode 9 (Decay) after ZS_RagDollDead was set (0x10054770)");
+      }
     }
+  if(!freed.empty()) res += "GO_ControlDismiss (type 4): " + freed + "; ";
   if(!who.empty()) res += "dismissed (ZS_RagDollDead, 0x10054770): " + who + "; ";
   }
 

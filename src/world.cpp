@@ -1231,6 +1231,8 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     return;
   auto& a = *heroAnim;
   dt = std::clamp(dt,0.f,0.1f);
+  if(soul.active)
+    dt *= transformConst.ghostTimeScale;   // MagicSoulTravel: SetTimeScale of the ghost (DAT_10107554)
   auto rnd  = [&]() { a.rng = a.rng*1664525u+1013904223u; return float(a.rng>>8)/float(1u<<24); };
   auto dur  = [&](int m) { return a.motions[size_t(m)]->duration; };
   auto done = [&]() { return a.cur>=0 && a.t>=dur(a.cur); };
@@ -6897,7 +6899,8 @@ void World::separateNpcs(const Float3& hero) {
       if(wq>0 && shove(q, dx/d*pmax*wq, dz/d*pmax*wq)) placeNpc(q);
       }
     // the hero: pushed off him
-    if(weight(p)>0 && std::fabs(p.pos.y-hero.y)<170.f) {
+    // (the ghost of a soul travel is in collision group 0x10, MagicSoulTravel: he passes through people)
+    if(!soul.active && weight(p)>0 && std::fabs(p.pos.y-hero.y)<170.f) {
       float dx = p.pos.x-hero.x, dz = p.pos.z-hero.z;
       const float r = radius(p)+40.f, d2 = dx*dx+dz*dz;
       if(d2<r*r && d2>1.f) {
@@ -7588,11 +7591,11 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
       if(n.fight==6) c.t = std::fmod(c.t,std::max(dur,0.05f));
       }
     else if(n.puppet && fs) {
-      // the animal of a hero form: the walk or the run of its kind by how fast the hero really moves (the speed
-      // thresholds are ours; the hero's own gaits are not read for the animal)
+      // the animal of a hero form: the walk or the run of its kind by the gait the hero's own motion has (gait 0 walk,
+      // 1 run, 2 sprint: heroStepGait), while he really moves
       int m = 0;
-      if(fs->run>=0 && n.moveSpd>(c.cur==fs->run ? 300.f : 450.f)) m = fs->run;
-      else if(n.moveSpd>((c.cur==fs->walk || c.cur==fs->run) ? 20.f : 40.f)) m = fs->walk>=0 ? fs->walk : std::max(fs->run,0);
+      if(n.moveSpd>((c.cur==fs->walk || c.cur==fs->run) ? 20.f : 40.f))
+        m = (heroStepGait()>=1 && fs->run>=0) ? fs->run : (fs->walk>=0 ? fs->walk : std::max(fs->run,0));
       if(c.cur!=m) { c.cur = m; c.t = 0; }
       c.t = std::fmod(c.t,std::max(motions[size_t(m)]->duration,0.05f));
       }
@@ -9722,6 +9725,7 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
       push.model[15] = part.water ? 1.f : part.blend ? (part.blend==3 ? 7.f : 4.f+float(part.blend)) :
                        (part.tex2!=nullptr ? 2.f : (part.sway ? 2.f+float(part.sway) :
                        (!in.noRelief && reliefOn && part.normal!=nullptr && dxt5Textures.count(&normal)>0 ? -1.f : 0.f)));
+      if(in.ghost>=0.f) push.model[15] += 100.f+std::clamp(in.ghost,0.f,0.99f);   // (mesh.vert: the mode + 100 + the alpha)
       push.model[7] = drawDistance;
       push.model[11] = part.uvScale;
       enc.setBinding(0,*part.tex);
@@ -9774,6 +9778,7 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
       h.model  = heroModel;
       h.center = heroModel.transformPoint(heroMesh->center);
       h.radius = heroMesh->radius;
+      if(soul.active) h.ghost = transformConst.ghostAlpha;   // Entity::SetAlpha(DAT_10107558) of MagicSoulTravel
       drawList({h},false);
       if(Instance wpn; heroWeaponInstance(wpn))
         drawList({wpn},false);

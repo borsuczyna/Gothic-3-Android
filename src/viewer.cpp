@@ -1073,7 +1073,7 @@ void Viewer::render() {
     const uint64_t frameMs = lastTick!=0 && now>=lastTick ? now-lastTick : 0;
     // the fast-forward button: the whole game runs faster (movement, motions, the day; option "Przewijanie"),
     // sounds as they are
-    const float    dt  = std::clamp(float(now-lastTick)/1000.f,0.f,0.1f)*(fastTime && screen==Screen::Game ? fastFactor() : 1.f);
+    const float    dt  = std::clamp(float(now-lastTick)/1000.f,0.f,0.1f)*(fastTime && screen==Screen::Game ? fastFactor() : 1.f)*engineTimeScale;
     if(screen==Screen::Game && profilePreviousGame && lastTick!=0) {
       profileFrames.frame(frameMs);
       if(frameMs>5000 && world && world->onLog)
@@ -4319,6 +4319,7 @@ bool Viewer::loadGame(int i) {
   for(auto& [k,v]:magicSaved)
     world->magicRestore(k,v);        // the summoned creatures, a hero form, the soul travel
   clockFactor = 1.f;
+  engineTimeScale = 1.f;
   storyAt = 0;
   stopBookSpeech(true);
   gathered = false;
@@ -4561,6 +4562,7 @@ bool Viewer::useItem(size_t at) {
       world->heroManaNow = [this]() { return int(stats.mana); };
       // hero forms, the soul travel, PS_DuskToDawn (src/transform.cpp)
       world->setClockFactor = [this](float f) { clockFactor = f; };
+      world->setTimeScale   = [this](float f) { engineTimeScale = f; };
       world->heroHourNow = [this]() { return hour; };
       world->heroRestoreAll = [this]() { stats.hp = stats.hpMax; stats.sta = stats.staMax; stats.mana = stats.manaMax; };
       world->heroTeleport = [this](const Float3& p, float y) { heroPos = p; heroYaw = y; fallSpeed = 0; };
@@ -6857,7 +6859,7 @@ void Viewer::scriptSelfTest() {
       rc(0x10107468,rcst.fireMin,0.01f,1.5f,"fireMin");
       log("scriptdll: PS_Ranged constants:" + rl);
     }
-    // Fix 721-724: the constants of GetTransformDuration (0x100582a0), MagicSoulTravel (0x10056440), PS_DuskToDawn
+    // Fix 721-731: the constants of GetTransformDuration (0x100582a0), MagicSoulTravel (0x10056440), PS_DuskToDawn
     // (0x10066fc0 / 0x100671d0): each read as a double, else a float, else - nothing sensible at the address
     // (another build of the DLL) - the value in World::TransformConst (some of them GUESSED there)
     {
@@ -6876,9 +6878,19 @@ void Viewer::scriptSelfTest() {
       tc(0x10107408,tcst.halfLarge,0.1f,1.f,"large x");
       tc(0x10107518,tcst.perkDruid,1.1f,10.f,"Perk_Druid x");
       tc(0x101073e8,tcst.perkOne,0.5f,2.f,"no perk x");
-      tc(0x10107550,tcst.soulSeconds,1.f,3600.f,"soul travel seconds");
-      tc(0x10107530,tcst.duskFactor,1.5f,10000.f,"dusk to dawn clock factor");
-      tc(0x100fcef4,tcst.duskBackFactor,0.5f,2.f,"clock factor after");
+      tc(0x10107550,tcst.soulSeconds,-1.5f,3600.f,"soul travel seconds");
+      tc(0x10107558,tcst.ghostAlpha,0.02f,0.95f,"ghost alpha");
+      tc(0x10107554,tcst.ghostTimeScale,0.1f,1.f,"ghost time scale");
+      {
+        // the dusk-to-dawn clock factors are absolute in the DLL: only their ratio is used (normal clock = 1)
+        float up = 0, back = 0;
+        tc(0x10107530,up,1.5f,100000.f,"dusk to dawn clock factor");
+        tc(0x100fcef4,back,0.5f,1000.f,"clock factor after");
+        if(up>1.5f && back>=0.5f && up/back>1.5f) {
+          tcst.duskFactor = up/back;
+          tcst.duskBackFactor = 1.f;
+          }
+      }
       log("scriptdll: transform constants:" + tl);
     }
     char b[200];

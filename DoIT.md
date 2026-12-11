@@ -25,24 +25,29 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
   **[zgad]**: `ShootVelocity` x100 cm/s (bez niej 2000), wymóg many >= MinManaCost, ruch rzucania po nazwie;
   stan `ZS_*` encji czaru szukany wśród napisów jej szablonu; ciało przywołańca z postaci świata o tej nazwie albo
   `G3_<Słowo>_Body_01`.
-- **[zgad]** `Entity::FindSpawnPose` (Fix 720): układ szukania z `Script.dll` (dziewięciu kandydatów, sześć pierścieni), ale
-  stałe `DAT_10036b88..ba0` / `DAT_10034274` nieodczytane: minimum 100 cm, poszerzanie o pół rozmiaru ciała, jeden przebieg
-  zamiast trzech, kolejność ośmiu kierunków, promień ciała 70 cm (przywołańcy i zwierzęta), 40 cm (bohater). Test „wolnego miejsca”
-  to podłoga + czysta linia + brak osoby, nie `HasEntityFreePlace` fizyki.
-- **[zgad]** Przemiana (Fix 721–722): `DAT_101074f0` (podstawa czasu `GetTransformDuration`) = 60 s, czas liczony co klatkę
-  (gra: co sekundę, 0x100b0a10); progi chodu i biegu zwierzęcia (300 / 450 cm/s); Confirm = przycisk akcji bez fokusu.
-  **[brak]** w przemianie: walka ruchami zwierzęcia (bohater bije własnym, niewidocznym ciałem), życie zwierzęcia w proporcji
-  do życia bohatera (`StartTransform`), poziom i doświadczenie zwierzęcia (`EndTransform`), `PS_Melee` zwierzęcia, kamera przy
-  dużych gatunkach, woda dla gatunku 0x17 (`SetTreatWaterAsSolid`), ochrona początkującego wyłączona przez `IsTransformed`,
-  `CanTameAnimal` (jest, ale oswajania nie ma), `SendPerceptionTransform` (wrogowie celują w bohatera, nie w zwierzę).
-- **[zgad]** Wędrówka duszy (Fix 723): czas `DAT_10107550` = 60 s. **[brak]** przezroczystość ducha (`DAT_10107558`),
-  `SetTimeScale` (`DAT_10107554`), grupa kolizji 0x10 (duch przenika ludzi), tryb kamery 2, `PS_Ghost_Jump` jako osobny stan
-  (zwykły skok), blokada dobywania broni ducha, status 0x200 ciała (pozostaje „kukłą” stojącą w bezruchu).
-- **[zgad]** Świt do zmierzchu (Fix 724): współczynnik zegara `_DAT_10107530` = 30. **[brak]** `timer.fTimeScale=0.3`
-  (zwolnienie silnika), `SetMovementConstraints(_DAT_101074cc)` (port blokuje ruch przez `heroBusy`), tryb kamery 2.
-- **[brak] Przywołańce:** przywołańcy (Fix 698, zapis od Fix 725) idą za bohaterem i walczą jak drużyna, ale bez własnych
-  stanów `ZS_Summoned` (37 funkcji) i bez `GO_ControlDismiss` (sterowane, typ 4). Zapis niesie pozycję i szablon, nie
-  zdrowie ani ekwipunek.
+- **[zgad]** `Entity::FindSpawnPose` (Fix 720, stałe Fix 726): minimum 150 cm i poszerzanie o rozmiar × 1,5 odczytane z
+  `Script.dll` wydania Community Patch (oryginał mógł mieć inne). Nadal zgadywane: jeden przebieg zamiast trzech, kolejność
+  ośmiu kierunków, promień ciała 70 cm (przywołańcy i zwierzęta), 40 cm (bohater). Test „wolnego miejsca” to podłoga +
+  czysta linia + brak osoby, nie `HasEntityFreePlace` fizyki.
+- **[zgad]** Przemiana (Fix 721–722, 727): `DAT_101074f0` = 60 s (potwierdzone w wydaniu CP: 60,0), czas liczony co klatkę
+  (gra: co sekundę, 0x100b0a10); Confirm = przycisk akcji bez fokusu. Walka zwierzęcia (Fix 726): osobny bojownik z ruchami
+  i bronią zwierzęcia, ale życie wspólne z bohaterem (gra: proporcja `StartTransform`), poziom bohatera, doświadczenie z
+  zabójstw trafia do bohatera. **[brak]**: kamera przy dużych gatunkach, woda dla gatunku 0x17 (`SetTreatWaterAsSolid`),
+  ochrona początkującego wyłączona przez `IsTransformed`, `SendPerceptionTransform` (wrogowie celują w bohatera, nie w zwierzę).
+  Oswajanie: `World::canTameAnimal` (`CanTameAnimal` 0x1005e800) jest publiczne jako zaczep dla `MagicTameAnimal` (czar
+  z prompta 01); samego czaru tu nie ma.
+- **[zgad]** Wędrówka duszy (Fix 723, 728): czas, przezroczystość (0,2) i `SetTimeScale` (0,55) z wydania CP (czas −1 = do
+  Confirm); w oryginale adresy `DAT_10107550/54/58` nieczytelne. Duch jest półprzezroczysty (zamawianie punktów), jego
+  animacja idzie 0,55×, nie jest odpychany przez ludzi (grupa 0x10). **[brak]** tryb kamery 2, `PS_Ghost_Jump` jako
+  osobny stan (zwykły skok), status 0x200 ciała (pozostaje „kukłą” stojącą w bezruchu).
+- **[zgad]** Świt do zmierzchu (Fix 724, 729): współczynnik zegara = stosunek 3840/12 = 320 z wydania CP (oryginalne
+  `_DAT_10107530` nieczytelne; odczyt w czasie działania ma pierwszeństwo), `timer.fTimeScale=0,3` przeniesione jako
+  mnożnik czasu klatki. `SetMovementConstraints(_DAT_101074cc)` tylko zapisuje liczbę (360 w CP), nie zatrzymuje – stanie
+  bohatera (`heroBusy`) jest naszym dodatkiem. **[brak]** tryb kamery 2.
+- **[brak] Przywołańce:** zapis niesie pozycję i szablon, nie zdrowie ani ekwipunek. Odwołanie (Fix 730,
+  0x10054770): `ZS_RagDollDead` (upadek), poza zasięgiem `AIMode 9`, sterowani (typ 4, pole `Npc::controlled`
+  ustawiane przez czar sterowania z prompta 01) – `GO_ControlDismiss`. Stany `ZS_Summoned` (37 funkcji) dotyczą encji czarów
+  obszarowych (Fix 699); przywołańcy-ludzie używają zwykłych stanów drużyny.
 - **[brak] Walka NPC (`ZS_Attack`: z 38 funkcji przeniesionych 5).** Port ma własną walkę (`src/combat/`), bez:
   krążenia (`ZS_Attack_StrafeLeft/Right`, `TurnLeft/Right`, `ChangePosition`), doskoku (`Sprint`, `Goto`), wycofania
   (`GoBack`, `JumpBack`), specjalnych ciosów (`PowerAttack`, `QuickAttack`, `SimpleWhirl`, `WhirlAttack`,

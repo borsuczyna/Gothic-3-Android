@@ -44,8 +44,8 @@ const char* fmtSpecies(int s) {
 //   - a candidate is free when the physics scene has room for the body there (HasEntityFreePlace) and, for a body
 //     that walks, the floor can be stood on (CanStandAtGoal, FindFloorWaterCeiling); with a reference entity also a
 //     ray to the place is not blocked (TraceRayFirstHit)
-// The constants are in the .rdata of Script.dll (not read: the DLL of this build is not at hand), so GUESSED here: the
-// minimum 100 cm, the widening by half the size, one pass; the eight directions clockwise from straight ahead of
+// The constants were read from the .rdata of the installed (Community Patch) Script.dll: the minimum 150 cm, the widening
+// by size x 1.5 (a CP build; the original's values may differ). GUESSED here: one pass only; the eight directions clockwise from straight ahead of
 // yaw (the order of the cases 1..8 in the pseudocode is not clear). The test of the place: floor within 150 cm of the
 // reference, a clear line at chest height, no person (the puppets of hero forms do not count). radius <= 0: a body with no
 // size (the spawned entity of an area spell): its own pose
@@ -53,8 +53,8 @@ bool World::findSpawnPose(const Float3& ref, float yaw, float radius, int slot, 
   if(radius<=0.f) { out = ref; return true; }
   const int s = std::clamp(slot>8 ? slot-8 : slot,0,8);
   const float ext = radius*2.f;
-  float d = std::max(ext,100.f);
-  const float step = ext*0.5f;
+  float d = std::max(ext,150.f);
+  const float step = ext*1.5f;
   int tried = 0;
   for(int ring=0; ring<6; ++ring, d+=step) {
     for(int k=(ring==0 ? s : 0); k<=8; ++k) {
@@ -252,9 +252,9 @@ bool World::soulTravelStart(std::string& res) {
   startEffect("eff_magic_soultravel_ghost_01",heroNow_,"soul travel",false);
   sendPerceptionTransform("hero -> PC_Hero_Ghost");
   res += "the body PC_Hero stays at " + std::to_string(int(heroNow_.x)) + "," + std::to_string(int(heroNow_.z)) +
-         " (PS_GhostSummoner), the hero is the ghost for " + std::to_string(int(soul.remain)) + " s (DAT_10107550)" +
+         " (PS_GhostSummoner), the hero is the ghost for " + std::to_string(int(soul.remain)) + " s (DAT_10107550, -1 = until Confirm)" +
          (sheathed ? ", weapon put away (PS_Ghost: hands empty)" : "");
-  if(onLog) onLog("soul travel: " + res + "; the ghost is the hero's model (no alpha DAT_10107558, no group 0x10 pass through people in the port)");
+  if(onLog) onLog("soul travel: " + res + "; the ghost is the hero's model (alpha DAT_10107558 as dither, SetTimeScale DAT_10107554 on its animation, no push by people = group 0x10)");
   return true;
   }
 
@@ -293,9 +293,10 @@ void World::duskToDawnStart(std::string& res) {
   dusk.active = true;
   dusk.startHour = int(std::floor(hour));
   if(setClockFactor) setClockFactor(transformConst.duskFactor);
+  if(setTimeScale) setTimeScale(transformConst.duskTimeScale);
   res += "; PS_DuskToDawn: hour " + std::to_string(hour).substr(0,5) + ", clock factor " + std::to_string(transformConst.duskFactor).substr(0,5) +
          " (0x10107530), the hero rests until 9 o'clock";
-  if(onLog) onLog("dusk to dawn: " + res + "; timer.fTimeScale=0.3 and the movement constraint are not in the port (the hero cannot walk meanwhile)");
+  if(onLog) onLog("dusk to dawn: " + res + "; timer.fTimeScale=0.3 applied to the port's frame time (SetMovementConstraints only stores a float; the hero resting is our addition)");
   }
 
 // each frame: the hero's pose for the forms, the puppets, the timers and PS_DuskToDawn_Loop
@@ -356,6 +357,7 @@ void World::transformUpdate(float dt, const Float3& hero, float yaw) {
       if(h>8) {
         // PS_DuskToDawn_Loop: the clock back at its speed (0x100fcef4), timer.fTimeScale=1.0, HP / stamina / mana full
         if(setClockFactor) setClockFactor(transformConst.duskBackFactor);
+        if(setTimeScale) setTimeScale(1.f);
         if(heroRestoreAll) heroRestoreAll();
         if(onLog) onLog("dusk to dawn: 9 o'clock (hour " + std::to_string(hour).substr(0,5) + ") after " + std::to_string(int(dusk.t)) +
                         " s: PS_DuskToDawn_Loop ends - clock factor " + std::to_string(transformConst.duskBackFactor).substr(0,4) +
@@ -424,6 +426,7 @@ void World::magicReset() {
     n.off = true; n.ch.reset(); n.follow = 0; n.ally = false; n.fight = 0; n.summoned = false; n.puppet = false;
     }
   if(dusk.active && setClockFactor) setClockFactor(transformConst.duskBackFactor);
+  if(setTimeScale) setTimeScale(1.f);
   form = HeroForm{}; soul = SoulTravel{}; dusk = DuskToDawn{};
   pendingForm_ = false;
   }

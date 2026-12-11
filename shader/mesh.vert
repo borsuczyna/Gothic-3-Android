@@ -27,10 +27,14 @@ layout(location = 4) out float outAO;
 layout(location = 5) out float outWater;
 layout(location = 6) out float outBlend;
 layout(location = 7) out vec3  outWorld;
+layout(location = 8) out float outGhost;
 
 void main() {
   vec3  p    = inPos;
   float mode = push.model[3][3];     // -1: actor material normal map in DXT5nm
+  // a ghost (MagicSoulTravel: Entity::SetAlpha): 100 + its alpha added to the mode; seen through a pattern of the screen
+  float ghost = -1.0;
+  if(mode > 50.0) { float raw = mode - 100.0; mode = floor(raw); ghost = raw - mode; }
   if(mode > 2.5 && mode < 4.5) {     // (5, 6, 7: blended parts, see src/world.cpp)
     // wind: the higher above its root, the more a vertex moves; the phase follows the place in the world,
     // so neighbouring plants move together like in a gust, not all at once
@@ -47,7 +51,8 @@ void main() {
   outNormal   = mat3(push.model) * inNormal;
   outUV       = inUV * push.model[2][3];
   outAO       = inAO;
-  outWater    = push.model[3][3];
+  outWater    = mode;
+  outGhost    = ghost;
   outBlend    = inBlend;
   // the game matrix read as a GLSL matrix gives the world position in xyz (w holds flags, see src/world.cpp)
   outWorld    = (push.model * vec4(p, 1.0)).xyz;
