@@ -13,9 +13,11 @@
 
 #include "world.h"
 #include "g3/items.h"
+#include "g3/genome.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <sstream>
 
@@ -295,7 +297,7 @@ bool World::soulTravelStart(std::string& res) {
          " (PS_GhostSummoner), the hero is the ghost for " + std::to_string(int(soul.remain)) + " s (DAT_10107550, -1 = until Confirm)" +
          (sheathed ? ", weapon put away (PS_Ghost: hands empty)" : "");
   if(onLog) onLog("soul travel: PS_Ghost (0x100673f0): AIMode 6, _AI_HoldInventoryItems(-1,-1), focus / look-at / alignment target cleared, _AI_StandUp, then PS_Ghost_Loop (0x10067900); "
-                  "PSCamera::SetMode(2) is NOT applied: the port has one camera (the parameters of gCCameraModeParams are not read); the body's status 0x200 is its target flag (a blow brings the ghost back)");
+                  "PSCamera::SetMode(2): the camera mode 2 = CamModeRanged of PC_Camera (Viewer applies its distance, height and FOV, see the camera: lines); the body's status 0x200 is its target flag (a blow brings the ghost back)");
   if(onLog) onLog("soul travel: " + res + "; the ghost is the hero's model (alpha DAT_10107558 as dither, SetTimeScale DAT_10107554 on its animation, no push by people = group 0x10)");
   return true;
   }
@@ -338,7 +340,7 @@ void World::duskToDawnStart(std::string& res) {
   if(setTimeScale) setTimeScale(transformConst.duskTimeScale);
   res += "; PS_DuskToDawn: hour " + std::to_string(hour).substr(0,5) + ", clock factor " + std::to_string(transformConst.duskFactor).substr(0,5) +
          " (0x10107530), the hero rests until 9 o'clock";
-  if(onLog) onLog("dusk to dawn: PSCamera::SetMode(2) is NOT applied: the port has one camera (the parameters of gCCameraModeParams are not read)");
+  if(onLog) onLog("dusk to dawn: PSCamera::SetMode(2): camera mode 2 = CamModeRanged of PC_Camera (see the camera: lines)");
   if(onLog) onLog("dusk to dawn: " + res + "; timer.fTimeScale=0.3 applied to the port's frame time (SetMovementConstraints only stores a float; the hero resting is our addition)");
   }
 
@@ -420,7 +422,12 @@ std::vector<std::string> World::magicSaveLines() const {
   for(auto& n:npcs) {
     if(!n.summoned || n.off || n.down() || n.puppet) continue;
     std::snprintf(b,sizeof(b),"summon=%s %.1f %.1f %.1f %.4f %.1f %.1f",n.e.name.c_str(),n.pos.x,n.pos.y,n.pos.z,n.yaw,n.hp,n.hpMax);
-    out.emplace_back(b);
+    // its inventory (guid amount pairs, spaces in a guid not possible); the port gives a summoned creature none of its own
+    // (addSpawnedNpc: the weapons come from its template's treasure sets when it fights), so the list is empty unless
+    // something puts items into it - the save keeps whatever is there
+    std::string line = b;
+    for(auto& [g,amount]:n.e.inventory) if(!g.empty() && g.find(' ')==std::string::npos && amount>0) line += " " + g + " " + std::to_string(amount);
+    out.emplace_back(line);
     }
   if(form.active) {
     std::snprintf(b,sizeof(b),"form=%.2f %s",form.remain,form.tpl.c_str());
@@ -449,6 +456,9 @@ void World::magicRestore(const std::string& key, const std::string& v) {
       auto& n = npcs[size_t(i)];
       n.hpMax = hpMax; n.hp = std::min(hp,hpMax);
       lifeNote = ", life " + std::to_string(int(n.hp)) + "/" + std::to_string(int(n.hpMax));
+      std::string g; int amount = 0, kinds = 0;
+      while(ss >> g >> amount) { if(amount>0) { n.e.inventory.emplace_back(g,amount); ++kinds; } }
+      lifeNote += ", inventory " + std::to_string(kinds) + " kinds of items";
       }
     if(onLog) onLog("load: summoned " + tpl + lifeNote + " back at " + std::to_string(int(p.x)) + "," + std::to_string(int(p.z)) + " (" + how + "), ZS_FollowPlayer");
     }
@@ -480,4 +490,50 @@ void World::magicReset() {
   if(setTimeScale) setTimeScale(1.f);
   form = HeroForm{}; soul = SoulTravel{}; dusk = DuskToDawn{};
   pendingForm_ = false;
+  }
+
+// ---- the camera modes (gCCameraAI_PS) ----
+
+// The parameters of a camera mode: the template of PC_Camera holds one gCCameraModeParams object per mode (the property
+// CamModeNormal, CamModeMelee ...). Read once from the game's files, nothing guessed: the values are the file's
+bool World::cameraMode(int mode, CamMode& out) const {
+  static const char* names[] = {"CamModeNormal","CamModeMelee","CamModeRanged","CamModeMagic","CamModeDialog","CamModeInventory",
+                                "CamModeSwim","CamModeDive","CamModeInteraction","CamModeFall","CamModeDeath"};
+  out = CamMode{};
+  if(mode<0 || mode>=int(std::size(names))) return false;
+  if(camModes_.empty()) {
+    camModes_.resize(std::size(names));
+    std::string file;
+    for(auto& f:vfs.find("_pc_camera.tple")) if(f.ends_with("_pc_camera.tple")) { file = f; break; }
+    std::vector<uint8_t> d;
+    std::vector<std::string> S;
+    size_t end = 0;
+    if(!file.empty()) d = vfs.read(file);
+    if(!d.empty() && g3::readStringTable(d,S,end)) {
+      g3::scanPropertyBlocks(d,S,14,d.size(),[&](size_t, const std::vector<g3::Property>& props) {
+        for(auto& p:props) {
+          for(size_t k=0; k<std::size(names); ++k) {
+            if(p.name!=names[k] || camModes_[k].ok) continue;
+            std::vector<uint8_t> raw(p.data,p.data+p.size);
+            g3::scanPropertyBlocks(raw,S,0,raw.size(),[&](size_t, const std::vector<g3::Property>& in) {
+              auto& m = camModes_[k];
+              auto f = [&](const char* n, float& v) {
+                for(auto& q:in) if(q.name==n && q.size==4) { std::memcpy(&v,q.data,4); return; }
+                };
+              f("BestRange",m.best); f("MinRange",m.minR); f("MaxRange",m.maxR); f("BestElev",m.bestElev);
+              f("TargetOffsetYMinRange",m.tgtYMin); f("TargetOffsetYMaxRange",m.tgtYMax);
+              f("FOVMinRange",m.fovMin); f("FOVMaxRange",m.fovMax);
+              m.ok = m.best>0.f; m.name = names[k]; m.src = file;
+              });
+            }
+          }
+        });
+      }
+    if(onLog) {
+      int n = 0; for(auto& m:camModes_) if(m.ok) ++n;
+      onLog("camera: " + std::to_string(n) + " camera modes read from " + (file.empty() ? std::string("(no *_PC_Camera.tple)") : file));
+      }
+    }
+  out = camModes_[size_t(mode)];
+  return out.ok;
   }

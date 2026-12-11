@@ -37,19 +37,19 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
   trafia do bohatera. Ochrona początkującego wyłączona przez `IsTransformed` (Fix 732, `CanBeKilled` 0x1002da00, wiązanie
   `PSNpc::IsTransformed`). Gatunek 0x17 (`SetTreatWaterAsSolid`, Fix 732): powierzchnia wody jest podłogą, bohater nie pływa –
   **[zgad]** odczyt flagi; gałąź `TransformBack` z tą flagą w dekompilacji jest przesłonięta (zerowana przed użyciem), nie
-  przeniesiona. **[brak]**: kamera przy dużych gatunkach. `SendPerceptionTransform` (Fix 732): bohater i zwierzę są jednym ciałem,
+  przeniesiona. Kamera przy dużych gatunkach (Fix 738): gra nie ma osobnej reguły – skrypty (`Script_Game.dll`) wołają tylko `PSCamera::SetMode`, a tryby mają stałe parametry z `Camera_PC_Camera.tple`; rozmiar ciała wpływa tylko na pozycję głowy w kamerze pierwszej osoby (`GetHeadMat`), której port nie ma. `SendPerceptionTransform` (Fix 732): bohater i zwierzę są jednym ciałem,
   cele wrogów nie wymagają przepięcia (liczone w logu).
   Oswajanie: `World::canTameAnimal` (`CanTameAnimal` 0x1005e800) jest publiczne jako zaczep dla `MagicTameAnimal` (czar
   z prompta 01); samego czaru tu nie ma.
 - **Wędrówka duszy (Fix 723, 728, 732):** czas −1 (do Confirm), przezroczystość 0,2 i `SetTimeScale` 0,55 – wartości z
   oryginalnego `Script_Game.dll` (0x10107550/54/58). Duch półprzezroczysty (rastrowanie), animacja 0,55×, nie jest
   odpychany przez ludzi (grupa 0x10). Ciało (status 0x200) jest celem dla wrogów, cios w nie = `ReturnToBody`
-  (0x100b4f50). `PS_Ghost_Jump` jako stan: skok ducha to ten sam wzlot co zwykły (log). **[brak]** tryb kamery 2: port ma jedną
-  kamerę, parametry `gCCameraModeParams` nieczytane (log o tym przy każdym wejściu).
+  (0x100b4f50). `PS_Ghost_Jump` jako stan: skok ducha to ten sam wzlot co zwykły (log). Kamera tryb 2 (Fix 738): z
+  `Camera_PC_Camera.tple`, tryb `CamModeRanged` – odległość 300, punkt celu +50…120, FOV 60…65 (wartości pliku); **[zgad]** FOV jako kąt pionowy, odległość bezwzględna.
 - **Świt do zmierzchu (Fix 724, 729):** współczynnik zegara 3840 / 12 = 320 (oryginał potwierdzony), `timer.fTimeScale=0,3`
   mnoży czas klatki. `SetMovementConstraints(_DAT_101074cc)` zapisuje 360, nie zatrzymuje – stanie bohatera (`heroBusy`) jest
-  naszym dodatkiem. **[brak]** tryb kamery 2 (jw.).
-- **[brak] Przywołańcy:** zapis niesie pozycję, szablon i życie (Fix 732), bez ekwipunku. Odwołanie (Fix 730,
+  naszym dodatkiem. Kamera tryb 2 jak u ducha (Fix 738).
+- **[brak] Przywołańcy:** zapis niesie pozycję, szablon, życie (Fix 732) i listę przedmiotów `e.inventory` (Fix 739; port nie daje przywołańcom własnych przedmiotów, broń bierze z zestawów skarbu szablonu przy walce, więc lista jest dziś pusta). Odwołanie (Fix 730,
   0x10054770): `ZS_RagDollDead` (upadek), poza zasięgiem `AIMode 9`, sterowani (typ 4, pole `Npc::controlled` – ustawia
   czar sterowania z prompta 01) – `GO_ControlDismiss`. Stany `ZS_Summoned` (37 funkcji) dotyczą encji czarów
   obszarowych (Fix 699); przywołańcy-ludzie używają zwykłych stanów drużyny.

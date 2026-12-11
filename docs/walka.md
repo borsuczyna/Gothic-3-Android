@@ -3107,8 +3107,32 @@ z zapisanym czasem. Martwi przywołańcy i kukły nie wchodzą do `dead=` / `sto
   z 0x200 wywołuje `ReturnToBody(PC_Hero_Ghost)` zamiast `AssessHit`. Port: ciało jest celem (zawodnik drużyny gracza),
   jego pierwsza strata życia kończy wędrówkę.
 - **`PS_Ghost` (0x100673f0), `PS_Ghost_Loop` (0x10067900), `PS_Ghost_Jump` (0x10067a70):** `AIMode` 6, kamera tryb 2, puste
-  ręce, wyczyszczone cele, `_AI_StandUp`; pętla przechodzi w `PS_Ghost_Jump` (`_AI_Jump`) przy akcji 0x39. Kamera tryb 2
-  **nie** jest przeniesiona (port ma jedną kamerę, `gCCameraModeParams` nieczytane).
+  ręce, wyczyszczone cele, `_AI_StandUp`; pętla przechodzi w `PS_Ghost_Jump` (`_AI_Jump`) przy akcji 0x39. Kamera tryb 2 – patrz niżej (Fix 738).
 - **`SetTreatWaterAsSolid` (gatunek 0x17):** `0x10080cc0` i `0x100adbf0` zerują flagę dla innych gatunków; w porcie przemiana w
   gatunek 0x17 daje wodę jako podłogę (odczyt flagi ZGADYWANY).
 - **Zapis przywołańców:** linia `summon=` niesie też życie i maksimum (Fix 732).
+
+### Tryby kamery (Fix 738–739)
+
+- **`gCCameraAI_PS::SetMode(gECameraMode,…)` (`Game.dll` 0x1002c4b0):** tabela skoków wybiera parametry trybu z właściwości
+  `PC_Camera`: 0 `CamModeNormal`, 1 `Melee`, 2 `Ranged`, 3 `Magic`, 4 `Dialog`, 5 `Inventory`, 6 `Swim`, 7 `Dive`, 8 `Interaction`,
+  9 `Fall`, 10 `Death`, dalej tryby pierwszej osoby i rozmowy. Tryb 5 (`PS_HUD`, ekwipunek) potwierdza kolejność.
+- **Parametry (`Essentials/Camera/Camera_PC_Camera.tple`, szablon `GENOMETP`, 29 obiektów `gCCameraModeParams` po 470 B):**
+  `VeloTrans`, `VeloRot`, `BestRange`, `MinRange`, `MinRangeOnMove`, `MaxRange`, kąty `Azi` i `Elev` (najlepszy, min, max),
+  `RotOffset*`, `TargetOffset{X,Y,Z}{Min,Max}Range`, `CamOffset*`, `FOVMinRange`, `FOVMaxRange`, `TargetOrientationIsRelevant`,
+  `IsDialogPreset`. Wartości trybu 2 (`CamModeRanged`): `BestRange` 300, `MinRange` 200, `MinRangeOnMove` 300, `MaxRange` 1500,
+  `BestElev` 30°, `TargetOffsetY` 50 (blisko) … 120 (daleko), `RotOffsetX` 0 … −3, `FOV` 60 … 65. Dla porównania `CamModeNormal`:
+  `BestRange` 150, FOV 65 … 55; `CamModeMelee`: 450, FOV 60 … 65; `CamModeMagic`: 150, FOV 45.
+- **Kto prosi o tryb 2:** `PS_Ghost` (0x100673f0) i `PS_DuskToDawn` (0x10066fc0) wołają `PSCamera::SetMode(2, true, true)`
+  (jest też tryb 2 w 0x10079e20, 0x1007e280, 0x10080cc0, 0x100837e0 – innych stanach, nieprzeniesionych tu).
+- **Port:** `World::cameraMode` czyta te wartości z pliku, `Viewer` (w `tickWalk`) przy duchu i Świcie do zmierzchu ustawia
+  odległość = `BestRange`, punkt celu podniesiony o `TargetOffsetY` interpolowane od miejsca `BestRange` między `MinRange` a
+  `MaxRange` (jak FOV) i FOV (kąt pionowy; ZGADYWANE, że to pion – 1 radian portu leży między 55° i 65° trybu normalnego), z
+  łagodnym przejściem 3/s (nasze). Poza tym trybem kamera portu zostaje własna (330 cm, 1 radian) – jej odległość nie jest
+  odczytana z `CamModeNormal` (150), nie zmieniamy. Ślad w logu: `camera: mode 2 (CamModeRanged) from …`, `camera: N camera modes read`.
+- **Kamera przy dużych gatunkach:** skrypty (`Script_Game.dll`) wołają z kamery tylko `PSCamera::SetMode`,
+  `IsInFirstPerson`, `EnableTempFirstPerson`, `EnableSpecialBowMode`, `GetScreenCenterPickPoint` – żadnej reguły dla gatunku.
+  Silnik używa stałych parametrów trybu; rozmiar ciała (`GetWorldNodeBoundary`) liczy się tylko w `GetHeadMat` (kamera
+  pierwszej osoby). Więc w trzeciej osobie duże zwierzę ma taką samą kamerę jak człowiek – port nic nie zmienia.
+- **Zapis przywołańców (Fix 739):** `summon=` niesie też listę przedmiotów (`guid ilość` po życiu). Port nie daje przywołańcom
+  własnych przedmiotów (broń z zestawów skarbu szablonu przy `armNpc`), więc lista jest dziś pusta; zapis i odczyt są gotowe.

@@ -1258,6 +1258,17 @@ class World {
     // PSCharacterMovement::SetTreatWaterAsSolid for a form of species 0x17 (the water animal; the DLL resets it for any other species,
     // 0x10080cc0 / 0x100adbf0): the hero in it does not swim, the surface of the water carries him
     bool heroWaterSolid() const { return form.active && form.npc>=0 && size_t(form.npc)<npcs.size() && npcs[size_t(form.npc)].species==0x17; }
+    // The camera modes of PC_Camera (gCCameraAI_PS, template Essentials/Camera/Camera_PC_Camera.tple): gECameraMode 0..10 =
+    // CamModeNormal, Melee, Ranged, Magic, Dialog, Inventory, Swim, Dive, Interaction, Fall, Death (the case table of
+    // gCCameraAI_PS::SetMode in Game.dll, 0x1002c4b0). cameraModeNow: the mode a hero state asks for with PSCamera::SetMode:
+    // 2 for PS_Ghost and PS_DuskToDawn, -1 none (the port's own camera)
+    struct CamMode {
+      bool ok = false;
+      std::string name, src;
+      float best = 0, minR = 0, maxR = 0, bestElev = 0, tgtYMin = 0, tgtYMax = 0, fovMin = 0, fovMax = 0;
+      };
+    bool cameraMode(int mode, CamMode& out) const;
+    int  cameraModeNow() const { return soul.active || dusk.active ? 2 : -1; }
     bool heroGhost() const { return soul.active; }   // PS_Ghost: the hero is the ghost of a soul travel
     bool duskToDawnActive() const { return dusk.active; }
     // OnPlayerConfirm (0x10064340): the Confirm key of a transformed hero: ReturnToBody when he is a ghost (status
@@ -1328,6 +1339,7 @@ class World {
     float      heroNowYaw_ = 0.f;
     bool        pendingForm_ = false;   // a form of a saved game, begun at the first frame
     std::string pendingFormTpl_;
+    mutable std::vector<CamMode> camModes_;   // the camera modes read from PC_Camera's template (empty until the first use)
     float       pendingFormRemain_ = -1.f;
     bool magicTransformFunc(const std::string& func, const SpellInfo& s, std::string& res);
     int  getTransformDuration(int targetSpecies) const;

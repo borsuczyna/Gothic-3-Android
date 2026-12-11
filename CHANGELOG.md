@@ -13,6 +13,8 @@
 
 ## Historia
 
+- Fix 739: zapis przywołańców niesie listę przedmiotów (`e.inventory`) razem z życiem; port nie daje im dziś własnych przedmiotów, więc lista jest pusta, ale zapis i odczyt są gotowe.
+- Fix 738: kamera trybu 2 (`PSCamera::SetMode(2)` z `PS_Ghost` i `PS_DuskToDawn`) z danych gry: parametry `CamModeRanged` z `Camera_PC_Camera.tple` (odległość 300, punkt celu +50…120, FOV 60…65) stosowane do kamery portu z łagodnym przejściem; kolejność trybów odczytana z tabeli `gCCameraAI_PS::SetMode`. Kamera dla dużych gatunków: w grze brak osobnej reguły, bez zmian.
 - Fix 737: ciało wędrówki duszy (status 0x200) jest celem dla wrogów; cios w nie kończy wędrówkę (`ReturnToBody`, 0x100b4f50). `PS_Ghost_Jump` zapisuje się w logu jako stan, kamera tryb 2 opisana w logu jako nieprzeniesiona (jedna kamera w porcie).
 - Fix 736: `PSNpc::IsTransformed` zwraca prawdę dla przemienionego bohatera i wyłącza ochronę początkującego w `CanBeKilled`; `SendPerceptionTransform` liczy walczących w logu.
 - Fix 735: gatunek 0x17 (`SetTreatWaterAsSolid`): przemieniony bohater nie pływa, woda jest jego podłogą (odczyt flagi zgadywany).

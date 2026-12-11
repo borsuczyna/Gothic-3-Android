@@ -759,6 +759,10 @@ class Viewer final : public Tempest::Window {
     float    fallSpeed = 0;       // > 0: down
     bool     onGround  = false;
     float    camEyeY   = 0;       // the height the camera follows (smoothed: steps of stairs do not jolt it)
+    float    camDistWanted = -1;  // the distance the camera mode asks for (eased)
+    float    camUpS = 0.f;        // the raise of the point looked at (TargetOffsetY of the camera mode), eased
+    float    camFov = 1.0f;       // vertical field of view, radians (the port's 1.0; the camera mode's in a ghost / dusk to dawn)
+    int      camModeLogged = -2;
     float    camDistS  = -1;      // the distance of the camera (smoothed: it comes back slowly after a wall)
     bool     runToggle = false;   // the run button
     // sneaking (Fix 644, gEAniState 3 Sneak): the walk button goes walking -> sneaking -> off; the scripts see the

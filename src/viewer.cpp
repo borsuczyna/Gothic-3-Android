@@ -525,7 +525,7 @@ void Viewer::logGammaRamp() const {
 void Viewer::drawSky(Encoder<CommandBuffer>& enc, float aspect) {
   struct { float right[4], up[4], fwd[4], sun[4], horizon[4], zenith[4], sunColor[4], ramp[4]; } push = {};
   static_assert(sizeof(push)<=128, "push constants");
-  const float ty = std::tan(0.5f), tx = ty*aspect;   // vertical field of view: 1 radian (as in render)
+  const float ty = std::tan(0.5f*camFov), tx = ty*aspect;   // vertical field of view: 1 radian (as in render), the camera mode's in a ghost / dusk to dawn
   Float3 f = forward();
   Float3 r = normalize(cross(Float3{0,1,0},f));
   Float3 u = cross(f,r);
@@ -1005,8 +1005,40 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
   const float eyeFeet = heroWater==2 ? std::max(heroPos.y,heroWaterY+30.f-kEyeHeight) : heroPos.y;
   if(std::fabs(eyeFeet-camEyeY)>150.f || !placed) camEyeY = eyeFeet;
   else camEyeY += (eyeFeet-camEyeY)*std::min(1.f,dt*12.f);
-  const Float3 target = Float3{heroPos.x,camEyeY+kEyeHeight,heroPos.z};
-  const float dist = std::max(40.f,cameraClearance(*world,target,f*-1.f,kCamDistance));
+  // PSCamera::SetMode(2) of PS_Ghost (0x100673f0) and PS_DuskToDawn (0x10066fc0): the camera mode 2 = CamModeRanged of
+  // PC_Camera (Camera_PC_Camera.tple): the distance BestRange, the point looked at raised by TargetOffsetY and the field of
+  // view FOV, the two of those lerped from the range's place between MinRange and MaxRange. Eased in and out (our 3/s)
+  float wantDist = kCamDistance, wantUp = 0.f, wantFov = 1.0f;
+  {
+    World::CamMode cm;
+    const int mode = world->cameraModeNow();
+    if(mode>=0 && world->cameraMode(mode,cm)) {
+      const float t = cm.maxR>cm.minR ? std::clamp((cm.best-cm.minR)/(cm.maxR-cm.minR),0.f,1.f) : 0.f;
+      wantDist = cm.best;
+      wantUp   = cm.tgtYMin+(cm.tgtYMax-cm.tgtYMin)*t;
+      wantFov  = (cm.fovMin+(cm.fovMax-cm.fovMin)*t)*0.0174532925f;
+      if(camModeLogged!=mode && world->onLog) {
+        world->onLog("camera: mode " + std::to_string(mode) + " (" + cm.name + ") from " + cm.src + ": distance " + std::to_string(int(wantDist)) +
+                     " cm (BestRange, MinRange " + std::to_string(int(cm.minR)) + ", MaxRange " + std::to_string(int(cm.maxR)) + "), target +" +
+                     std::to_string(int(wantUp)) + " cm (TargetOffsetY), FOV " + std::to_string(int(wantFov/0.0174532925f)) +
+                     " degrees (read as the vertical angle - GUESSED); the port's own camera distance " + std::to_string(int(kCamDistance)) + " cm otherwise");
+        }
+      }
+    else if(camModeLogged>=0 && world->onLog)
+      world->onLog("camera: mode " + std::to_string(camModeLogged) + " ended, the port's camera again");
+    camModeLogged = mode>=0 && cm.ok ? mode : -1;
+  }
+  {
+    const float k = camDistWanted<0 ? 1.f : std::min(1.f,dt*3.f);
+    if(camDistWanted<0) { camDistWanted = wantDist; camUpS = wantUp; camFov = wantFov; }
+    else {
+      camDistWanted += (wantDist-camDistWanted)*k;
+      camUpS += (wantUp-camUpS)*k;
+      camFov += (wantFov-camFov)*k;
+      }
+  }
+  const Float3 target = Float3{heroPos.x,camEyeY+kEyeHeight+camUpS,heroPos.z};
+  const float dist = std::max(40.f,cameraClearance(*world,target,f*-1.f,camDistWanted));
   // in before a wall at once, out again slowly (on stairs the ray behind him touched the steps every other frame:
   // the camera jumped in and out)
   if(camDistS<0 || dist<camDistS) camDistS = dist;
@@ -1314,7 +1346,7 @@ void Viewer::render() {
     profSplit.logic += usSince(tPhase); tPhase = pclk::now();
     const float aspect = float(std::max(1,w()))/float(std::max(1,h()));
     Mat4 view = Mat4::lookTo(camPos,forward(),Float3{0,1,0});
-    Mat4 proj = Mat4::perspective(1.0f,aspect,20.f,drawDistance()*1.5f);
+    Mat4 proj = Mat4::perspective(camFov,aspect,20.f,drawDistance()*1.5f);
     Mat4 vp   = view*proj;
     lastVp    = vp;
 
@@ -1390,7 +1422,7 @@ void Viewer::screenshot(const std::string& file, int width, int height, const Fl
   auto depth  = device.zbuffer(TextureFormat::Depth32F,uint32_t(width),uint32_t(height));
   auto depthW = device.zbuffer(TextureFormat::Depth32F,uint32_t(width),uint32_t(height));
   const float aspect = float(width)/float(height);
-  Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(1.0f,aspect,20.f,drawDistance()*1.5f);
+  Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(camFov,aspect,20.f,drawDistance()*1.5f);
   CommandBuffer cmd;
   {
   auto enc = cmd.startEncoding(device);
@@ -8816,7 +8848,7 @@ void Viewer::saveThumbnail(int i) {
     auto depth  = device.zbuffer(TextureFormat::Depth32F,tw,th);
     auto depthW = device.zbuffer(TextureFormat::Depth32F,tw,th);
     const float aspect = float(tw)/float(th);
-    Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(1.0f,aspect,20.f,drawDistance()*1.5f);
+    Mat4 vp = Mat4::lookTo(camPos,forward(),Float3{0,1,0})*Mat4::perspective(camFov,aspect,20.f,drawDistance()*1.5f);
     CommandBuffer cmd;
     {
     auto enc = cmd.startEncoding(device);
