@@ -13,6 +13,13 @@
 
 ## Historia
 
+- Fix 681: przegląd repozytorium w `DoIT.md`. Nowa sekcja „Przegląd: czego port jeszcze nie ma”: z 895 funkcji
+  `Script_Game.dll` 537 nie występuje w kodzie portu. Największe braki: magia bohatera i NPC, przywołańce i przemiana,
+  ruchy walki NPC (`ZS_Attack`), reakcje (`ZS_ReactToDamage`, `ZS_WatchFight`), przerwy i zachowania zwierząt, powstania
+  w miastach, drzwi, siedziska, pochodnia, upuszczanie przedmiotów. Poprawione nieaktualne wpisy: `ZS_RansackBody`
+  (jest, z zgadywanymi wartościami), `NotEnoughLP` przy truciźnie (jest), dźwięk jedzenia (według `UseType` od Fix 676),
+  `blowByMove` (używane), `GetPoliticalFame` (Fix 680), mapy w dokumentach (rysowane).
+
 - Fix 680: `PSPlayerMemory::GetPoliticalFame` w interpreterze `Script_Game.dll` (sława stronnictwa trzymana przez port). Dotąd brakowało tej funkcji: `GetAttitudeToPlayer` bossa zatrzymywał skrypt i port wracał do własnego przybliżenia.
 - Fix 679: `LastFightAgainstPlayer` postaci jak w skryptach: `ZS_Attack` na gracza → Running (4), pokonana przez gracza → Lost (1), pokonała gracza → Won (2). `GetAttitudeToPlayer` czyta tę wartość (Lost/Cancel → Angry). Dotąd zawsze 0. Log: `fight: X LastFightAgainstPlayer …`.
 - Fix 678: miasta (`gCEnclave_PS`) czytane z plików świata: Status, PoliticalAlignment, Raid, Revolution, Switched. Interpreter `Script_Game.dll` (`GetRevolutionAttitude` 0x1000ea50, `GetPoliticalAttitude` 0x1000f620) dostaje je, dopóki skrypt czegoś nie zmieni.

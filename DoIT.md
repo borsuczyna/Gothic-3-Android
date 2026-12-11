@@ -8,6 +8,57 @@ Oznaczenia: **[brak]** – nie ma tego w porcie; **[zgad]** – jest, ale warto�
 `.pak`); **[nasze]** – dodatek portu, którego oryginał nie ma (do sprawdzenia, czy usunąć); **[dane]** – czekamy na
 plik lub log od użytkownika.
 
+## Przegląd: czego port jeszcze nie ma (stan na Fix 680)
+
+Sposób sprawdzenia: z 895 funkcji `Script_Game.dll` w `src/gamescript_index.inc` 537 nie występuje z nazwy nigdzie w
+kodzie portu (ani jako wywołanie interpretera, ani jako odpowiednik). Część z nich port robi po swojemu (np. sen i
+praca NPC przez `planDay`, sterowanie bohaterem bez `OnPlayerGameKeyPressed`), więc lista niżej to systemy, których
+nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych systemów – w sekcjach dalej.
+
+- **[brak] Magia (największa luka).** Bohater nie rzuca czarów: brak `PS_Magic` (`_Loop`, `QuickCast`, `Cast`,
+  `PowerCast`, `Summon`, `StaffParade`, `FlameSword`, `Reload`, `Jump`, `Sneak`), `_AI_Cast` / `_AI_StartCastPhase`,
+  `GetCastAction`, `OnMagicHandleInput`. Z efektów czarów (`MagicInnos` 7, `MagicAdanos` 12, `MagicBeliar` 20,
+  `MagicMisc` 20 funkcji, `Magic.cpp` 4) port ma tylko teleport (bez many, ruchu i efektu) i błogosławienie broni.
+  Brak stanów czarów obszarowych (`ZS_Hailstorm`, `ZS_Firerain`, `ZS_Meteor`, `ZS_Lightning`, `ZS_IceBomb`,
+  `ZS_Heatwave`, `ZS_Frostwave`, `ZS_Timebubble`, `ZS_Mist`, `ZS_Light`, `MagicAreaDamageTick`) i stanów ofiar
+  (`ZS_MagicSleep`, `ZS_MagicHypnosis`, `ZS_Stunned`, `ZS_Misted`). Mana jest tylko paskiem i miksturami.
+  Księga zaklęć tylko pokazuje nauczone czary.
+- **[brak] Przywołańce i przemiana:** `ZS_Summoned` (37 funkcji: przywołane stworzenia idą za bohaterem i walczą),
+  `MagicTransform` / `MagicAnimalForm` / `TransformBack`, wędrówka duszy (`PS_Ghost`, `PS_GhostSummoner`,
+  `MagicSoulTravel`, `ReturnToBody`), `PS_DuskToDawn`.
+- **[brak] Walka NPC (`ZS_Attack`: z 38 funkcji przeniesionych 5).** Port ma własną walkę (`src/combat/`), bez:
+  krążenia (`ZS_Attack_StrafeLeft/Right`, `TurnLeft/Right`, `ChangePosition`), doskoku (`Sprint`, `Goto`), wycofania
+  (`GoBack`, `JumpBack`), specjalnych ciosów (`PowerAttack`, `QuickAttack`, `SimpleWhirl`, `WhirlAttack`,
+  `PierceAttack`, `HackAttack`, `FinishingAttack`), czekania (`Wait`, `WaitForDialog`, `WaitOnShore`, `WaitForFlee`),
+  picia mikstur (`ZS_Attack_DrinkPotion`), strzelania i czarów (`ZS_Attack_Shoot`, `ZS_Attack_Cast`, `FAI_Ranged`,
+  `FAI_Magic`, `FAI_Misted`). Wybór ruchu `FAI_Active` nieprzeniesiony.
+- **[brak] Reakcje NPC:** `ZS_ReactToDamage` (6 funkcji), `ZS_WatchFight` z kibicowaniem (`CheerFight`, 12 funkcji),
+  `ZS_Listen`, `StartSayAttackEnd` / `StartSayDefeatComment`, `IsUpset` / `IsTemporaryFriendlyToPlayer` /
+  `SetLastFightTimestamp`, `SendPerceptionFightSound` / `Defeat` / `CmdAttack` / `CmdFollow` / `Preach` / `EnterZone`.
+- **[brak] Rutyny i zachowania z DLL:** przerwy `ZS_Break` (stołek, ława, ziemia, sikanie, skrzynia, beczka z wodą),
+  `ZS_HangAround_SitGround` / `Waterpipe` / `Stand` / `Pee`, `ZS_Idiot`, `ZS_Boss_Stand` / `Throne` / `Pace`,
+  `ZS_Smith_Forge` / `Cool` / `GrindStone`, `ZS_Trader_Stand` / `Bookstand` / `Bookshelf` / `Chest`, `ZS_FollowNPC`,
+  `ZS_Ambient_Sleep`, `ZS_NavEval`, `ZS_WaitForFreeDestination`. Port gra tu własne ruchy z `planDay`.
+- **[brak] Zwierzęta i stworzenia:** stada (`ZS_Herd`: jedzenie trawy, picie), jedzenie ciał (`ZS_EatBody`), gobliny
+  (`ZS_Goblin`: smażenie mięsa, siedzenie, rozmowa), `GetSpeciesAttitude`, `IsAmbientCreature`, `CanEatGround`.
+- **[brak] Miasta i powstania:** `ZS_RevolutionAttack` / `ZS_RevolutionSuccess`, `NotifyEnclave`,
+  `ChangeEnclaveStatus` (status miast czytany z plików od Fix 678, ale walka o miasto po skryptach nie działa).
+- **[brak] Interakcje bohatera:** drzwi (`PS_Interact_Door`; port nie otwiera drzwi), siedziska (`SitThrone`,
+  `SitStool`, `SitBench`), fajka wodna, ognisko (`PS_Interact_Campfire`, `OnPlayerFryStack`, `PlayerOpenFry`),
+  noszenie kamieni (`PS_Interact_CarryStone`), skarb pirata, kosze (`IsBasket`). Pochodni w ręce port nie ma.
+  Upuszczania i rzucania przedmiotów (`DropHandItems`, `OnItemTouchesLevel` / `Character` / `Item`) też nie ma.
+- **[brak] Ekwipunek i HUD (`PS_HUD`: z 36 funkcji wołanych 8):** port ma własne okna, bez `OnPlayerGetEquipBonus`,
+  `OnPlayerAssignStackKey`, `OnPlayerTransformStack`, `OnPlayerGetDamage`, `OnToggleQuickSlots`, `HasRecipes`.
+  Mapy świata na stronie zadań brak.
+- **[brak] Rozmowy:** `HasCrimeRefuse`, `HasHealInfo`, `HasLongTimeNoSeeInfo`, `HasMasterThiefInfo`,
+  `_AI_SayCrimeInvestigation`, `_AI_SayBossNews`, `_AI_Excuse`, `_AI_Bribe`, `GetGuardAttackReason`. Z poleceń
+  `Game.dll`: `SetSleepingPoint` / `SetWorkingPoint` / `SetRelaxingPoint`, `AddQuestLog`.
+- **[brak] Atrybuty:** ochrona przed ogniem, lodem i błyskawicą (`Get/Set/AddProtectionFire/Ice/Lightning`) i
+  `GetDiffToPlayerLevel` nie są w interpreterze. Ogień i lód liczy port sam (Fix 655–656).
+- **[brak] Bariera magiczna:** `OnEnterMagicBarrier`, `OnLeaveMagicBarrier`, `OnInMagicBarrier`, `OnToucheBarrier`.
+- **[nasze]** Sterowanie bohaterem: własne (ekran dotykowy), bez `OnPlayerGameKeyPressed` i jego 10 funkcji
+  (`OnPlayerAction`, `OnPlayerSneak`, `OnPlayerJump`, `OnPlayerUseQuickSlot`, `OnPlayerPotionQuickUse` …).
+
 ## Percepcja i skradanie (Fix 643–648)
 
 - **[zgad]** Prędkość skradania 160 cm/s tylko awaryjnie, gdy brak plików ruchu. Z plikami: 150 cm/s z nazwy
@@ -22,12 +73,15 @@ plik lub log od użytkownika.
   postaci w ROI. Strażnicy bram są pominięci (zostają w `guardsUpdate`).
 - **[brak]** Nieprzeniesione:
   - `HasImportantInfo` / `HasCommentInfo` / `StartComment` (zwracają 0);
-  - `ZS_WatchFight`, `ZS_RansackBody`;
+  - `ZS_WatchFight`;
   - `AssessFightSound` / `CheerFight`;
   - `ZS_ObserveZonePlayer`, `ZS_ReactToFootsteps`, `AssessDefeat`;
   - stan bohatera `PS_Ranged` (gałąź `Perk_Sneak_2` u stworzeń);
   - efekty statusu 0x40/0x80;
   - percepcja między NPC (sloty 1–9 liczone tylko wobec gracza i postaci przy nim).
+- **[zgad]** `ZS_RansackBody` (przeszukiwanie ciał, `world.cpp`): kto przeszukuje (przyjaciele bohatera, ludzie Ardei,
+  towarzysze), jakie ciała (ludzie i orkowie z drugiej strony), zasięg 15 m, 3 s na kolanach i ruch klęczenia z
+  modlitwy (nazwa ruchu `gEAction` 66 nieodczytana) – nasze.
 - **[zgad]** Jednostka `GetPlayingTime` w `IsUpset` / `IsTemporaryFriendlyToPlayer` (0.24 / 1.2) nieodczytana.
 
 ## Oświetlenie i pogoda
@@ -85,9 +139,7 @@ plik lub log od użytkownika.
 - **[brak]** Kroki NPC (są tylko kroki bohatera).
 - **[nasze]** Stare tła portu (dzień, noc, wiatr) i losowe ptaki – grają tylko bez `g3.ams`; do usunięcia, gdy
   `g3.ams` zawsze działa.
-- **[brak]** Dźwięki bohatera, których port jeszcze nie ma, bo brakuje systemu (Fix 517–519):
-  - dźwięk pływania `eff_ani_swim_sound_01` (kto go uruchamia – nieodczytane, pewnie zdarzenie ruchu);
-  - `NotEnoughLP` przy zatruwaniu ostrza (`OnPlayerUseStack`).
+- **[brak]** Dźwięk pływania `eff_ani_swim_sound_01` (kto go uruchamia – nieodczytane, pewnie zdarzenie ruchu).
 - **[zgad]** Upadek (Fix 521, 636): wzór i gałęzie z `OnMovementModeChanged`, ale czas spadania wynika z naszej
   grawitacji `kGravity` = 2200 cm/s² (grawitacja gry jest w `Engine.dll`/PhysX, nieodczytana). Od której wysokości
   boli – sprawdzić na PC. `ZS_Acrobat` bez ruchu (akcja 0x3c ruchu walki, nazwa nieodczytana); efekt stanu 0x80 i
@@ -114,7 +166,6 @@ plik lub log od użytkownika.
   jak przy zwykłej skrzyni; `FUN_10032a90` (czy ktoś widzi włamanie) pominięte.
 - **[brak]** Kto uruchamia `eff_voi_fight_stumble_01..03` (stęknięcia przy zachwianiu) i `eff_ani_eat_*`/`drink_*`:
   tych nazw nie ma w `Script_Game.dll` ani `Game.dll` – pewnie zdarzenia ruchów `.xmot`, nieczytane.
-- **[zgad]** Jedzenie i picie: dźwięk wybierany po nazwie przedmiotu (mięso, owoc, chleb, miska, napój) – nasze.
 - **[brak]** Przerwy między kwestiami SVM według rodzaju (0x1000bc20: kategorie z różnymi czasami) – nieodczytane,
   port mówi każdą.
 - **[zgad]** Głębokość pływania i brodzenia z szablonu bohatera (Fix 639: `SwimDepth`, `StepHeight`); gdy go brak –
@@ -164,7 +215,9 @@ plik lub log od użytkownika.
 - **[zgad]** Ruch odskoku wybierany po słowie w nazwie; prędkość chodu w paradzie bez ruchu 160 cm/s.
 - **[zgad]** Bieg w walce 450 cm/s (ludzie, orkowie), 500 (zwierzęta); kolejka atakujących (nasze, dla czytelności –
   w grze biją wszyscy).
-- **[brak]** NPC grają każdy cios jako zwykły atak – `g3::rules::blowByMove` gotowe, nieużywane.
+- **[brak]** NPC grają każdy cios jako zwykły atak. Obrażenia według rodzaju ciosu (`rules::blowByMove`) są już
+  liczone (`combat/damage.cpp`), ale wyboru ciosów `ZS_Attack_PowerAttack` / `QuickAttack` / `PierceAttack` …
+  port nie ma.
 - **[zgad]** Bez wytrzymałości (poniżej 1) brak ciosu (`minStaminaToAct`) – `_AI_Attack` tego nie sprawdza; czy
   sprawdza to sterowanie gracza w silniku, nie odczytano.
 - **[brak]** Numery slotów `gESlot` przyjęte po kolejności nazw w Game.dll (1 RightHand … 9 Armor); port zakłada
@@ -266,7 +319,7 @@ plik lub log od użytkownika.
 - **[zgad]** Kto widzi bohatera w pokoju (`zonesUpdate`): żywe, spokojne postacie do 1500 cm, ±400 cm w pionie, z wolną
   linią – zasięgów percepcji silnika nie odczytano; co 0,5 s.
 - **[zgad]** `GetDirectionTo`: wektor w układzie świata (y w górę); układ gry nieodczytany. `PlayerFame` miasta =
-  reputacja `ModReputEnc` o jego nazwie. `GetPoliticalFame` bez wersji portu (zgłoszony w raporcie).
+  reputacja `ModReputEnc` o jego nazwie. `GetPoliticalFame` od Fix 680 czyta sławę stronnictwa trzymaną przez port.
 - **[brak]** `ZS_ObserveSuspect`: siedząca postać, która widzi bohatera, w grze zostaje i patrzy głową – port ją
   podnosi. `ZS_ReactToZone`: `_AI_SelectWeapon` (broń w ręku) nie pokazany;
   okrzyk `FUN_1000baf0` gra zawsze (warunek nieodczytany).
@@ -353,8 +406,9 @@ plik lub log od użytkownika.
 - **[zgad]** Strona Dokumenty (Fix 595): położenia zmierzone na zrzucie z PC; tło lewego widoku (ciemna szyba z ramką)
   i tło listy (tło ekwipunku) nasze, obraz księgi szukany w `g3.igl` po nazwie lub rozmiarze (ok. 594 × 501 na
   arkuszu 16). Listu, przepisu i mapy nie widziałem na PC – układ tekstu jak w księdze.
-- **[brak]** Dokumenty: obraz mapy (`gCMap_PS`, `WorldTopLeft`/`WorldBottomRight`) i `Bitmap` dokumentu nie są
-  rysowane; `Header`/`LeftText`/`RightText` czytane jako indeks napisu (u16) – jeśli w logu puste, inny zapis
+- **[zgad]** Dokumenty: mapa rysowana z `Bitmap` (obraz z `g3.igl` albo tekstura), a mapa świata bez obrazu –
+  z `g3_hud_maps_03.dds` (wybór po nazwie przedmiotu, nasze). Mapy świata na stronie zadań (`PlayerOpenMap`) brak.
+  `Header`/`LeftText`/`RightText` czytane jako indeks napisu (u16) – jeśli w logu puste, inny zapis
   `eCLocString` w szablonach.
 - **[brak]** Strony umiejętności/zaklęć tylko pokazują – nauka nadal u nauczyciela; zaklęć nie da się stąd rzucić
   ani położyć na pasek.
