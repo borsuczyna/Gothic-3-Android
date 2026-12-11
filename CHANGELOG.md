@@ -13,6 +13,16 @@
 
 ## Historia
 
+- Fix 799: skok z wyciągniętą bronią jako stany `PS_Melee_Jump` (0x100807b0) i `PS_Ranged_Jump` (0x10085eb0): oba tylko `_AI_Jump`; wpis w logu.
+- Fix 798: czas `Entity::Decay` broni Demona: zanik bez licznika, broń znika od razu (opis w `docs/walka.md`).
+- Fix 797: `ZS_FetchWeapon`: NPC idzie po upuszczoną broń zwykłym krokiem (bez teleportu) i ją podnosi.
+- Fix 796: `GetPrimaryPose` dla NPC (`World::npcPrimaryPose`); tabela póz `DAT_10118ac0` nieodtwarzalna (brak zapisu w dekompilacji).
+- Fix 795: `FUN_100247f0` i `FUN_10024c20` jako osobne funkcje przed `DropHandItems`.
+- Fix 794: testy ciosów specjalnych w `tests/combat_check.cpp`.
+- Fix 793: stałe ciosów specjalnych czytane z oryginalnego `Script_Game.dll` (0,8 s, 0,25 s, 1,2 s, 300 cm, 0,2 s) i zapisywane w logu.
+- Fix 792: sterowanie bohatera ciosami specjalnymi wg `OnPlayerAction` (atak + parowanie: Pierce / Hack / Finishing, Hack puszczony w 0,2 s: Whirl); mapowanie na dotyk jest nasze.
+- Fix 791: parady ciosów specjalnych (`CanParadeMoveOf`, opcja +0x1eb), wirowanie dookoła, `FinishingAttack` zabija leżącego.
+- Fix 790: silnik walki: `PierceAttack`, `HackAttack`, `SimpleWhirl`, `WhirlAttack`, `FinishingAttack` (akcje, ruchy z plików, koszty SP, opóźnienia `OnAI_*`).
 - Fix 789: stała `_DAT_101074cc` (`SetMovementConstraints` w `PS_Melee_Attack` i `PS_Melee_Parade`) czytana z DLL i zapisywana w logu (`scriptdll: PS_Melee SetMovementConstraints constant`); weryfikacja `CanParade` / `CanParadeMoveOf` / `IsInParadeMode` z dekompilacją opisana w `docs/walka.md`.
 - Fix 788: skradanie z kosturem (`Hero_Sneak_Staff_None`) i pochodnią (`Hero_Sneak_Torch_None`) w ręce; skradanie z wyciągniętym 1H / 2H daje AniState 4 (`PS_Melee_Sneak` 0x100809c0 przez `FUN_10003240`), nie 3.
 - Fix 787: kusza w skradaniu (`PS_Ranged_Sneak`, `PS_Ranged_CrossBowSneak_Loop`) nie przyjmuje celowania, strzału ani przeładowania, tylko chowa celownik (Fix 782 chował sam celownik).

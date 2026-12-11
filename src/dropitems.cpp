@@ -15,6 +15,7 @@
 
 #include "world.h"
 #include "g3/rules.h"
+#include "grounding.h"
 
 #include <algorithm>
 #include <cmath>
@@ -166,8 +167,35 @@ bool World::removeNonCombatItems(size_t i, const char* why) {
   }
 
 // a hand of a body in the world: the slot of the right hand posed this frame
+// FUN_100247f0 (Script_Game.dll, called by Kill, Defeat and ZS_MagicSleep before the items are taken off): the ambient
+// action back to 0, the look-at and alignment targets cleared, SetMovementConstraints(_DAT_101074cc), the crosshair
+// hidden, auto-aim off, DCCEnabled, the frozen status (and the other status effects it removes) taken off. The port
+// has no ambient action, look-at target or aim of an NPC to clear: what exists here is the frozen status
+void World::resetCharacterState(size_t i, const char* why) {
+  if(i>=npcs.size()) return;
+  auto& n = npcs[i];
+  const bool was = n.frozenStatus || n.freezeLeft>0.f;
+  n.frozenStatus = false; n.freezeLeft = 0.f;
+  if(onLog) onLog("FUN_100247f0 (reset of the character): " + n.e.name + " (" + std::string(why) + ")" + (was ? " - the frozen status taken off" : ""));
+  }
+
+// FUN_10024c20 (same callers): ResetInteractAnimation (what it was doing at a mob or tool is let go) and SetGroundBias
+// (the ground offset of the body back to 0 - the port keeps the feet on the ground itself). The port's equivalent of the
+// interaction is the tool in the hands of a working NPC (the same state RemoveNonCombatItems takes off, only
+// regardless of the pose)
+void World::resetInteractAnimation(size_t i, const char* why) {
+  if(i>=npcs.size()) return;
+  auto& n = npcs[i];
+  if(n.toolOn || n.toolL || n.toolR) {
+    n.toolOn = false; n.toolL = n.toolR = nullptr;
+    if(onLog) onLog("FUN_10024c20 (ResetInteractAnimation): " + n.e.name + " (" + std::string(why) + ") lets go of its work tool");
+    }
+  }
+
 void World::dropNpcHandsNow(size_t i, const char* why) {
   if(i>=npcs.size()) return;
+  resetCharacterState(i,why);
+  resetInteractAnimation(i,why);
   auto& n = npcs[i];
   removeNonCombatItems(i,why);
   if(!n.ch || n.ch->handSlot<0 || !n.weapon || n.weaponDropped || !(n.handHeld || n.weaponInHand())) return;
@@ -190,16 +218,36 @@ void World::eraseCellItem(Cell& c, size_t idx) {
   if(chestAnim.phase>=0 && chestAnim.inst!=SIZE_MAX && chestAnim.inst>it.instance) --chestAnim.inst;
   }
 
-// ZS_FetchWeapon (the state after ZS_MagicSleep / Defeat): the one who got up goes back for the weapon it dropped.
-// The port does not walk it there: 4 s after it stands again the weapon is in its hand (OURS, a guess), unless the
-// hero took it meanwhile
+// ZS_FetchWeapon (the state after ZS_MagicSleep / Defeat): the one who got up walks to the weapon it dropped with its
+// normal step (no teleport), picks it up and has it in its hand again. Where the weapon lies is read from the item
+// in the world; the hero having taken it, or 40 s without getting there, ends the state (the 40 s are OURS). A
+// character busy fighting does not walk (the fight's own movement rules)
 void World::npcFetchWeapon(Npc& n, float dt) {
   if(!n.fetchId || n.down() || n.knocked) return;
   n.fetchT += dt;
-  if(n.fetchT<4.f) return;
   const uint64_t id = n.fetchId;
+  const Float3* where = nullptr;
+  if(!taken.count(id))
+    for(auto& [k,c]:cells) {
+      for(auto& it:c.items) if(it.id==id) { where = &it.pos; break; }
+      if(where) break;
+      }
+  if(where && n.fetchT<40.f) {
+    const float dx = where->x-n.pos.x, dz = where->z-n.pos.z, dist = std::sqrt(dx*dx+dz*dz);
+    if(dist>100.f) {
+      if(n.fight!=0) return;
+      if(n.fetchT-dt<=0.f && onLog) onLog("ZS_FetchWeapon: " + n.e.name + " walks " + std::to_string(int(dist)) + " cm to its weapon");
+      n.walk = 1; n.action = 0;
+      moveTo(n,Float3{where->x,n.pos.y,where->z},std::min(150.f*dt,dist));
+      float gy = 0;
+      if(groundHeight(n.pos.x,n.pos.z,n.pos.y+120.f,gy) && movement::canFollowGround(n.pos.y,gy)) n.pos.y = gy;
+      n.turning = true;
+      placeNpc(n);
+      return;
+      }
+    }
   n.fetchId = 0;
-  if(taken.count(id)) { if(onLog) onLog("ZS_FetchWeapon: " + n.e.name + " finds its weapon gone (taken)"); return; }
+  if(!where) { if(onLog) onLog("ZS_FetchWeapon: " + n.e.name + " finds its weapon gone (taken)"); return; }
   for(auto& [k,c]:cells)
     for(size_t j=0; j<c.items.size(); ++j)
       if(c.items[j].id==id) { eraseCellItem(c,j); break; }
@@ -208,7 +256,7 @@ void World::npcFetchWeapon(Npc& n, float dt) {
   n.weapon = mesh(n.weaponMesh);
   n.weaponDropped = false;
   n.droppedName.clear();
-  if(onLog) onLog("ZS_FetchWeapon: " + n.e.name + " picks its weapon up again (4 s after it stands - not walked, OURS)");
+  if(onLog) onLog("ZS_FetchWeapon: " + n.e.name + " picks its weapon up again (walked to it, " + std::to_string(int(n.fetchT)) + " s after it stood)");
   }
 
 void World::placeLanded(Cell& c, const LandedItem& l) {

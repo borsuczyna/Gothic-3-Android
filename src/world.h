@@ -350,6 +350,7 @@ class World {
     // how fast the hero walks holding the parade (way 0 fwd, 1 back, 2 left, 3 right): its walking motion
     float          heroParadeWalkSpeed(int way) const;
     bool           heroFightDead() const;
+    int            npcPrimaryPose(size_t npc) const;   // GetPrimaryPose of an NPC in the fight (gEPose 1..4), 1 outside it
     bool           heroInFight() const;            // an enemy fights him (stamina comes back by the fight)
     // the enemy he fights (the HUD: its name over its head, its life in a bar at the top)
     bool           enemyBar(std::string& name, float& life, Float3& head) const;
@@ -490,6 +491,8 @@ class World {
     void           setNpcLooted(size_t i);
     // DropHandItems of a person who is beaten or put to sleep (Defeat 0x10027510, ZS_MagicSleep 0x10059350) now
     void dropNpcHandsNow(size_t i, const char* why);
+    void resetCharacterState(size_t i, const char* why);   // FUN_100247f0
+    void resetInteractAnimation(size_t i, const char* why); // FUN_10024c20
     // RemoveNonCombatItems (0x10024ef0): the tools of its work leave its hands (HoldStacks -1,-1); false when it holds a weapon
     bool removeNonCombatItems(size_t i, const char* why);
     // the hero's hands let go (his death, Defeat, ZS_MagicSleep, a failed It_Stollengrollen): the viewer takes the things out of his bag
@@ -1611,6 +1614,9 @@ class World {
     std::string                       backSlotName = "Slot_MeleeBackRight";   // the one the hero uses
   public:
     int                               heroLevel = 1;        // the characters grow with him (GetCurrentLevel)
+    // the delays of the special attacks' callbacks (OnAI_PierceAttack 0x10107508, OnAI_SimpleWhirl/WhirlAttack 0x10107428,
+    // OnAI_FinishingAttack 0x101077a0), read by the viewer from Script_Game.dll; < 0: not read, the combat defaults stay
+    float                             pierceDelay = -1.f, whirlDelay = -1.f, finishDelay = -1.f;
     bool                              altBalance = false;   // the alternative balancing of the game's options
   private:
     std::vector<size_t>               raiders;              // the orcs of the raid on Ardea

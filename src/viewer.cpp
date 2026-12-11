@@ -908,7 +908,12 @@ void Viewer::tickWalk(float dt, float mx, float mz, bool run) {
       fallSpeed  = -kJumpSpeed;
       onGround   = false;
       heroJumped = true;
-      if(world->onLog) world->onLog("hero jump: takeoff, speed " + std::to_string(int(kJumpSpeed)) + " cm/s");
+      if(world->onLog) {
+        // with a weapon drawn the jump is a state of that weapon's mode: PS_Melee_Jump (0x100807b0) or PS_Ranged_Jump
+        // (0x10085eb0) - both only run _AI_Jump (0x10046220) and set no state after it
+        const char* st = world->heroRangedDrawn() ? "PS_Ranged_Jump (0x10085eb0) -> _AI_Jump" : world->heroArmed() ? "PS_Melee_Jump (0x100807b0) -> _AI_Jump" : "PS_Normal jump";
+        world->onLog(std::string("hero jump: ") + st + ", takeoff, speed " + std::to_string(int(kJumpSpeed)) + " cm/s");
+        }
       }
     jumpReq = false;
     // on the ground: follows steps up and slopes down - down a step of stairs too (up to 65 cm, after a jump 40):
@@ -6907,6 +6912,17 @@ void Viewer::scriptSelfTest() {
       rc(0x10107638,rcst.xbowPerk2,0.5f,5.f,"Perk_Crossbow_2");
       rc(0x10107468,rcst.fireMin,0.01f,1.5f,"fireMin");
       log("scriptdll: PS_Ranged constants:" + rl);
+      // the special attacks of the fight (Fix 790): the delays of the OnAI_* callbacks
+      {
+        std::string sl;
+        float pd = rcst.powerScale, wd2 = 0.25f, fd = 1.2f;
+        std::swap(rl,sl);
+        rc(0x10107428,wd2,0.01f,3.f,"whirl/simple/attack harm delay");
+        rc(0x101077a0,fd,0.05f,5.f,"finishing kill delay");
+        world->pierceDelay = pd; world->whirlDelay = wd2; world->finishDelay = fd;
+        log("scriptdll: special attacks (PS_Melee) constants: pierce delay " + std::to_string(pd).substr(0,5) + " (0x10107508)," + rl);
+        std::swap(rl,sl);
+        }
       // PS_Melee_Attack / _Parade (0x1007eee0, 0x1007f960) and FUN_100247f0: SetMovementConstraints(_DAT_101074cc); the port
       // turns the hero to his foe its own way, the value is only read for the log
       log("scriptdll: PS_Melee SetMovementConstraints constant 0x101074cc: double " + std::to_string(scriptDll->constant(0x101074cc,true,0)) +

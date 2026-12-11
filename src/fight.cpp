@@ -115,6 +115,32 @@ combat::MoveSet World::fightMoves(const std::string& k, const std::vector<std::u
       qb.recover = data(first(stand(std::string(q[c])+"_recover_n_fwd_")));
       }
   }
+  // the special attacks (Fix 790): <Actor>_Parade_None_<W>_P0_<Act>_<Phase>_N_Fwd (a pair of one-handers:
+  // _Parade_1H_1H_P0_ and, for the whirl, _Stand_1H_1H_P0_). SimpleWhirl (gEAction 6) is the TwirlAttack of the files;
+  // the files have no HackAttack - the power attack's motion stands in for it (see MoveSet::blow)
+  {
+    static const char* names[5] = {"pierceattack","hackattack","twirlattack","whirlattack","finishingattack"};
+    int found = 0;
+    for(int i=0; i<5; ++i) {
+      std::vector<std::string> pre;
+      for(auto& w:ws) {
+        pre.push_back(k+"_parade_none_"+w+"_p0_"+names[i]+"_");
+        pre.push_back(k+"_parade_"+w+"_"+w+"_p0_"+names[i]+"_");
+        pre.push_back(k+"_stand_"+w+"_"+w+"_p0_"+names[i]+"_");
+        }
+      auto phase = [&](const char* ph) {
+        std::vector<std::string> v;
+        for(auto& p:pre) v.push_back(p+ph+"_n_fwd_");
+        return v;
+        };
+      auto& b = ms.special[size_t(i)];
+      b.raise   = data(first(phase("raise")));
+      b.hit     = data(first(phase("hit")),true);
+      b.recover = data(first(phase("recover")));
+      if(b.hit.valid) ++found;
+      }
+    log += k+": special attacks with a motion: "+std::to_string(found)+"/5 (Pierce, Hack, SimpleWhirl, Whirl, Finishing)\n";
+    }
   // the Recovers by the pose they begin in, as written (P1, P10, P22...) and the side: the engine names the Recover
   // after a Hit by the end pose of the Hit (sAICombatMoveStartRecover)
   for(const auto& f:vfs.findPrefix(k+"_stand_none_"+ws[0]+"_p")) {
@@ -1210,6 +1236,15 @@ float World::heroParadeWalkSpeed(int way) const {
   }
 
 bool World::heroFightDead() const { return fightImpl && fightImpl->heroDead; }
+
+// PSNpc::GetPrimaryPose for a character that fights: the pose its motion of the fight stands in now (the same
+// TrackCurrentPose the combination of blows runs on). Outside the fight - P0 (1), as the stance is
+int World::npcPrimaryPose(size_t npc) const {
+  if(!fightImpl) return 1;
+  for(const auto& s:fightImpl->slots)
+    if(s.npc==npc) return fightImpl->cs->primaryPose(s.id);
+  return 1;
+  }
 bool World::heroKilledByScript() const { return fightImpl && fightImpl->heroKilledByScript; }
 
 void World::killHero() {
@@ -1302,6 +1337,11 @@ World::MusicSituation World::musicSituation(const Float3& hero) const {
 bool World::heroInFight() const { return fightImpl && fightImpl->cs->fightingPlayer(); }
 
 void World::fightUpdate(float dt, Float3& heroPos, float& heroYaw, HeroFight& hf) {
+  if(fightImpl && pierceDelay>0.f) {
+    auto t = fightImpl->cs->tuning();
+    t.harmAfterPierce = pierceDelay; t.harmAfterWhirl = whirlDelay; t.finishKillAfter = finishDelay;
+    fightImpl->cs->setTuning(t);
+    }
   if(!fightImpl) fightImpl.reset(new FightImpl(*this));
   auto& F  = *fightImpl;
   auto& cs = *F.cs;

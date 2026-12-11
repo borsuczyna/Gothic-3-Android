@@ -3040,6 +3040,39 @@ bez celownika, bez celowania i strzału (wejście ignorowane). AniState przy skr
 Stała `_DAT_101074cc` (`SetMovementConstraints`) – port zapisuje w logu jej wartość z DLL użytkownika
 (`scriptdll: PS_Melee SetMovementConstraints constant`), nie używa jej.
 
-**Nieprzeniesione z `PS_Melee`:** `SimpleWhirl`, `WhirlAttack`, `PierceAttack`, `HackAttack`, `FinishingAttack`
-(polecenia 6, 10, 0xb, 0xe, 0xf z `OnPlayerAction`, których sterowanie dotykowe nie wysyła; silnik walki portu nie ma tych akcji
-ani czasów `_AI_*`) i `PS_Melee_Jump` jako stan (skok bohatera obsługuje port bez stanów).
+**Ciosy specjalne i skok:** opisane niżej (Fix 790-799).
+
+## Ciosy specjalne `PS_Melee`, skok, drobne funkcje (Fix 790-799)
+
+Stałe czytane z oryginalnego `Script_Game.dll` (adresy zgodne z dekompilacją): `0x10107508` = 0,8 s (double; opóźnienie
+`OnAI_PierceAttack`), `0x10107428` = 0,25 s (float; `OnAI_SimpleWhirl`, `OnAI_WhirlAttack`), `0x101077a0` = 1,2 s (float; po tym
+czasie `OnAI_FinishingAttack` dobija leżącego), `0x10107478` = 300 cm (zasięg `FinishingAttack` z klawisza), `0x101076c8` = 0,2 s
+(próg puszczenia klawisza: `HackAttack` -> `WhirlAttack`), `0x10107634` = 0,7 (puszczenie po `Pierce`/`Finishing` -> `QuickAttack`;
+nieużywane), `0x101074cc` = 360. Port czyta je w czasie działania (`scriptdll: special attacks (PS_Melee) constants`).
+
+| Polecenie | gEAction | SP | Fazy | Szkodzi po | Adresy |
+|---|---|---|---|---|---|
+| `PierceAttack` | 11 | -10 (-12 alt.) | Raise, Hit, Recover | 0,8 s | `_AI_PierceAttack` 0x10047210, `OnAI_PierceAttack` 0x10047970 |
+| `HackAttack` | 14 | -20 | Hit | od razu | `_AI_HackAttack` 0x10042ee0, `OnAI_HackAttack` 0x100433d0 |
+| `SimpleWhirl` | 6 | -10 (-12) | Hit, Recover (pliki `TwirlAttack`) | 0,25 s | `_AI_SimpleWhirl` 0x1004c4a0, `OnAI_SimpleWhirl` 0x1004c890 |
+| `WhirlAttack` | 10 | -40 | Raise, Hit (**zgad**), Recover | 0,25 s | `_AI_WhirlAttack` 0x1004dc20, `OnAI_WhirlAttack` 0x1004e070 |
+| `FinishingAttack` | 15 | 0 | Raise, Hit, Recover | od razu; zabija po 1,2 s leżącego (AIMode 8) | `_AI_FinishingAttack` 0x10041400, `OnAI_FinishingAttack` 0x10041900 |
+
+- Pliki ruchów: `<Aktor>_Parade_None_<Broń>_P0_<Akcja>_<Faza>_N_Fwd` (para 1H: `_Parade_1H_1H_P0_`, wirowanie 1H: `_Stand_1H_1H_P0_WhirlAttack`).
+  `HackAttack` nie ma plików - **zgad:** gra ruch `PowerAttack` (obrażenia i koszt zostają Hacka: x2, `OnHit` 0x1002c255).
+- Parady (`CanParadeMoveOf` 0x1000d640, `CanParade` 0x1000d480): `Pierce` i `Hack` paruje tylko tarcza; z opcją +0x1eb nie paruje się
+  `Pierce`, `Whirl`, `Finishing`. Wirowanie (`Whirl`, `SimpleWhirl`) bije dookoła, `Finishing` tylko leżącego.
+- Sterowanie (`OnPlayerAction` 0x10062480): klawisz ataku trzymany razem z klawiszem parady dłużej niż 100 ms to `FinishingAttack`
+  (cel leży, w zasięgu), inaczej `PierceAttack` (broń 1H w slocie 1, `FUN_10004260`) albo `HackAttack`; krótsze niż 201 ms to zwykły
+  `Attack`; `HackAttack` puszczony w 0,2 s zamienia się w `WhirlAttack`. **Mapowanie na dotyk (przycisk ataku przy trzymanym parowaniu)
+  jest nasze.** Nie przeniesiono `SimpleWhirl` z puszczonego `PowerAttack` (wymaga dwóch broni 1H).
+- `PS_Melee_Jump` 0x100807b0 i `PS_Ranged_Jump` 0x10085eb0 uruchamiają tylko `_AI_Jump` 0x10046220 i nie ustawiają stanu po nim; port
+  loguje skok jako ten stan (`hero jump: PS_Melee_Jump ... -> _AI_Jump`).
+- `FUN_100247f0` (reset postaci) i `FUN_10024c20` (`ResetInteractAnimation`, `SetGroundBias`): `World::resetCharacterState` i
+  `World::resetInteractAnimation`, wołane przed `DropHandItems`; zerują tylko to, co port ma.
+- `GetPrimaryPose` NPC: `World::npcPrimaryPose` (poza ruchu walki, `TrackCurrentPose`). Tabela póz `DAT_10118ac0` (trójki użycie
+  prawe, lewe, poza; wartości 4-6 to klasy melee / ranged / magia) jest zapełniana w czasie działania; w dekompilacji nie ma zapisu do
+  niej, więc nie została odtworzona.
+- `Entity::Decay` (broń Demona): wywołuje wirtualne `Decay` encji, które przestawia zbiory właściwości na zanikanie bez licznika czasu -
+  port usuwa broń od razu.
+- `ZS_FetchWeapon`: NPC idzie po upuszczoną broń zwykłym krokiem i ją podnosi (limit 40 s jest nasz).
