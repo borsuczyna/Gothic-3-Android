@@ -104,6 +104,17 @@ bool World::heroRangedBusy() const {
 
 bool World::rangedCrosshair(float& size) const {
   size = ranged.crossSize;
+  // PS_Ranged_Sneak (0x100860c0): a crossbow in the hands of the one sneaking - GUI2::ShowCrossHair(false) and
+  // EnableAutoAiming(false), PS_Ranged_CrossBowSneak_Loop (0x10086320) until the sneaking ends
+  if(rangedWeapon.kind==2 && heroSneaking) {
+    if(!crossSneakLogged) {
+      crossSneakLogged = true;
+      if(onLog) onLog("ranged: PS_Ranged_Sneak (0x100860c0): crossbow while sneaking - no cross-hair (ShowCrossHair false, no auto-aiming) "
+                      "until the sneaking ends (PS_Ranged_CrossBowSneak_Loop 0x10086320)");
+      }
+    return false;
+    }
+  crossSneakLogged = false;
   return ranged.cross && heroRangedDrawn();
   }
 

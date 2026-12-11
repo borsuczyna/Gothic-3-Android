@@ -49,7 +49,13 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 - **[brak] Interakcje bohatera:** drzwi (`PS_Interact_Door`; port nie otwiera drzwi), siedziska (`SitThrone`,
   `SitStool`, `SitBench`), fajka wodna, ognisko (`PS_Interact_Campfire`, `OnPlayerFryStack`, `PlayerOpenFry`),
   noszenie kamieni (`PS_Interact_CarryStone`), skarb pirata, kosze (`IsBasket`). Pochodni w ręce port nie ma.
-  Upuszczania i rzucania przedmiotów (`DropHandItems`, `OnItemTouchesLevel` / `Character` / `Item`) też nie ma.
+  Rzucania przedmiotów (`OnItemTouchesLevel` / `Character` / `Item`) nie ma. `DropHandItems` (Fix 780) działa tylko
+  dla broni NPC w ręce przy śmierci: **[zgad]** upuszczona broń to sam obraz (nie do podniesienia, znika ze złupieniem
+  ciała, bez zapisu); brak upuszczania przy `Defeat` / `ZS_MagicSleep` / `ZS_MagicHypnosis` / `_AI_UseInventoryItem`,
+  dla bohatera, tarczy w lewej ręce i rozpadu (`Decay`) po czasie; `RemoveNonCombatItems` tylko przez to, że narzędzia
+  pracy znikają z rąk zabitego. `AssessAgressor` / `PipiStumble` nieprzeniesione.
+- **[brak]** Parada magii kosturem (`HasStaffMagicParade`, `CanParadeMagic`): kosztuje cały cios w wytrzymałości,
+  potem `ZS_ParadeStumble`; port nie ma kostura u bohatera ani czarów NPC.
 - **[brak] Ekwipunek i HUD (`PS_HUD`: z 36 funkcji wołanych 8):** port ma własne okna, bez `OnPlayerGetEquipBonus`,
   `OnPlayerAssignStackKey`, `OnPlayerTransformStack`, `OnPlayerGetDamage`, `OnToggleQuickSlots`, `HasRecipes`.
   Mapy świata na stronie zadań brak.
@@ -66,9 +72,14 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
 
 - **[zgad]** Prędkość skradania 160 cm/s tylko awaryjnie, gdy brak plików ruchu. Z plikami: 150 cm/s z nazwy
   `Hero_Sneak_None_None_P0_Move_Walk_N_*_150` (nazwy potwierdzone listą `lista_SNEAK`).
-- **[brak]** Skradanie z pochodnią, kosturem, łukiem, kuszą i zaklęciem. Gra ma zestawy `Hero_Sneak_Torch_None`,
-  `Staff_None/Cast`, `Bow_None/Arrow`, `CrossBow_None/Bolt` i `None_Cast`, port skrada się tylko bez broni. Zestawów
-  1H/2H gra nie ma. Czy w oryginale można się skradać z wyciągniętym mieczem, nie odczytano.
+- **[brak]** Skradanie z pochodnią, kosturem i zaklęciem (Fix 781 dał łuk i kuszę). Gra ma zestawy
+  `Hero_Sneak_Torch_None`, `Staff_None/Cast` i `None_Cast`; port nie nosi pochodni ani kostura i nie wybiera zestawu
+  przy rzucaniu czaru.
+- **[zgad]** Skradanie z wyciągniętym mieczem (`PS_Melee_Sneak` 0x100809c0 istnieje, zestawu `Hero_Sneak` 1H/2H gra nie
+  ma): port gra chód wyciągniętej broni z prędkością skradania. Tabela póz broni `DAT_10118ac0` nieodczytana, więc
+  AniState 4 zamiast 3 przy skradaniu (gdy poza == 4) niepewny; port daje 3. Stała `DAT_101074cc` (`SetMovementConstraints`
+  przy ciosie) nieodczytana.
+- **[brak]** Kusza w skradaniu: `PS_Ranged_CrossBowSneak_Loop` blokuje strzał i celowanie (port tylko chowa celownik).
 - **[brak]** `Hero_Sneak_*_Ambient_Loop` nieużywany (port stoi w `Move_Stand`).
 - **[zgad]** Gest „warn” w `ZS_Threaten` to nazwa animacji zadania. Gra woła `gEAction` 121 Warn, nazwa ruchu
   nieodczytana.

@@ -486,7 +486,7 @@ class World {
     std::vector<size_t> deadNpcs() const { std::vector<size_t> v; for(size_t i=0; i<npcs.size(); ++i) if(npcs[i].down()) v.push_back(i); return v; }
     void           setNpcDead(size_t i) { if(i<npcs.size()) { npcs[i].fight = 6; npcs[i].hp = 0; npcs[i].hpMax = 1; npcs[i].knocked = npcs[i].knockedInCombat = false; npcs[i].knockPhase = 0; npcs[i].knockTimer = 0; } }
     bool           npcLooted(size_t i) const { return i<npcs.size() && npcs[i].looted; }
-    void           setNpcLooted(size_t i) { if(i<npcs.size()) { npcs[i].looted = true; npcs[i].weapon = nullptr; } }
+    void           setNpcLooted(size_t i);
     // where a body lies and what is still on it (once searched): kept in saves, so a body is where it fell and
     // carries the same after loading
     bool           npcLootMade(size_t i) const { return i<npcs.size() && npcs[i].lootMade && !npcs[i].looted; }
@@ -782,6 +782,8 @@ class World {
         int   raise[3] = {-1,-1,-1}, power[3] = {-1,-1,-1}, aim[3] = {-1,-1,-1}, recover[3] = {-1,-1,-1};
         int   reloadBegin[3] = {-1,-1,-1}, reloadEnd[3] = {-1,-1,-1};
         int   cock = -1;
+        // sneaking with it (Hero_Sneak_Bow_Arrow / _None, Hero_Sneak_CrossBow_Bolt / _None): PS_Ranged_Sneak 0x100860c0
+        Set   sneakAmmo, sneakNone;
         };
       RangedSet                             rangedSets[2];    // bow, crossbow
       int                                   rangedKind = 0;   // the set in use: 0 the one-handed weapon, 1 bow, 2 crossbow
@@ -966,6 +968,9 @@ class World {
       int                                   fight = 0;          // 1: fighting (src/combat)
       bool                                  down() const { return fight==5 || fight==6; }
       bool                                  weaponInHand() const { return hostile || fight==1 || !e.kind.empty(); }
+      bool                                  handHeld = false;      // its weapon was in the hand when it was last seen alive (DropHandItems)
+      bool                                  weaponDropped = false; // DropHandItems done
+      int                                   weaponUseType = -1;    // gEUseType of its weapon's template (-1 not known)
       float                                 fightT = 0;         // since it began to fall
       bool                                  ally = false;       // fights the enemies with the hero
       int                                   hitReq = 0;         // 2: killed by the scripts (it falls where it stands)
@@ -1187,6 +1192,23 @@ class World {
       bool           area = false;
       };
     std::vector<Projectile>   projectiles;
+    // DropHandItems (Script_Game.dll 0x10024d10, src/dropitems.cpp): the weapon of the one who dies falls from his hand
+    struct DroppedItem {
+      const GpuMesh* mesh = nullptr;
+      std::string    name;
+      Mat4           m;               // rotation and scale (the translation is pos)
+      Float3         pos;
+      float          vy = 0, targetY = 0;
+      bool           landed = false;
+      int            owner = -1;      // the person it fell from (gone with his looting)
+      };
+    std::vector<DroppedItem>  droppedItems;
+    void dropNpcHandItems(size_t i, const Mat4& handWorld, const char* why);
+    void updateDroppedItems(float dt);
+    bool droppedInstance(const DroppedItem& d, Instance& out) const;
+    bool sneakMeleeLogged = false;
+    mutable bool crossSneakLogged = false;
+    bool heroSneaking = false;       // PS_Melee_Sneak / PS_Ranged_Sneak: movement mode 3 (set by animateHero)
     // ---- magic (src/magic.cpp): the spells of the items (gCMagic_PS) and the hero's cast (PS_Magic, _AI_Cast_*) ----
   public:
     struct SpellInfo {

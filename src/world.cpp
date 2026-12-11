@@ -861,6 +861,23 @@ void World::loadHeroMotions() {
         for(int d=0; d<4; ++d) { fill(r.move.walk[d],s0.walk[d]); fill(r.move.run[d],s0.run[d]); }
         for(int d=0; d<2; ++d) fill(r.move.turn[d],s0.turn[d]);
       }
+      // sneaking with it (PS_Ranged_Sneak 0x100860c0: gEAniState 3, movement mode 3): Hero_Sneak_Bow_Arrow / _None,
+      // Hero_Sneak_CrossBow_Bolt / _None (Move_Stand, Move_Walk_N_<way> at 150 cm/s); a missing motion: the ranged one
+      {
+        const std::string sa = std::string("hero_sneak_") + (k==0 ? "bow_arrow" : "crossbow_bolt") + "_p0_";
+        const std::string sn = std::string("hero_sneak_") + (k==0 ? "bow_none" : "crossbow_none") + "_p0_";
+        loadSet(sa,r.sneakAmmo);
+        loadSet(sn,r.sneakNone);
+        for(auto* ss:{&r.sneakAmmo,&r.sneakNone}) {
+          auto fill = [](int& x, int y) { if(x<0) x = y; };
+          fill(ss->stand,r.move.stand);
+          for(int d=0; d<4; ++d) { fill(ss->walk[d],r.move.walk[d]); fill(ss->run[d],ss->walk[d]); }
+          for(int d=0; d<2; ++d) fill(ss->turn[d],r.move.turn[d]);
+          }
+        heroLog += std::string("hero sneak with the ") + (k==0 ? "bow" : "crossbow") + ": with the ammunition stand " +
+                   std::to_string(r.sneakAmmo.stand) + " walk " + std::to_string(r.sneakAmmo.walk[0]) + ", without stand " +
+                   std::to_string(r.sneakNone.stand) + " walk " + std::to_string(r.sneakNone.walk[0]) + "\n";
+      }
       r.drawBegin = motion(none+"holdleft_begin_n_fwd_",true);
       r.drawEnd   = motion(none+"holdleft_end_n_fwd_",true);
       auto three = [&](const std::string& b, const char* act, int (&out)[3]) {
@@ -1241,14 +1258,28 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
     const int w  = std::clamp(st.water,0,2);
     const bool has = w>0 && (a.water[w-1].stand>=0 || a.water[w-1].walk[0]>=0);
     int wm = has && a.stance==0 && !a.inHand && a.drawing==0 ? w : 0;
-    // sneaking on land (Fix 644): the set of sneaking in the same way (mode 3), unarmed
-    if(wm==0 && w==0 && st.sneak && a.stance==0 && !a.inHand && a.drawing==0 && (a.sneak.stand>=0 || a.sneak.walk[0]>=0))
-      wm = 3;
-    if(wm!=a.waterMode) {
-      a.waterMode = wm;
+    // sneaking on land (Fix 644): the set of sneaking in the same way (mode 3). Unarmed: Hero_Sneak_None_None. With a bow
+    // or a crossbow in the hands (Fix 781, PS_Ranged_Sneak 0x100860c0): Hero_Sneak_Bow_Arrow / _None, _CrossBow_Bolt / _None
+    // by whether the ammunition is in the weapon. With a melee weapon (PS_Melee_Sneak 0x100809c0) the game has no
+    // Hero_Sneak set of the 1H / 2H: the walk of the drawn weapon goes on at the speed of sneaking (GUESSED)
+    const HeroAnim::Set* sneakSet = nullptr;
+    int sneakKey = 0;
+    if(wm==0 && w==0 && st.sneak && a.drawing==0) {
+      if(a.stance==0 && !a.inHand && (a.sneak.stand>=0 || a.sneak.walk[0]>=0)) { sneakSet = &a.sneak; sneakKey = 1; }
+      else if(a.stance==1 && a.inHand && a.rangedKind!=0) {
+        const auto& r = a.rangedSets[size_t(a.rangedKind-1)];
+        const HeroAnim::Set& cand = ranged.nocked ? r.sneakAmmo : r.sneakNone;
+        if(cand.stand>=0 || cand.walk[0]>=0) { sneakSet = &cand; sneakKey = 2+(a.rangedKind-1)*2+(ranged.nocked ? 1 : 0); }
+        }
+      if(sneakSet) wm = 3;
+      }
+    heroSneaking = st.sneak && w==0;
+    const int modeKey = wm*100+sneakKey;
+    if(modeKey!=a.waterMode) {
+      a.waterMode = modeKey;
       useSet(a,a.stance);
       if(wm>0) {
-        const auto& s = wm==3 ? a.sneak : a.water[wm-1];
+        const auto& s = wm==3 ? *sneakSet : a.water[wm-1];
         auto f = [](int& x, int y) { if(y>=0) x = y; };
         f(a.stand,s.stand);
         for(int d=0; d<4; ++d) { f(a.walk[d],s.walk[d]); f(a.run[d],s.run[d]); }
@@ -1257,7 +1288,14 @@ void World::animateHero(float dt, const HeroState& st, uint8_t frame) {
         a.idles  = s.idles;
         }
       if(onLog) onLog(std::string("hero movement mode: ") + (wm==3 ? "sneak (gEAniState 3)" : wm==2 ? "swim (7)" : wm==1 ? "wade (10)" : "land") +
+                      (wm==3 ? std::string(", set ") + (sneakKey==1 ? "Hero_Sneak_None_None" : sneakKey==2 ? "Hero_Sneak_Bow_None" :
+                       sneakKey==3 ? "Hero_Sneak_Bow_Arrow" : sneakKey==4 ? "Hero_Sneak_CrossBow_None" : "Hero_Sneak_CrossBow_Bolt") : std::string()) +
                       ", motions stand " + std::to_string(a.stand) + " fwd " + std::to_string(a.walk[0]));
+      }
+    else if(st.sneak && w==0 && wm==0 && onLog && a.stance==1 && a.inHand && a.rangedKind==0 && !sneakMeleeLogged) {
+      sneakMeleeLogged = true;
+      onLog("hero movement mode: sneak (gEAniState 3) with a melee weapon (PS_Melee_Sneak 0x100809c0): the game has no Hero_Sneak set "
+            "of the 1H / 2H, the walk of the drawn weapon at the sneaking speed (GUESSED)");
       }
   }
   int  want    = -1;
@@ -4211,6 +4249,7 @@ void World::armNpc(Npc& n) {
         n.weapon       = mesh(it->second.mesh);
         n.weaponMesh   = it->second.mesh;
         n.weaponDamage = it->second.damage;
+        n.weaponUseType = it->second.useType;
         n.weaponDamageType = it->second.damageType>0 ? it->second.damageType : 2;
         n.weaponBlade = it->second.blade;
         n.weaponBladeFrom = {it->second.bladeFrom[0],it->second.bladeFrom[1],it->second.bladeFrom[2]};
@@ -7305,6 +7344,7 @@ void World::ragdoll(Npc& n, float dt) {
 void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
   frameDt = std::max(dt,0.f);
   ++animTick;
+  updateDroppedItems(dt);
   updateWorldEffects(hero);
   worldFxLog = std::max(0.f,worldFxLog-dt);
   if(dt>0 && particles.emitterCount()>0)
@@ -7712,6 +7752,17 @@ void World::updateNpcs(const Float3& hero, float dt, uint8_t frame) {
     if(n.deathRagdoll && (n.fight==5 || n.fight==6) && (c.rag.on || (n.deathHitKnown && !c.rag.tried)))
       ragdoll(n,dt);
     g3::skin(c.bind,c.influences,c.mats,c.out);
+    // DropHandItems (Script_Game.dll 0x10024d10, src/dropitems.cpp): what was in the hand falls when it dies
+    if(!n.down()) n.handHeld = n.weapon && n.weaponInHand();
+    else if(n.handHeld && n.weapon && !n.weaponDropped && c.handSlot>=0) {
+      const g3::Affine g = c.skeleton.global(c.mats,c.handSlot);
+      Mat4 hm;
+      for(int r=0; r<3; ++r)
+        for(int k=0; k<3; ++k)
+          hm.m[r*4+k] = g.r[k][r];
+      hm.m[12] = g.t[0]; hm.m[13] = g.t[1]; hm.m[14] = g.t[2];
+      dropNpcHandItems(size_t(&n-npcs.data()),hm*n.model,n.fight==5 ? "Kill, falling" : "Kill");
+      }
     // the weapon: in the hand while fighting, else on the back (the friends of the hero walk with it there)
     const int wslot = n.weaponInHand() ? c.handSlot : c.backSlot;
     if(n.weapon && wslot>=0) {
@@ -9615,6 +9666,9 @@ void World::drawShadow(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, c
   for(auto& pr:projectiles)
     if(Instance in; projectileInstance(pr,in))
       one(in);
+  for(auto& d:droppedItems)
+    if(Instance in; droppedInstance(d,in))
+      one(in);
   for(auto& n:npcs)
     if(n.ch && n.ch->drawFrame>=0) {
       Instance in;
@@ -9779,6 +9833,13 @@ void World::draw(Encoder<CommandBuffer>& enc, const RenderPipeline& pso, const R
         if(Instance in; projectileInstance(pr,in))
           shots.push_back(in);
       if(!shots.empty()) drawList(shots,false);
+      }
+    if(!waterPass && !droppedItems.empty()) {
+      std::vector<Instance> fallen;
+      for(auto& d:droppedItems)
+        if(Instance in; droppedInstance(d,in))
+          fallen.push_back(in);
+      if(!fallen.empty()) drawList(fallen,false);
       }
     if(!waterPass) {
       std::vector<Instance> people;
