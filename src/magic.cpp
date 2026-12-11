@@ -221,11 +221,21 @@ void World::spellProjectileStep(Projectile& p, float dt) {
   Float3 nrm;
   const bool wall = raycast(p.pos,d,len,tw,&nrm);
   float tp = 0; int who = -1; bool head = false;
-  if(rayPerson(p.pos,d,wall ? tw : len,tp,who,head)) {
+  if(p.shooter>=0) {
+    // the spell of a person (ZS_Attack_Cast): the hero's body first
+    float th = 0; bool hh = false;
+    if(rayHero(p.pos,d,wall ? tw : len,th,hh)) {
+      p.dir = d;
+      missileStrikeHero(p,p.pos+d*th,hh);
+      p.life = 99.f;
+      return;
+      }
+    }
+  if(rayPerson(p.pos,d,wall ? tw : len,tp,who,head,p.shooter)) {
     const Float3 at = p.pos+d*tp;
     p.dir = d;
     missileStrike(size_t(who),p,at,head);
-    if(!p.onHit.empty() && spellScript) {
+    if(!p.onHit.empty() && spellScript && p.shooter<0) {
       const bool ran = spellScript(p.onHit,who);
       if(onLog) onLog("magic: " + p.name + " FuncOnTargetHit " + p.onHit + " on " + npcs[size_t(who)].e.name + (ran ? "" : " (not run)"));
       }

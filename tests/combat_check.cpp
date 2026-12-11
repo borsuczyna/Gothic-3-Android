@@ -583,6 +583,26 @@ int main() {
     duel.canParade = false;
     expect(g3::rules::duelMove(duel,first)==0,"defensive scoring does not choose unavailable moves");
   }
+  std::printf("-- FAI_Active animal branch (the rolls 51 / 70 / 40)\n");
+  {
+    using namespace g3::rules;
+    AnimalChoice a;
+    a.dist = 300; a.range3 = 200; a.can1 = a.can2 = a.can3 = a.can7 = true;
+    auto lo = [](int) { return 0; };     // every roll 0
+    auto hi = [](int n) { return n-1; }; // every roll the largest
+    a.sprintState = true; a.inRange = false;
+    expect(animalMove(a,lo)==56,"sprinting and not in range: Sprint (0x38) goes on");
+    a.inRange = true; a.dist = 150;
+    expect(animalMove(a,lo)==3,"sprinting, in range, within the range of 3: QuickAttack");
+    a.canHit = false; a.hasAction = true;
+    expect(animalMove(a,lo)==51,"sprinting, in range, cannot hit, it acted: 0x33");
+    a.sprintState = false; a.hasAction = false; a.inRange = false; a.mode = 2;
+    expect(animalMove(a,lo)==56 && (a.mode = 1, animalMove(a,lo)==52),"not in range: Sprint alone on the foe, Goto among several");
+    a.mode = 2; a.inRange = true; a.dist = 150;
+    expect(animalMove(a,hi)==1 || animalMove(a,hi)==3 || animalMove(a,hi)==2,"in range: one of the blows");
+    a.can1 = a.can2 = a.can3 = false;
+    expect(animalMove(a,hi)==8 || animalMove(a,hi)==7,"in range, no blow: a turn");
+  }
   std::printf("-- ZS_Attack states (GetCombatWalkMode, FUN_10010240, CanHit, the turns)\n");
   {
     using namespace g3::rules;

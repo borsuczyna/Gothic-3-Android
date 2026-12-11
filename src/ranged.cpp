@@ -160,12 +160,12 @@ void World::rangedEnter(RPhase ph, const char* why) {
 // the people along a ray: their bodies as upright capsules (the room of a body, World::personRadius; 180 cm a
 // person, 160 x its scale a creature - as the fight takes them). Head: the top 15% of a humanoid (GUESSED: the game
 // asks whether the bone touched has "_Head" in its name - the port does not trace the bones here)
-bool World::rayPerson(const Float3& o, const Float3& d, float maxT, float& t, int& who, bool& head) const {
+bool World::rayPerson(const Float3& o, const Float3& d, float maxT, float& t, int& who, bool& head, int skip) const {
   bool hit = false;
   t = maxT;
   for(size_t i=0; i<npcs.size(); ++i) {
     const auto& n = npcs[i];
-    if(n.off || !n.ch || n.down())
+    if(int(i)==skip || n.off || !n.ch || n.down())
       continue;
     const float r = personRadius(n);
     const float h = n.e.kind.empty() ? 180.f : 160.f*n.scale;
@@ -324,7 +324,19 @@ void World::rangedProjectiles(float dt) {
       Float3 nrm;
       const bool wall = raycast(p.pos,d,len,tw,&nrm);
       float tp = 0; int who = -1; bool head = false;
-      const bool body = rayPerson(p.pos,d,wall ? tw : len,tp,who,head);
+      if(p.shooter>=0) {
+        // the arrow of a person (ZS_Attack_Shoot): the hero's body first, then the others'
+        float th = 0; bool hh = false;
+        if(rayHero(p.pos,d,wall ? tw : len,th,hh)) {
+          const Float3 at = p.pos+d*th;
+          p.dir = d;
+          missileStrikeHero(p,at,hh);
+          p.life = 99.f;     // gone (the hero's body has no attachment of ours)
+          done = true;
+          break;
+          }
+        }
+      const bool body = rayPerson(p.pos,d,wall ? tw : len,tp,who,head,p.shooter);
       if(body) {
         const Float3 at = p.pos+d*tp;
         p.dir = d;

@@ -3022,3 +3022,47 @@ o nazwie szablonu (albo `<nazwa>_NN`), inaczej `G3_<Słowo>_Body_01`.
 Silnik ciosów (ruchy `*_Parade_*`, koszty, obrażenia) należy do prompt-05; tymczasowo `CombatSystem::input` zamienia je
 na `Attack`. Nie zrobione w tej paczce: łucznicy/magowie, `DrinkPotion`, `ChangePosition`, `GetUp*`, `ZS_Evade*`, gałąź
 klasyczna `FAI_Active` i „rolki” zwierząt.
+
+## NPC: reszta `ZS_Attack` (Fix 766–772)
+
+**ChangePosition (Fix 766).** `OnTouchDamage` (0x100b47b0 → 0x100b4a38): trafiony w `ZS_Attack` przez wroga nie dalszego niż
+obecny cel, SI zmienia cel i wchodzi w `ZS_Attack_ChangePosition` (0x10015fa0: `Goto` typ 1 tryb 2 z wywołaniem
+`OnAttack_Positioning`). Wywołanie (0x10016190): przy odległości ≥ `0x10107420` (500) idzie dalej najwyżej 1 s, potem
+`ZS_Attack_Loop`; bliżej – `ZS_Attack_TurnLeft` gdy `CanEvade(3)` (i `FUN_10004f80(7)`), `TurnRight` gdy `CanEvade(4)`.
+
+**Wstawanie (Fix 767).** `ZS_SitKnockDown_GetUpAttack` (0x10023af0) / `_GetUpParade` (0x10023e50) wołają `_AI_GetUpAttack`
+(0x10041bd0, akcja 0x1e) / `_AI_GetUpParade` (0x100420e0), gdy `FUN_10003240` = 1 (broń biała w ręku), inaczej `_AI_StandUp`.
+Ruchy: `Hero_SitKnockDown_<W>_<W>_P0_GetUpAttack_Raise/_Hit`, `P1_GetUpAttack_Recover`; `GetUpParade_Hit/_Recover`. Port: osoby
+grają je po siedzeniu; obrażeń od ciosu wstawania nie ma (nieprzeniesione). `ZS_Evade*` (0x1003fb00…0x10040d10): ruchy
+`Hero_Evade{Left,Right,Forward,Backward}…` nie istnieją w archiwach – nie do przeniesienia.
+
+**Gałąź zwierząt `FAI_Active` (Fix 768).** Po `FUN_10007460` / `FUN_10006b30` (kontekst: +0x40 miała akcję 1..14, +0x43 w zasięgu
+`GetAttackRange(1) - 25`, +0x48 tryb: 1 gdy ≥ 2 innych walczy z tym celem i to nie ten, którego cel patrzy; +0x3c = 5): stan
+`ZS_Attack_Sprint` – poza zasięgiem sprint (0x38), w zasięgu `CanHit` → Quick (3) / Attack (1) / Power (2), inaczej 0x33;
+poza stanem sprintu: zasięg + tryb 2 → rolka < 51 Attack, < 70 Quick/Power, < 40 Power, potem obrót 7 / 8 (rolka < 51 → 8); tryb 1 →
+rolka < `0x32 - B`; brak zasięgu → Goto (0x34) albo Sprint (0x38). Część „akcja + tryb 2 + faza celu” (0x1004f5dd) odczytana
+częściowo (zgadywane: wynik 0x33 / 0x34).
+
+**Mikstura (Fix 769).** `ZS_Attack_Loop` (0x10014d70) po `SelectCombatMove`: klasa ≠ 1, 2, `FUN_100357a0` (% życia) < 40,
+`PSInventory::HasItems("It_Potion_Health")`, `FUN_10003240` = 1 (broń biała) lub cel bez groźnej broni (`FUN_10010630`), odległość
+> `0x101074c4` (700) → ruch 0x31 → `ZS_Attack_DrinkPotion` (0x10018c50: `_AI_UseItem`). Port: liczba mikstur z `It_Potion_Health` zbiorów skarbów,
+`Hero_Stand_None_Potion_P0_Use_Begin/_End`, `ModAttrib` HP.
+
+**Stałe z oryginalnego `Script_Game.dll` (Fix 770).** `0x10107420` 500 (double), `0x10107450` 0,4 (double), `0x10107488` 0,6 (double),
+`0x1010746c` 600 (float), `0x10107588` 1000, `0x10107480` 2000 (double), `0x10107468` 0,5 (float), `0x101076b0` 25, `0x101073e0` 75,
+`0x10107560` 150, `0x10107668` 120, `0x101074c4` 700 (float), `0x10107720` 350 (float), `0x1010771c` 1175 (float), `0x10107418` 200.
+`Entity::CanEvade` (`Script.dll` 0x10018820) liczy punkt `GetEvadeDestination` (0x10018870): kierunek do celu, typ 1 ku celowi, 2 od, 3 / 4
+iloczyn wektorowy z (0,±1,0) = w bok, razy `DAT_10034274` = 100 cm; potem `gCNavigationMap::CanEvade` (Game.dll 0x10132650: `CanGoto`, strefa,
+okręgi kolizji). Port zastępuje siatkę nawigacji promieniem 100 cm. Prędkości: `SetSpeedByMode` (Game.dll 0x100e9390): tryb 3 (marsz)
+`SlowModifier`, 4 (bieg) 1, 5 (sprint) `FastModifier`; prędkość = `ForwardSpeedMax` szablonu × mnożnik.
+
+**Łucznicy (Fix 771).** `SelectCombatMove` (0x1004ec30): broń w ręku (`FUN_10003240`) 2 → `FAI_Ranged` (0x10050370): odległość ≤ 2000 i
+`IsFreeLOS` → 0x29, bez linii – inny cel (`FUN_1000a070`; port: Goto), dalej Goto. `ZS_Attack_Shoot` (0x10018ed0): kusza – ruch 0x2b, `AssureItems`
+Arrow / Bolt 10–19, `EnableAutoAiming`, fazy `sAIPlayAimInstr` Raise (tempo 1), PowerRaise, `Shoot` (0x10086450), Recover. `_AI_Shoot` (0x1004a710):
+`PSProjectile::Shoot` ze `PathStyle` 0 dla NPC (gracz 2). Zgadywane: HitMultiplier 1, lot jak strzały bohatera, celowanie prosto w pierś
+z poprawką na grawitację.
+
+**Magowie (Fix 772).** `FAI_Magic` (0x10050550): czar ze stosu 1 ekwipunku; `SpellTarget` 1: bliżej niż 350 – odskok (`CanEvade(2)` i los 8/10) lub rzut (`CanHit`);
+dalej niż 2000 – Goto; potem w połowie przypadków trzyma 1175; w końcu z wolną linią (wysokość kolan) rzut albo czekanie (los > 80 lub brak `CanHit`), bez linii – Goto.
+Kolejność niektórych skoków w dekompilacji niepewna (zgadywane). `ZS_Attack_Cast` (0x10019990): `FUN_10052a10` wybiera akcję czaru (0x2c; 0x2d moc 1 na 5 lub gatunek 0x31),
+`_AI_Cast`. `FAI_Misted` (0x10050a20; status 0x40): w zasięgu 700 rzuca / strzela, inaczej czeka (0x32).

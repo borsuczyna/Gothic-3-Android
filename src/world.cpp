@@ -4197,6 +4197,40 @@ void World::armNpc(Npc& n) {
   // the others of the town (orc friends, merchants, nomads...) stay out of it
   if(n.militia && !n.defender && n.alignment>=0 && n.alignment!=3 && n.alignment!=8) { n.militia = false; n.ally = false; }
   n.treasure = g3::npcTemplateTreasure(tdata);
+  n.npcClass = g3::npcTemplateEnum(tdata,"Class");
+  // the speeds of the movement modes (SetSpeedByMode, Game.dll 0x100e9390): walking ForwardSpeedMax x SlowModifier (mode 3),
+  // running x 1 (mode 4), sprinting x FastModifier (mode 5)
+  g3::templateFloat(tdata,"ForwardSpeedMax",n.fwdSpeedMax);
+  g3::templateFloat(tdata,"SlowModifier",n.slowMod);
+  g3::templateFloat(tdata,"FastModifier",n.fastMod);
+  // the minimal inventory of an NPC: the It_Potion_Health in its treasure sets (ZS_Attack_Loop 0x10014d70 asks
+  // PSInventory::HasItems for it); the other items of the sets are not kept (the port has no NPC inventory)
+  n.healthPotions = 0;
+  for(auto& ts:n.treasure) {
+    struct SetInfo { int potions = 0; std::string spell, spellItem; };
+    static std::unordered_map<std::string,SetInfo> infoOfSet;
+    const std::string lts = g3::lowerName(ts);
+    auto cached = infoOfSet.find(lts);
+    if(cached==infoOfSet.end()) {
+      SetInfo si;
+      const std::string want = "_" + lts + ".tple";
+      for(auto& f:vfs.find(want)) {
+        if(!f.ends_with(want)) continue;
+        for(auto& g:g3::treasureGuids(vfs.read(f))) {
+          auto it = itemsByGuid.find(g);
+          if(it==itemsByGuid.end()) continue;
+          if(g3::lowerName(it->second.name)=="it_potion_health") ++si.potions;
+          if(si.spell.empty() && !it->second.spell.empty() && it->second.category!=4) { si.spell = it->second.spell; si.spellItem = it->second.name; }
+          }
+        break;
+        }
+      cached = infoOfSet.emplace(lts,si).first;
+      }
+    n.healthPotions += cached->second.potions;
+    if(n.spellGuid.empty() && !cached->second.spell.empty()) { n.spellGuid = cached->second.spell; n.spellItem = cached->second.spellItem; }
+    }
+  if(!n.spellGuid.empty() && onLog) onLog("npc " + n.e.name + ": spell item " + n.spellItem + " in its treasure sets (ZS_Attack_Cast, FAI_Magic)");
+  if(n.healthPotions>0 && onLog) onLog("npc " + n.e.name + ": " + std::to_string(n.healthPotions) + " It_Potion_Health in its treasure sets (ZS_Attack_DrinkPotion)");
   for(auto& ts:g3::npcTemplateTreasure(tdata)) {
     const std::string lts = g3::lowerName(ts);
     if(lts.find("weaponry")==std::string::npos)
@@ -4208,6 +4242,12 @@ void World::armNpc(Npc& n) {
       for(auto& g:g3::treasureGuids(d)) {
         auto it = itemsByGuid.find(g);
         if(it==itemsByGuid.end() || it->second.mesh.empty() || it->second.damage<=0) continue;
+        if(it->second.useType==5 || it->second.useType==6) {
+          // a bow (UseType 5) or a crossbow (6): FAI_Ranged / ZS_Attack_Shoot - the A.I. shoots with it
+          n.rangedKind = it->second.useType-4; n.rangedDamage = it->second.damage; n.rangedName = it->second.name;
+          if(onLog) onLog(n.e.name + ": ranged weapon " + it->second.name + " (UseType " + std::to_string(it->second.useType) + ", DamageAmount " +
+                          std::to_string(it->second.damage) + ")");
+          }
         n.weapon       = mesh(it->second.mesh);
         n.weaponMesh   = it->second.mesh;
         n.weaponDamage = it->second.damage;

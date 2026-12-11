@@ -125,6 +125,10 @@ class CombatSystem {
       float            nextSpeed = 0.f;     // the speed of the next non-blow move (0: by its motion)       // rad/s: turned to its target over the motion (sAICombatMoveStart)
       float            paradeT = 0;         // since it raised the parade (OnAI_Parade: holds after 0.5 s)
       bool             sitByBlow = false;
+      Action           sitBlow = Action::None;   // the blow that sat it down (GetUpParade after a Power / Pierce / Hack blow)
+      int              getUpIdx = 0;             // the step of the NPC's get-up motions (phase 3)
+      const MoveData*  getUpSeq[3] = {nullptr,nullptr,nullptr};
+      int              getUpLen = 0;
       float            downHold = -1.f;     // downFor: the time on the ground asked (-1 none)   // ZS_SitKnockDown of a blow: gets up at once (the player on his input)
       bool             attackHeld = false;
       std::deque<Action> comboInput;        // the player's one next command (the game keeps one: 0x10007940)

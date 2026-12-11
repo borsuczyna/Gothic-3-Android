@@ -131,6 +131,14 @@ struct MoveSet {
   std::array<MoveData,4> paradeWalk, stanceWalk;
   MoveData dodge;                              // the jump back
   MoveData quickStumble, stumbleL, stumbleR, sitDown, sitHold, sitUp;
+  // ZS_SitKnockDown_GetUpAttack (0x10023af0): <Kind>_SitKnockDown_<W>_<W>_P0_GetUpAttack_Raise / _Hit, P1 _Recover; GetUpParade (0x10023e50): _Hit, _Recover
+  MoveData getUpAttack[3], getUpParade[2];
+  MoveData drinkBegin, drinkEnd;   // ZS_Attack_DrinkPotion (_AI_UseItem): <Kind>_Stand_None_Potion_P0_Use_Begin / _End
+  // ZS_Attack_Shoot (0x10018ed0) phases sAIPlayAimInstr plays: Raise, PowerRaise (<Kind>_Stand_Bow_Arrow_P0_Aim_*_O_Fwd), Recover (_None_), Cock (crossbow)
+  struct RangedMoves { MoveData raise, power, recover, cock; };
+  RangedMoves ranged[2];     // bow, crossbow
+  // ZS_Attack_Cast (0x10019990) -> _AI_Cast: <Kind>_Stand_None_Cast_P0_<Cast|PowerCast>_<Raise|Hit|Recover>
+  MoveData cast[2][3];       // Cast, PowerCast
   MoveData fall, dead;
   int      useType = 0;                        // gEUseType of the weapon of these motions (1h 2, 2h 3, fist 8)
   // the blow of an attack, its side and the pose it begins in (1 P0 .. 4 P3). As sAICombatMoveStart: the side

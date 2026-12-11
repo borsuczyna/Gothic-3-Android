@@ -29,19 +29,27 @@ nie ma w ogóle albo są tylko w małej części. Szczegóły pojedynczych syste
   stanów `ZS_Summoned` (37 funkcji), bez zapisu w stanie gry (po wczytaniu ich nie ma) i bez `GO_ControlDismiss`
   (sterowane, typ 4). `MagicTransform` / `MagicAnimalForm` / `TransformBack`, wędrówka duszy (`PS_Ghost`,
   `PS_GhostSummoner`, `MagicSoulTravel`, `ReturnToBody`), `PS_DuskToDawn` – brak.
-- **[częściowo] Walka NPC (`ZS_Attack`, Fix 760–764).** Przeniesione: maszyna stanów ruchu (`Goto`, `Sprint`, `GoBack`,
-  `StrafeLeft/Right`, `TurnLeft/Right`, `Wait`, `WaitForFlee`, `WaitOnShore`, `WaitForDialog`), wywołania zwrotne
-  `OnAttack_*`, `GetCombatWalkMode`, porzucenie pościgu po 5 / 9 / 20 s, parada trzymana 2 s przy ciosie celu, `CanHit` z zegarem
-  gry, ruch 9 (SprintAttack) zwierząt przeciw graczowi. **Fix 765:** SI wybiera `PierceAttack`/`HackAttack`/`SimpleWhirl`/`WhirlAttack`/`FinishingAttack`, ale silnik
-  tych ciosów jest w prompt-05 (do czasu scalenia grane jako `Attack`). **Brak:** `ZS_Attack_ChangePosition` (nie woła go żaden ruch
-  `SelectCombatMove`), `ZS_Attack_DrinkPotion` (NPC nie mają ekwipunku), łucznicy i magowie (`ZS_Attack_Shoot`, `_Cast`,
-  `FAI_Ranged`, `FAI_Magic`, `FAI_Misted`, `_AI_Shoot`, `_AI_Reload`), `_AI_GetUpAttack` / `_AI_GetUpParade`,
-  `ZS_Evade*`, gałąź klasyczna `FAI_Active` (bajt +0x1eb wyłączony) i gałąź „rolek” 51 / 70 / 40 dla zwierząt (port
-  używa punktacji bez parady), stan animacji 15 (`FAI_Active` 0x1004ee00). Zgadywane: stałe `0x10107450`, `0x10107488`, `0x10107480`
-  (czytane z DLL gracza, `docs/walka.md`), tempo wywołań (0,1 s), prędkości kroków wstecz i na boki, `CanEvade` (promień 2 m),
-  „tryb walki” +0x48, początek zegara gry, 10 s przerwy po porzuceniu celu. **Do sprawdzenia w grze:** zwierzęta po pierwszym
-  ciosie zawsze szarżują (`SprintAttack` → `PowerAttack`, podwójne obrażenia `blowByMove`) – dosłownie z `FAI_Active`, może
-  być za groźne.
+- **[częściowo] Walka NPC (`ZS_Attack`, Fix 760–772).** Przeniesione: maszyna stanów ruchu (`Goto`, `Sprint`, `GoBack`,
+  `StrafeLeft/Right`, `TurnLeft/Right`, `Wait`, `WaitForFlee`, `WaitOnShore`, `WaitForDialog`, `ChangePosition`), wywołania
+  zwrotne `OnAttack_*`, `GetCombatWalkMode`, porzucenie pościgu po 5 / 9 / 15 / 20 s (sprint gracza śledzony), parada trzymana 2 s przy
+  ciosie celu, `CanHit` z zegarem gry, ruch 9 (SprintAttack), gałąź „rolek” zwierząt (51 / 70 / 40, `0x32 - B`), tryb +0x48
+  (`FUN_100019a0`), `ZS_Attack_DrinkPotion` (minimalny ekwipunek: `It_Potion_Health` ze zbiorów skarbów), wstawanie z ciosem /
+  paradą (`ZS_SitKnockDown_GetUpAttack/_GetUpParade`), łucznicy (`FAI_Ranged`, `ZS_Attack_Shoot`, `_AI_Shoot`), magowie
+  (`FAI_Magic`, `ZS_Attack_Cast`, `_AI_Cast` – tylko czary‑pociski), `FAI_Misted`. Wybór ruchów `PierceAttack` / `HackAttack` /
+  `SimpleWhirl` / `WhirlAttack` / `FinishingAttack` jest, ale silnik tych ciosów jest w prompt-05 (do czasu scalenia grane jako
+  `Attack`). **Brak:** `ZS_Evade*` (w archiwach nie ma ruchów `Hero_Evade*`), `_AI_Reload` (nie liczymy strzał: `AssureItems` daje
+  10–19 sztuk), gałąź klasyczna `FAI_Active` (opcja silnika +0x1eb wyłączona; odczytane `FUN_1004e940` – zasięgi gatunków, `FUN_10007030` /
+  `FUN_10006e60` – zbiory obronny i zaczepny, ale nie przeniesione), czary NPC inne niż pociski (natychmiastowe, przywołania,
+  obszarowe), mana NPC, `ZS_Attack_Cast` czeka na zatrzymanie celu (nie), moc 0x2d (`FUN_10052a10` nieczytane), cios wstawania
+  nie rani, strzały NPC bez liczenia i bez uników celu, łuk NPC rysowany jak broń białą (slot ręki), nakładki animacji łuku
+  grane jako cały ruch, stan animacji 15 (`FAI_Active` 0x1004ee00). Odczytane z oryginalnego `Script_Game.dll` (Fix 770):
+  `0x10107450` = 0,4 s, `0x10107488` = 0,6 s, `0x10107480` = 2000, `0x10107420` = 500, `0x10107588` = 1000, `0x1010746c` = 600,
+  `0x101074c4` = 700, `0x10107720` = 350, `0x1010771c` = 1175, `0x101076b0` = 25, `0x101073e0` = 75, `0x10107560` = 150;
+  `Entity::CanEvade` = punkt 100 cm obok / za (`Script.dll` 0x10034274) + test siatki nawigacji; prędkości = `ForwardSpeedMax`
+  szablonu × `SlowModifier` (chód) / 1 (bieg) / `FastModifier` (sprint). **Zgadywane:** test `CanEvade` (promień 100 cm zamiast
+  siatki nawigacji), tempo wywołań (0,1 s), prędkość kroków wstecz i na boki bez ruchu w nazwie (150), HitMultiplier strzału NPC (1),
+  lot strzały NPC (jak bohatera), mnożnik sprintu 1,4 gdy szablon nie podaje, początek zegara gry, 10 s przerwy po porzuceniu celu.
+  **Do sprawdzenia w grze:** zwierzęta po pierwszym ciosie zawsze szarżują (`SprintAttack` → `PowerAttack`) – dosłownie z `FAI_Active`.
 - **[brak] Reakcje NPC:** `ZS_ReactToDamage` (6 funkcji), `ZS_WatchFight` z kibicowaniem (`CheerFight`, 12 funkcji),
   `ZS_Listen`, `StartSayAttackEnd` / `StartSayDefeatComment`, `IsUpset` / `IsTemporaryFriendlyToPlayer` /
   `SetLastFightTimestamp`, `SendPerceptionFightSound` / `Defeat` / `CmdAttack` / `CmdFollow` / `Preach` / `EnterZone`.

@@ -290,6 +290,7 @@ class World {
     std::function<bool(size_t, int, int)> attackStarted;
     // the gEAttackReason a person has (the viewer keeps them; 18 Arena from SendToArena) - Fix 683
     std::function<int(size_t)> npcAttackReason;
+    bool           heroSprinting = false;  // the player sprints (the viewer sets it): FUN_10010240 gives a wolf 15 s of chase instead of 20
     bool           heroSwimming = false;   // IsSwimming / IsDiving of the player (the viewer sets it) - Fix 686
     void           npcAttackHero(size_t i) {
       if(i<npcs.size() && !npcs[i].down()) {
@@ -785,6 +786,7 @@ class World {
         int   cock = -1;
         };
       RangedSet                             rangedSets[2];    // bow, crossbow
+      std::string                           spellGuid, spellItem;   // the first rune / scroll of its treasure sets (ZS_Attack_Cast: the spell of PSInventory stack 1)
       int                                   rangedKind = 0;   // the set in use: 0 the one-handed weapon, 1 bow, 2 crossbow
       Set                                   meleeSet;         // sets[1] of the one-handed weapon, kept while a bow is in use
       int                                   meleeDrawBegin = -1, meleeDrawEnd = -1, meleeBackSlot = -1, meleeHandSlot = -1;
@@ -996,6 +998,13 @@ class World {
       std::string                           toolTask, toolSub;
       bool                                  armed = false;      // weapon looked for
       std::string                           voice;              // Voice of its template (shouts)
+      float                                 fwdSpeedMax = 0, slowMod = 0, fastMod = 0;   // gCCharacterMovement_PS ForwardSpeedMax / SlowModifier / FastModifier of its template (0: not read)
+      std::string                           spellGuid, spellItem;   // the first rune / scroll of its treasure sets (ZS_Attack_Cast: the spell of PSInventory stack 1)
+      int                                   rangedKind = 0;     // the weapon of its template: 1 a bow (UseType 5), 2 a crossbow (6); FAI_Ranged / ZS_Attack_Shoot
+      int                                   rangedDamage = 0;   // DamageAmount of that bow
+      std::string                           rangedName;
+      int                                   healthPotions = 0;  // It_Potion_Health of its treasure sets (ZS_Attack_DrinkPotion): the minimal inventory of an NPC
+      int                                   npcClass = -1;      // gCNPC_PS Class (gEClass; ZS_Attack_Loop: 1 and 2 do not drink); -1 unknown
       std::vector<std::string>              treasure;           // its treasure sets (TS_Plunder_..., TS_Trophy_...)
       bool                                  looted = false;
       // ZS_RansackBody: ransacked by an NPC (PSNpc::PropertyRansacked); the body it goes to, its timers
@@ -1171,6 +1180,7 @@ class World {
       float          life = 0;      // flying: its time in the air; stuck: the time left
       bool           stuck = false;
       int            npc = -1;      // stuck in a person: its index, the place in its space
+      int            shooter = -1;  // the person who shot it (ZS_Attack_Shoot, _AI_Shoot); -1: the hero
       Float3         local;
       float          localYaw = 0;
       Float3         localDir;
@@ -1279,7 +1289,11 @@ class World {
     bool                      rangedClipDone() const;
     void                      rangedShoot(const RangedTick& in);
     void                      rangedProjectiles(float dt);
-    bool                      rayPerson(const Float3& o, const Float3& d, float maxT, float& t, int& who, bool& head) const;
+    bool                      rayPerson(const Float3& o, const Float3& d, float maxT, float& t, int& who, bool& head, int skip = -1) const;
+    bool                      rayHero(const Float3& o, const Float3& d, float maxT, float& t, bool& head) const;   // fight.cpp: the hero's body for a projectile of a person
+    bool                      missileStrikeHero(const Projectile& p, const Float3& at, bool head);                 // fight.cpp
+    void                      npcShoot(size_t npc, const char* why);
+    void                      npcCast(size_t npc, bool power, const char* why);                                      // fight.cpp: _AI_Cast of ZS_Attack_Cast                                                // fight.cpp: _AI_Shoot
     bool                      missileStrike(size_t npc, const Projectile& p, const Float3& at, bool head);   // fight.cpp
     static void               useRangedSet(HeroAnim& a, int kind);
     void                      loadHeroMotions();

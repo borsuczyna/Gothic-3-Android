@@ -1252,6 +1252,7 @@ void Viewer::render() {
         world->endHeroKneel(3);     // the talk with the statue over: he gets up     // the window of a body gone some other way (a loaded game): he gets up
       if(walk) storyUpdate();
       world->heroSwimming = heroWater==2;
+      world->heroSprinting = heroSprint && heroSpeed>1.f;
       if(walk) { crimesUpdate(); guardsUpdate(); zonesUpdate(); arenaUpdate(); scriptSelfTest(); scriptTick(); }
       sleepUpdate();
       const bool worldRunning = started && (screen==Screen::Game || screen==Screen::Dialog || screen==Screen::Hint);
@@ -6856,6 +6857,8 @@ void Viewer::scriptSelfTest() {
       rc(0x10107588,ac.shoreRange,200.f,5000.f,"shoreRange");
       rc(0x10107480,ac.fleeRange,500.f,10000.f,"fleeRange");
       rc(0x10107468,ac.fleeCheck,0.1f,2.f,"fleeCheck");
+      rc(0x101076b0,ac.rangeMargin,0.f,500.f,"rangeMargin");
+      rc(0x101073e0,ac.phaseMargin,0.f,500.f,"phaseMargin");
       log("scriptdll: ZS_Attack constants:" + al);
     }
     char b[200];
